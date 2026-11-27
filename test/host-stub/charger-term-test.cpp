@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 using std::min;
 using std::max;
 #include "mock.h"
@@ -1666,6 +1667,189 @@ static void test_explicit_no_redetect() {
     CHECK(!p.vbatAuto && !p.awaitingDetect(), "explicit: no detection state");
 }
 
+
+// ---- reboot after a full charge (fry/flat 11-27 12:15) ----
+// One unit with its ChargerRtc and BMS-charge Rtc, the BMS charge, cell and ibat every 4 s. A soft reset keeps both
+// blocks and the RTC clock; the uptime clock restarts.
+struct RebootUnit {
+    ChargerRtc r{};
+    CoulombCounter::Rtc q{};
+    float ah = 240.f; // BMS remaining charge [Ah]
+    uint64_t rtcUs = 1'000'000'000ULL;
+    bool bmsCharge = true;
+    uint32_t holdS = 0; // cv_hold_max_s from the next boot
+    std::optional<BatteryCharger> c;
+
+    void boot(bool soft = true, uint64_t gapUs = 6'000'000ULL) {
+        if (!soft) r = {}, q = {};
+        rtcUs += gapUs + 1'000'000ULL;
+        setWallClockUs(1'000'000ULL);
+        c.emplace();
+        c->params = params();
+        c->params.Cbat = 245.f;
+        c->params.cv_hold_max_s = holdS;
+        c->attachRtc(&r, &q);
+        ConfFile m;
+        m.set("cell_voltages_max_topic", "bms");
+        c->beginMqtt(m);
+    }
+    void idle(int sec, bool auth) {
+        for (int i = 0; i < sec; ++i) {
+            setWallClockUs(loopWallClockUs_ + 1'000'000ULL), rtcUs += 1'000'000ULL;
+            c->update(26.9f, 0.f, auth);
+        }
+    }
+    void frame(float vcell, float ibat, bool auth) {
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL), rtcUs += 4'000'000ULL;
+        ah += ibat * 4.f / 3600.f;
+        if (bmsCharge) c->batSt.coulombCounter.setBmsCharge(ah, wallClockTicks(), rtcUs, 1.f);
+        c->batSt.setVcellHigh(vcell);
+        c->batSt.updateBatCurrent(ibat);
+        c->update(26.9f, 0.f, auth);
+    }
+    // bulk at 22 A to the line, latch, 2 min terminated float
+    void chargeFull() {
+        boot(false);
+        for (int i = 0; i < 15; ++i) frame(3.45f, 22.f, true);
+        for (int i = 0; i < 6 && !(bool) c->termCond; ++i) frame(3.505f, 10.f, true);
+        for (int i = 0; i < 30; ++i) frame(3.48f - 0.0005f * i, 0.3f, false);
+    }
+};
+
+// after the reboot, the cell relaxed to 3.461 V: a cap above 27 V charges at 22 A (the cell rises 3 mV per frame, as
+// in the field: 3.461 -> 3.524 V in a minute). Returns the highest Vout_max().
+static float afterReboot(RebootUnit &u, bool auth, int n = 40) {
+    float hi = 0, v = 3.461f;
+    u.idle(2, auth);
+    hi = std::max(hi, u.c->Vout_max());
+    bool hold = false;
+    for (int i = 0; i < n; ++i) {
+        const bool chg = u.c->Vout_max() > 27.f;
+        v = chg ? std::min(v + 0.003f, 3.53f) : 3.461f;
+        u.frame(v, chg ? 22.f : 0.4f, auth);
+        hi = std::max(hi, u.c->Vout_max());
+        hold |= u.c->termCond.cvHold();
+    }
+    CHECK(!hold, "no cv hold after the reboot (cell peak %.3f)", v);
+    return hi;
+}
+
+static void test_reboot_after_full_resumes_float(bool auth) {
+    RebootUnit u;
+    u.chargeFull();
+    CHECK((bool) u.c->termCond && u.r.terminated(), "precondition: terminated and saved");
+    u.holdS = 5400; // fry/flat: hold mode
+    u.boot();
+    const float hi = afterReboot(u, auth);
+    printf("  reboot 2 min after full (%s): terminated %d, Vout_max max %.3f\n", auth ? "authority" : "sibling",
+           (int) (bool) u.c->termCond, hi);
+    CHECK((bool) u.c->termCond, "still terminated after 40 frames");
+    CHECK(hi <= 26.8f + 0.01f, "Vout cap stays at float, max %.3f", hi);
+    CHECK(u.c->terminationDecided() && !u.c->fullBlocksStart(), "decided, float cap: a start is allowed");
+}
+
+// a discharge after the full counts across the reboot: 25 Ah before, the rest after; release at recharge_dod
+static void test_reboot_dod_counts_from_full() {
+    RebootUnit u;
+    u.chargeFull();
+    const float full = u.ah, dod = u.c->params.recharge_dod * 245.f;
+    while (u.ah > full - 25.f) u.frame(3.33f, -60.f, false);
+    CHECK((bool) u.c->termCond, "precondition: 25 Ah < %.1f Ah, still terminated", dod);
+    u.boot();
+    u.frame(3.33f, -60.f, false);
+    CHECK((bool) u.c->termCond, "restored");
+    float relAt = NAN;
+    for (int i = 0; i < 400 && std::isnan(relAt); ++i) {
+        u.frame(3.33f, -60.f, false);
+        if (!(bool) u.c->termCond) relAt = full - u.ah;
+    }
+    printf("  DoD across the reboot: released at %.1f Ah (recharge_dod %.1f Ah)\n", relAt, dod);
+    CHECK(relAt > dod - 0.5f && relAt < dod + 1.f, "released at the DoD since the full, at %.1f Ah", relAt);
+}
+
+static void test_reboot_without_latch_rebulks() {
+    // released (cell below the floor) and charging again: not restored
+    RebootUnit a;
+    a.chargeFull();
+    for (int i = 0; i < 6; ++i) a.frame(3.28f, -5.f, false);
+    CHECK(!(bool) a.c->termCond, "precondition: released on the voltage floor");
+    for (int i = 0; i < 10; ++i) a.frame(3.40f, 20.f, true);
+    a.boot();
+    CHECK(!(bool) a.c->termCond, "released before the reset: not restored");
+
+    // terminated, but a full charge is due (full_charge_interval)
+    RebootUnit b;
+    b.chargeFull();
+    setWallClockUs(loopWallClockUs_ + (uint64_t) b.c->params.full_charge_interval_s * 1000000ULL);
+    b.c->update(26.9f, 0.f, false);
+    CHECK((bool) b.c->termCond, "precondition: terminated, full %u s ago", b.c->fullAgeS());
+    b.boot();
+    CHECK(!(bool) b.c->termCond, "full older than full_charge_interval: not restored");
+
+    // power-on: as before
+    RebootUnit p;
+    p.chargeFull();
+    p.boot(false);
+    CHECK(!(bool) p.c->termCond, "power-on: not restored");
+    p.idle(2, false);
+    for (int i = 0; i < 3; ++i) p.frame(3.461f, 0.4f, false);
+    CHECK(std::fabs(p.c->Vout_max() - 29.f) < 0.02f, "power-on, no authority: Vbat_max as before, %.3f", p.c->Vout_max());
+
+    // no BMS charge: the DoD since the full is unknown after the reset
+    RebootUnit n;
+    n.bmsCharge = false;
+    n.chargeFull();
+    CHECK((bool) n.c->termCond, "precondition: terminated without a BMS charge");
+    n.boot();
+    CHECK(!(bool) n.c->termCond, "no BMS ref: not restored");
+}
+
+static void test_reboot_rtc_guards() {
+    RebootUnit u;
+    u.chargeFull();
+    ChargerRtc saved = u.r;
+    // a 56 B build saved last: its sum moved on, the tag is stale
+    u.r.fullAgeS += 5;
+    u.r.sum = u.r.checksum();
+    u.r.offSum = u.r.offChecksum();
+    u.boot();
+    u.frame(3.461f, 0.4f, false);
+    CHECK(!(bool) u.c->termCond, "stale tag (older build): not restored");
+    u.r = saved;
+    u.r.termSum ^= 1;
+    u.boot();
+    u.frame(3.461f, 0.4f, false);
+    CHECK(!(bool) u.c->termCond, "corrupt tag: not restored");
+    u.r = saved;
+    u.r.holiday = 7;
+    u.boot();
+    u.frame(3.461f, 0.4f, false);
+    CHECK(!(bool) u.c->termCond, "invalid block: not restored");
+
+    // the BMS silent after the reset: no latch (no full without data), the stale path holds float
+    u.r = saved;
+    u.boot();
+    float hi = 0;
+    for (int i = 0; i < 300; ++i) {
+        u.idle(1, i % 2);
+        hi = std::max(hi, u.c->Vout_max());
+    }
+    CHECK(!(bool) u.c->termCond && !u.c->chargeHold(), "no BMS frames: not terminated");
+    CHECK(hi <= 26.8f + 0.01f, "no BMS frames: float cap, max %.3f", hi);
+    CHECK(!u.c->fullBlocksStart(), "no cell data: the start is not held");
+
+    // cells and ibat fresh, the BMS charge silent: the DoD since the full is unknown, released after the warm-up
+    RebootUnit v;
+    v.chargeFull();
+    v.holdS = 5400;
+    v.boot();
+    v.bmsCharge = false;
+    v.frame(3.461f, 0.4f, false);
+    CHECK((bool) v.c->termCond, "restored on the first cell frame");
+    for (int i = 0; i < 45; ++i) v.frame(3.461f, 0.4f, false);
+    CHECK(!(bool) v.c->termCond, "BMS charge n/a: restored latch released");
+}
+
 int main() {
     test_auto_windows();
     test_auto_settle_and_guards();
@@ -1735,6 +1919,11 @@ int main() {
     test_two_units_one_relatch(false);
     test_two_units_one_relatch(true);
     test_reseed_rtc_pairing();
+    test_reboot_after_full_resumes_float(false);
+    test_reboot_after_full_resumes_float(true);
+    test_reboot_dod_counts_from_full();
+    test_reboot_without_latch_rebulks();
+    test_reboot_rtc_guards();
     printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

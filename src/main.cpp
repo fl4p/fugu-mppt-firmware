@@ -1458,8 +1458,9 @@ static void loopRTNewData(time_ms nowMs) {
                 // A stale BMS cell frame can leave termCond stuck true. Don't trust it: only treat
                 // the pack as full when termCond is true AND the BMS data is fresh. The partial and
                 // cold holds don't block the start: their pin regulates the pack current, and the
-                // converter has to run to serve the loads.
-                bool full = bool(mppt.charger.termCond) && bmsFresh;
+                // converter has to run to serve the loads. Nor does a latch kept across a reset once the
+                // Vout cap holds float: the sweep stops at the cap.
+                bool full = mppt.charger.fullBlocksStart();
                 // Wait for termCond to actually be evaluated (cell voltage AND warm ibat), not just
                 // for the first cell frame — otherwise the sweep could fire in the gap before ibat
                 // smoothing warms up and termination latches. A fresh->stale edge re-arms the wait

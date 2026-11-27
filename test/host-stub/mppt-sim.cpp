@@ -4140,7 +4140,7 @@ static void topTick() {
     T.err1 = T.err[0].at(i1, T.i2);
     const float v2 = vbus + T.err[1].at(T.i2, i1);
     if (T.st2 == TopBus::WAIT) {
-        const bool fresh = c2->batSt.haveValidCellVoltage(), full = bool(c2->termCond) && fresh;
+        const bool fresh = c2->batSt.haveValidCellVoltage(), full = c2->fullBlocksStart();
         const bool waiting = c2->hasBmsCellSource() && (!c2->terminationDecided() || !fresh);
         if (!full && (!waiting || t >= T.boot2 + BOOT_S + BMS_WAIT_S)) T.st2 = TopBus::SWEEP, T.sweep2 = t;
     }

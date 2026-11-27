@@ -183,12 +183,42 @@ The charger re-zeroes the integrator on every termination event. The
 integrator counts the "deficit since the last known full" and recalibrates
 itself each cycle, so it does not have to be a precise long-term SoC gauge.
 
-The integrator and the termination latch are RAM-only. After a reboot, the
-charger is not terminated, so it charges until termination latches again
-(within two cell frames if the pack is still full). That termination re-zeroes
-the counter, and from then on both release conditions apply as usual. The BMS
-reference of the last full charge is kept in RTC memory across a software reset
-(not a power loss), so the BMS-based deficit continues from that full point.
+The integrator is RAM-only. The BMS reference of the last full charge is kept
+in RTC memory across a software reset (not a power loss), so the BMS-based
+deficit continues from that full point.
+
+You can set `recharge_dod` in `charger.conf:recharge_dod`. A higher value
+releases later: deeper discharges between full charges, fewer cycles, and more
+time at mid-SoC. A lower value releases sooner: more frequent topping, more
+cycle wear, and less time below 100 %. LFP off-grid systems commonly run
+0.10–0.30.
+
+### Termination after a reboot
+
+A software reset (restart, panic, OTA update) also keeps the termination latch
+in RTC memory. The charger comes back terminated when all of these hold:
+
+- it was terminated at the reset;
+- the BMS reference of that full charge and the last BMS remaining charge were
+  kept (`mqtt.conf:bat_charge_topic` reporting);
+- the full charge is younger than `full_charge_interval`.
+
+The latch returns with the first cell frame. Until then, without cell data, the
+output glides to the float voltage as on any boot. From that frame on it stays
+at float, also during the `ibat` warm-up. Both release conditions apply from
+the first evaluated frame, and the DoD counts from the full charge before the
+reset, not from the boot. Once `ibat` is fresh, a restored latch also needs a
+live BMS remaining charge; without one the DoD since the full is unknown and the
+latch is released.
+
+While the restored latch holds the Vout cap at float, the start-up sweep still
+runs. It stops at the cap, and the converter serves the loads at float as it
+did before the reset.
+
+In all other cases the charger starts not terminated, as after a power loss. It
+charges until termination latches again (within two cell frames if the pack is
+still full). That termination re-zeroes the counter, and from then on both
+release conditions apply as usual.
 
 Termination needs the pack current, which takes about eight `ibat` frames to
 settle after a boot. If a cell frame in that gap shows the highest cell within
@@ -196,12 +226,6 @@ settle after a boot. If a cell frame in that gap shows the highest cell within
 termination line has run on two cell frames. A sibling charger may hold the
 pack at the top meanwhile, and a full-power start would push it over
 `cv_ceiling`. Without an `ibat_topic` this idle ends 120 s after boot.
-
-You can set `recharge_dod` in `charger.conf:recharge_dod`. A higher value
-releases later: deeper discharges between full charges, fewer cycles, and more
-time at mid-SoC. A lower value releases sooner: more frequent topping, more
-cycle wear, and less time below 100 %. LFP off-grid systems commonly run
-0.10–0.30.
 
 ## Parallel chargers on one pack
 

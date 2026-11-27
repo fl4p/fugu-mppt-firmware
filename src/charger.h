@@ -187,7 +187,8 @@ inline uint64_t rtcSlowTicks(float &tickUs) { tickUs = 1.f; return g_hostRtcUs; 
 // Charger state kept across esp_restart/panic/OTA in pinned RTC slow RAM (not across power loss).
 // The first 20 B are the v2 layout (older builds read it unchanged); the balance part validates alone, the
 // appended ceiling wait with balSum (a 40 B build leaves it stale, balSum moves on), the appended BMS offset with
-// sum (a 48 B build leaves it stale: its bmsRef is in its own raw scale).
+// sum (a 48 B build leaves it stale: its bmsRef is in its own raw scale), the appended termination tag with sum (a
+// 56 B build leaves it stale: not terminated).
 struct ChargerRtc {
     uint32_t magic;
     uint32_t fullAgeS; // age of the last full charge, UINT32_MAX = unknown
@@ -203,6 +204,7 @@ struct ChargerRtc {
     uint32_t balCeilSum;
     float bmsOff; // CoulombCounter offset bmsRef was saved with
     uint32_t offSum;
+    uint32_t termSum; // termChecksum() while terminated
 
     static constexpr uint32_t MAGIC = 0x48444c32, BAL_MAGIC = 0x42414c32;
     [[nodiscard]] __attribute__((noinline)) static uint32_t fnv(const void *p, size_t words) {
@@ -223,10 +225,12 @@ struct ChargerRtc {
     [[nodiscard]] bool ceilValid() const { return balValid() && balCeilSum == ceilChecksum(); }
     [[nodiscard]] uint32_t offChecksum() const { return (fnv(&bmsOff, 1) ^ sum) * 16777619u; }
     [[nodiscard]] bool offValid() const { return valid() && offSum == offChecksum() && std::isfinite(bmsOff); }
+    [[nodiscard]] uint32_t termChecksum() const { return (sum ^ 0x5445524d) * 16777619u; }
+    [[nodiscard]] bool terminated() const { return valid() && termSum == termChecksum(); }
 };
 static_assert(offsetof(ChargerRtc, sum) == 16 && offsetof(ChargerRtc, balMagic) == 20
               && offsetof(ChargerRtc, balCeilS) == 40 && offsetof(ChargerRtc, bmsOff) == 48
-              && sizeof(ChargerRtc) == 56, "ChargerRtc layout");
+              && offsetof(ChargerRtc, termSum) == 56 && sizeof(ChargerRtc) == 60, "ChargerRtc layout");
 
 struct BatteryState {
     static constexpr auto VCELL_EXPIRATION_TIME_SEC = 180;
@@ -364,6 +368,9 @@ public:
     }
 
     explicit operator bool() const { return terminated; }
+
+    // a latch retained across a soft reset; the release rules apply from the first frame
+    void restoreLatch() { _latch(); }
 
 
     explicit Li_ChgTerminationCondition(const BatChargerParams &params)
@@ -515,6 +522,7 @@ class BatteryCharger {
     float _staleCap = NAN; // [V] bus cap latched for the cell-data gap that began at _staleCapTicks
     uint32_t _staleCapTicks = 0;
     bool _termJoin = false; // terminated without authority, joined at float because the pack discharges
+    uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched
     bool _wasCvHold = false, _apArm = false; // hold entered without an approach limit: cut pending
     float _cvIlim = NAN, _cvIbat = NAN; // [A] CV hold: output-current limit (NAN = none), pack-current target
     float _cvVprev = NAN, _cvIprev = NAN, _cvRise = NAN; // CV hold, previous cell frame: cell [V], ibat [A], rise [V/s]
@@ -601,6 +609,13 @@ public:
 
 
     void _updateTermination() {
+        if (_termRestore == 1 && batSt.haveValidCellVoltage()) {
+            _termRestore = fullAgeS() < params.full_charge_interval_s ? 2 : 0;
+            if (_termRestore) {
+                termCond.restoreLatch();
+                ESP_LOGI("charger", "termination restored (full %lus ago)", (unsigned long) fullAgeS());
+            }
+        }
         // Gate on the battery-current snapshot from the BMS/MQTT producer. It is
         // already smoothed over IBAT_MIN_SAMPLES there; no need to pace on the
         // converter's own iout (which is ibat + iload and cannot be used alone).
@@ -610,6 +625,11 @@ public:
             termCond.latchStale(); // not a verified full: the Ah reference stays
             return;
         }
+        // a restored latch needs the live BMS charge: the DoD since the full is unknown without it
+        if (_termRestore == 2 && !batSt.coulombCounter.bmsSource()) {
+            ESP_LOGW("charger", "restored termination released: BMS charge n/a");
+            termCond.reset();
+        }
 
         uint32_t frame = batSt.vcell_high_t;
         if (frame == _lastTermFrameUs) return; // streaks inside termCond count cell frames, not loop ticks
@@ -617,6 +637,7 @@ public:
 
         bool wasTerm = bool(termCond);
         termCond.update(batSt.vcell_high, ibat, batSt.coulombCounter.updateDepth(wasTerm));
+        if (!termCond) _termRestore = 0;
         // the line needs VTERM_STREAK_REQ frames to latch, so the boot sweep must not trust
         // "not terminated" before that many have been seen
         if (_termEvals < UINT8_MAX) ++_termEvals;
@@ -904,12 +925,15 @@ public:
                 _refFull = true;
             }
         }
+        // terminated at a soft reset (q kept): resume float. Needs the BMS ref (DoD since the full), a full not yet due.
+        _termRestore = r->terminated() && _refFull && q && q->valid() && _fullAgeBootS < params.full_charge_interval_s;
         _holiday = r->holiday;
         _hStreak = r->streak;
         _hGaps = r->gaps;
         _hOverride = r->override_;
-        ESP_LOGI("charger", "retained: full %lus ago%s, holiday %u (streak %u, override %u)",
-                 (unsigned long) _fullAgeBootS, _refFull ? " (BMS ref)" : "", (unsigned) _holiday,
+        ESP_LOGI("charger", "retained: full %lus ago%s%s, holiday %u (streak %u, override %u)",
+                 (unsigned long) _fullAgeBootS, _refFull ? " (BMS ref)" : "", _termRestore ? ", terminated" : "",
+                 (unsigned) _holiday,
                  (unsigned) _hStreak, (unsigned) _hOverride);
         if (r->balValid()) {
             _balForce = r->balAgeS == UINT32_MAX;
@@ -941,6 +965,7 @@ public:
         r.balCeilS = _balCeilT ? coarseTicksToSec(wallClockTicks() + 1 - _balCeilT) : UINT32_MAX;
         r.balCeilSum = r.ceilChecksum();
         r.offSum = r.offChecksum();
+        r.termSum = bool(termCond) ? r.termChecksum() : ~r.termChecksum();
         *_rtc = r;
     }
 
@@ -1434,6 +1459,13 @@ public:
         return bool(termCond) || _partialHold || _coldBlocked || termCond.cvHold() || termCond.stalePaused();
     }
     [[nodiscard]] time_us lastFullUs() const { return _lastFullUs; }
+
+    // terminated and cell data fresh: a start (sweep) would charge the full pack. Not a restored latch once the
+    // Vout cap holds float: the sweep stops at the cap.
+    [[nodiscard]] bool fullBlocksStart() const {
+        return bool(termCond) && batSt.haveValidCellVoltage()
+               && (_termRestore != 2 || !(Vout_max() <= params.Vbat_fallback));
+    }
 
     // Release the EOC vpack_pin latch upward to Vbat_max and clear the filter/glide state. Used when
     // this converter has no authority over a (shared) bus so it stops targeting a ratcheted-down Vout
