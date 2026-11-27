@@ -523,6 +523,7 @@ class BatteryCharger {
     uint32_t _staleCapTicks = 0;
     bool _termJoin = false; // terminated without authority, joined at float because the pack discharges
     uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched
+    uint32_t _termRestoreT = 0; // wallClockTicks(): the restore deadline (1), the restore (2)
     bool _wasCvHold = false, _apArm = false; // hold entered without an approach limit: cut pending
     float _cvIlim = NAN, _cvIbat = NAN; // [A] CV hold: output-current limit (NAN = none), pack-current target
     float _cvVprev = NAN, _cvIprev = NAN, _cvRise = NAN; // CV hold, previous cell frame: cell [V], ibat [A], rise [V/s]
@@ -610,7 +611,8 @@ public:
 
     void _updateTermination() {
         if (_termRestore == 1 && batSt.haveValidCellVoltage()) {
-            _termRestore = fullAgeS() < params.full_charge_interval_s ? 2 : 0;
+            _termRestore = (int32_t) (wallClockTicks() - _termRestoreT) < 0 ? 2 : 0;
+            _termRestoreT = wallClockTicks();
             if (_termRestore) {
                 termCond.restoreLatch();
                 ESP_LOGI("charger", "termination restored (full %lus ago)", (unsigned long) fullAgeS());
@@ -622,6 +624,12 @@ public:
         float ibat = batSt.ibatSmoothed();
         bool ibatOk = std::isfinite(ibat) && ibatFresh();
         if (!batSt.haveValidCellVoltage() || !ibatOk) {
+            // a restored latch is only kept while its release rules can run: no ibat warm-up or stale data, release
+            if (_termRestore == 2 && wallClockTicks() - _termRestoreT > secToCoarseTicks(BOOT_IDLE_US / 1000000)) {
+                ESP_LOGW("charger", "restored termination released: BMS data n/a");
+                termCond.reset();
+                _termRestore = 0;
+            }
             termCond.latchStale(); // not a verified full: the Ah reference stays
             return;
         }
@@ -925,8 +933,16 @@ public:
                 _refFull = true;
             }
         }
-        // terminated at a soft reset (q kept): resume float. Needs the BMS ref (DoD since the full), a full not yet due.
-        _termRestore = r->terminated() && _refFull && q && q->valid() && _fullAgeBootS < params.full_charge_interval_s;
+        // terminated at a soft reset (q kept): resume float. Needs the BMS ref (DoD since the full) and a full not
+        // yet due, its age counting the downtime: the RTC gap since q's last BMS charge, which spans this uptime
+        if (r->terminated() && _refFull && q && q->valid()) {
+            float tickUs;
+            const uint64_t rtc = rtcSlowTicks(tickUs);
+            const float gapS = (float) (rtc - q->t) * tickUs * 1e-6f;
+            const float leftS = (float) params.full_charge_interval_s - (float) r->fullAgeS - gapS;
+            if (rtc > q->t && gapS >= wallClockUs() * 1e-6f - CoulombCounter::RTC_TOL_S && leftS > 0.f)
+                _termRestore = 1, _termRestoreT = wallClockTicks() + secToCoarseTicks((uint32_t) leftS);
+        }
         _holiday = r->holiday;
         _hStreak = r->streak;
         _hGaps = r->gaps;
@@ -965,7 +981,7 @@ public:
         r.balCeilS = _balCeilT ? coarseTicksToSec(wallClockTicks() + 1 - _balCeilT) : UINT32_MAX;
         r.balCeilSum = r.ceilChecksum();
         r.offSum = r.offChecksum();
-        r.termSum = bool(termCond) ? r.termChecksum() : ~r.termChecksum();
+        r.termSum = bool(termCond) || _termRestore == 1 ? r.termChecksum() : ~r.termChecksum(); // pending: kept
         *_rtc = r;
     }
 
@@ -1459,13 +1475,6 @@ public:
         return bool(termCond) || _partialHold || _coldBlocked || termCond.cvHold() || termCond.stalePaused();
     }
     [[nodiscard]] time_us lastFullUs() const { return _lastFullUs; }
-
-    // terminated and cell data fresh: a start (sweep) would charge the full pack. Not a restored latch once the
-    // Vout cap holds float: the sweep stops at the cap.
-    [[nodiscard]] bool fullBlocksStart() const {
-        return bool(termCond) && batSt.haveValidCellVoltage()
-               && (_termRestore != 2 || !(Vout_max() <= params.Vbat_fallback));
-    }
 
     // Release the EOC vpack_pin latch upward to Vbat_max and clear the filter/glide state. Used when
     // this converter has no authority over a (shared) bus so it stops targeting a ratcheted-down Vout

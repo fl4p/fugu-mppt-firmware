@@ -176,6 +176,9 @@
 //     cv-hold-gap      no BMS frames 1800..2000 s: both units pause on the stale data and run again within 60 s
 //     cv-hold-load     900 W on 30 s / off 30 s from 1200 s: cell <= cv_eoc + 15 mV
 //     cv-hold-reboot   unit 2 restarts at 1200 s
+//     cv-hold-reboot-full  fry/flat 11-27 12:15: cv_hold_max_s 180, no balance run, bat_c 245, unit 2's Vout -0.9 V alone;
+//                      unit 2 restarts 120 s after both latched (its termination kept in RTC): it must come back
+//                      terminated within 60 s, no hold after the restart, pack current <= 0.5 A on average after it
 //     cv-hold-mask     a 1080 W load (with the base) for 900 s takes the PV current (ibat ~1 A): the line crosses low,
 //                      no hold below the band
 //     cv-hold-day      a day from ~80 % SoC ("== CVDAY" PASS/FAIL line; no balance run, the pack 70 Ah below the fit's
@@ -4077,6 +4080,7 @@ static struct TopBus {
     VoutErr err[2];
     std::optional<BatteryCharger> u2;
     ChargerRtc rtc2{};
+    CoulombCounter::Rtc q2{}; // unit 2's BMS-charge block, kept across its soft resets
     float rBus = 0.02f, pv = 560, tau2 = 0.3f; // cable [Ohm], PV power per unit [W], unit 2 output lag [s]
     float i2 = 0, iload = 0, err1 = 0, vcell = 0, ibat = 0, base = 2; // base: house load [A]
     double ah = 0, wh = 0, tTop = 0; // charge and energy into the pack, time with the cell at the top
@@ -4131,16 +4135,22 @@ static void topTick() {
     if (T.st2 == TopBus::DOWN && t >= T.boot2 + BOOT_S) {
         c2.emplace();
         c2->begin(ConfFile{"/littlefs/conf/charger.conf"});
-        c2->attachRtc(&T.rtc2);
+        // the RTC clock runs through the reset; the sim's uptime does not restart, so the RTC gap gets it added
+        g_hostRtcUs = (uint64_t) ((2 * t + 1000) * 1e6);
+        c2->attachRtc(&T.rtc2, &T.q2);
         c2->beginMqtt(ConfFile{{"cell_voltages_max_topic", "bms"}});
         if (!T.boots2++ && T.bal) c2->balanceNow();
         T.st2 = TopBus::WAIT, T.lf2 = t;
     }
-    if (c2 && t >= T.boot2 + MQTT_S) T.bms.deliver(*c2);
+    if (c2 && t >= T.boot2 + MQTT_S) {
+        if (T.bms.dueI) // the BMS remaining charge with each ibat frame
+            c2->batSt.coulombCounter.setBmsCharge(240.f + (float) T.ah, wallClockTicks(), (uint64_t) ((t + 1000) * 1e6), 1.f);
+        T.bms.deliver(*c2);
+    }
     T.err1 = T.err[0].at(i1, T.i2);
     const float v2 = vbus + T.err[1].at(T.i2, i1);
     if (T.st2 == TopBus::WAIT) {
-        const bool fresh = c2->batSt.haveValidCellVoltage(), full = c2->fullBlocksStart();
+        const bool fresh = c2->batSt.haveValidCellVoltage(), full = bool(c2->termCond) && fresh;
         const bool waiting = c2->hasBmsCellSource() && (!c2->terminationDecided() || !fresh);
         if (!full && (!waiting || t >= T.boot2 + BOOT_S + BMS_WAIT_S)) T.st2 = TopBus::SWEEP, T.sweep2 = t;
     }
@@ -4170,7 +4180,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     if (sc != "cv-hold-pair" && sc != "cv-hold-pair-lag" && sc != "cv-hold-pair-phase0" && sc != "cv-hold-offset" &&
         sc != "cv-hold-gap" &&
         sc != "cv-hold-load" && sc != "cv-hold-reboot" && sc != "cv-hold-mask" && sc != "cv-hold-day" &&
-        sc != "cv-hold-regap" && sc != "cv-hold-recloud" && sc != "cv-hold-recloud-early") {
+        sc != "cv-hold-regap" && sc != "cv-hold-recloud" && sc != "cv-hold-recloud-early" && sc != "cv-hold-reboot-full") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4189,6 +4199,10 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     if (sc == "cv-hold-gap") T.gap[0] = 1800, T.gap[1] = 200;
     if (sc == "cv-hold-load") T.load[0] = 900, T.load[3] = 1200;
     if (sc == "cv-hold-reboot") rebootAt = 1200;
+    const bool full2 = sc == "cv-hold-reboot-full";
+    if (full2) T.bal = false, T.err[1] = {0, -0.3f, -0.9f}, tEnd = 4000;
+    double fullBoot = -1, fullBack = -1, ibatSum = 0, ibatN = 0;
+    bool fullHold = false;
     // a load takes the PV current (ibat ~1 A): the line crosses low, far below cv_eoc, but no hold starts; it ends
     if (sc == "cv-hold-mask") tEnd = 2400, T.load[0] = std::max(1080 - wBase, 0.f), T.load[1] = 900, T.load[2] = 1e5f;
     const bool day = sc == "cv-hold-day";
@@ -4336,8 +4350,10 @@ static int runCvHold(const std::string &name, const std::string &sc) {
             if (reBand < 0 && tb > evAt + evLen && T.vcell >= eoc - 0.002f) reBand = tb;
             if (tb >= tEnd - 300) reIhold += T.ibat, ++reN;
         }
+        if (full2 && fullBoot < 0 && rebootAt < 0 && T.u2 && (bool) mppt.charger.termCond && (bool) T.u2->termCond)
+            rebootAt = tb + 120, fullBoot = rebootAt, tEnd = std::min(tEnd, rebootAt + 900);
         if (rebootAt >= 0 && tb >= rebootAt) {
-            printf("%9.2f >>> unit 2 reboots (cell %.3f)\n", tb, T.vcell);
+            printf("%9.2f >>> unit 2 reboots (cell %.3f, RTC tag %d)\n", tb, T.vcell, (int) T.rtc2.terminated());
             T.u2.reset(), T.st2 = TopBus::DOWN, T.boot2 = tb, T.i2 = 0, wasTerm[1] = wasHold[1] = false, rebootAt = -1;
         }
         wx.apply(tb);
@@ -4370,6 +4386,11 @@ static int runCvHold(const std::string &name, const std::string &sc) {
             }
             wasTerm[k] = term;
             if (gapEnd >= 0 && tb >= T.gap[0] && tb < gapEnd + 30) paused[k] |= stalePaused(*u[k]);
+        }
+        if (full2 && fullBoot >= 0 && tb >= fullBoot) {
+            if (fullBack < 0 && u[1] && (bool) u[1]->termCond) fullBack = tb;
+            fullHold |= (u[1] && u[1]->termCond.cvHold()) || u[0]->termCond.cvHold();
+            ibatSum += T.ibat, ++ibatN;
         }
         if (holdAt < 0 && u[1] && u[0]->termCond.cvHold() && u[1]->termCond.cvHold()) holdAt = tb;
         if (firstHold >= 0) peakHold = std::max(peakHold, T.vcell);
@@ -4417,6 +4438,18 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         need(reBand >= 0 && reBand - evAt - evLen <= 1200, "not back at cv_eoc within 1200 s");
     }
     if (sc == "cv-hold-mask") need(holdAt >= T.load[1], "hold entered below the band");
+    if (full2) {
+        const BatteryCharger *c2 = T.u2 ? &*T.u2 : nullptr;
+        const double ib = ibatN ? ibatSum / ibatN : NAN;
+        printf("== CVHOLD %s: restart at %.0f s, unit 2 terminated again %.0f s later, hold after it %d, mean ibat %.2f A,"
+               " end %s/%s\n", name.c_str(), fullBoot, fullBack < 0 ? -1. : fullBack - fullBoot, (int) fullHold, ib,
+               topState(&mppt.charger), topState(c2));
+        need(fullBoot >= 0, "no latch on both units");
+        need(fullBack >= 0 && fullBack - fullBoot <= 60, "not terminated within 60 s of the restart");
+        need(!fullHold, "hold after the restart");
+        need(ib <= 0.5, "pack charged after the restart");
+        need(c2 && (bool) c2->termCond, "unit 2 not terminated at the end");
+    }
     if (day) {
         std::string hs;
         for (auto &h: holds) hs += (hs.empty() ? "" : "; ") + h;
@@ -4619,6 +4652,7 @@ static int simMain(int argc, char **argv) {
                         "charger.conf:cv_float=3.35,charger.conf:bat_c=280,charger.conf:ibat_max=40,"
                         "charger.conf:cv_hold_max_s=5400,charger.conf:balance_interval=30,charger.conf:balance_hold_s=7200";
         if (sc == "cv-hold-regap" || sc.rfind("cv-hold-recloud", 0) == 0) c += ",charger.conf:bat_c=245"; // the 11-25 pack
+        if (sc == "cv-hold-reboot-full") c += ",charger.conf:cv_hold_max_s=180,charger.conf:balance_interval=0,charger.conf:bat_c=245";
         if (const char *e = getenv("SIM_CONF")) c = c + "," + e;
         setenv("SIM_CONF", c.c_str(), 1);
     }

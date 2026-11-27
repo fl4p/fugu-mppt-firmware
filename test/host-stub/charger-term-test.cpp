@@ -1676,13 +1676,14 @@ struct RebootUnit {
     CoulombCounter::Rtc q{};
     float ah = 240.f; // BMS remaining charge [Ah]
     uint64_t rtcUs = 1'000'000'000ULL;
-    bool bmsCharge = true;
+    bool bmsCharge = true, ibatOn = true;
     uint32_t holdS = 0; // cv_hold_max_s from the next boot
     std::optional<BatteryCharger> c;
 
     void boot(bool soft = true, uint64_t gapUs = 6'000'000ULL) {
         if (!soft) r = {}, q = {};
         rtcUs += gapUs + 1'000'000ULL;
+        g_hostRtcUs = rtcUs;
         setWallClockUs(1'000'000ULL);
         c.emplace();
         c->params = params();
@@ -1704,7 +1705,7 @@ struct RebootUnit {
         ah += ibat * 4.f / 3600.f;
         if (bmsCharge) c->batSt.coulombCounter.setBmsCharge(ah, wallClockTicks(), rtcUs, 1.f);
         c->batSt.setVcellHigh(vcell);
-        c->batSt.updateBatCurrent(ibat);
+        if (ibatOn) c->batSt.updateBatCurrent(ibat);
         c->update(26.9f, 0.f, auth);
     }
     // bulk at 22 A to the line, latch, 2 min terminated float
@@ -1713,6 +1714,13 @@ struct RebootUnit {
         for (int i = 0; i < 15; ++i) frame(3.45f, 22.f, true);
         for (int i = 0; i < 6 && !(bool) c->termCond; ++i) frame(3.505f, 10.f, true);
         for (int i = 0; i < 30; ++i) frame(3.48f - 0.0005f * i, 0.3f, false);
+    }
+    // soft reset, 2 s without BMS data, one relaxed cell frame: terminated?
+    bool rebootRestores(uint64_t gapUs = 6'000'000ULL) {
+        boot(true, gapUs);
+        idle(2, false);
+        frame(3.461f, 0.4f, false);
+        return (bool) c->termCond;
     }
 };
 
@@ -1729,6 +1737,7 @@ static float afterReboot(RebootUnit &u, bool auth, int n = 40) {
         u.frame(v, chg ? 22.f : 0.4f, auth);
         hi = std::max(hi, u.c->Vout_max());
         hold |= u.c->termCond.cvHold();
+        if (i == 0) CHECK((bool) u.c->termCond, "restored on the first cell frame");
     }
     CHECK(!hold, "no cv hold after the reboot (cell peak %.3f)", v);
     return hi;
@@ -1743,9 +1752,8 @@ static void test_reboot_after_full_resumes_float(bool auth) {
     const float hi = afterReboot(u, auth);
     printf("  reboot 2 min after full (%s): terminated %d, Vout_max max %.3f\n", auth ? "authority" : "sibling",
            (int) (bool) u.c->termCond, hi);
-    CHECK((bool) u.c->termCond, "still terminated after 40 frames");
+    CHECK((bool) u.c->termCond && u.c->terminationDecided(), "still terminated after 40 frames, decided");
     CHECK(hi <= 26.8f + 0.01f, "Vout cap stays at float, max %.3f", hi);
-    CHECK(u.c->terminationDecided() && !u.c->fullBlocksStart(), "decided, float cap: a start is allowed");
 }
 
 // a discharge after the full counts across the reboot: 25 Ah before, the rest after; release at recharge_dod
@@ -1774,8 +1782,7 @@ static void test_reboot_without_latch_rebulks() {
     for (int i = 0; i < 6; ++i) a.frame(3.28f, -5.f, false);
     CHECK(!(bool) a.c->termCond, "precondition: released on the voltage floor");
     for (int i = 0; i < 10; ++i) a.frame(3.40f, 20.f, true);
-    a.boot();
-    CHECK(!(bool) a.c->termCond, "released before the reset: not restored");
+    CHECK(!a.rebootRestores(), "released before the reset: not restored");
 
     // terminated, but a full charge is due (full_charge_interval)
     RebootUnit b;
@@ -1783,16 +1790,15 @@ static void test_reboot_without_latch_rebulks() {
     setWallClockUs(loopWallClockUs_ + (uint64_t) b.c->params.full_charge_interval_s * 1000000ULL);
     b.c->update(26.9f, 0.f, false);
     CHECK((bool) b.c->termCond, "precondition: terminated, full %u s ago", b.c->fullAgeS());
-    b.boot();
-    CHECK(!(bool) b.c->termCond, "full older than full_charge_interval: not restored");
+    CHECK(!b.rebootRestores(), "full older than full_charge_interval: not restored");
 
     // power-on: as before
     RebootUnit p;
     p.chargeFull();
     p.boot(false);
-    CHECK(!(bool) p.c->termCond, "power-on: not restored");
     p.idle(2, false);
     for (int i = 0; i < 3; ++i) p.frame(3.461f, 0.4f, false);
+    CHECK(!(bool) p.c->termCond, "power-on: not restored");
     CHECK(std::fabs(p.c->Vout_max() - 29.f) < 0.02f, "power-on, no authority: Vbat_max as before, %.3f", p.c->Vout_max());
 
     // no BMS charge: the DoD since the full is unknown after the reset
@@ -1800,34 +1806,61 @@ static void test_reboot_without_latch_rebulks() {
     n.bmsCharge = false;
     n.chargeFull();
     CHECK((bool) n.c->termCond, "precondition: terminated without a BMS charge");
-    n.boot();
-    CHECK(!(bool) n.c->termCond, "no BMS ref: not restored");
+    CHECK(!n.rebootRestores(), "no BMS ref: not restored");
 }
 
 static void test_reboot_rtc_guards() {
     RebootUnit u;
     u.chargeFull();
-    ChargerRtc saved = u.r;
+    const ChargerRtc saved = u.r;
+    const CoulombCounter::Rtc savedQ = u.q;
+    const uint64_t rtc0 = u.rtcUs;
+    auto again = [&]() { u.r = saved, u.q = savedQ, u.rtcUs = rtc0; };
+    CHECK(u.rebootRestores(), "control: restored");
+    again();
     // a 56 B build saved last: its sum moved on, the tag is stale
     u.r.fullAgeS += 5;
     u.r.sum = u.r.checksum();
     u.r.offSum = u.r.offChecksum();
-    u.boot();
-    u.frame(3.461f, 0.4f, false);
-    CHECK(!(bool) u.c->termCond, "stale tag (older build): not restored");
-    u.r = saved;
+    CHECK(!u.rebootRestores(), "stale tag (older build): not restored");
+    again();
     u.r.termSum ^= 1;
-    u.boot();
-    u.frame(3.461f, 0.4f, false);
-    CHECK(!(bool) u.c->termCond, "corrupt tag: not restored");
-    u.r = saved;
+    CHECK(!u.rebootRestores(), "corrupt tag: not restored");
+    again();
     u.r.holiday = 7;
+    CHECK(!u.rebootRestores(), "invalid block: not restored");
+    again();
+    u.q.sum ^= 1;
+    CHECK(!u.rebootRestores(), "counter block lost (not a soft reset): not restored");
+
+    // downtime: the RTC gap counts into the age
+    again();
+    CHECK(!u.rebootRestores(8ULL * 86400ULL * 1000000ULL), "8 d RTC gap: not restored");
+    again();
+    u.rtcUs = 1'000'000ULL;
+    CHECK(!u.rebootRestores(), "RTC clock restarted: not restored");
+    {
+        RebootUnit w;
+        w.chargeFull();
+        setWallClockUs(loopWallClockUs_ + (uint64_t) (w.c->params.full_charge_interval_s - 180) * 1000000ULL);
+        w.frame(3.461f, 0.4f, false);
+        const ChargerRtc r1 = w.r;
+        const CoulombCounter::Rtc q1 = w.q;
+        const uint64_t t1 = w.rtcUs;
+        CHECK(w.rebootRestores(), "control: full due in ~3 min, short reset: restored");
+        w.r = r1, w.q = q1, w.rtcUs = t1;
+        CHECK(!w.rebootRestores(300ULL * 1000000ULL), "full due in ~3 min, 5 min downtime: not restored");
+    }
+
+    // a second reset before the first cell frame keeps the tag
+    again();
     u.boot();
-    u.frame(3.461f, 0.4f, false);
-    CHECK(!(bool) u.c->termCond, "invalid block: not restored");
+    u.idle(3, false);
+    CHECK(u.r.terminated() && !(bool) u.c->termCond, "pending: tag kept before the first cell frame");
+    CHECK(u.rebootRestores(), "second reset before the first cell frame: restored");
 
     // the BMS silent after the reset: no latch (no full without data), the stale path holds float
-    u.r = saved;
+    again();
     u.boot();
     float hi = 0;
     for (int i = 0; i < 300; ++i) {
@@ -1836,18 +1869,42 @@ static void test_reboot_rtc_guards() {
     }
     CHECK(!(bool) u.c->termCond && !u.c->chargeHold(), "no BMS frames: not terminated");
     CHECK(hi <= 26.8f + 0.01f, "no BMS frames: float cap, max %.3f", hi);
-    CHECK(!u.c->fullBlocksStart(), "no cell data: the start is not held");
+}
 
+// a restored latch is released when its release rules cannot run: no live BMS charge, no ibat from boot, stale ibat
+static void test_reboot_unevaluable_releases() {
     // cells and ibat fresh, the BMS charge silent: the DoD since the full is unknown, released after the warm-up
     RebootUnit v;
     v.chargeFull();
     v.holdS = 5400;
-    v.boot();
     v.bmsCharge = false;
-    v.frame(3.461f, 0.4f, false);
-    CHECK((bool) v.c->termCond, "restored on the first cell frame");
+    CHECK(v.rebootRestores(), "restored on the first cell frame");
     for (int i = 0; i < 45; ++i) v.frame(3.461f, 0.4f, false);
     CHECK(!(bool) v.c->termCond, "BMS charge n/a: restored latch released");
+
+    // no ibat from boot, cells below the floor and 40 Ah out: released within ~120 s of the restore
+    RebootUnit n;
+    n.chargeFull();
+    n.holdS = 5400;
+    n.ibatOn = false;
+    CHECK(n.rebootRestores(), "no ibat: restored on the first cell frame");
+    int f = 0;
+    for (; f < 400 && (bool) n.c->termCond; ++f) n.frame(3.28f, -36.f, false);
+    printf("  no ibat after the reset: released after %d frames (%d s)\n", f, 4 * f);
+    CHECK(!(bool) n.c->termCond && f <= 32, "no ibat: restored latch released (%d frames)", f);
+
+    // ibat warm, then stale: released once ibat expires
+    RebootUnit s;
+    s.chargeFull();
+    s.holdS = 5400;
+    CHECK(s.rebootRestores(), "restored");
+    for (int i = 0; i < 20; ++i) s.frame(3.461f, 0.4f, false);
+    CHECK((bool) s.c->termCond, "warm ibat: still terminated");
+    s.ibatOn = false;
+    f = 0;
+    for (; f < 400 && (bool) s.c->termCond; ++f) s.frame(3.30f, -36.f, false);
+    printf("  stale ibat after the restore: released after %d frames (%d s)\n", f, 4 * f);
+    CHECK(!(bool) s.c->termCond && f <= 50, "stale ibat: restored latch released (%d frames)", f);
 }
 
 int main() {
@@ -1924,6 +1981,7 @@ int main() {
     test_reboot_dod_counts_from_full();
     test_reboot_without_latch_rebulks();
     test_reboot_rtc_guards();
+    test_reboot_unevaluable_releases();
     printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

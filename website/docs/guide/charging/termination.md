@@ -201,19 +201,25 @@ in RTC memory. The charger comes back terminated when all of these hold:
 - it was terminated at the reset;
 - the BMS reference of that full charge and the last BMS remaining charge were
   kept (`mqtt.conf:bat_charge_topic` reporting);
-- the full charge is younger than `full_charge_interval`.
+- the full charge is younger than `full_charge_interval`, counting the time the
+  converter was down (the RTC clock since the last BMS remaining charge).
 
-The latch returns with the first cell frame. Until then, without cell data, the
-output glides to the float voltage as on any boot. From that frame on it stays
-at float, also during the `ibat` warm-up. Both release conditions apply from
-the first evaluated frame, and the DoD counts from the full charge before the
-reset, not from the boot. Once `ibat` is fresh, a restored latch also needs a
-live BMS remaining charge; without one the DoD since the full is unknown and the
-latch is released.
+The latch returns with the first cell frame. Until then the output glides to the
+float voltage as on any boot, and a further reset keeps the saved latch. From
+that frame on the output stays at float, also during the `ibat` warm-up. Both
+release conditions apply from the first evaluated frame, and the DoD counts from
+the full charge before the reset, not from the boot.
 
-While the restored latch holds the Vout cap at float, the start-up sweep still
-runs. It stops at the cap, and the converter serves the loads at float as it
-did before the reset.
+A restored latch is kept only while those release conditions can run. It is
+released when, 120 s after the restore, the cell or `ibat` data is still
+missing or has gone stale, and when the BMS remaining charge is not live once
+`ibat` is fresh.
+
+A restored latch blocks the start-up sweep like any other latch while the BMS
+data is fresh, so a converter that is off after the reset stays off until the
+latch releases. The sweep would stop at the float cap, but a Vout reading that
+is low while converting would put the real bus above float and charge the full
+pack.
 
 In all other cases the charger starts not terminated, as after a power loss. It
 charges until termination latches again (within two cell frames if the pack is
