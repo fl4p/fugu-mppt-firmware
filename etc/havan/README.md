@@ -55,6 +55,11 @@ scp etc/havan/fugu-sweep-collector.service havan-ts:/tmp/ && ssh havan-ts 'sudo 
 
 Tests: `.venv/bin/python3 -m pytest etc/test_sweep_collector.py`.
 
+## Plotting
+
+`etc/sweep_surface.py DEVICE [YYYY-MM-DD] [--png] [--open]` draws one UTC day of `sweep` (with `sweep_ascii` where
+the collector has none) as an interactive 3D surface P(Vin, time); hover shows each sweep's time.
+
 # Near-point probe collector
 
 `near_collector.py` keeps every `scan near:` line, the log-only probes at `Vin ± scan_near_v`
