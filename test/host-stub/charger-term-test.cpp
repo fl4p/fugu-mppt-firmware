@@ -1696,12 +1696,12 @@ struct RebootUnit {
     }
     void idle(int sec, bool auth) {
         for (int i = 0; i < sec; ++i) {
-            setWallClockUs(loopWallClockUs_ + 1'000'000ULL), rtcUs += 1'000'000ULL;
+            setWallClockUs(loopWallClockUs_ + 1'000'000ULL), rtcUs += 1'000'000ULL, g_hostRtcUs = rtcUs;
             c->update(26.9f, 0.f, auth);
         }
     }
     void frame(float vcell, float ibat, bool auth) {
-        setWallClockUs(loopWallClockUs_ + 4'000'000ULL), rtcUs += 4'000'000ULL;
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL), rtcUs += 4'000'000ULL, g_hostRtcUs = rtcUs;
         ah += ibat * 4.f / 3600.f;
         if (bmsCharge) c->batSt.coulombCounter.setBmsCharge(ah, wallClockTicks(), rtcUs, 1.f);
         c->batSt.setVcellHigh(vcell);
@@ -1850,6 +1850,33 @@ static void test_reboot_rtc_guards() {
         CHECK(w.rebootRestores(), "control: full due in ~3 min, short reset: restored");
         w.r = r1, w.q = q1, w.rtcUs = t1;
         CHECK(!w.rebootRestores(300ULL * 1000000ULL), "full due in ~3 min, 5 min downtime: not restored");
+    }
+
+    // the downtime stays in the age: full due in 180 s, 120 s down, 41 s up, 60 s down: overdue at the first frame
+    {
+        RebootUnit w;
+        w.chargeFull();
+        setWallClockUs(loopWallClockUs_ + (uint64_t) (w.c->params.full_charge_interval_s - 300) * 1000000ULL);
+        w.frame(3.461f, 0.4f, false);
+        CHECK(w.rebootRestores(120ULL * 1000000ULL), "full due in ~3 min, 2 min downtime: restored");
+        for (int i = 0; i < 9; ++i) w.frame(3.461f, 0.4f, false);
+        const bool again2 = w.rebootRestores(60ULL * 1000000ULL);
+        printf("  two resets near the interval: age %u s (interval %u), restored %d\n", w.c->fullAgeS(),
+               w.c->params.full_charge_interval_s, (int) again2);
+        CHECK(!again2, "second reset: downtime of both resets counted, not restored");
+    }
+    // a BMS charge 100 s old at the reset is not counted twice: full due in 50 s at the save, 6 s down
+    {
+        RebootUnit w;
+        w.chargeFull();
+        setWallClockUs(loopWallClockUs_ + (uint64_t) (w.c->params.full_charge_interval_s - 270) * 1000000ULL);
+        w.bmsCharge = false;
+        for (int i = 0; i < 25; ++i) w.frame(3.461f, 0.4f, false);
+        w.bmsCharge = true;
+        const uint32_t left = w.c->params.full_charge_interval_s - w.c->fullAgeS();
+        const bool ok = w.rebootRestores();
+        printf("  stale BMS charge at the reset: %u s left at the save, restored %d\n", left, (int) ok);
+        CHECK(ok && left > 20, "BMS charge 100 s old, full not yet due: restored");
     }
 
     // a second reset before the first cell frame keeps the tag

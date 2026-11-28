@@ -201,8 +201,9 @@ in RTC memory. The charger comes back terminated when all of these hold:
 - it was terminated at the reset;
 - the BMS reference of that full charge and the last BMS remaining charge were
   kept (`mqtt.conf:bat_charge_topic` reporting);
-- the full charge is younger than `full_charge_interval`, counting the time the
-  converter was down (the RTC clock since the last BMS remaining charge).
+- the full charge is younger than `full_charge_interval`. Its age includes the
+  time the converter was down (the RTC clock since the last save before the
+  reset), and later saves keep that time in it.
 
 The latch returns with the first cell frame. Until then the output glides to the
 float voltage as on any boot, and a further reset keeps the saved latch. From
@@ -216,8 +217,9 @@ missing or has gone stale, and when the BMS remaining charge is not live once
 `ibat` is fresh.
 
 A restored latch blocks the start-up sweep like any other latch while the BMS
-data is fresh, so a converter that is off after the reset stays off until the
-latch releases. The sweep would stop at the float cap, but a Vout reading that
+data is fresh. While the latch is pending, the sweep at boot waits for the BMS
+data as a start after a shutdown does, so a converter that is off after the
+reset stays off until the latch releases. The sweep would stop at the float cap, but a Vout reading that
 is low while converting would put the real bus above float and charge the full
 pack.
 

@@ -184,11 +184,18 @@ inline uint64_t g_hostRtcUs = 0; // host: 0 = no RTC clock
 inline uint64_t rtcSlowTicks(float &tickUs) { tickUs = 1.f; return g_hostRtcUs; }
 #endif
 
+// RTC slow-clock time [s], 0 = no RTC clock
+inline uint32_t rtcSeconds() {
+    float tickUs;
+    const uint64_t t = rtcSlowTicks(tickUs);
+    return (uint32_t) ((double) t * tickUs * 1e-6);
+}
+
 // Charger state kept across esp_restart/panic/OTA in pinned RTC slow RAM (not across power loss).
 // The first 20 B are the v2 layout (older builds read it unchanged); the balance part validates alone, the
 // appended ceiling wait with balSum (a 40 B build leaves it stale, balSum moves on), the appended BMS offset with
-// sum (a 48 B build leaves it stale: its bmsRef is in its own raw scale), the appended termination tag with sum (a
-// 56 B build leaves it stale: not terminated).
+// sum (a 48 B build leaves it stale: its bmsRef is in its own raw scale), the appended termination tag with sum and
+// the save's RTC time (a 56 B build leaves it stale: not terminated).
 struct ChargerRtc {
     uint32_t magic;
     uint32_t fullAgeS; // age of the last full charge, UINT32_MAX = unknown
@@ -205,6 +212,7 @@ struct ChargerRtc {
     float bmsOff; // CoulombCounter offset bmsRef was saved with
     uint32_t offSum;
     uint32_t termSum; // termChecksum() while terminated
+    uint32_t rtcS; // rtcSeconds() at the save
 
     static constexpr uint32_t MAGIC = 0x48444c32, BAL_MAGIC = 0x42414c32;
     [[nodiscard]] __attribute__((noinline)) static uint32_t fnv(const void *p, size_t words) {
@@ -225,12 +233,12 @@ struct ChargerRtc {
     [[nodiscard]] bool ceilValid() const { return balValid() && balCeilSum == ceilChecksum(); }
     [[nodiscard]] uint32_t offChecksum() const { return (fnv(&bmsOff, 1) ^ sum) * 16777619u; }
     [[nodiscard]] bool offValid() const { return valid() && offSum == offChecksum() && std::isfinite(bmsOff); }
-    [[nodiscard]] uint32_t termChecksum() const { return (sum ^ 0x5445524d) * 16777619u; }
+    [[nodiscard]] uint32_t termChecksum() const { return (fnv(&rtcS, 1) ^ sum ^ 0x5445524d) * 16777619u; }
     [[nodiscard]] bool terminated() const { return valid() && termSum == termChecksum(); }
 };
 static_assert(offsetof(ChargerRtc, sum) == 16 && offsetof(ChargerRtc, balMagic) == 20
               && offsetof(ChargerRtc, balCeilS) == 40 && offsetof(ChargerRtc, bmsOff) == 48
-              && offsetof(ChargerRtc, termSum) == 56 && sizeof(ChargerRtc) == 60, "ChargerRtc layout");
+              && offsetof(ChargerRtc, termSum) == 56 && sizeof(ChargerRtc) == 64, "ChargerRtc layout");
 
 struct BatteryState {
     static constexpr auto VCELL_EXPIRATION_TIME_SEC = 180;
@@ -523,7 +531,7 @@ class BatteryCharger {
     uint32_t _staleCapTicks = 0;
     bool _termJoin = false; // terminated without authority, joined at float because the pack discharges
     uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched
-    uint32_t _termRestoreT = 0; // wallClockTicks(): the restore deadline (1), the restore (2)
+    uint32_t _termRestoreT = 0; // wallClockTicks() of the restore
     bool _wasCvHold = false, _apArm = false; // hold entered without an approach limit: cut pending
     float _cvIlim = NAN, _cvIbat = NAN; // [A] CV hold: output-current limit (NAN = none), pack-current target
     float _cvVprev = NAN, _cvIprev = NAN, _cvRise = NAN; // CV hold, previous cell frame: cell [V], ibat [A], rise [V/s]
@@ -611,7 +619,7 @@ public:
 
     void _updateTermination() {
         if (_termRestore == 1 && batSt.haveValidCellVoltage()) {
-            _termRestore = (int32_t) (wallClockTicks() - _termRestoreT) < 0 ? 2 : 0;
+            _termRestore = fullAgeS() < params.full_charge_interval_s ? 2 : 0;
             _termRestoreT = wallClockTicks();
             if (_termRestore) {
                 termCond.restoreLatch();
@@ -689,6 +697,8 @@ public:
 
     [[nodiscard]] bool balanceRunning() const { return termCond.balance && termCond.cvHold(); }
     [[nodiscard]] uint32_t balanceInBandS() const { return (uint32_t) _balInBandS; }
+    // a latch kept across the reset waits for its first cell frame: no boot sweep before it
+    [[nodiscard]] bool restorePending() const { return _termRestore == 1; }
 
     // console requests, applied on the next update()
     void balanceNow() { _balReq = 1; }
@@ -934,14 +944,14 @@ public:
             }
         }
         // terminated at a soft reset (q kept): resume float. Needs the BMS ref (DoD since the full) and a full not
-        // yet due, its age counting the downtime: the RTC gap since q's last BMS charge, which spans this uptime
+        // yet due. The RTC gap since the save spans this uptime (else the RTC clock restarted); the downtime goes
+        // into the age, and with it into the next saves.
         if (r->terminated() && _refFull && q && q->valid()) {
-            float tickUs;
-            const uint64_t rtc = rtcSlowTicks(tickUs);
-            const float gapS = (float) (rtc - q->t) * tickUs * 1e-6f;
-            const float leftS = (float) params.full_charge_interval_s - (float) r->fullAgeS - gapS;
-            if (rtc > q->t && gapS >= wallClockUs() * 1e-6f - CoulombCounter::RTC_TOL_S && leftS > 0.f)
-                _termRestore = 1, _termRestoreT = wallClockTicks() + secToCoarseTicks((uint32_t) leftS);
+            const uint32_t rtc = rtcSeconds(), up = (uint32_t) (wallClockUs() / 1000000ULL), gap = rtc - r->rtcS;
+            if (rtc > r->rtcS && gap + (uint32_t) CoulombCounter::RTC_TOL_S >= up) {
+                _fullAgeBootS += gap > up ? gap - up : 0;
+                _termRestore = fullAgeS() < params.full_charge_interval_s;
+            }
         }
         _holiday = r->holiday;
         _hStreak = r->streak;
@@ -981,6 +991,7 @@ public:
         r.balCeilS = _balCeilT ? coarseTicksToSec(wallClockTicks() + 1 - _balCeilT) : UINT32_MAX;
         r.balCeilSum = r.ceilChecksum();
         r.offSum = r.offChecksum();
+        r.rtcS = rtcSeconds();
         r.termSum = bool(termCond) || _termRestore == 1 ? r.termChecksum() : ~r.termChecksum(); // pending: kept
         *_rtc = r;
     }

@@ -688,6 +688,10 @@ void MpptController::begin(const ConfFile &trackerConf, const ConfFile &boardCon
         // sweep (and only calibrate as its side effect).
         sampler.startCalibration();
         ESP_LOGI("mppt", "PSU mode: calibration started, converter arm deferred to RT loop");
+    } else if (charger.restorePending()) {
+        // the start waits for the BMS (loopRTNewData): a restored latch then holds it off
+        sampler.startCalibration();
+        ESP_LOGI("mppt", "termination kept across the reset: boot sweep deferred");
     } else {
         startSweep();
     }

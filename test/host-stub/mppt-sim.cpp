@@ -4088,7 +4088,7 @@ static struct TopBus {
     float loadW = -1; // >= 0: load [W] set per step instead of load[]
     bool bal = true; // balance run from the start
     double gap[4] = {-1, 0, -1, 0}; // t, len (x2)
-    double boot2 = 0, sweep2 = 0, lf2 = 0, last = 0;
+    double boot2 = 0, sweep2 = 0, lf2 = 0, last = 0, rtcOff = 1000; // rtcOff: unit 2's RTC clock - sim time [s]
     unsigned boots2 = 0;
     enum { DOWN, WAIT, SWEEP, ON } st2 = DOWN;
 } *g_top;
@@ -4098,6 +4098,12 @@ static float (*g_topPrevSense)(uint8_t, float) = nullptr;
 static float topSense(uint8_t ch, float x) {
     if (g_topPrevSense) x = g_topPrevSense(ch, x);
     return ch == 1 ? x + g_top->err1 : x;
+}
+
+template<class C>
+static bool restorePending(const C &c) {
+    if constexpr (requires { c.restorePending(); }) return c.restorePending();
+    else return false;
 }
 
 template<class C>
@@ -4128,23 +4134,25 @@ static void topTick() {
     T.bms.cells = T.bms.ibatOn = !gap;
     T.bms.poll(t, T.ibat, T.vcell);
     T.bms.deliver(mppt.charger);
-    // unit 2: up BOOT_S after a reset, BMS frames from MQTT_S, starts as loopRTNewData does (pack not full, BMS data
-    // decided or the 12 s wait over), ramps to its PV current over SWEEP_S (the sweep), then converts
+    // unit 2: up BOOT_S after a reset, BMS frames from MQTT_S. Sweeps at boot as MpptController::begin() does (not
+    // with a pending restored latch), else starts as loopRTNewData does (pack not full, BMS data decided or the 12 s
+    // wait over); ramps to its PV current over SWEEP_S (the sweep), then converts
     constexpr double BOOT_S = 5, MQTT_S = 10, SWEEP_S = 5, BMS_WAIT_S = 12;
     auto &c2 = T.u2;
     if (T.st2 == TopBus::DOWN && t >= T.boot2 + BOOT_S) {
         c2.emplace();
         c2->begin(ConfFile{"/littlefs/conf/charger.conf"});
         // the RTC clock runs through the reset; the sim's uptime does not restart, so the RTC gap gets it added
-        g_hostRtcUs = (uint64_t) ((2 * t + 1000) * 1e6);
+        T.rtcOff += t;
+        g_hostRtcUs = (uint64_t) ((t + T.rtcOff) * 1e6);
         c2->attachRtc(&T.rtc2, &T.q2);
         c2->beginMqtt(ConfFile{{"cell_voltages_max_topic", "bms"}});
         if (!T.boots2++ && T.bal) c2->balanceNow();
-        T.st2 = TopBus::WAIT, T.lf2 = t;
+        T.st2 = restorePending(*c2) ? TopBus::WAIT : TopBus::SWEEP, T.lf2 = t, T.sweep2 = t;
     }
     if (c2 && t >= T.boot2 + MQTT_S) {
         if (T.bms.dueI) // the BMS remaining charge with each ibat frame
-            c2->batSt.coulombCounter.setBmsCharge(240.f + (float) T.ah, wallClockTicks(), (uint64_t) ((t + 1000) * 1e6), 1.f);
+            c2->batSt.coulombCounter.setBmsCharge(240.f + (float) T.ah, wallClockTicks(), (uint64_t) ((t + T.rtcOff) * 1e6), 1.f);
         T.bms.deliver(*c2);
     }
     T.err1 = T.err[0].at(i1, T.i2);
@@ -4164,6 +4172,7 @@ static void topTick() {
     T.i2 += (tgt - T.i2) * (1.f - expf(-dt / T.tau2));
     if (c2 && t >= T.lf2) {
         T.lf2 = t + lfPeriod * 1e-6;
+        g_hostRtcUs = (uint64_t) ((t + T.rtcOff) * 1e6);
         chargerUpdate(*c2, v2, T.i2, T.st2 >= TopBus::SWEEP && (T.i2 > 0.5f || c2->chargeHold()), false,
                       T.st2 == TopBus::SWEEP);
     }
