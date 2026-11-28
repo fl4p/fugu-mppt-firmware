@@ -1204,7 +1204,8 @@ public:
             return;
         }
 
-        bool hold = ibatFresh() && (_partialHold || _coldBlocked || std::isfinite(_hotScale));
+        // hot: derates the charge only, a terminated pack holds float
+        bool hold = ibatFresh() && (_partialHold || _coldBlocked || (std::isfinite(_hotScale) && !nowTerm));
         if (hold != _wasHold) {
             if (hold) {
                 // start at the bus voltage the pack sits at now (the bulk pin is far above it)

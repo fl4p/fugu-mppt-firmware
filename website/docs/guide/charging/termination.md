@@ -675,6 +675,8 @@ charger limits the pack current by temperature:
   load-follower regulates the BMS pack current to that limit. Because it
   regulates the pack current and not this converter's output, it holds on a
   shared bus, where neither converter can tell the load from the sibling.
+  The derate applies while charging only. A terminated pack holds float as at
+  any temperature.
 - Without a live `ibat` (no topic, or the stream stopped for 180 s), both
   fall back to an output-current limit: 0.25 A when cold, and the derated
   `ibat_max` when hot.

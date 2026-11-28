@@ -1899,6 +1899,51 @@ static void test_reboot_rtc_guards() {
 }
 
 // a restored latch is released when its release rules cannot run: no live BMS charge, no ibat from boot, stale ibat
+// a hot pack (above bat_temp_derate) holds float once terminated; before termination the derated current hold runs
+static void test_hot_terminated_stays_float() {
+    for (bool auth: {true, false}) {
+        RebootUnit u;
+        u.chargeFull();
+        float hi = 0;
+        for (int i = 0; i < 150; ++i) {
+            u.c->batSt.setTemp(0, 50.f);
+            u.frame(3.40f, 0.3f, auth);
+            hi = std::max(hi, u.c->Vout_max());
+        }
+        printf("  50 C, terminated (%s): Vout_max max %.3f\n", auth ? "authority" : "sibling", hi);
+        CHECK((bool) u.c->termCond, "50 C: still terminated");
+        CHECK(hi <= 26.8f + 0.01f, "50 C terminated (%s): float cap, max %.3f", auth ? "authority" : "sibling", hi);
+    }
+    // not terminated: the follower holds ibat at the derated 20 A (40 A at 50 C of 45..55): 30 A pulls the pin down
+    RebootUnit h;
+    h.boot(false);
+    float lo = 99;
+    for (int i = 0; i < 60; ++i) {
+        h.c->batSt.setTemp(0, 50.f);
+        h.frame(3.35f, 30.f, true);
+        if (i > 20) lo = std::min(lo, h.c->Vout_max());
+    }
+    float lo2 = lo;
+    for (int i = 0; i < 60; ++i) {
+        h.c->batSt.setTemp(0, 50.f);
+        h.frame(3.35f, 10.f, true);
+    }
+    printf("  50 C, charging: Vout_max %.3f at 30 A, %.3f after 10 A\n", lo2, h.c->Vout_max());
+    CHECK(!(bool) h.c->termCond, "precondition: not terminated");
+    CHECK(lo2 < 26.9f - 0.1f, "50 C charging, 30 A > 20 A: hold pulls the pin down, %.3f", lo2);
+    CHECK(h.c->Vout_max() > lo2 + 0.1f, "50 C charging, 10 A < 20 A: hold raises the pin, %.3f", h.c->Vout_max());
+    // latching from the hot hold: float from then on
+    for (int i = 0; i < 6 && !(bool) h.c->termCond; ++i) h.c->batSt.setTemp(0, 50.f), h.frame(3.505f, 10.f, true);
+    CHECK((bool) h.c->termCond, "precondition: latched while hot");
+    float hi = 0;
+    for (int i = 0; i < 100; ++i) {
+        h.c->batSt.setTemp(0, 50.f);
+        h.frame(3.40f, 0.3f, true);
+        hi = std::max(hi, h.c->Vout_max());
+    }
+    CHECK((bool) h.c->termCond && hi <= 26.8f + 0.01f, "latched from the hot hold: float cap, max %.3f", hi);
+}
+
 // the restore is reported once (lfControl stops a converter the BMS wait already started); a fresh latch is not
 static void test_reboot_restored_now_once() {
     RebootUnit u;
@@ -2062,6 +2107,7 @@ int main() {
     test_reboot_rtc_guards();
     test_reboot_rtc_calibration();
     test_reboot_restored_now_once();
+    test_hot_terminated_stays_float();
     test_reboot_unevaluable_releases();
     printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;

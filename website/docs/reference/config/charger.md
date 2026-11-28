@@ -33,7 +33,7 @@ sidebar_position: 6
 | `holiday_band`      |      | float | 0.1        | Holiday auto mode: SoC band below `holiday_charge` before the hold releases (instead of `recharge_dod`); with 0.6 the pack cycles about 50–60 %. Must be in (0, `holiday_charge`) |
 | `holiday_days`      | d    | int   | 3          | Holiday auto mode: quiet 24 h windows in a row needed to apply `holiday_charge` (1..60) |
 | `bat_temp_min`      | °C   | float | 0          | Pack current held at zero below this pack temperature (BMS `bat_temp_topic`, coldest sensor; loads still served); released 2 °C above |
-| `bat_temp_derate`   | °C   | float | 45         | Pack current limit ramps down linearly from here (hottest sensor), regulated through the pack-voltage pin ... |
+| `bat_temp_derate`   | °C   | float | 45         | Pack current limit ramps down linearly from here (hottest sensor), regulated through the pack-voltage pin while charging (terminated: float) ... |
 | `bat_temp_max`      | °C   | float | 55         | ... to zero here. Needs `bat_temp_min` < `bat_temp_derate` < `bat_temp_max` |
 
 ## Pack detection
