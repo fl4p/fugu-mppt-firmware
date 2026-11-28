@@ -1899,6 +1899,58 @@ static void test_reboot_rtc_guards() {
 }
 
 // a restored latch is released when its release rules cannot run: no live BMS charge, no ibat from boot, stale ibat
+// the restore is reported once (lfControl stops a converter the BMS wait already started); a fresh latch is not
+static void test_reboot_restored_now_once() {
+    RebootUnit u;
+    u.chargeFull();
+    CHECK(!u.c->restoredNow(), "fresh latch: not reported as restored");
+    u.boot();
+    u.idle(2, false);
+    CHECK(u.c->restorePending() && !u.c->restoredNow(), "pending: not yet");
+    u.frame(3.461f, 0.4f, false);
+    CHECK((bool) u.c->termCond && u.c->restoredNow(), "restored: reported");
+    CHECK(!u.c->restoredNow(), "reported once");
+}
+
+// the slow-clock period is calibrated each boot: a ±100 ppm change must neither drop nor age a kept latch, and near
+// the interval the restore must follow the true age (30 d of RTC history before the full)
+static void test_reboot_rtc_calibration() {
+    constexpr uint64_t HIST = 30ULL * 86400ULL * 1000000ULL;
+    for (float ppm: {-100.f, 0.f, 100.f}) {
+        RebootUnit u;
+        u.rtcUs = HIST;
+        u.chargeFull();
+        const uint32_t age0 = u.c->fullAgeS();
+        g_hostRtcTickUs = 1.f + ppm * 1e-6f;
+        const bool ok = u.rebootRestores();
+        const uint32_t age1 = u.c->fullAgeS();
+        g_hostRtcTickUs = 1.f;
+        printf("  period %+.0f ppm, 7 s reset: restored %d, age %u -> %u s\n", ppm, (int) ok, age0, age1);
+        CHECK(ok, "%+.0f ppm: restored", ppm);
+        CHECK(age1 <= age0 + 7 + 4 + 12, "%+.0f ppm: age %u -> %u s, not inflated", ppm, age0, age1);
+    }
+    for (float ppm: {-100.f, 0.f, 100.f}) {
+        bool refused = false;
+        for (uint32_t downS: {30u, 60u, 90u, 300u, 360u, 400u, 1000u}) {
+            RebootUnit w;
+            w.rtcUs = HIST;
+            w.chargeFull();
+            setWallClockUs(loopWallClockUs_ + (uint64_t) (w.c->params.full_charge_interval_s - 220) * 1000000ULL);
+            w.frame(3.461f, 0.4f, false); // saved ~100 s before the interval
+            const uint32_t left = w.c->params.full_charge_interval_s - w.c->fullAgeS();
+            g_hostRtcTickUs = 1.f + ppm * 1e-6f;
+            const bool ok = w.rebootRestores((uint64_t) downS * 1000000ULL);
+            g_hostRtcTickUs = 1.f;
+            const bool young = downS + 1 + 2 + 4 < left; // true age at the first frame below the interval
+            printf("  %+.0f ppm, %u s left, %u s down: restored %d\n", ppm, left, downS, (int) ok);
+            CHECK(!ok || young, "%+.0f ppm, %u s down: true age past the interval, not restored", ppm, downS);
+            CHECK(!(ok && refused), "%+.0f ppm, %u s down: monotonic in the downtime", ppm, downS);
+            CHECK(ok || downS > 30, "%+.0f ppm, %u s down: restored well inside the interval", ppm, downS);
+            refused |= !ok;
+        }
+    }
+}
+
 static void test_reboot_unevaluable_releases() {
     // cells and ibat fresh, the BMS charge silent: the DoD since the full is unknown, released after the warm-up
     RebootUnit v;
@@ -2008,6 +2060,8 @@ int main() {
     test_reboot_dod_counts_from_full();
     test_reboot_without_latch_rebulks();
     test_reboot_rtc_guards();
+    test_reboot_rtc_calibration();
+    test_reboot_restored_now_once();
     test_reboot_unevaluable_releases();
     printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;

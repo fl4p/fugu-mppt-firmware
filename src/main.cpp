@@ -1163,6 +1163,11 @@ static void lfControl() {
         mppt.batDetectLf();
         if (!mppt.charger.params.awaitingDetect())
             mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping());
+        if (mppt.charger.restoredNow() && !g_app.psuMode() && !g_app.manualPwm()
+            && (!mppt.converter.disabled() || mppt.isSweeping())) {
+            ESP_LOGW("main", "termination kept across the reset returned: converter stopped");
+            stopAndBackoff(4, "term-restored");
+        }
         mppt.charger.updateWire(vout, iout, !mppt.converter.disabled() && !g_app.psuMode()); // PSU: Vout is no pack
         lfWireGuard(iout);
     }

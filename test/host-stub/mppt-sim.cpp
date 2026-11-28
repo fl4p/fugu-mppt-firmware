@@ -179,6 +179,8 @@
 //     cv-hold-reboot-full  fry/flat 11-27 12:15: cv_hold_max_s 180, no balance run, bat_c 245, unit 2's Vout -0.9 V alone;
 //                      unit 2 restarts 120 s after both latched (its termination kept in RTC): it must come back
 //                      terminated within 60 s, no hold after the restart, pack current <= 0.5 A on average after it
+//     cv-hold-reboot-late  the same, unit 2's BMS frames from 25 s after the restart: its start sweep (the 12 s BMS
+//                      wait over) runs before the latch returns (terminated within 60 s, mean pack current <= 0.5 A)
 //     cv-hold-mask     a 1080 W load (with the base) for 900 s takes the PV current (ibat ~1 A): the line crosses low,
 //                      no hold below the band
 //     cv-hold-day      a day from ~80 % SoC ("== CVDAY" PASS/FAIL line; no balance run, the pack 70 Ah below the fit's
@@ -4088,6 +4090,7 @@ static struct TopBus {
     float loadW = -1; // >= 0: load [W] set per step instead of load[]
     bool bal = true; // balance run from the start
     double gap[4] = {-1, 0, -1, 0}; // t, len (x2)
+    double mqttS = 10; // unit 2's BMS frames from this long after a reset [s]
     double boot2 = 0, sweep2 = 0, lf2 = 0, last = 0, rtcOff = 1000; // rtcOff: unit 2's RTC clock - sim time [s]
     unsigned boots2 = 0;
     enum { DOWN, WAIT, SWEEP, ON } st2 = DOWN;
@@ -4103,6 +4106,12 @@ static float topSense(uint8_t ch, float x) {
 template<class C>
 static bool restorePending(const C &c) {
     if constexpr (requires { c.restorePending(); }) return c.restorePending();
+    else return false;
+}
+
+template<class C>
+static bool restoredNow(C &c) {
+    if constexpr (requires { c.restoredNow(); }) return c.restoredNow();
     else return false;
 }
 
@@ -4137,7 +4146,8 @@ static void topTick() {
     // unit 2: up BOOT_S after a reset, BMS frames from MQTT_S. Sweeps at boot as MpptController::begin() does (not
     // with a pending restored latch), else starts as loopRTNewData does (pack not full, BMS data decided or the 12 s
     // wait over); ramps to its PV current over SWEEP_S (the sweep), then converts
-    constexpr double BOOT_S = 5, MQTT_S = 10, SWEEP_S = 5, BMS_WAIT_S = 12;
+    constexpr double BOOT_S = 5, SWEEP_S = 5, BMS_WAIT_S = 12;
+    const double MQTT_S = T.mqttS;
     auto &c2 = T.u2;
     if (T.st2 == TopBus::DOWN && t >= T.boot2 + BOOT_S) {
         c2.emplace();
@@ -4175,6 +4185,8 @@ static void topTick() {
         g_hostRtcUs = (uint64_t) ((t + T.rtcOff) * 1e6);
         chargerUpdate(*c2, v2, T.i2, T.st2 >= TopBus::SWEEP && (T.i2 > 0.5f || c2->chargeHold()), false,
                       T.st2 == TopBus::SWEEP);
+        // a kept latch returned after the BMS wait: stopped as lfControl() does, the start gate then holds it
+        if (restoredNow(*c2) && T.st2 >= TopBus::SWEEP) T.st2 = TopBus::WAIT, T.i2 = 0;
     }
     g_vconv.setBat(T.pack.emf() + R * (T.i2 - T.iload), R);
 }
@@ -4189,7 +4201,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     if (sc != "cv-hold-pair" && sc != "cv-hold-pair-lag" && sc != "cv-hold-pair-phase0" && sc != "cv-hold-offset" &&
         sc != "cv-hold-gap" &&
         sc != "cv-hold-load" && sc != "cv-hold-reboot" && sc != "cv-hold-mask" && sc != "cv-hold-day" &&
-        sc != "cv-hold-regap" && sc != "cv-hold-recloud" && sc != "cv-hold-recloud-early" && sc != "cv-hold-reboot-full") {
+        sc != "cv-hold-regap" && sc != "cv-hold-recloud" && sc != "cv-hold-recloud-early" && sc != "cv-hold-reboot-full" &&
+        sc != "cv-hold-reboot-late") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4208,8 +4221,9 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     if (sc == "cv-hold-gap") T.gap[0] = 1800, T.gap[1] = 200;
     if (sc == "cv-hold-load") T.load[0] = 900, T.load[3] = 1200;
     if (sc == "cv-hold-reboot") rebootAt = 1200;
-    const bool full2 = sc == "cv-hold-reboot-full";
+    const bool full2 = sc == "cv-hold-reboot-full" || sc == "cv-hold-reboot-late";
     if (full2) T.bal = false, T.err[1] = {0, -0.3f, -0.9f}, tEnd = 4000;
+    if (sc == "cv-hold-reboot-late") T.mqttS = 25;
     double fullBoot = -1, fullBack = -1, ibatSum = 0, ibatN = 0;
     bool fullHold = false;
     // a load takes the PV current (ibat ~1 A): the line crosses low, far below cv_eoc, but no hold starts; it ends
@@ -4661,7 +4675,7 @@ static int simMain(int argc, char **argv) {
                         "charger.conf:cv_float=3.35,charger.conf:bat_c=280,charger.conf:ibat_max=40,"
                         "charger.conf:cv_hold_max_s=5400,charger.conf:balance_interval=30,charger.conf:balance_hold_s=7200";
         if (sc == "cv-hold-regap" || sc.rfind("cv-hold-recloud", 0) == 0) c += ",charger.conf:bat_c=245"; // the 11-25 pack
-        if (sc == "cv-hold-reboot-full") c += ",charger.conf:cv_hold_max_s=180,charger.conf:balance_interval=0,charger.conf:bat_c=245";
+        if (sc == "cv-hold-reboot-full" || sc == "cv-hold-reboot-late") c += ",charger.conf:cv_hold_max_s=180,charger.conf:balance_interval=0,charger.conf:bat_c=245";
         if (const char *e = getenv("SIM_CONF")) c = c + "," + e;
         setenv("SIM_CONF", c.c_str(), 1);
     }
