@@ -205,8 +205,8 @@ in RTC memory. The charger comes back terminated when all of these hold:
   time the converter was down, and later saves keep that time in it. The
   downtime comes from the RTC tick count since the last save before the reset,
   converted at this boot's clock calibration plus 1 % and 1 s. While this
-  boot's calibrated tick period stays within 1 % of the average period over
-  the downtime, the age can only come out too high.
+  boot's calibrated tick period is at most 0.99 % shorter than the average
+  period over the downtime, the age can only come out too high.
 
 The latch is kept only between builds that store it in the same RTC layout.
 The first OTA update to a build with a new layout, and a rollback to a build
