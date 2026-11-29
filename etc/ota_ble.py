@@ -51,7 +51,8 @@ import esp_ota_ble_transport as T
 _sys.path.append(_HERE)
 from ota_common import (archive_elf, build_gate_driver, build_is_plant_sim, confirm, device_driver_label,
                         gate_driver_verdict, is_current, parse_device_gate_driver,
-                        parse_device_version, read_local_app_desc, require_elf_archive)
+                        parse_device_version, read_local_app_desc, require_elf_archive,
+                        snapshot_image)
 import os
 import re
 import sys
@@ -408,6 +409,10 @@ async def push(bin_path, link, force=False, assume_yes=False, xform="auto", base
     data = open(bin_path, "rb").read()
     sha = hashlib.sha256(data).hexdigest()
     local_ver = (read_local_app_desc(bin_path) or {}).get("version")
+    snap = snapshot_image(bin_path, indent="  ") if archive_as else None
+    if snap and snap.bin_sha256 != sha:
+        print("  WARN: the image changed while it was read; this push will not be archived")
+        snap = None
     print(f"image {bin_path}: {len(data)} bytes, sha256={sha}, version={local_ver}")
 
     # Pushing a non-BLE image over BLE bricks the BLE console/OTA on the device (serial or WiFi to
@@ -558,8 +563,9 @@ async def push(bin_path, link, force=False, assume_yes=False, xform="auto", base
                 print("  exact image verified on the new slot" if isinstance(link, BleakLink)
                       else "  device is advertising again (proxy verification)")
                 O.cache_image(data)
-                if archive_as:
-                    archive_elf(archive_as, "ota", local_ver, bin_path, indent="  ")
+                if snap:
+                    archive_elf(archive_as, "ota", local_ver, indent="  ", snap=snap)
+                    snap.close()
             else:
                 # FAIL, do not just warn. Before the module conversion this
                 # returned False here, and it must keep doing so: the shared

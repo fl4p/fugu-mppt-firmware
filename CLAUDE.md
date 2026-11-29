@@ -84,7 +84,8 @@ without either is gate-driver UNVERIFIED), a `PENDING_VERIFY` running image, a `
 uncommitted firmware inputs; non-firmware dirt does not block), conf keys the image fails setup on (renamed or role
 keys, from `get-config`; refused even with `--yes`, prints the `migrate_side_keys.py` two-step fix; an unreadable conf
 file asks), rect-cal running/unsaved, a sweep or top-balance run
-(need `--yes`), the RTC symbol layout vs the running build's archived ELF, the device's previous OTA record, and
+(need `--yes`), the RTC symbol layout vs the running build's archived ELF (UNVERIFIED, never "unchanged", when that ELF
+is missing or is another build), the device's previous OTA record, and
 `--check CMD` outputs (repeatable, read-only commands, diffed after the OTA). A real OTA holds the `lock.sh` locks
 `ota-<device>` and `ota-relay` (refuses when held, `--lock-wait S` queues), stages the image on the relay with
 `etc/ota-via-relay.sh` when this host cannot serve it (own staging dir, `<name>-<sha8>.bin`, first free port
@@ -150,14 +151,18 @@ still be symbolicated. `idf_ext.py` at the repo root is a thin shim delegating t
 
 - **OTA** (`etc/ota.py`, `etc/ota_ble.py`, `etc/ota_mqtt.py`) archives automatically after each successful push;
   `ota_mqtt.py` also archives a failed one (method `ota-mqtt-failed`), since a rolled-back image may have dumped.
+  Each copies the image and its ELF when it picks the image (`ota_mqtt.py` serves that copy and refuses when the ELF
+  does not hash to the image's `app_elf_sha256`), so a rebuild of the build dir during the push cannot be archived
+  in its place (2026-11-29: fry's 1286 row got the 1289 rebuild's sha).
 - **Serial:** `idf.py flash`/`app-flash` archive automatically — the `idf_ext.py` shim wraps the stock flash callback
   (so `idf.py flash monitor` still works; archiving happens before monitor). The device name comes from `$FUGU_DEVICE`,
   else the serial-port basename. `./flash.sh <device-name> [idf.py args]` is a thin wrapper that just sets
   `FUGU_DEVICE` (e.g. `./flash.sh fry -p /dev/cu.usbmodem1101 flash monitor`).
 
 It stores one `zstd -19` ELF per unique build (~35 MB → ~9.7 MB) under the gitignored `elf-archive/`, deduped by sha,
-with an `index.jsonl` flash log (time, device, method, version, sha). Compression runs **detached** so it never blocks
-the flash flow; retention keeps the **30** most-recently-flashed builds (`ELF_ARCHIVE_KEEP`) plus the last **3** builds of every
+with an `index.jsonl` flash log (time, device, method, version, sha). Nothing is stored unless the ELF hashes to the
+image's `app_elf_sha256` and the image is the version flashed. Compression runs **detached** on a private copy so it
+never blocks the flash flow; retention keeps the **30** most-recently-flashed builds (`ELF_ARCHIVE_KEEP`) plus the last **3** builds of every
 device (`ELF_ARCHIVE_KEEP_PER_DEVICE`). The archive is found from any cwd inside the repo. Decode a dump:
 
 ```bash
@@ -166,7 +171,10 @@ python3 etc/idf-devtools/elf_archive.py decode <core.bin>           # auto-match
 python3 etc/idf-devtools/elf_archive.py decode --device flat <core.bin>  # fallback: latest build flashed to flat
 python3 etc/idf-devtools/elf_archive.py list                        # flash history
 python3 etc/idf-devtools/elf_archive.py find --device flat -o fw.elf # extract an archived ELF
+python3 etc/idf-devtools/elf_archive.py verify [--deep]              # rows whose sha holds another build (list marks them !)
 ```
+
+`find`/`decode --device` refuse such a row instead of returning the other build's ELF.
 
 Only builds flashed *after* this was added are archived; older dumps still need their ELF passed to `esp-coredump`
 manually. After a fresh checkout run `git submodule update --init etc/idf-devtools etc/adcscope`.

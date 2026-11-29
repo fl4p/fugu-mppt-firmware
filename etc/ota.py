@@ -45,7 +45,7 @@ from ota_common import (archive_elf, build_gate_driver, build_has_networking,  #
                         gate_driver_verdict, image_is_dirty, is_current, parse_bootloader_line,
                         parse_device_app, parse_device_gate_driver, parse_uptime, print_table,
                         read_local_app_desc, read_local_bootloader, require_elf_archive,
-                        verify_versions)
+                        snapshot_image, verify_versions)
 
 require_elf_archive()  # vendored submodule (github.com/fl4p/idf-devtools); fail before any OTA
 
@@ -334,6 +334,7 @@ async def send_ota_command_try(addr, port, name):
 
 async def main():
     local = read_local_app_desc(FIRMWARE_BIN)
+    snap = snapshot_image(FIRMWARE_BIN)
     if local:
         print(f"local build: {local['project']} {local['version']} "
               f"(built {local['date']} {local['time']}, IDF {local['idf']})")
@@ -431,8 +432,9 @@ async def main():
 
     # archive the flashed ELF per device so a later coredump can be symbolicated
     for name, ok in res.items():
-        if ok:
-            archive_elf(name, 'ota', local['version'] if local else None, indent='  ')
+        if ok and snap:
+            archive_elf(name, 'ota', local['version'] if local else None, indent='  ', snap=snap,
+                        served=FIRMWARE_BIN)
 
     return all(res.values())
 

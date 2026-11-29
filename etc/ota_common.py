@@ -3,6 +3,7 @@ inspection, build-flag safety checks, device reply parsing, the y/N gate, verifi
 update, the result table and ELF archiving. Stdlib only at import time (rich and elf_archive load on
 first use), so it stays host-unit-testable (test_ota_common.py, test_ota_build_flags.py) without
 the clients' network/argparse side effects."""
+import atexit
 import datetime
 import hashlib
 import json
@@ -331,11 +332,32 @@ def require_elf_archive():
     return elf_archive
 
 
-def archive_elf(device, method, version, bin_path=None, indent=''):
-    """Archive the build ELF of a verified update for later coredump symbolication; a failure only
-    warns. Without bin_path, elf_archive picks the image from ./build."""
+def snapshot_image(bin_path, indent=''):
+    """elf_archive.snapshot() of bin_path and its ELF, for archive_elf(snap=) after the push; deleted
+    at exit. None (warns) when it fails, e.g. the ELF is not the image's."""
     try:
-        kw = dict(bin=bin_path, build_dir=os.path.dirname(os.path.abspath(bin_path))) if bin_path else {}
+        snap = require_elf_archive().snapshot(bin_path)
+    except Exception as e:
+        print(f'{indent}WARN: ELF snapshot failed ({e}); this push will not be archived')
+        return None
+    atexit.register(snap.close)
+    return snap
+
+
+def archive_elf(device, method, version, bin_path=None, indent='', snap=None, served=None):
+    """Archive the build ELF of a verified update for later coredump symbolication; a failure only
+    warns. `snap` is the elf_archive.snapshot() taken when the image was picked; without it the
+    image is read from bin_path's build dir (else ./build) now. `served` is the file the device
+    downloaded when it was not the snapshot: it must still hold the snapshot's image."""
+    try:
+        if snap and served:
+            with open(served, 'rb') as f:
+                if hashlib.sha256(f.read()).hexdigest() != snap.bin_sha256:
+                    print(f'{indent}WARN: {served} changed during the push; {device} may run either '
+                          f'image, so its ELF is not archived')
+                    return
+        kw = dict(snap=snap) if snap else dict(
+            bin=bin_path, build_dir=os.path.dirname(os.path.abspath(bin_path))) if bin_path else {}
         require_elf_archive().archive(device, method=method, version=version, **kw)
     except Exception as e:
         print(f'{indent}WARN: ELF archive failed for {device}: {e}')

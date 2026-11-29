@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Host tests for etc/ota_mqtt.py and fugu_console's app-OTA handling; no device.
 Run: .venv/bin/python3 etc/test_ota_mqtt.py"""
+import contextlib
+import io
 import os
 import queue
 import re
@@ -11,6 +13,7 @@ import time
 import types
 import unittest
 from types import SimpleNamespace as NS
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.modules.setdefault("serial", types.ModuleType("serial"))
@@ -117,7 +120,7 @@ class ConfKeys(unittest.TestCase):
         with tempfile.NamedTemporaryFile(suffix=".bin") as f:
             f.write(image)
             f.flush()
-            a = NS(bin=f.name, dry_run=False, yes=yes, would_refuse=False)
+            a = NS(bin=f.name, img=f.name, dry_run=False, yes=yes, would_refuse=False)
             con = FakeConfCon(files)
             stdin = sys.stdin
             sys.stdin = open(os.devnull)
@@ -353,6 +356,98 @@ class RunDeviceTest(unittest.TestCase):
             self.assertRaises(ValueError, M.run_device, NS(), 'fry', None, None, None, None)
         finally:
             M.ota_device = orig
+
+
+class RtcLayout(unittest.TestCase):
+    """rtc_layout_check must say UNVERIFIED, not 'unchanged', when it cannot compare."""
+    SYMS = {'g_rtc_state': ('.rtc.data', 0x50000000, 56)}
+
+    def setUp(self):
+        import hashlib
+        import json
+        import struct
+        ea = M.elf_archive
+        self.tmp = tempfile.mkdtemp()
+        self.saved = (ea.ARCHIVE_DIR, ea.BLOBS_DIR, ea.INDEX)
+        ea.ARCHIVE_DIR = os.path.join(self.tmp, 'arch')
+        ea.BLOBS_DIR = os.path.join(ea.ARCHIVE_DIR, 'blobs')
+        ea.INDEX = os.path.join(ea.ARCHIVE_DIR, 'index.jsonl')
+        os.makedirs(ea.BLOBS_DIR)
+        self.bd = os.path.join(self.tmp, 'build')
+        os.makedirs(self.bd)
+        elf = b'\x7fELF-new'
+        open(os.path.join(self.bd, 'fugu-firmware.elf'), 'wb').write(elf)
+        desc = bytearray(0x100)
+        struct.pack_into('<I', desc, 0, ea.APP_DESC_MAGIC)
+        desc[0x10:0x15] = b'v1290'
+        desc[0x90:0xb0] = hashlib.sha256(elf).digest()
+        self.bin = os.path.join(self.bd, 'fugu-firmware.bin')
+        open(self.bin, 'wb').write(bytes(desc))
+
+        def row(version, meta_version, sha):
+            json.dump({'sha': sha, 'version': meta_version},
+                      open(os.path.join(ea.BLOBS_DIR, f'{sha[:8]}.json'), 'w'))
+            open(os.path.join(ea.BLOBS_DIR, f'{sha[:8]}.elf.zst'), 'wb').close()
+            with open(ea.INDEX, 'a') as f:
+                f.write(json.dumps(dict(ts='2026-11-29T10:49:54', device='fry', method='ota-mqtt',
+                                        version=version, sha=sha)) + '\n')
+        self.row = row
+
+    def tearDown(self):
+        import shutil
+        ea = M.elf_archive
+        ea.ARCHIVE_DIR, ea.BLOBS_DIR, ea.INDEX = self.saved
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def check(self, syms=None):
+        def extract(sha):
+            p = os.path.join(self.tmp, f'old-{sha[:8]}.elf')
+            open(p, 'wb').write(b'old')
+            return p
+        with patch.object(M, 'find_objdump', lambda: '/bin/true'), \
+                patch.object(M, 'rtc_symbols', lambda od, elf: dict(syms if syms is not None else self.SYMS)), \
+                patch.object(M.elf_archive, 'extract', extract), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            return M.rtc_layout_check('fry', 'v1286', self.bin), out.getvalue()
+
+    def test_row_of_another_build_is_unverified(self):
+        # 2026-11-29: the v1286 row held v1289's sha and ELF; "8 RTC symbols unchanged" was wrong
+        self.row('v1286', 'v1289', 'ab' * 32)
+        res, out = self.check()
+        self.assertIsNone(res, out)
+        self.assertIn('UNVERIFIED', out)
+
+    def test_not_archived_is_unverified(self):
+        res, out = self.check()
+        self.assertIsNone(res, out)
+
+    def test_no_symbols_is_unverified(self):
+        self.row('v1286', 'v1286', 'cd' * 32)
+        res, out = self.check(syms={})
+        self.assertIsNone(res, out)
+
+    def test_image_elf_of_another_build_is_unverified(self):
+        self.row('v1286', 'v1286', 'cd' * 32)
+        open(os.path.join(self.bd, 'fugu-firmware.elf'), 'wb').write(b'\x7fELF-relinked')
+        res, out = self.check()
+        self.assertIsNone(res, out)
+
+    def test_main_refuses_image_whose_elf_is_another_build(self):
+        open(os.path.join(self.bd, 'fugu-firmware.elf'), 'wb').write(b'\x7fELF-relinked')
+        argv = ['ota_mqtt.py', '--name', 'bench-x', '--bin', self.bin, '--broker', '127.0.0.1', '-n']
+        class Out(io.StringIO):
+            def reconfigure(self, **kw):
+                pass
+        with patch.object(sys, 'argv', argv), contextlib.redirect_stdout(Out()) as out:
+            rc = M.main()
+        self.assertEqual(rc, 2, out.getvalue())
+        self.assertIn('refusing', out.getvalue())
+
+    def test_matching_row_compares(self):
+        self.row('v1286', 'v1286', 'cd' * 32)
+        res, out = self.check()
+        self.assertEqual(res, [], out)
+        self.assertIn('1 RTC symbols unchanged', out)
 
 
 if __name__ == '__main__':

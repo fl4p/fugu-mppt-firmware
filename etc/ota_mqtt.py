@@ -397,26 +397,47 @@ def rtc_symbols(od, elf):
     return out
 
 
-def rtc_layout_check(device, running_version, bin_path):
+def rtc_layout_check(device, running_version, bin_path, snap=None):
     """Warn when RTC symbols (no-init state survives the OTA reboot) moved or changed size between
-    the running build (from the ELF archive) and the image's ELF. Returns a list of warnings."""
-    new_elf, _ = elf_archive.default_artifacts(os.path.dirname(bin_path))
+    the running build (from the ELF archive) and the image's ELF (`snap`, else a snapshot of
+    bin_path's build dir). Returns the warnings, or None when the layout could not be compared."""
+    def unverified(why):
+        print(f'⚠️  rtc layout: UNVERIFIED ({why})')
+        return None
+
     od = find_objdump()
-    rows = [r for r in elf_archive._read_index() if r.get('version') == running_version]
-    rows.sort(key=lambda r: (r.get('device') == device, r['ts']))
-    shas = {r['sha'] for r in rows}
-    if not od or not new_elf or not os.path.exists(new_elf) or not rows:
-        print(f'rtc layout: skipped ({"no objdump" if not od else "no ELF next to the image" if not new_elf or not os.path.exists(new_elf) else f"running {running_version} not in the ELF archive"})')
-        return []
+    if not od:
+        return unverified('no objdump')
+    own = snap is None
     try:
-        old_elf = elf_archive.extract(rows[-1]['sha'])
-    except Exception as e:
-        print(f'rtc layout: skipped (archived ELF {rows[-1]["sha"][:8]}: {e})')
-        return []
+        if own:
+            snap = elf_archive.snapshot(bin_path)
+    except (elf_archive.ShaMismatch, FileNotFoundError) as e:
+        return unverified(f'image ELF: {e}')
     try:
-        old, new = rtc_symbols(od, old_elf), rtc_symbols(od, new_elf)
+        rows = [r for r in elf_archive._read_index() if r.get('version') == running_version]
+        bad = [r for r in rows if elf_archive.row_problem(r)]
+        rows = [r for r in rows if r not in bad and elf_archive._blob_for_sha(r['sha'])]
+        rows.sort(key=lambda r: (r.get('device') == device, r['ts']))
+        skip = f', skipped {len(bad)} record(s) whose ELF is another build' if bad else ''
+        if not rows:
+            return unverified(f'running {running_version} not in the ELF archive{skip}')
+        try:
+            old_elf = elf_archive.extract(rows[-1]['sha'])
+        except Exception as e:
+            return unverified(f'archived ELF {rows[-1]["sha"][:8]}: {e}')
+        try:
+            old, new = rtc_symbols(od, old_elf), rtc_symbols(od, snap.elf)
+        except Exception as e:
+            return unverified(f'objdump: {e}')
+        finally:
+            os.unlink(old_elf)
     finally:
-        os.unlink(old_elf)
+        if own:
+            snap.close()
+    if not old or not new:
+        return unverified(f'no RTC symbols read from the {"running" if not old else "new"} build')
+    shas = {r['sha'] for r in rows}
     note = f', {len(shas)} archived builds share this version, used the newest' if len(shas) > 1 else ''
     warns = []
     for n in sorted(old.keys() | new.keys()):
@@ -425,7 +446,7 @@ def rtc_layout_check(device, running_version, bin_path):
             fa = f'{a[0]} 0x{a[1]:08x}+{a[2]}' if a else 'absent'
             fb = f'{b[0]} 0x{b[1]:08x}+{b[2]}' if b else 'absent'
             warns.append(f'{n}: {fa} -> {fb}')
-    print(f'rtc layout vs running build {rows[-1]["sha"][:8]}{note}: '
+    print(f'rtc layout vs running build {rows[-1]["sha"][:8]}{note}{skip}: '
           + (f'{len(warns)} RTC symbol(s) moved/resized/added/removed' if warns else
              f'{len(new)} RTC symbols unchanged'))
     for w in warns:
@@ -514,7 +535,7 @@ def conf_keys_check(args, con, name):
             text += r
         else:
             unread.append(f)
-    with open(args.bin, 'rb') as fh:
+    with open(args.img, 'rb') as fh:
         image = fh.read()
     joined = '\n'.join(text)
     blockers = msk.setup_blockers(msk.parse_get_config(joined), image)
@@ -566,7 +587,7 @@ def preflight(args, con, tap, name, image, before):
         print(f'⚠️  {b}: the reboot interrupts it')
     if busy:
         ok = confirm(', '.join(busy), args) and ok
-    rtc_layout_check(name, before['version'], args.bin)
+    rtc_layout_check(name, before['version'], args.bin, args.snap)
     prev = last_record(name)
     if prev:
         print(f"{name}: last OTA record {prev.get('ts')} {prev.get('version')} by "
@@ -584,7 +605,7 @@ def attempt(args, con, tap, url, image, before):
     dt = time.monotonic() - t_send
     m = next((m for l in lines if (m := RE_DL_TOOK.search(l))), None)
     rate = f'{m[2]} KB/s (device)' if m else (
-        f'~{os.path.getsize(args.bin) * max(pct, 0) / 100 / 1024 / dt:.1f} KB/s' if pct > 0 else '-')
+        f'~{os.path.getsize(args.img) * max(pct, 0) / 100 / 1024 / dt:.1f} KB/s' if pct > 0 else '-')
     print(f'download: {outcome} after {dt:.0f} s, last progress {pct if pct >= 0 else "-"} %, {rate}')
     if any('Ota timeout' in l for l in lines):
         print('  the firmware OTA watchdog (300 s) gave up and restarts the device')
@@ -761,12 +782,12 @@ def ota_device(args, name, image, server, gw, locks):
         table(bootinfo_row('after', after))
         if result != 'ok':
             print(f'❌ {name}: {text}')
-            archive_elf(name, 'ota-mqtt-failed', image['version'], args.bin)  # it may have run and dumped
+            archive_elf(name, 'ota-mqtt-failed', image['version'], snap=args.snap)  # it may have run and dumped
             entry['result'] = f'{result}: {text}'
             record(entry)
             return 1
         print(f'✅ {name}: {text}')
-        archive_elf(name, 'ota-mqtt', image['version'], args.bin)
+        archive_elf(name, 'ota-mqtt', image['version'], snap=args.snap)
         if args.verify:
             try:
                 vok, vtext = verify(args, con, tap, image, t_ota)
@@ -876,12 +897,17 @@ def main():
     if not args.broker:
         print('no broker: set MQTT_HOST in etc/mqtt.env or pass --broker')
         return 2
-    image = read_local_app_desc(args.bin)
+    try:  # private copy of the image and its ELF: the build dir may be rebuilt during the push
+        args.snap = elf_archive.snapshot(args.bin)
+    except (elf_archive.ShaMismatch, FileNotFoundError) as e:
+        print(f'{args.bin}: {e}; refusing (let the build finish, or rebuild)')
+        return 2
+    atexit.register(args.snap.close)
+    args.img, args.bin_sha = args.snap.bin, args.snap.bin_sha256
+    image = read_local_app_desc(args.img)
     if not image:
         print(f'{args.bin}: missing or no app descriptor')
         return 2
-    with open(args.bin, 'rb') as f:
-        args.bin_sha = hashlib.sha256(f.read()).hexdigest()
     args.dirt = firmware_dirt(args.bin)
     args.who = owner()
     print(f"image: {image['project']} {image['version']} (built {image['date']} {image['time']}, "
@@ -903,9 +929,9 @@ def main():
         env.setdefault('OTA_RELAY_IP', args.broker)
         env.setdefault('OTA_RELAY_SSH', ssh_dest)
         env.setdefault('OTA_RELAY_TTL', str(int(OTA_BUDGET + args.reboot_timeout + 300)))
-        server = Relay(args.bin, env)
+        server = Relay(args.img, env)
     else:
-        server = LocalServer(args.bin, src)
+        server = LocalServer(args.img, src)
     locks = Locks(args.lock_wait)
     atexit.register(server.stop)
     atexit.register(locks.release)

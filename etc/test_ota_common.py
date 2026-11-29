@@ -215,6 +215,31 @@ class Archive(unittest.TestCase):
             ('flat', dict(method='ota-mqtt', version='v3', bin='/x/build-a/fugu-firmware.bin',
                           build_dir='/x/build-a'))])
 
+    def test_snapshot_is_passed_through(self):
+        calls, mod = self.fake()
+        snap = object()
+        with patch.object(C, 'require_elf_archive', lambda: mod):
+            C.archive_elf('fry', 'ota-mqtt', 'v2', snap=snap)
+        self.assertEqual(calls, [('fry', dict(method='ota-mqtt', version='v2', snap=snap))])
+
+    def test_changed_served_file_is_not_archived(self):
+        import hashlib
+        import tempfile
+        calls, mod = self.fake()
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(b'image-a')
+            f.flush()
+            snap = types.SimpleNamespace(bin_sha256=hashlib.sha256(b'image-a').hexdigest())
+            with patch.object(C, 'require_elf_archive', lambda: mod):
+                C.archive_elf('fry', 'ota', 'v2', snap=snap, served=f.name)
+                f.seek(0)
+                f.write(b'image-b')
+                f.flush()
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    C.archive_elf('fry', 'ota', 'v2', snap=snap, served=f.name)
+        self.assertEqual(len(calls), 1)
+        self.assertIn('changed during the push', out.getvalue())
+
     def test_failure_only_warns(self):
         _, mod = self.fake(OSError('disk full'))
         with patch.object(C, 'require_elf_archive', lambda: mod), \

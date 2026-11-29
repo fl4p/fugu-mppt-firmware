@@ -48,6 +48,8 @@ keeps those ELFs:
 - The archive keeps the 30 most recently flashed builds (`ELF_ARCHIVE_KEEP`) plus the last 3 builds of every device
   (`ELF_ARCHIVE_KEEP_PER_DEVICE`).
 - The device name comes from `$FUGU_DEVICE`, else the serial port name. `./flash.sh <name>` sets it.
+- An ELF is stored only when it hashes to the image's `app_elf_sha256`. The OTA tools copy the image and its ELF
+  when they pick the image, so a rebuild during the push does not change what is archived.
 
 `elf_archive.py` decodes dumps, lists the flash history, and extracts archived ELFs:
 
@@ -56,7 +58,11 @@ python3 etc/idf-devtools/elf_archive.py decode <core.bin>                  # mat
 python3 etc/idf-devtools/elf_archive.py decode --device <name> <core.bin>  # fallback: latest build for <name>
 python3 etc/idf-devtools/elf_archive.py list                               # flash history
 python3 etc/idf-devtools/elf_archive.py find --device <name> -o fw.elf     # extract an ELF
+python3 etc/idf-devtools/elf_archive.py verify                             # flash log rows that point at another build
 ```
+
+`find` and `decode --device` refuse a flash log row whose archived ELF is another build (its version differs), and
+`list` marks such rows with `!`.
 
 Builds flashed before the archive existed need their ELF passed to `esp-coredump` by hand.
 
