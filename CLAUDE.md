@@ -330,8 +330,11 @@ registers them. `MqttService` *is* the service (`src/tele/mqtt.*`), with a
 Single command dispatcher `handleCommand()` in `src/cli.cpp` handles input from UART, USB-CDC, telnet, **and** MQTT (
 same string protocol). Notable commands: `+N`/`-N` (PWM step), `dc N` (manual duty, switches to manual mode),
 `sweep`, `mppt` (re-enable auto), `psu <V>` (constant-voltage PSU mode), `sync on/off/forced`, `bf 0/1` (backflow switch), `fan N`, `set-config`/`get-config`,
-`ota <url>`, `rt-stats`, `sensor`, `status` (charger/battery snapshot), `wifi-add ssid:psk`, `restart`. See
-`website/docs/reference/console.md`.
+`ota <url>`, `rt-stats`, `sensor`, `status` (charger/battery snapshot), `wifi-add ssid:psk`, `restart`,
+`iset <A>`/`vset <V>` (charge current/voltage limit, RAM only, effective at once; a reboot restores the conf
+value). See `website/docs/reference/console.md`.
+Before reporting that the firmware cannot do something at runtime, search `src/cli.cpp` (`cli.add*` registrations) and
+`console.md` for it; report "not found after searching X", not "no way".
 
 Host-side console client: `etc/fugu_console.py` drives this protocol from a PC over **serial (`-p`),
 TCP/telnet (`--ip`), BLE/NUS (`--ble`), BLE via an ESPHome bluetooth_proxy (`--ble-proxy <host>`,
