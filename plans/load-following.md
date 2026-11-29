@@ -130,6 +130,41 @@ EOC limit-cycling protection intact).
 6. When battery recovers to full (ibat → 0): floor pin resumes, converters
    yield correctly
 
+### Status 2026-11-29: terminated load-following measured, sweep gate deferred
+
+Only two terminated days are on record (telemetry `chg` exists from 11-28): latches 11-28 13:59 and 11-29 11:36 UTC
+(`chg=5`, BMS `bat_caravan`).
+
+| Window (UTC) | mean Ibat | median | p10..p90 | \|I\|<1 A |
+|---|---|---|---|---|
+| 11-28 14:10-16:00 | +0.04 A | +0.20 | -0.6..+0.6 | 91 % |
+| 11-29 11:47-11:56 | +0.25 A | +0.30 | -0.1..+0.6 | 98 % |
+| 11-28 16:00-17:00 (dusk) | -2.99 A | -1.80 | -6.6..-0.7 | 22 % |
+
+- Steady state: the float pin (26.8 V = 8 x 3.35) plus the yield/join handoff holds Ibat near 0 while PV covers the
+  load; fry yields at 0 W and flat carries it. Load steps still give multi-amp excursions both ways (11-29 11:57-11:59
+  +3..+5 A into the full pack, 12:30 +11 A).
+- After the latch the pack discharges briefly: 11-28 -4 A for ~8 min, then -1 A until 14:13 (0.65 Ah); 11-29 -9 A
+  for ~4 min, tapering to -2 A until 11:46 (0.97 Ah). Both converters are at 0 W only for 2-4 min; the rest is
+  cells relaxing to the pin (max cell 3.50 -> 3.34 V) plus handoff lag (11-29: cells at 3.343 V by 11:40, discharge
+  until 11:46). Phase 2 would avoid it.
+- Dusk 11-28: the pack discharged 1-7 A from 16:00 (-9.4 A at 17:10, still `chg=5`). From 16:00 to ~16:30 fry
+  stayed at 70-73 V (89 -> 44 W), after that Ui fell toward 60 V and below. No sweep runs while terminated
+  (`batteryFull = charger.chargeHold() || CV`, `mppt.cpp:97`). On sunny non-terminated dusks fry's curve has a
+  dominant low-V peak (11-27 16:19: 116 W @ 31 V vs 22 W @ 71 V; similar 11-15, 11-22, 11-23, marginal 11-24),
+  but no curve exists for 11-28, so a missed low-V peak that day is inferred, not observed.
+- Loss estimate, crude: fry made 44 Wh over 16:00-17:30 on 11-28 (terminated) vs 55 Wh on 11-27 (sweeping), while
+  flat's dusk power on 11-28 was ~0.6x that of 11-27, so 11-28 was dimmer. Missed fry energy ~0-30 Wh, capped by the
+  pack's discharge (73 Wh 16:00-16:50). On days that reach full with surplus (the only days the gate bites) the next
+  morning has curtailed PV to refill it (11-29: fry at 0 W near Voc after 11:36); not computed against the miss.
+- Deferred: sweep when terminated and Ibat < -1 A for 30-60 s, rate-limited. `chargeHold()` also covers the
+  `partial_charge` hold, CV hold and stale-BMS pause, and the gate also blocks sweeps in plain CV mode, so revisit when
+  using `partial_charge` or holiday mode, where the pack sits below full and the same gate applies.
+- flat 15:40-16:20: 1022-1588 `Limiting! mode=CV idx=1` per 10 min (5374 total), all tgt 26.8 V with act p5..p95
+  26.37-26.73 V (99.6 % below target). Ibat was +0.2..+0.4 A until 16:00, then discharging. Why the limiter fires
+  below target is open: a D term on ripple crests, or flat's known low Vout reading while converting (sensed below
+  the real bus voltage). Unquantified.
+
 ---
 
 ## Phase 2 — Load-following via current observation
