@@ -12,7 +12,7 @@ like a sensor fault. Their hand-wound inductors:
 | board  | core                  | turns | `Al`        | nominal `Al·N²`         | measured (median) |
 |--------|-----------------------|-------|-------------|-------------------------|-------------------|
 | `flat` | 2× stacked KS130-060A | 20–21 | 122 nH/N²   | 48.8 – 53.8 µH          | **50.9 µH** (backflow switch open; 49.5 µH closed, 2026-11-25) |
-| `fry`  | 2× KDM KS184-125A     | 10    | 562 nH/N²   | ~56 µH (`fisi.py`)      | **79.8 µH** (backflow switch open; 76.5 µH closed, 2026-11-25) |
+| `fry`  | 2× KDM KS184-125A     | 12 (inferred; 10 in `fisi.py`) | 562 nH/N²   | 80.9 µH (12 t)      | **79.8 µH** (backflow switch open; 76.5 µH closed, 2026-11-25) |
 
 `flat`'s 50.9 µH lands squarely inside its own computed nominal — which *validates* its sensor and
 the DCM method. `fry`'s `~56 µH` was only an unverified documentation figure (the turns/`Al` look
@@ -72,8 +72,8 @@ Findings:
 
 - **The 1.57× gap is two different coils, not a sensor error.** `flat` (KS130, ~20 t) measures
   50.9 µH — inside its own computed `Al·N²` of 48.8–53.8 µH — so its sensor *and* the DCM method are
-  validated against a known nameplate. `fry` (KS184, nominally 10 t) measures ~80 µH; its documented
-  56 µH disagrees and is the suspect number (turns/`Al` likely off). An independent battery-shunt
+  validated against a known nameplate, if the cores are the standard KS130-060A (see Open questions). `fry` (KS184, documented 10 t) measures ~80 µH; its documented
+  56 µH was wrong: `Al` and the measured L give 12 turns (see Open questions). An independent battery-shunt
   cross-check puts `fry`'s current gain at ≈ 1.0, so its sensor is fine too. **The earlier "fake
   INA226 reading ~1.5× low" story is withdrawn.**
 - **Each board's measured value is its true inductance, to a few %.** Take `flat ≈ 51 µH`,
@@ -95,7 +95,35 @@ indicated for either.
 
 ## Open questions
 
-- Confirm `fry`'s ~80 µH with an LCR meter or scoped CCM-ripple measurement (§2), and reconcile it
-  with the documented 10 turns / `Al` (it implies ~12 effective turns).
+- Confirm `fry`'s ~77 µH with an LCR meter or scoped CCM-ripple measurement (§2). Turns: 12, from the
+  vendor `Al` 281 nH/N² per core (semic.info `ljf-t184-s-125a-bk`) and the measured L (11.7 t;
+  owner: "10 or 12", 2026-11-29).
+- `flat`'s core variant: the linked KS130-060A-E14 (semic-shop.fr 258641) is 15.0 mm tall with `Al`
+  80 nH/N² per core → 18 turns for 50 µH; the standard KS130-060A has 61 nH/N² per core (Shinhom
+  sendust table) → the table's 122 nH/N² and 20 turns. Needs the core height (or a turn count).
+- `fry` buck–boost gap (boost 74.2–74.6, buck 76.2–78.0 µH; battery-side V vs BMS within 0.1 V):
+  meter the panel terminals against `Ui`.
 - The shunt cross-check hints `flat` under-reports current ~6–7 % (see
   `charger-current-calibration-analysis`); if real, trim its `Iout` calibration and its `L0` follows.
+
+## On-device runs 2026-11-26 to 11-28
+
+Data, plot script and plots: `doc/research/coil-dcbias/` (`mc-log-2026-11-24-28.txt`,
+`buck_vs_boost.py`, `fry-flat-buck-vs-boost-2026-11-28.png`).
+
+| date (UTC) | board | mode | f | uncorrected L | on-time offset | `apply` |
+|---|---|---|---|---|---|---|
+| 11-26 22:19 | fry | boost | 39 / 21.5 kHz | 74.59 / 74.15 µH | −201 / −305 ns FAIL | — |
+| 11-26 22:37 | flat | boost | 39 / 21.5 / 20 kHz | 48.89 / 48.65 / 48.40 µH | −329 / −353 / −340 ns FAIL | — |
+| 11-26 23:18 | flat | boost | 39 kHz | 49.01 µH | −261 ns FAIL | — |
+| 11-27 10:07 | fry | buck | 39 / 21.5 kHz | 77.13 / 77.98 µH | +67 / −30 ns | — (pre-guard) |
+| 11-27 10:10 | flat | buck | 39 / 21.5 kHz | 49.95 / 48.34 µH | +19 / +203 ns | — (pre-guard) |
+| 11-28 09:39 | fry | buck default | 39 kHz | 76.85 µH | +102 ns | refused (2σ shift) |
+| 11-28 09:40 | fry | buck sync | 39 / 21.5 kHz | 76.17 / 76.95 µH | +114 / −5 ns | refused / passes |
+| 11-28 09:43 | flat | buck default | 39 kHz | 50.06 µH | +13 ns | passes |
+| 11-28 09:44 | flat | buck sync | 39 / 21.5 kHz | 48.85 / 47.99 µH | +178 / +176 ns | refused (2σ shift) |
+
+`flat`'s sync runs are distorted (slope +1 to +2.3 %/A); the 11-27 default run at 21.5 kHz shows the
+same pattern (+203 ns, +1.16 %/A), so it is not specific to sync. Its `Vout` reads 0.3–0.9 V low while
+converting, outside the 1 % turn-off margin, but a late turn-off alone would make `L` read high, so
+the cause is open. Use `fry`'s sync runs and `flat`'s default runs.

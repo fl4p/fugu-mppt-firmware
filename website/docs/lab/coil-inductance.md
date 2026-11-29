@@ -474,8 +474,19 @@ upward, by an estimated 1–1.6 %. `measure-coil l0 sync` (buck only) turns sync
 whenever the backflow switch closes, as `ls` does, whatever the paranoia setting; on the converter
 model it read 50.83 µH for a 51.00 µH coil where the default read 51.29 µH. The sweep header records
 the regime: `rect=sync` or `rect=LSmin+diode`.
+
 A reverse-current notch does not occur in either regime. The oscillation of `L` in a fine duty
 sweep is the switch-node ring of §7, not SR timing.
+
+On board B of §9 a sync run read an uncorrected `L` 0.9 % below that of a default run minutes
+earlier (76.17 vs 76.85 µH at 39 kHz). The converter model shows the same step (51.29 vs
+50.83 µH), smaller than the 1–1.6 % estimated above.
+
+On board A the sync run at 39 kHz read 2.4 % below the default run, with an apparent on-time
+offset of +178 ns and an `L(Ipk)` slope of +2.3 %/A. A default run at 21.5 kHz showed the same
+pattern (+203 ns, +1.2 %/A), so it is not specific to sync rectification. Board A's `Vout` reads
+0.3–0.9 V low while it converts, outside the 1 % margin of the turn-off ratio. The cause of the low
+readings is open: a late turn-off alone would make `L` read high.
 
 `Iout`, and the `L` derived from it, is therefore least biased when LS turns off exactly at the zero
 crossing, the peak of an LS sweep at fixed duty. Measuring at or near that per-point optimum removes
@@ -652,7 +663,9 @@ the flux linkage and `E` the energy stored at `Ipk` (and the L-free `Ipk = 2·Io
 sets the ripple at a DC bias `I`; the secant inductance is `L_s(I) = λ(I)/I`. With
 `L_inc(I) = L(0)·(1 + c·I)` the secant is `L(0)·(1 + c·I/2)` and the measured value `L(0)·(1 + c·I/3)`
 to first order. With the fitted line `L(Ipk) = L(0)·(1 + k·I)` the incremental inductance is therefore
-`L(0)·(1 + 3k·I)`: it falls three times as fast as the measured value.
+`L(0)·(1 + 3k·I)`: it falls three times as fast as the measured value. For a power law
+`L_inc(I) = L(0)·(1 − q·Iⁿ)` the measured drop is `2/((n+1)(n+2))` of the incremental one, about a
+fifth for the `n ≈ 1.8` of sendust cores.
 
 Two offsets tilt the apparent `L(Ipk)` and cannot be told apart from the coil's own DC-bias
 dependence over one sweep:
@@ -826,7 +839,7 @@ their hand-wound inductors:
 | board  | core                  | turns | `Al`        | nominal `Al·N²`         | measured (median) |
 |--------|-----------------------|-------|-------------|-------------------------|-------------------|
 | A      | 2× stacked KS130-060A | 20–21 | 122 nH/N²   | 48.8 – 53.8 µH          | **50.9 µH**, 49.5 µH corrected |
-| B      | 2× KDM KS184-125A     | 10    | 562 nH/N²   | ~56 µH (documented)     | **79.8 µH**, 76.5 µH corrected |
+| B      | 2× KDM KS184-125A     | 12 (inferred; 10 documented) | 562 nH/N²   | 80.9 µH (12 t)     | **79.8 µH**, 76.5 µH corrected |
 
 A full step-1 duty sweep on each (`measure_coil.py --steps 600 --i-max 6`, ~550 DCM points apiece)
 gives the real `L` vs `H` (PWM count) shown in the following plots. The dashed line is each
@@ -878,13 +891,16 @@ board's median. Points near the CCM boundary are excluded.
 
 The measurements lead to these findings:
 
-- **The 1.57× gap is two different coils.** Board A (KS130, ~20 t) measures 49.5 µH, inside its
-  own computed `Al·N²` of 48.8–53.8 µH, so its sensor and the DCM method are validated against a
-  known nameplate. Board B (KS184, nominally 10 t) measures ~77 µH. Its documented `~56 µH` was only
-  an unverified figure and is the suspect number: the turns/`Al` look off, since 77 µH needs ~12
-  turns at that `Al`. An independent battery-shunt cross-check puts board B's current gain at
-  ≈ 1.0, so its sensor is fine too. The gap doesn't come from a measurement error on either board,
+- **The 1.57× gap is two different coils.** Board A (KS130, ~20 t) measures 49.5 µH, inside the
+  48.8–53.8 µH computed for the standard KS130-060A core. That validates its sensor and the DCM
+  method only if the core is that variant (see [open questions](#open-questions)). Board B (KS184) measures ~77 µH. An
+  independent battery-shunt cross-check puts board B's current gain at ≈ 1.0, so its sensor is fine
+  too. The gap doesn't come from a measurement error on either board,
   and in particular not from an INA226 reading ~1.5× low.
+- **Board B has 12 turns, not 10.** Its documented 10 turns, and the ~56 µH computed from them,
+  were wrong. The vendor `Al` of 281 nH/N² per core (562 nH/N² for the pair) gives 11.7 turns for
+  77 µH. The turns were not counted; 12 is inferred from `Al` and the measured `L`, which is 5 %
+  below the 80.9 µH nominal for 12 turns.
 - **Each board's measured value is its true inductance, to a few %.** Take board A ≈ 49.5 µH,
   board B ≈ 77 µH. The shunt cross-check hints board A under-reports current ~6–7 %, which would inflate
   its `L` by the same factor and put the true value nearer the `N = 20` end (~48 µH). That correction
@@ -910,6 +926,22 @@ The measurements lead to these findings:
   the waveform enters CCM and `Iout` stops obeying the DCM transfer relation. Both are artifacts of
   measuring outside DCM, not changes in the coil; the median over the clean DCM band is the result.
 
+Later on-device runs (`measure-coil l0`, ring fit, backflow switch closed) add these results:
+
+- **DC bias below the resolution of one sweep.** The vendor permeability-vs-field curve of the
+  µ = 125 material, with board B's 12 turns and 10.7 cm magnetic path length, predicts a measured
+  `L(Ipk)` slope of −0.27 %/A between 2.9 and 6.3 A; at 6.5 A the measured `L` would be 1.3 % below
+  its zero-current value. The cleanest run, a buck sync sweep at 21.5 kHz, gave an uncorrected
+  slope of −0.11 ± 0.20 %/A (1σ noise; −0.08 %/A at the fitted on-time offset of −5 ns), consistent
+  with the prediction and with zero. Runs that reach a higher peak current can separate the two.
+- **Board B's boost runs read 2–5 % below its buck runs.** Uncorrected `L`: boost 74.2–74.6 µH;
+  buck 76.9–78.0 µH default and 76.2–77.0 µH with sync (means 74.4 vs 77.0 µH). The battery-side
+  voltage agreed with the BMS pack voltage within 0.1 V at every run, too little to explain the gap.
+  A panel-side voltage gain error of about 1.3 % or a current-gain difference remain. The boost runs
+  also failed the on-time check (offsets −201 and −305 ns, not shown within ±400 ns).
+- **Board A's boost runs read about 2 % below its default buck runs at 39 kHz** and match them at
+  20–21.5 kHz. They failed the on-time check too.
+
 Each board's `coil.conf::L0` was then set to its own measured value:
 
 - Board A carried `56e-6`, about 10 % high and the riskier direction per §4. It now carries the
@@ -921,8 +953,12 @@ The measurements don't indicate a sensor recalibration for either board.
 
 ## Open questions
 
-- Confirm board B's ~77 µH with an LCR meter or scoped CCM-ripple measurement (§2), and reconcile it
-  with the documented 10 turns / `Al` (it implies ~12 effective turns).
+- Confirm board B's ~77 µH with an LCR meter or scoped CCM-ripple measurement (§2), and count its
+  turns.
+- Board A's core variant: the table's 122 nH/N² is two standard KS130-060A cores at 61 nH/N² each,
+  which puts 50 µH at 20 turns. The 15 mm tall KS130-060A-E14 has 80 nH/N² per core, which puts it
+  at 18 turns. The core height settles it.
+- Board B's buck–boost gap: compare the panel-side voltage reading with a meter at the terminals.
 - The shunt cross-check hints board A under-reports current ~6–7 %. If this is real, trim its `Iout`
   calibration, and its `L0` follows.
 - Scope the switch node and the coil current in DCM (§7) to confirm the ring frequency, its damping
