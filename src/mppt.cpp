@@ -40,6 +40,12 @@ void MpptController::update() {
     // a sweep that ends other than through _stopSweep (trip, abort, restart) is dropped here
     if (!_sweeping || sampler.isCalibrating()) outZ.reset();
 
+    // a latch kept across the reset returned after the start (late BMS data): stop on this core, also a start since
+    if (!g_app.psuMode() && charger.restoredFull() && (!converter.disabled() || _sweeping)) {
+        shutdownDcdc("term-restored", 4);
+        return;
+    }
+
     if (converter.disabled() && startBlockReasonRt()) {
         bflow.enable(false);
         ctrlState.mode = MpptControlMode::None;

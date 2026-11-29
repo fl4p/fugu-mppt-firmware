@@ -4091,6 +4091,10 @@ static struct TopBus {
     bool bal = true; // balance run from the start
     double gap[4] = {-1, 0, -1, 0}; // t, len (x2)
     double mqttS = 10; // unit 2's BMS frames from this long after a reset [s]
+    double mqtt1 = 0; // unit 1's BMS frames from this time [s]
+    bool seed1 = false; // unit 1 booted from a soft reset with a kept latch (rtc1/q1), BMS charge fed
+    ChargerRtc rtc1{};
+    CoulombCounter::Rtc q1{};
     double boot2 = 0, sweep2 = 0, lf2 = 0, last = 0, rtcOff = 1000; // rtcOff: unit 2's RTC clock - sim time [s]
     unsigned boots2 = 0;
     enum { DOWN, WAIT, SWEEP, ON } st2 = DOWN;
@@ -4110,8 +4114,8 @@ static bool restorePending(const C &c) {
 }
 
 template<class C>
-static bool restoredNow(C &c) {
-    if constexpr (requires { c.restoredNow(); }) return c.restoredNow();
+static bool restoredFull(const C &c) {
+    if constexpr (requires { c.restoredFull(); }) return c.restoredFull();
     else return false;
 }
 
@@ -4142,7 +4146,11 @@ static void topTick() {
     for (int k = 0; k < 4; k += 2) gap |= T.gap[k] >= 0 && t >= T.gap[k] && t < T.gap[k] + T.gap[k + 1];
     T.bms.cells = T.bms.ibatOn = !gap;
     T.bms.poll(t, T.ibat, T.vcell);
-    T.bms.deliver(mppt.charger);
+    if (t >= T.mqtt1) {
+        if (T.seed1 && T.bms.dueI)
+            mppt.charger.batSt.coulombCounter.setBmsCharge(240.f + (float) T.ah, wallClockTicks(), (uint64_t) ((t + 1000) * 1e6), 1.f);
+        T.bms.deliver(mppt.charger);
+    }
     // unit 2: up BOOT_S after a reset, BMS frames from MQTT_S. Sweeps at boot as MpptController::begin() does (not
     // with a pending restored latch), else starts as loopRTNewData does (pack not full, BMS data decided or the 12 s
     // wait over); ramps to its PV current over SWEEP_S (the sweep), then converts
@@ -4185,9 +4193,9 @@ static void topTick() {
         g_hostRtcUs = (uint64_t) ((t + T.rtcOff) * 1e6);
         chargerUpdate(*c2, v2, T.i2, T.st2 >= TopBus::SWEEP && (T.i2 > 0.5f || c2->chargeHold()), false,
                       T.st2 == TopBus::SWEEP);
-        // a kept latch returned after the BMS wait: stopped as lfControl() does, the start gate then holds it
-        if (restoredNow(*c2) && T.st2 >= TopBus::SWEEP) T.st2 = TopBus::WAIT, T.i2 = 0;
     }
+    // a kept latch back with fresh cells: stopped as mppt.update() does, the start gate then holds it
+    if (c2 && restoredFull(*c2) && T.st2 >= TopBus::SWEEP) T.st2 = TopBus::WAIT, T.i2 = 0;
     g_vconv.setBat(T.pack.emf() + R * (T.i2 - T.iload), R);
 }
 
@@ -4202,7 +4210,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         sc != "cv-hold-gap" &&
         sc != "cv-hold-load" && sc != "cv-hold-reboot" && sc != "cv-hold-mask" && sc != "cv-hold-day" &&
         sc != "cv-hold-regap" && sc != "cv-hold-recloud" && sc != "cv-hold-recloud-early" && sc != "cv-hold-reboot-full" &&
-        sc != "cv-hold-reboot-late") {
+        sc != "cv-hold-reboot-late" && sc != "cv-hold-restore-late" && sc != "cv-hold-restore-race") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4224,6 +4232,17 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     const bool full2 = sc == "cv-hold-reboot-full" || sc == "cv-hold-reboot-late";
     if (full2) T.bal = false, T.err[1] = {0, -0.3f, -0.9f}, tEnd = 4000;
     if (sc == "cv-hold-reboot-late") T.mqttS = 25;
+    // cv-hold-restore-*: unit 1 (the full controller) soft-reset 10 s ago with a kept latch (full 120 s ago), its boot
+    // sweep runs, BMS frames from 25 s: the latch returns while it converts; unit 2 stays down. -race: BMS frames from
+    // the start, the latch returns mid-sweep, and an RT update runs inside every shutdown (after the PWM disable, before the
+    // backoff), as the other core may
+    const bool rest1 = sc == "cv-hold-restore-late" || sc == "cv-hold-restore-race";
+    if (rest1) T.bal = false, T.err[0] = {0, -0.3f, -0.9f}, T.mqtt1 = 25, T.seed1 = true, T.boot2 = 1e9, tEnd = 900;
+    if (sc == "cv-hold-restore-race") {
+        T.mqtt1 = 0, T.bms.phaseC = 0;
+        static bool in = false;
+        g_simShutdownOffSeam = [] { if (!in) in = true, mppt.update(), in = false; };
+    }
     double fullBoot = -1, fullBack = -1, ibatSum = 0, ibatN = 0;
     bool fullHold = false;
     // a load takes the PV current (ibat ~1 A): the line crosses low, far below cv_eoc, but no hold starts; it ends
@@ -4293,6 +4312,16 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     wx.voc = 80, wx.k = 0.86f, wx.pClear = T.pv, wx.vbat = T.pack.emf(), wx.rbat = R;
     wx.init();
     wx.apply(0);
+    if (rest1) {
+        g_hostRtcUs = (uint64_t) ((tNow() + 1000) * 1e6);
+        const uint64_t saved = g_hostRtcUs - wallClockUs() - 10'000'000ULL;
+        auto &r = T.rtc1;
+        r.magic = ChargerRtc::MAGIC, r.fullAgeS = 120, r.bmsRef = 240.f, r.sum = r.checksum();
+        r.bmsOff = 0, r.offSum = r.offChecksum();
+        r.rtcLo = (uint32_t) saved, r.rtcHi = (uint32_t) (saved >> 32), r.termSum = r.termChecksum();
+        T.q1.ah = 240.f, T.q1.off = 0, T.q1.t = saved, T.q1.sum = T.q1.checksum();
+        mppt.charger.attachRtc(&T.rtc1, &T.q1);
+    }
     mppt.charger.beginMqtt(ConfFile{{"cell_voltages_max_topic", "bms"}});
     if (T.bal) mppt.charger.balanceNow();
     g_topPrevSense = g_simSenseHook, g_simSenseHook = topSense;
@@ -4320,6 +4349,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     const float pv0 = T.pv, band = eoc - P.cv_hold_band;
     double tGap = -1, tE1 = -1, tE2 = -1, endAt = -1, firstHold = -1;
     bool wasHold[2] = {}, early = false;
+    double restAt = -1, onS = 0, restSum = 0, restN = 0;
+    float restPeak = -99;
     float peakHold = 0;
     std::vector<std::string> holds;
     float cl[4] = {-1, 0, 1, 15}; // SIM_CLOUD=t,len,light,ramp s: one cloud on both units' PV
@@ -4415,6 +4446,13 @@ static int runCvHold(const std::string &name, const std::string &sc) {
             fullHold |= (u[1] && u[1]->termCond.cvHold()) || u[0]->termCond.cvHold();
             ibatSum += T.ibat, ++ibatN;
         }
+        if (rest1) {
+            if (restAt < 0 && (bool) mppt.charger.termCond) restAt = tb;
+            if (restAt >= 0 && tb >= restAt + 5) {
+                onS += converter.disabled() ? 0 : 0.02;
+                restSum += T.ibat, ++restN, restPeak = std::max(restPeak, T.ibat);
+            }
+        }
         if (holdAt < 0 && u[1] && u[0]->termCond.cvHold() && u[1]->termCond.cvHold()) holdAt = tb;
         if (firstHold >= 0) peakHold = std::max(peakHold, T.vcell);
         if (day && endAt < 0 && u[1] && (bool) u[0]->termCond && (bool) u[1]->termCond) endAt = tb + 300;
@@ -4472,6 +4510,16 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         need(!fullHold, "hold after the restart");
         need(ib <= 0.5, "pack charged after the restart");
         need(c2 && (bool) c2->termCond, "unit 2 not terminated at the end");
+    }
+    if (rest1) {
+        g_simShutdownOffSeam = nullptr;
+        const double ib = restN ? restSum / restN : NAN;
+        printf("== CVHOLD %s: unit 1 restored at %.0f s, converter on %.1f s after it (+5 s), mean ibat %.2f A, peak %.1f A,"
+               " end %s\n", name.c_str(), restAt, onS, ib, restPeak, topState(&mppt.charger));
+        need(restAt >= 0 && restAt <= T.mqtt1 + 15, "unit 1 not restored within 15 s of its BMS data");
+        need(onS <= 1, "unit 1 converting after the restore");
+        need(ib <= 0.5, "pack charged after the restore");
+        need((bool) mppt.charger.termCond, "unit 1 not terminated at the end");
     }
     if (day) {
         std::string hs;

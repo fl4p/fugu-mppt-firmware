@@ -1944,17 +1944,21 @@ static void test_hot_terminated_stays_float() {
     CHECK((bool) h.c->termCond && hi <= 26.8f + 0.01f, "latched from the hot hold: float cap, max %.3f", hi);
 }
 
-// the restore is reported once (lfControl stops a converter the BMS wait already started); a fresh latch is not
-static void test_reboot_restored_now_once() {
+// a restored latch with fresh cell data keeps the converter off (mppt.update() stops it): level, not an event; a fresh
+// latch and stale cell data do not
+static void test_reboot_restored_full_level() {
     RebootUnit u;
     u.chargeFull();
-    CHECK(!u.c->restoredNow(), "fresh latch: not reported as restored");
+    CHECK(!u.c->restoredFull(), "fresh latch: not a restored one");
     u.boot();
     u.idle(2, false);
-    CHECK(u.c->restorePending() && !u.c->restoredNow(), "pending: not yet");
+    CHECK(u.c->restorePending() && !u.c->restoredFull(), "pending: not yet");
     u.frame(3.461f, 0.4f, false);
-    CHECK((bool) u.c->termCond && u.c->restoredNow(), "restored: reported");
-    CHECK(!u.c->restoredNow(), "reported once");
+    CHECK((bool) u.c->termCond && u.c->restoredFull(), "restored");
+    for (int i = 0; i < 5; ++i) u.frame(3.461f, 0.4f, true);
+    CHECK(u.c->restoredFull(), "still restored on later frames");
+    u.idle(200, false); // cell data stale: the start gate no longer holds, nor does this
+    CHECK(!u.c->restoredFull(), "stale cell data: not held");
 }
 
 // the slow-clock period is calibrated each boot: a ±100 ppm change must neither drop nor age a kept latch, and near
@@ -2106,7 +2110,7 @@ int main() {
     test_reboot_without_latch_rebulks();
     test_reboot_rtc_guards();
     test_reboot_rtc_calibration();
-    test_reboot_restored_now_once();
+    test_reboot_restored_full_level();
     test_hot_terminated_stays_float();
     test_reboot_unevaluable_releases();
     printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);

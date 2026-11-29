@@ -524,8 +524,7 @@ class BatteryCharger {
     float _staleCap = NAN; // [V] bus cap latched for the cell-data gap that began at _staleCapTicks
     uint32_t _staleCapTicks = 0;
     bool _termJoin = false; // terminated without authority, joined at float because the pack discharges
-    uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched (3: not
-                              // yet taken by restoredNow())
+    uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched
     uint32_t _termRestoreT = 0; // wallClockTicks() of the restore
     bool _wasCvHold = false, _apArm = false; // hold entered without an approach limit: cut pending
     float _cvIlim = NAN, _cvIbat = NAN; // [A] CV hold: output-current limit (NAN = none), pack-current target
@@ -614,7 +613,7 @@ public:
 
     void _updateTermination() {
         if (_termRestore == 1 && batSt.haveValidCellVoltage()) {
-            _termRestore = fullAgeS() < params.full_charge_interval_s ? 3 : 0;
+            _termRestore = fullAgeS() < params.full_charge_interval_s ? 2 : 0;
             _termRestoreT = wallClockTicks();
             if (_termRestore) {
                 termCond.restoreLatch();
@@ -694,12 +693,9 @@ public:
     [[nodiscard]] uint32_t balanceInBandS() const { return (uint32_t) _balInBandS; }
     // a latch kept across the reset waits for its first cell frame: no boot sweep before it
     [[nodiscard]] bool restorePending() const { return _termRestore == 1; }
-    // true once, when a kept latch has returned: a converter started meanwhile (BMS wait over) is stopped, as the start
-    // gate would have held it
-    bool restoredNow() {
-        if (_termRestore != 3) return false;
-        _termRestore = 2;
-        return bool(termCond);
+    // a kept latch is back and its cell data fresh: the converter stays off, as the start gate holds a full pack
+    [[nodiscard]] bool restoredFull() const {
+        return _termRestore >= 2 && bool(termCond) && batSt.haveValidCellVoltage();
     }
 
     // console requests, applied on the next update()

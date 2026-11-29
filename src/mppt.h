@@ -185,6 +185,7 @@ struct MinSampler {
  */
 #ifdef FUGU_HOST_SIM
 inline void (*g_simShutdownSeam)() = nullptr; // host sim: the task acting inside a shutdown
+inline void (*g_simShutdownOffSeam)() = nullptr; // host sim: the same, after the PWM disable
 #endif
 
 class MpptController {
@@ -469,6 +470,9 @@ public:
 #endif
         bflow.enable(false);
         converter.disable();
+#ifdef FUGU_HOST_SIM
+        if (g_simShutdownOffSeam) g_simShutdownOffSeam();
+#endif
         if (backoffSec) {
             _noMpp.armed = false;
             // PSU fast-retry: only for transient faults (Vout-OV, supply-UV). Other faults

@@ -204,8 +204,13 @@ in RTC memory. The charger comes back terminated when all of these hold:
 - the full charge is younger than `full_charge_interval`. Its age includes the
   time the converter was down, and later saves keep that time in it. The
   downtime comes from the RTC tick count since the last save before the reset,
-  converted at this boot's clock calibration plus 1 % and 1 s, so a calibration
-  change can only overstate it.
+  converted at this boot's clock calibration plus 1 % and 1 s. While this
+  boot's calibrated tick period stays within 1 % of the average period over
+  the downtime, the age can only come out too high.
+
+The latch is kept only between builds that store it in the same RTC layout.
+The first OTA update to a build with a new layout, and a rollback to a build
+with an older one, start not terminated.
 
 The latch returns with the first cell frame. Until then the output glides to the
 float voltage as on any boot, and a further reset keeps the saved latch. From
@@ -222,7 +227,8 @@ A restored latch blocks the start-up sweep like any other latch while the BMS
 data is fresh. While the latch is pending, the boot sweep waits for the BMS
 data, as a start after a shutdown does. When the first cell frame arrives after
 that 12 s wait, the converter may already run, and the restore then stops it.
-Either way the converter stays off until the latch releases. The sweep would
+The control loop stops any start while a restored latch holds with fresh cell
+data, so the converter stays off until the latch releases. The sweep would
 stop at the float cap, but a Vout reading that is low while converting would put
 the real bus above float and charge the full pack.
 
