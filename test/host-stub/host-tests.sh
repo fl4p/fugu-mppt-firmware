@@ -13,6 +13,8 @@ VC=src/sim/vconv.cpp
 
 # name | compile flags | extra sources | run args | primary source (default test/host-stub/<name>.cpp)
 TESTS=(
+  "adc-stall-test|-std=gnu++20 -I src||"
+  "adc-stall-parent|-std=gnu++20 -I src -DADC_STALL_HEADER='<adc-stall-parent.h>' -I $H|||$H/adc-stall-test.cpp"
   "bms-cutoff-test|-std=gnu++17 -fexceptions -I $H -I src|$VC|"
   "calib-noise-test|-std=gnu++20 -O1 -fexceptions $SIM|$H/esp/sim_stubs.cpp|"
   "charger-term-test|-std=gnu++20 -fexceptions -I $H -I $H/arduino-shim -I src||"
@@ -58,6 +60,7 @@ TESTS=(
 # and fails the run); "may:" depends on the platform's libm and may pass.
 known_fail() {
   case $1 in
+    adc-stall-parent) echo "fail:known-bad reference, the RT-loop ADC watchdog of 4414cff4 (5 s delay, 15-min restart)" ;;
     bms-cutoff-test) echo "fail:open battery at 3 A not detected since fb64bb1a removed the plant's LC ring-up" ;;
   esac
 }

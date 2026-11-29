@@ -229,6 +229,7 @@
 #include <unistd.h>
 
 #include "adc/sampling.h"
+#include "adc/adc_stall.h"
 #include "adc/sensor_setup.h"
 #include "buck.h"
 #include "mppt.h"
@@ -573,37 +574,31 @@ static void loopRTIterBody() {
     if (samplerRet == ADC_Sampler::UpdateRet::CalibFailure)
         stopAndBackoff(4, "calib-fail");
 
-    constexpr time_ms kAdcResetThrottleMs = 300, kAdcSustainedMs = 800, kAdcRestartMs = 60000;
-    static time_ms adcStalledSinceMs = 0, lastAdcResetMs = 0;
-    bool adcStalled = samplerRet == ADC_Sampler::UpdateRet::AdcError ||
-                      (samplerRet != ADC_Sampler::UpdateRet::NewData && !adcSampler.isCalibrating() &&
-                       timeLastSampler && nowUs - timeLastSampler > 200000);
-    if (adcStalled) {
-        if (!adcStalledSinceMs) adcStalledSinceMs = nowMs;
-        mppt.lvPgood.release();
-        if (nowMs - lastAdcResetMs > kAdcResetThrottleMs) {
-            lastAdcResetMs = nowMs;
-            adcSampler.resetPeripherals();
-        }
-        if (nowMs - adcStalledSinceMs > kAdcSustainedMs && !converter.disabled() && !mppt.inBackoff()) {
-            ESP_LOGE("main", "ADC stall %llu ms, shutdown (nSamples=%lu)", nowMs - adcStalledSinceMs,
-                     lastMpptUpdateNumSamples);
-            stopAndBackoff(16);
-        }
-        if (nowMs - adcStalledSinceMs > kAdcRestartMs) systemRestart();
-    } else {
-        adcStalledSinceMs = 0;
+    static AdcStallGuard adcGuard; // startMs 0: the sim's sampler starts at boot
+    const uint8_t adcAct = adcGuard.step({nowMs, adcSampler.calibrationRunUs(nowUs) / 1000,
+                                          samplerRet == ADC_Sampler::UpdateRet::AdcError,
+                                          samplerRet == ADC_Sampler::UpdateRet::NewData, adcSampler.isCalibrating(),
+                                          timeLastSampler != 0, timeLastSampler && nowUs - timeLastSampler > 200000,
+                                          !converter.disabled() && !mppt.inBackoff()});
+    if (adcAct & AdcStallGuard::Stalled) mppt.lvPgood.release();
+    if (adcAct & AdcStallGuard::Reset) {
+        adcSampler.resetPeripherals();
+        if (adcAct & AdcStallGuard::Recalibrate) adcSampler.startCalibration();
     }
+    if (adcAct & AdcStallGuard::Shutdown) {
+        ESP_LOGE("main", "ADC stall %llu ms, shutdown (nSamples=%lu)", nowMs - adcGuard.stalledSinceMs,
+                 lastMpptUpdateNumSamples);
+        stopAndBackoff(16);
+    }
+    if (adcAct & AdcStallGuard::NoSample) converter.disable();
+    if (adcAct & AdcStallGuard::Log) ESP_LOGE("main", "Never got a sample! Please check ADC");
+    if (adcAct & AdcStallGuard::Restart) systemRestart();
 
     if (samplerRet != ADC_Sampler::UpdateRet::NewData) {
         mppt.applyPendingPsuCommandRt(false);
         if (adcSampler.isCalibrating() && mppt.boardPowerSupplyUnderVoltage()) {
             ESP_LOGW("main", "Board power supply UV %.2f!", mppt.boardPowerSupplyVoltage());
             adcSampler.cancelCalibration();
-        }
-        if (!timeLastSampler and nowMs > 20000) {
-            converter.disable();
-            ESP_LOGE("main", "Never got a sample! Please check ADC");
         }
     } else {
         loopRTNewData(nowMs);

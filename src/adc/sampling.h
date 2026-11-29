@@ -873,6 +873,11 @@ public:
     [[nodiscard]] time_us getTimeLastCalibrationUs() const { return timeLastCalibration; }
     // last calibration start, failed or not; RT task only
     [[nodiscard]] time_us getCalibrationStartUs() const { return calibStartUs_; }
+    // run time of the active calibration, 0 if none; RT task only
+    [[nodiscard]] time_us calibrationRunUs(time_us now) const {
+        return calibrationState_.load(std::memory_order_relaxed) == CalibrationState::Active && now > calibStartUs_
+               ? now - calibStartUs_ : 0;
+    }
     // RT task only
     bool takeCalibFailure() {
         const bool f = calibFailed_;

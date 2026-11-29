@@ -35,8 +35,8 @@ The following table lists the setup, ADC and control-loop log lines, what they m
 | `conf <file>: …` | a config file does not parse (for example a duplicate key or a malformed value) | the named file |
 | `board.conf expects MCU …` | config for the other chip | [ESP32 variants](hardware/esp32-variants.md) |
 | `Error mounting LittleFS partition!` | the config partition is missing or unreadable | reprovision with `./provision.py <board>` |
-| `Never got a sample! Please check ADC` | no sample 20 s after boot; converter disabled, the device restarts after 15 min | ADC backend in `sensor.conf`, I²C pins, `ina226_alert` / `ads_alert` pin, `scan-i2c` |
-| `ADC stall (…, last sample <n> ms ago), resetting` | no fresh sample for 200 ms; the ADC is reset | wiring, I²C noise, the tasks starving the sampler (`rt-stats`) |
+| `Never got a sample! Please check ADC` | no sample 20 s after the ADC sampler started; converter disabled, logged every 5 s. The ADC is reset, and the device restarts after about 60 s more without samples | ADC backend in `sensor.conf`, I²C pins, `ina226_alert` / `ads_alert` pin, `scan-i2c` |
+| `ADC stall (…, last sample <n> ms ago), resetting` | no fresh sample for 200 ms (`stale`), none since the sampler started (`no sample`), or a calibration running over 10 s (`calibration`, which is then started again); the ADC is reset | wiring, I²C noise, the tasks starving the sampler (`rt-stats`) |
 | `ADC stall <n> ms, shutdown` | the stall lasted over 0.8 s during conversion; the converter backs off 16 s, the device restarts after 60 s of stall | as above |
 | `ina22x: <n> timeout!` | the INA226 alert edge did not arrive in time and the firmware polled the chip instead; logged every 20000 timeouts | `ina226_alert` pin, `ina226_conv_time_us` |
 | `Loop latency high (…), shutdown!` | Vout sampled at less than half its nominal rate for three 3 s windows in a row (the first two log `Loop latency high (…), window <n>/3`); the converter backs off 4 s | a blocked RT path, ADC alert pin or I²C errors (`rt-stats`, `sensor`) |

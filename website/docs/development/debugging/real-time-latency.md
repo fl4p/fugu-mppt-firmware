@@ -23,8 +23,8 @@ Three supervisors on the same task detect a loop that falls behind:
 | Supervisor | Trips when | Action |
 |---|---|---|
 | Loop-rate watchdog (`lfWatchdog`) | Vout samples per second stay below half the nominal Vout sample rate for 3 consecutive ~3 s windows while the converter is enabled (not in manual PWM, not within 2 s after a calibration) | `Loop latency high (…), shutdown!`, `stopAndBackoff(4)` |
-| ADC stall watchdog | The ADC reports an error, or no fresh sample arrived for 200 ms outside calibration | `resetPeripherals()` at most every 300 ms; `ADC stall <n> ms, shutdown` and `stopAndBackoff(16)` if the stall persists > 800 ms; system restart after 60 s |
-| No-sample check | No sample at all 20 s after start | `Never got a sample! Please check ADC`, converter disabled; system restart once uptime passes 15 min |
+| ADC stall watchdog (`AdcStallGuard`) | The ADC reports an error; no fresh sample arrived for 200 ms outside calibration; no sample at all 20 s after `adcSampler.begin()` outside calibration; or a calibration still running after 10 s | `resetPeripherals()` at most every 300 ms (every 5 s before the first sample), plus a new calibration when one ran too long; `ADC stall <n> ms, shutdown` and `stopAndBackoff(16)` if the stall persists > 800 ms; system restart after 60 s of stall |
+| No-sample check | No sample at all 20 s after `adcSampler.begin()` | `Never got a sample! Please check ADC` at most every 5 s, converter disabled. The loop does not block, so a calibration still in progress gets every sample |
 
 The threshold is derived at boot from the ADC settings: the configured per-channel rate of the Vout ADC, scaled by
 Vout's share of the polling order. An INA226 contributes its nominal rate from the conversion time, not a measured one,

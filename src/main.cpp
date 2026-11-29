@@ -12,6 +12,7 @@
 
 
 #include "adc/sampling.h"
+#include "adc/adc_stall.h"
 
 #include "console.h"
 #include "tele/console_ble.h"
@@ -771,8 +772,10 @@ static void loopRT(void *arg) {
     // low-latency control loop task
     rtAllocBegin();
 
+    static AdcStallGuard adcGuard;
     try {
         adcSampler.begin();
+        adcGuard.begin(esp_timer_get_time() / 1000);
         setLoopRateMin();
     } catch (const std::runtime_error &er) {
         ESP_LOGE("main", "error starting ADC sampler: %s", er.what());
@@ -856,45 +859,42 @@ static void loopRT(void *arg) {
         if (samplerRet == ADC_Sampler::UpdateRet::CalibFailure)
             stopAndBackoff(4, "calib-fail");
 
-        // ADC stall watchdog. AdcError = the continuous-ADC isGood() tripped (DMA stalled); a stale
-        // timeLastSampler = the sampler is alive but no fresh sample reached the controller. Either way
-        // we restart the ADC promptly. The converter is stopped only if the stall PERSISTS past
-        // kAdcSustainedMs — a transient wedge (e.g. a console uxTaskGetSystemState() briefly starving
-        // the DMA) recovers on one reset and must NOT trip a backoff on a live converter. Calibration
-        // legitimately withholds fresh samples, so it's excluded from the timeLastSampler arm.
-        constexpr time_ms kAdcResetThrottleMs = 300, kAdcSustainedMs = 800, kAdcRestartMs = 60000;
-        static time_ms adcStalledSinceMs = 0, lastAdcResetMs = 0;
-        static bool wasCalibrating = false;
-
-        // calibration withholds NewData; give the first post-calibration sample the usual window
+        // ADC stall watchdog (AdcStallGuard). A transient wedge (e.g. a console uxTaskGetSystemState()
+        // briefly starving the DMA) recovers on one reset and must not back off a live converter, so the
+        // converter is stopped only if the stall persists. Calibration withholds fresh samples.
         bool calibrating = adcSampler.isCalibrating();
+        static bool wasCalibrating = false;
+        // calibration withholds NewData; give the first post-calibration sample the usual window
         if (wasCalibrating && !calibrating && timeLastSampler) timeLastSampler = nowUs;
         wasCalibrating = calibrating;
 
-        bool adcStalled = samplerRet == ADC_Sampler::UpdateRet::AdcError ||
-                          (samplerRet != ADC_Sampler::UpdateRet::NewData && !calibrating &&
-                           timeLastSampler && nowUs - timeLastSampler > 200000);
-
-        if (adcStalled) {
+        const uint8_t adcAct = adcGuard.step({nowMs, adcSampler.calibrationRunUs(nowUs) / 1000,
+                                              samplerRet == ADC_Sampler::UpdateRet::AdcError,
+                                              samplerRet == ADC_Sampler::UpdateRet::NewData, calibrating,
+                                              timeLastSampler != 0,
+                                              timeLastSampler && nowUs - timeLastSampler > 200000,
+                                              !converter.disabled() && !mppt.inBackoff()});
+        if (unlikely(adcAct)) {
             RT_COLD(
-            if (!adcStalledSinceMs) adcStalledSinceMs = nowMs;
-            mppt.lvPgood.release();
-            if (nowMs - lastAdcResetMs > kAdcResetThrottleMs) { // restart a wedged DMA quickly
-                lastAdcResetMs = nowMs;
+            if (adcAct & AdcStallGuard::Stalled) mppt.lvPgood.release();
+            if (adcAct & AdcStallGuard::Reset) {
                 ESP_LOGW("main", "ADC stall (%s, last sample %lu ms ago), resetting",
-                         samplerRet == ADC_Sampler::UpdateRet::AdcError ? "AdcError" : "stale",
+                         samplerRet == ADC_Sampler::UpdateRet::AdcError ? "AdcError"
+                         : adcAct & AdcStallGuard::Recalibrate ? "calibration"
+                         : timeLastSampler ? "stale" : "no sample",
                          (unsigned long) (timeLastSampler ? (nowUs - timeLastSampler) / 1000 : 0));
                 adcSampler.resetPeripherals();
+                if (adcAct & AdcStallGuard::Recalibrate) adcSampler.startCalibration();
             }
-            if (nowMs - adcStalledSinceMs > kAdcSustainedMs && !converter.disabled() && !mppt.inBackoff()) {
-                ESP_LOGE("main", "ADC stall %llu ms, shutdown (nSamples=%lu)", nowMs - adcStalledSinceMs,
+            if (adcAct & AdcStallGuard::Shutdown) {
+                ESP_LOGE("main", "ADC stall %llu ms, shutdown (nSamples=%lu)", nowMs - adcGuard.stalledSinceMs,
                          lastMpptUpdateNumSamples);
                 stopAndBackoff(16);
             }
-            if (nowMs - adcStalledSinceMs > kAdcRestartMs) systemRestart();
+            if (adcAct & AdcStallGuard::NoSample) converter.disable();
+            if (adcAct & AdcStallGuard::Log) ESP_LOGE("main", "Never got a sample! Please check ADC");
+            if (adcAct & AdcStallGuard::Restart) systemRestart();
             );
-        } else {
-            adcStalledSinceMs = 0;
         }
 
         if (samplerRet != ADC_Sampler::UpdateRet::NewData) {
@@ -906,17 +906,6 @@ static void loopRT(void *arg) {
                 RT_COLD(
                 ESP_LOGW("main", "Board power supply UV %.2f!", mppt.boardPowerSupplyVoltage());
                 adcSampler.cancelCalibration();
-                );
-            }
-
-            if (!timeLastSampler and nowMs > 20000) {
-                RT_COLD(
-                converter.disable();
-                ESP_LOGE("main", "Never got a sample! Please check ADC");
-                if (nowMs > (1000 * 60 * 15)) {
-                    systemRestart();
-                }
-                delay(5000);
                 );
             }
         } else {
