@@ -174,5 +174,8 @@ network loop. If the network loop has not started the teardown within 5 s, or no
 real-time loop resets the chip without it.
 
 Stopping MQTT first marks it disconnected and removes the console log mirror, so no new publish starts. It then waits
-up to 1 s for publishes still running on other tasks before it frees the client. If one is still running after that,
-the client is not freed (`publish still in flight, client leaked`).
+up to 1 s for publishes still running on other tasks, before any call into the MQTT client, because a running publish
+holds the client's lock. Only then does it publish the retained `offline` status, disconnect and stop the client. A
+connect that completes during the stop marks it connected again, so it waits up to 1 s once more before it frees the
+client. If a publish is still running after either wait, the client is left allocated and not stopped
+(`publish still in flight, client leaked`), and the stop does not wait any longer.

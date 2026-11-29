@@ -23,13 +23,14 @@ struct PubRef {
     ~PubRef() { s_inPub.fetch_sub(1); }
 };
 
-// Stops new publishes, then waits up to 1 s for those in flight. Order matters: a publisher counts
-// itself in before it reads the connected flag.
-static bool quiescePublish(std::atomic<bool> &connected) {
+// Stops new publishes, then waits up to tries * 10 ms for those in flight. Order matters: a publisher counts
+// itself in before it reads the connected flag. Must run before any client call: a running publish
+// holds the client's API lock.
+static bool quiescePublish(std::atomic<bool> &connected, int tries = 100) {
     connected = false;
     removeLogCallback(mqttLogCallback);
     for (int i = 0; s_inPub.load() > 0; ++i) {
-        if (i == 100) return false;
+        if (i == tries) return false;
         delay(10);
     }
     return true;
@@ -228,16 +229,20 @@ bool MqttService::init(const ConfFile &conf) {
 
 void MqttService::close() {
     if (client) {
-        if (mqttConnected) {
-            publish(presenceTopic().c_str(), "offline", 1, true); // a clean disconnect skips the LWT
-            esp_mqtt_client_disconnect(client);
+        const bool wasConnected = mqttConnected;
+        bool idle = quiescePublish(mqttConnected);
+        if (idle) {
+            if (wasConnected) { // a clean disconnect skips the LWT
+                esp_mqtt_client_publish(client, presenceTopic().c_str(), "offline", 0, 1, 1);
+                esp_mqtt_client_disconnect(client);
+            }
+            // stop() waits for an in-flight connect, whose CONNECTED event still sets the flag and the log sink
+            esp_mqtt_client_stop(client);
         }
-        quiescePublish(mqttConnected);
-        // stop() waits for an in-flight connect, whose CONNECTED event still sets the flag and the log sink
-        esp_mqtt_client_stop(client);
         esp_mqtt_client_unregister_event(client, MQTT_EVENT_ANY, mqtt_event_handler);
-        if (quiescePublish(mqttConnected)) esp_mqtt_client_destroy(client);
-        else ESP_LOGE(TAG, "publish still in flight, client leaked");
+        idle = quiescePublish(mqttConnected, idle ? 100 : 0) && idle;
+        if (idle) esp_mqtt_client_destroy(client);
+        else ESP_LOGE(TAG, "publish still in flight, client leaked"); // stop() would wait on its API lock
         client = nullptr; // else a restart with empty broker_uri (init() early-returns) leaves it dangling
     }
 #if CONFIG_FUGU_WITH_HTTPS

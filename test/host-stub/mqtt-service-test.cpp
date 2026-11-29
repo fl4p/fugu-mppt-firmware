@@ -9,6 +9,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstdint>
+#include <mutex>
 #include <thread>
 #include <cstdio>
 #include <stdexcept>
@@ -53,7 +54,8 @@ void delay(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(
 // destroy() records what another task could still do with the client at that moment
 static std::atomic<bool> g_pubHold{false}, g_pubInFlight{false};
 static thread_local bool t_holdPub = false; // only this thread's publishes are held
-static int g_destroys = 0, g_destroyWithSink = 0, g_destroyConnected = 0, g_destroyInFlight = 0;
+static std::atomic<int> g_destroys{0};
+static int g_destroyWithSink = 0, g_destroyConnected = 0, g_destroyInFlight = 0;
 static bool logSinkRegistered() {
     for (auto &c: g_stubLogCbs) if (c.load()) return true;
     return false;
@@ -85,7 +87,10 @@ esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t c) {
     c->started = true;
     return ESP_OK;
 }
+// esp-mqtt's API lock: publish, disconnect and stop take it (stop also waits for the task without a timeout)
+static std::recursive_mutex g_apiLock;
 esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t c) {
+    std::lock_guard<std::recursive_mutex> lk(g_apiLock);
     if (!c->started) return ESP_FAIL;
     if (g_connectInFlight) { // the task holds the API lock while connecting; CONNECTED is dispatched first
         g_connectInFlight = false;
@@ -94,7 +99,10 @@ esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t c) {
     c->started = false; // the task exits without a DISCONNECTED event
     return ESP_OK;
 }
-esp_err_t esp_mqtt_client_disconnect(esp_mqtt_client_handle_t) { return ESP_OK; }
+esp_err_t esp_mqtt_client_disconnect(esp_mqtt_client_handle_t) {
+    std::lock_guard<std::recursive_mutex> lk(g_apiLock);
+    return ESP_OK;
+}
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t c) {
     ++g_destroys;
     g_destroyWithSink += logSinkRegistered();
@@ -107,6 +115,7 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t c) {
 int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t, const char *, int) { return ++g_subs; }
 static std::string g_pubData; // last published payload, as esp-mqtt sends it (len 0 = strlen)
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t, const char *, const char *d, int len, int, int) {
+    std::lock_guard<std::recursive_mutex> lk(g_apiLock);
     if (g_pubHold && t_holdPub) { // a publish on another task that takes a while (API lock, socket write)
         g_pubInFlight = true;
         while (g_pubHold) std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -303,6 +312,37 @@ void test_close_waits_for_publish() {
     assert(g_destroys == d + 1 && g_live == 0);
 }
 
+// a publish stuck in the SDK (holding its API lock): close() must not wait on that lock. It returns within
+// its 1 s wait with the gate closed and leaves the client to the publisher
+void test_close_bounded_with_stuck_publish() {
+    fresh();
+    LogCallback cb = nullptr;
+    for (auto &c: g_stubLogCbs) if (c.load()) cb = c.load();
+    auto *stuck = MQTT.client;
+    const int d = g_destroys;
+    g_pubHold = true;
+    std::thread logger([cb] {
+        t_holdPub = true;
+        cb("I (1) main: line\n", 18);
+    });
+    for (int i = 0; !g_pubInFlight && i < 2000; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    assert(g_pubInFlight);
+    std::atomic<bool> closed{false};
+    const auto t0 = std::chrono::steady_clock::now();
+    std::thread stopper([&closed] { MQTT.stop(); closed = true; });
+    for (int i = 0; !closed && i < 3500; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    const bool sink = logSinkRegistered(), conn = MQTT.isConnected(), wasClosed = closed;
+    g_pubHold = false;
+    logger.join();
+    stopper.join();
+    std::printf("stuck publish: close returned %d after %lld ms, sink %d, connected %d, destroyed %d\n", wasClosed,
+                (long long) ms, sink, conn, g_destroys - d);
+    assert(wasClosed && ms < 2000);
+    assert(!sink && !conn && g_destroys == d && !MQTT.client);
+    esp_mqtt_client_destroy(stuck); // the leaked client, now that its publish returned
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -319,6 +359,7 @@ int main(int argc, char **argv) {
             {"publish_binary_len", test_publish_binary_len},
             {"close_order", test_close_order},
             {"close_waits_for_publish", test_close_waits_for_publish},
+            {"close_bounded_with_stuck_publish", test_close_bounded_with_stuck_publish},
     };
     for (auto &t: tests)
         if (argc < 2 || std::strstr(t.name, argv[1])) {
