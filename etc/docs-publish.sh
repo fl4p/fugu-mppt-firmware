@@ -4,11 +4,11 @@
 #
 #   etc/docs-publish.sh -m MSG [-n] [--no-build] [--no-wait] [--force] PATH... [--from SRC=PATH]...
 #
-# PATH is repo-relative; its content comes from the working file, or from SRC with --from (use that
-# when the working file also holds someone else's uncommitted edits: copy origin's version, edit it,
-# publish the copy). Refuses content equal to origin, and content that lacks changes origin made since
-# this checkout's merge-base with it (a stale base); --force overrides that when the content changes the
-# same lines on purpose. -n builds but does not push.
+# PATH is repo-relative; its content comes from the working file, or from SRC with --from. Name a path
+# once, as PATH or as a --from target. Use --from when the working file also holds someone else's
+# uncommitted edits: copy origin's version, edit it, publish the copy. Refuses content equal to origin,
+# and content that lacks changes origin made since this checkout's merge-base with it (a stale base);
+# --force overrides that when the content changes the same lines on purpose. -n builds but does not push.
 set -u
 top=$(git rev-parse --show-toplevel) || exit 2
 
@@ -29,6 +29,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$msg" ] && [ ${#paths[@]} -gt 0 ] || { sed -n '2,11p' "$0"; exit 2; }
+dup=$(printf '%s\n' "${paths[@]}" | sort | uniq -d | paste -sd ' ' -)
+[ -z "$dup" ] || { echo "path given more than once (as PATH or --from target): $dup" >&2; exit 2; }
 cd "$top" || exit 2
 
 tmp=$(mktemp -d /tmp/docs-publish.XXXX)
