@@ -88,7 +88,7 @@ Keil et al. stored three 18650 cell types, among them the A123 APR18650M1A (1.1 
 Capacity fade did not rise steadily with SoC. It sat on plateaus covering 20–30 % of SoC or more,
 with a marked step above about 70 % SoC for the LFP cells (about 60 % for the NCA and NMC cells)
 [[1](#ref-1), Fig. 2a–c and text]. The step coincides with the central peak of the graphite in
-differential voltage analysis, a graphite lithiation of about 50 %. That peak sat at 73 % SoC in
+differential voltage analysis, a graphite lithiation of about 50 %. That peak sat at about 70 % SoC in
 the LFP cell and at 57 % in the NCA cell; the position depends on how the electrodes are balanced,
 so it differs between cell designs [[1](#ref-1), Fig. 5d–f and text].
 
