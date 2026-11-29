@@ -626,3 +626,35 @@ void process_queued_tasks() {
     }
     tq.work();
 }
+
+// RT-core waits on IDF's tag-level mutex: every ESP_LOGx takes it (10 ms timeout), even when filtered
+static DRAM_ATTR struct {
+    uint32_t waits, waitsFlash, timeouts, maxUs, maxAtS;
+    bool maxFlash;
+} s_logLock;
+
+extern "C" bool __real_esp_log_impl_lock_timeout(void);
+
+extern "C" IRAM_ATTR bool __wrap_esp_log_impl_lock_timeout(void) {
+    if (xPortGetCoreID() != RT_CORE) return __real_esp_log_impl_lock_timeout();
+    const bool fl0 = flashOpActive();
+    const int64_t t0 = esp_timer_get_time();
+    const bool ok = __real_esp_log_impl_lock_timeout();
+    const uint32_t dt = (uint32_t) (esp_timer_get_time() - t0);
+    const bool fl = fl0 || flashOpActive();
+    auto &s = s_logLock;
+    if (!ok) ++s.timeouts;
+    if (dt >= 50) {
+        ++s.waits;
+        if (fl) ++s.waitsFlash;
+    }
+    if (dt > s.maxUs) s.maxUs = dt, s.maxAtS = (uint32_t) (t0 / 1000000), s.maxFlash = fl;
+    return ok;
+}
+
+void logLockPrint() {
+    const auto &s = s_logLock;
+    UART_LOG("log-lock rt: waits=%lu (flash %lu) timeouts=%lu max=%luus at %lus%s", (unsigned long) s.waits,
+             (unsigned long) s.waitsFlash, (unsigned long) s.timeouts, (unsigned long) s.maxUs,
+             (unsigned long) s.maxAtS, s.maxFlash ? " flash" : "");
+}

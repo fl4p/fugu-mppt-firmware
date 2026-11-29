@@ -69,5 +69,7 @@ void removeLogCallback(LogCallback callback);
 // client attaching in that window (a sink that was down when the line was emitted still gets it).
 void logRetained(const char *format, ...) __attribute__ ((format (printf, 1, 2)));
 
+void logLockPrint();
+
 // Console completion marker "OK: <cmd>" / "ERR: <cmd>"; retained when the command ran longer than 5 s.
 void logCmdResult(bool ok, const char *cmd, int64_t startUs);

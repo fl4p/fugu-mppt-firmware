@@ -787,6 +787,7 @@ static void cmdBootinfo(cmd *) {
     char fsb[256];
     flashSusProbeFmt(fsb, sizeof(fsb));
     UART_LOG("%s", fsb);
+    logLockPrint();
     char bl[112];
     bootloaderInfo(ESP_PRIMARY_BOOTLOADER_OFFSET, bl, sizeof(bl));
     UART_LOG("bootloader: %s", bl);

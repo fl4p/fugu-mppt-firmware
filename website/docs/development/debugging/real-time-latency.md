@@ -285,6 +285,27 @@ trip it.
 
 Avoid logging from the RT loop in steady state, and avoid polling a converter's console.
 
+### Log level lock
+
+With per-tag log levels (`CONFIG_LOG_TAG_LEVEL_IMPL_CACHE_AND_LINKED_LIST`, log version 1), every `ESP_LOGx` call that
+passes the compile-time level looks up its tag's runtime level under one mutex shared by all tasks
+(`esp_log_level_get_timeout()`). It does so before the level filter, so a call whose line is then dropped also takes
+the mutex. If a core-0 task holds it, an `ESP_LOGx` on core 1 waits for up to 10 ms
+(`MAX_MUTEX_WAIT_MS` in ESP-IDF's `log_lock.c`) and then drops the line.
+
+`bootinfo` prints the RT-core waits on this mutex since boot:
+
+```
+log-lock rt: waits=<n> (flash <m>) timeouts=<t> max=<us>us at <s>s[ flash]
+```
+
+`waits` counts takes of 50 µs or more, `flash <m>` those that overlapped a flash operation, `timeouts` the takes that
+gave up. `max` is the longest take, with the uptime and whether a flash operation overlapped it. A link-time wrapper of
+`esp_log_impl_lock_timeout()` (`src/logging.cpp`) records them.
+
+`etc/rt_callgraph.py rt <elf> --iram-only --sites` lists the `ESP_LOGx` call sites the RT loop can reach (see
+[Static call graph](profiling.md#static-call-graph)).
+
 ### Logging on small-stack system tasks
 
 Logging from a small-stack system task can hang a device in `setup()`, where only a serial reflash recovers it. The RT core keeps running.
