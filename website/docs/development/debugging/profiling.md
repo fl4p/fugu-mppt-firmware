@@ -118,6 +118,40 @@ has gaps and extras:
 
 A function the RT loop calls on every iteration should not be in the list.
 
+## Static call graph
+
+`etc/rt_callgraph.py` builds a call graph of a linked ELF and reports which blocking or CPU-stopping functions given
+roots can reach, with the shortest path to each and its call sites. It has four commands:
+
+| Command | Roots | Sinks |
+|---|---|---|
+| `rt <elf>` | `loopRT` and the RT-core interrupt handlers | mutex and queue waits, critical sections, heap, `vTaskDelay`, IPC, flash APIs, `esp_log` |
+| `confirm <elf>` | the calls of the OTA confirm (`esp_ota_mark_app_valid_cancel_rollback()` and its helpers) | cache disable or freeze, other-CPU stall, IPC, mmap, flash erase and write |
+| `path <elf> --root RE --sink RE` | regex on demangled names | regex on demangled names |
+| `flash <elf>` | as `rt` | none: lists the flash functions reachable over direct edges |
+
+Options:
+
+* `--iram-only` walks only through IRAM and ROM functions, the code that can run while flash is busy.
+* `--sites` lists every reachable call site into each sink with its source line.
+* `--kinds call,ptr` follows only resolved calls. The default also follows `virt` edges (the entry at that slot in
+  every vtable, since there is no type information) and `ref` edges (an address loaded but not called here, such as a
+  callback or task entry).
+* `--edges FILE` adds edges from lines of the form `caller_regex -> callee_regex`.
+
+The tool decodes each function by recursive descent from its symbol, following branch targets, code addresses
+stored in data and the C++ exception landing pads listed in `.eh_frame`. objdump decodes literal pools and alignment fill as instructions on this toolchain and loses sync.
+When a sink's first argument is a constant or a global, the output names it, for example the mutex passed to
+`xQueueSemaphoreTake`.
+
+The graph has gaps:
+
+* A call through a pointer stored in RAM at runtime does not resolve. The tool counts such sites per function. The
+  `esp_flash` OS-function table is one: the flash wrapper `components/fugu_flash_chip` installs it at boot.
+* About 0.5 % of direct call targets are not a function start, mostly in the Wi-Fi libraries.
+* ROM functions have no bytes in the ELF, so the walk stops at them.
+* Reachability says nothing about how often or for how long a path runs. Check a reported call site in the source.
+
 ## gprof
 
 Espressif provides a gprof component:
