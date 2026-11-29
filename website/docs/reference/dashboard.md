@@ -52,6 +52,9 @@ Each converter gets a card, keyed by its hostname:
   the first reply and are dimmed when the reply is older than 10 minutes or restored from the snapshot. The more info
   box adds `Vbat_max`, `Ibat_lim`, the battery current, the charge ceiling and last full charge, the holiday state and
   the pack temperature range when the device reports them.
+- **Mode time**: a stacked bar under the charger line with the share of the current solar day spent in each control
+  mode, from the `Mode time:` line of the `status` reply (see [Mode time](#mode-time)). The legend lists modes at 0.5 % or more;
+  hover a segment for its hours. It is dimmed like the charger line when the reply is old or restored from the snapshot.
 - **Link badges**: one for BLE (only on cards with a BLE link) and one for MQTT. Alerts the device publishes
   under `pv/alert/<hostname>/<source>` appear as one badge per source, coloured by level, with the message
   and time as tooltip; an alert that arrives while the page is open is also written to the log.
@@ -65,6 +68,30 @@ Each converter gets a card, keyed by its hostname:
 - **More info**: a collapsed box under the values with the stream rate and dropped bytes per link, the
   slower telemetry fields (`mcu_temp`, `lag`, `heap`, `heap_min`, lifetime `E`, the `Ro`/`Rc`/`Rb` resistances
   once known), the MQTT lease state, and the telemetry decoder's error and resync counters.
+
+## Mode time
+
+The firmware samples the control state every few seconds and adds the elapsed time to one of eight buckets. It
+counts only during the energy meter's solar day:
+
+- The buckets are cleared when the day's first energy is counted.
+- They stop counting when the day ends (30 min without power) and keep their values overnight.
+- They live in RAM, so after a reboot the count starts again from the reboot.
+
+| Bucket | Bar label | Condition |
+|--------|-----------|-----------|
+| `mppt` | MPPT | Converting, no limiter active: tracking the maximum power point (bulk), or held at a duty limit |
+| `sweep` | sweep | Global sweep in progress |
+| `vin` | Vin limit | `VinCTRL` holds `Vin` at its floor |
+| `ilim` | I limit | `IinCTRL` or `IoutCTRL` limits, charger not in a hold (also while charging is blocked by a cold pack) |
+| `derate` | derate | `PowerCTRL` limits (thermal derating or `P_max`) |
+| `cv` | CV | `VoutCTRL` limits, or `IoutCTRL` while the charger holds (CV hold, balance, partial hold), not terminated |
+| `float` | float | Charger terminated, converter stopped or held by `VoutCTRL` or `IoutCTRL` |
+| `off` | off | Converter disabled: low input or backoff after a protection trip |
+
+Time in manual duty (`dc`) and PSU mode is not counted.
+
+For the limiters, see [Control loop](../internals/control-loop.md).
 
 ## Quick start
 

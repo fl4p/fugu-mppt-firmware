@@ -2250,6 +2250,14 @@ static void cmdStatus(cmd *) {
     const char *const st[]{"charging", hold, hold, "PARTIAL HOLD (load-following)", "BLOCKED (pack cold)",
                            "TERMINATED (float)"};
     UART_LOG("Charger: %s", st[chg.state()]);
+    {
+        char b[128];
+        int n = snprintf(b, sizeof b, "Mode time:");
+        for (int i = 0; i < MpptController::MtNum && n < (int) sizeof b; ++i)
+            n += snprintf(b + n, sizeof b - n, " %s=%lu", MpptController::modeBucketNames[i],
+                          (unsigned long) (mppt.modeTimeMs()[i] / 1000));
+        UART_LOG("%s s", b);
+    }
     UART_LOG("  Vbat_max=%.2fV%s Vout_max=%.2fV  Ibat_lim=%.1fA Iout_max=%.1fA", p.Vbat_max,
              p.awaitingDetect() ? " (auto, no pack yet)" : p.vbatAuto ? " (auto)" : "", chg.Vout_max(), p.Ibat_lim,
              chg.Iout_max());

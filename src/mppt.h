@@ -1816,9 +1816,17 @@ public:
 
     void rectCalLf(); // core 0
     void scanLf(bool flashSafe); // core 0
+    // time per mode in the current solar day (ms), cleared at its first energy; core 0
+    enum ModeBucket : uint8_t { MtOff, MtSweep, MtMppt, MtVin, MtIlim, MtDerate, MtCv, MtFloat, MtNum };
+    static constexpr const char *modeBucketNames[MtNum]{"off", "sweep", "mppt", "vin", "ilim", "derate", "cv", "float"};
+    void modeTimeLf(uint32_t nowMs);
+    [[nodiscard]] const uint32_t *modeTimeMs() const { return _modeMs; }
     void scanSave();             // core 0, flash write safe
 
 private:
+    uint32_t _modeMs[MtNum]{}, _modeLastMs = 0;
+    bool _modeDay = false;
+
     // RT: in update() after protect() and the limiters; true while the run holds HS/LS.
     __attribute__((always_inline)) bool rectCalHold(const time_us &nowUs) {
         if (!sensorPhysicalI || !rectCal.cal.running()) return false;

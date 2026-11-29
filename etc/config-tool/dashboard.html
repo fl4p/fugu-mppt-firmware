@@ -82,6 +82,11 @@
   .card .s-idle { color:var(--muted); }
   .kpis .chg { flex-basis:100%; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .kpis .chg .dim, .card:not(.stale) .kpis .chg.stale, .card .cstate.stale { opacity:.5; }
+  .kpis .modes { flex-basis:100%; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .card:not(.stale) .kpis .modes.stale { opacity:.5; }
+  .modes .bar { display:flex; height:8px; border-radius:3px; overflow:hidden; background:var(--line); margin:2px 0; }
+  .modes .leg { display:flex; flex-wrap:wrap; gap:0 10px; }
+  .modes .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:3px; }
   .card .rate { font-size:11px; color:var(--muted); }
   .card details.more { font-size:11px; color:var(--muted); }
   .card details.more summary { cursor:pointer; }
@@ -604,7 +609,12 @@ const CHG_RE = {
   ceiling: /ceiling=(\S+?)%\s+last full (?:(\S+?)h ago \(full charge every (\S+?) d\)|unknown)/,
   holiday: /(?:^|\s)holiday (ON|off) \((auto|on|off)\)\s+quiet days (\d+)\/(\d+)/,
   temp:    /pack temp (-?[\d.]+?)\.\.(-?[\d.]+?)°C/,
+  modes:   /Mode time:((?: \w+=\d+)+) s/,
 };
+// `Mode time:` buckets (src/mppt.h ModeBucket), display order
+const MODE_TIME = [["mppt","MPPT","#2ea043"],["sweep","sweep","#4493f8"],["vin","Vin limit","#db61a2"],
+  ["ilim","I limit","#d29922"],["derate","derate","#f0883e"],["cv","CV","#a371f7"],["float","float","#39c5bb"],
+  ["off","off","#4c5a6b"]];
 function parseChargerStatus(lines){
   const c = {}, num = (x) => { const v = Number(x); return x !== undefined && Number.isFinite(v) ? v : undefined; };
   const find = (re) => { for (const l of lines){ const m = re.exec(TD.stripAnsi(String(l))); if (m) return m; } return null; };
@@ -622,6 +632,10 @@ function parseChargerStatus(lines){
   if ((m = find(CHG_RE.ceiling))){ c.ceiling = num(m[1]); c.lastFullH = num(m[2]); c.fullEveryD = num(m[3]); }
   if ((m = find(CHG_RE.holiday))){ c.holiday = m[1]; c.holidayMode = m[2]; c.quietDays = num(m[3]); c.quietNeed = num(m[4]); }
   if ((m = find(CHG_RE.temp))){ c.packTempMin = num(m[1]); c.packTempMax = num(m[2]); }
+  if ((m = find(CHG_RE.modes))){
+    c.modes = {};
+    for (const kv of m[1].trim().split(" ")){ const [k, v] = kv.split("="); c.modes[k] = num(v); }
+  }
   c.at = now();
   return c;
 }
@@ -1353,7 +1367,8 @@ function createCard(dev){
     const s = el("span", null, lab + " "); s.append(el("b", cls, "–")); small.append(s);
   }
   const chg = el("div", "chg"); chg.hidden = true;
-  k.append(p, el("div", "peak"), small, chg);
+  const modes = el("div", "modes"); modes.hidden = true;
+  k.append(p, el("div", "peak"), small, chg, modes);
   const more = el("details", "more");
   more.append(el("summary", null, "more info"), el("div", "rate"), el("div", "info"));
   more.ontoggle = () => scheduleRender(dev);
@@ -1463,7 +1478,7 @@ function renderMore(dev, L){
 
 function renderChg(dev){
   const c = dev.chg, e = q(dev, ".chg"), h = q(dev, ".cstate");
-  if (!c){ e.hidden = true; h.textContent = ""; h.className = "cstate"; return; }
+  if (!c){ e.hidden = true; q(dev, ".modes").hidden = true; h.textContent = ""; h.className = "cstate"; return; }
   const age = now() - (+c.at || 0), stale = !!dev.chgRestored || age > 2 * CFG.chargerMs;
   let title = "charger status " + fmtAge(age) + (dev.chgRestored ? " (saved)" : ""), word = c.state;
   // the firmware says "charging" for "not terminated"; without input power that is idle
@@ -1480,6 +1495,31 @@ function renderChg(dev){
   if (c.holiday === "ON") add("holiday");
   e.hidden = !out.length;
   e.replaceChildren(...out);
+  renderModes(dev, stale, age);
+}
+
+// stacked bar of the time per control mode in the current solar day
+function renderModes(dev, stale, age){
+  const e = q(dev, ".modes"), md = dev.chg && dev.chg.modes;
+  const tot = md ? MODE_TIME.reduce((a, [k]) => a + (md[k] || 0), 0) : 0;
+  if (!tot){ e.hidden = true; return; }
+  const bar = el("div", "bar"), leg = el("div", "leg");
+  for (const [k, lab, col] of MODE_TIME){
+    const v = md[k] || 0, pct = 100 * v / tot;
+    if (!v) continue;
+    const seg = el("span"); seg.style.width = pct + "%"; seg.style.background = col;
+    seg.title = lab + " " + fmt(v / 3600, 1) + " h (" + fmt(pct, 0) + " %)";
+    bar.append(seg);
+    if (pct < 0.5) continue;
+    const it = el("span"), sw = el("span", "sw"); sw.style.background = col;
+    it.append(sw, document.createTextNode(lab + " " + fmt(pct, 0) + " %"));
+    leg.append(it);
+  }
+  e.title = "time per mode today, " + fmt(tot / 3600, 1) + " h counted (since day start or reboot) · status "
+    + fmtAge(age);
+  e.classList.toggle("stale", stale);
+  e.replaceChildren(el("span", null, "today " + fmt(tot / 3600, 1) + " h"), bar, leg);
+  e.hidden = false;
 }
 
 function chgMore(c){

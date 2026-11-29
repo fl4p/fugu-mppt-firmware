@@ -1187,6 +1187,28 @@ void MpptController::scanSave() {
     else ESP_LOGW("mppt", "tracker.conf write failed, retrying");
 }
 
+void MpptController::modeTimeLf(uint32_t nowMs) {
+    const uint32_t dt = _modeLastMs ? nowMs - _modeLastMs : 0;
+    _modeLastMs = nowMs;
+    const bool day = meter.dailyEnergyMeter.today.energyYield > 0;
+    if (day && !_modeDay) std::fill(std::begin(_modeMs), std::end(_modeMs), 0);
+    _modeDay = day;
+    if (!day || dt > 60000 || g_app.manualPwm() || g_app.psuMode()) return;
+    const uint8_t chg = charger.state();
+    ModeBucket b;
+    if (_sweeping) b = MtSweep;
+    else if (converter.disabled()) b = chg == 5 ? MtFloat : MtOff;
+    else if (!ctrlState._limiting) b = MtMppt;
+    else switch (ctrlState.limIdx) {
+        case 0: b = MtVin; break;
+        case 1: b = chg == 5 ? MtFloat : MtCv; break;
+        case 3: b = chg == 5 ? MtFloat : chg && chg < 4 ? MtCv : MtIlim; break;
+        case 4: b = MtDerate; break;
+        default: b = MtIlim;
+    }
+    _modeMs[b] += dt;
+}
+
 void MpptController::rectCalLf() {
     if (!sensorPhysicalI) return;
     const auto nowS = (uint32_t) (wallClockUs() / 1000000);

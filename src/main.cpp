@@ -1375,6 +1375,7 @@ __attribute__((cold)) void loopLF(const time_us &nowUs, bool interim) {
     lastWindowUs = nowUs;
 
     mppt.meter.update(); // day accumulator; needs to run WHILE converting, that is when energy flows
+    mppt.modeTimeLf((uint32_t) wallClockMs());
 
     lfUpdateLed(nowUs);
 }
