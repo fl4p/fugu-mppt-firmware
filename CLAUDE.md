@@ -332,7 +332,8 @@ same string protocol). Notable commands: `+N`/`-N` (PWM step), `dc N` (manual du
 `sweep`, `mppt` (re-enable auto), `psu <V>` (constant-voltage PSU mode), `sync on/off/forced`, `bf 0/1` (backflow switch), `fan N`, `set-config`/`get-config`,
 `ota <url>`, `rt-stats`, `sensor`, `status` (charger/battery snapshot), `wifi-add ssid:psk`, `restart`,
 `iset <A>`/`vset <V>` (charge current/voltage limit, RAM only, effective at once; a reboot restores the conf
-value). See `website/docs/reference/console.md`.
+value; with `mqtt.conf::ibat_lim_topic` set, the next message on it replaces `iset`: fry ran 39 A from it vs
+`ibat_max` 100, so read `status` `Ibat_lim` before and restore that). See `website/docs/reference/console.md`.
 Before reporting that the firmware cannot do something at runtime, search `src/cli.cpp` (`cli.add*` registrations) and
 `console.md` for it; report "not found after searching X", not "no way".
 
