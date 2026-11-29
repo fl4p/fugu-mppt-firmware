@@ -280,6 +280,8 @@ private:
     bool calibFailed_ = false; // the last calibration failed; cleared by the next start or takeCalibFailure()
     std::atomic<bool> forceCalibFail_{false}; // test: fail the next calibration once
     time_us timeLastCalibration = 0, calibStartUs_ = 0, zeroLoadUs_ = 0;
+    // last sample of a sensor still calibrating; the stall limits are derived from the sample rates in begin()
+    time_us calibProgressUs_ = 0, calibGapUs_ = 1000000, calibMaxUs_ = 10000000;
 
     __attribute__((always_inline)) void applyCalibrationCommandRt() {
         auto state = calibrationState_.load(std::memory_order_acquire);
@@ -298,7 +300,7 @@ private:
             zeroLoaded_ = loaded || (zeroLoaded_ && (calibrating_ || now - zeroLoadUs_ < kZeroWaitUs));
             calibrating_ = realSensors.size();
             calibFailed_ = false;
-            calibStartUs_ = now;
+            calibStartUs_ = calibProgressUs_ = now;
             for (auto &ch: sensors) {
                 ch->reset(true);
                 if (!ch->isVirtual)
@@ -535,6 +537,18 @@ public:
                                   notchAdaptive ? RIPPLE_F_LO : notchFreq, notchAdaptive ? RIPPLE_F_HI : notchFreq);
         }
 
+        // a calibration needs about kCalibSamples per sensor plus the zero settle time; allow twice that,
+        // and 20 sample periods between samples of a sensor
+        float fsMin = INFINITY;
+        for (auto *ch: realSensors) fsMin = std::min(fsMin, effectiveSampleRate((PhysicalSensor *) ch, true));
+        if (fsMin > 0.1f && std::isfinite(fsMin)) {
+            calibGapUs_ = std::max<time_us>(1000000, (time_us) (20e6f / fsMin));
+            calibMaxUs_ = std::clamp<time_us>(2 * ((time_us) (kCalibSamples * 1e6f / fsMin) + kZeroWaitUs +
+                                                   kZeroSettleUs), kCalibMinUs, kCalibAbsMaxUs);
+        } else {
+            calibGapUs_ = 5000000, calibMaxUs_ = kCalibAbsMaxUs;
+        }
+
         if (notchAdaptive && rippleSrc) {
             float fs = effectiveSampleRate((PhysicalSensor *) rippleSrc);
             // scan 80..140 Hz (50/60 Hz inverters -> 100/120 Hz, plus off-grid drift); ~0.75 s window
@@ -571,6 +585,8 @@ public:
 
     static constexpr uint16_t kZeroBlock = 50;
     static constexpr time_us kZeroWaitUs = 400000, kZeroSettleUs = 1200000;
+    static constexpr time_us kCalibMinUs = 10000000, kCalibAbsMaxUs = 120000000; // calibMaxUs_ bounds
+    static constexpr uint16_t kCalibSamples = 201; // 100 to fill the filters, then 101 (an offset zero: 150+)
     static constexpr uint8_t kZeroMissMax = 3; // then the noise checks are dropped, the mean check stays
 
     // one call site for the log macro (it expands per level); f: 1 taken, 2 mean, 4 noise, 8 ratio failed, 16 kept
@@ -714,6 +730,7 @@ public:
             return UpdateRet::CalibFailure;
 
         sensor->add_sample(v);
+        if (calibrating_ && !sensor->calibrationComplete) calibProgressUs_ = wallClockUs();
         despikeWinN_ += sensor->params.unit != 'C';
         rtcount("adc.update.addSample");
 
@@ -812,6 +829,9 @@ public:
         UpdateRet res = UpdateRet::NoNewData;
 
         if (unlikely(halted)) {
+            const time_us now = wallClockUs(); // a halt does not count as calibration time
+            if (calibrating_) calibStartUs_ += now - calibProgressUs_;
+            calibProgressUs_ = now;
             vTaskDelay(10);
             return res;
         }
@@ -873,10 +893,11 @@ public:
     [[nodiscard]] time_us getTimeLastCalibrationUs() const { return timeLastCalibration; }
     // last calibration start, failed or not; RT task only
     [[nodiscard]] time_us getCalibrationStartUs() const { return calibStartUs_; }
-    // run time of the active calibration, 0 if none; RT task only
-    [[nodiscard]] time_us calibrationRunUs(time_us now) const {
-        return calibrationState_.load(std::memory_order_relaxed) == CalibrationState::Active && now > calibStartUs_
-               ? now - calibStartUs_ : 0;
+    // Active calibration without progress: no sample of a sensor still calibrating for calibGapUs_, or
+    // running longer than calibMaxUs_. RT task only
+    [[nodiscard]] bool calibrationStuckRt(time_us now) const {
+        return calibrationState_.load(std::memory_order_relaxed) == CalibrationState::Active &&
+               (now - calibProgressUs_ > calibGapUs_ || now - calibStartUs_ > calibMaxUs_) && now > calibProgressUs_;
     }
     // RT task only
     bool takeCalibFailure() {

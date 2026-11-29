@@ -575,22 +575,21 @@ static void loopRTIterBody() {
         stopAndBackoff(4, "calib-fail");
 
     static AdcStallGuard adcGuard; // startMs 0: the sim's sampler starts at boot
-    const uint8_t adcAct = adcGuard.step({nowMs, adcSampler.calibrationRunUs(nowUs) / 1000,
+    const uint8_t adcAct = adcGuard.step({nowMs, adcSampler.calibrationStuckRt(nowUs),
                                           samplerRet == ADC_Sampler::UpdateRet::AdcError,
                                           samplerRet == ADC_Sampler::UpdateRet::NewData, adcSampler.isCalibrating(),
                                           timeLastSampler != 0, timeLastSampler && nowUs - timeLastSampler > 200000,
-                                          !converter.disabled() && !mppt.inBackoff()});
+                                          !mppt.inBackoff()});
+    if (adcAct & (AdcStallGuard::Reset | AdcStallGuard::NoSample)) converter.disable();
+    if (adcAct & AdcStallGuard::Shutdown) stopAndBackoff(16);
     if (adcAct & AdcStallGuard::Stalled) mppt.lvPgood.release();
+    if (adcAct & AdcStallGuard::Shutdown)
+        ESP_LOGE("main", "ADC stall %llu ms, shutdown (nSamples=%lu)", nowMs - adcGuard.stalledSinceMs,
+                 lastMpptUpdateNumSamples);
     if (adcAct & AdcStallGuard::Reset) {
         adcSampler.resetPeripherals();
         if (adcAct & AdcStallGuard::Recalibrate) adcSampler.startCalibration();
     }
-    if (adcAct & AdcStallGuard::Shutdown) {
-        ESP_LOGE("main", "ADC stall %llu ms, shutdown (nSamples=%lu)", nowMs - adcGuard.stalledSinceMs,
-                 lastMpptUpdateNumSamples);
-        stopAndBackoff(16);
-    }
-    if (adcAct & AdcStallGuard::NoSample) converter.disable();
     if (adcAct & AdcStallGuard::Log) ESP_LOGE("main", "Never got a sample! Please check ADC");
     if (adcAct & AdcStallGuard::Restart) systemRestart();
 

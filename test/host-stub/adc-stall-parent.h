@@ -6,7 +6,7 @@ struct AdcStallGuard {
     static constexpr uint64_t kResetThrottleMs = 300, kSustainedMs = 800, kRestartMs = 60000,
             kFirstSampleMs = 20000, kCalibMaxMs = 10000, kLogMs = 5000;
     enum : uint8_t { Stalled = 1, Reset = 2, Shutdown = 4, Restart = 8, NoSample = 16, Log = 32, Recalibrate = 64 };
-    struct In { uint64_t nowMs, calibMs; bool adcError, newData, calibrating, haveSample, stale, converterOn; };
+    struct In { uint64_t nowMs; bool calibStuck, adcError, newData, calibrating, haveSample, stale, noBackoff; };
     uint64_t startMs = 0, stalledSinceMs = 0, lastResetMs = 0, lastLogMs = 0;
     void begin(uint64_t) {}
     uint8_t step(const In &in) {
@@ -16,7 +16,7 @@ struct AdcStallGuard {
             a = Stalled;
             if (!stalledSinceMs) stalledSinceMs = now;
             if (now - lastResetMs > kResetThrottleMs) lastResetMs = now, a |= Reset;
-            if (now - stalledSinceMs > kSustainedMs && in.converterOn) a |= Shutdown;
+            if (now - stalledSinceMs > kSustainedMs && in.noBackoff) a |= Shutdown;
             if (now - stalledSinceMs > kRestartMs) a |= Restart;
         } else stalledSinceMs = 0;
         if (!in.newData && !in.haveSample && now > 20000) {

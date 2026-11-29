@@ -863,24 +863,30 @@ static void loopRT(void *arg) {
         if (samplerRet == ADC_Sampler::UpdateRet::CalibFailure)
             stopAndBackoff(4, "calib-fail");
 
-        // ADC stall watchdog (AdcStallGuard). A transient wedge (e.g. a console uxTaskGetSystemState()
-        // briefly starving the DMA) recovers on one reset and must not back off a live converter, so the
-        // converter is stopped only if the stall persists. Calibration withholds fresh samples.
+        // ADC stall watchdog (AdcStallGuard). Switching stops before the reset and the logs, which can block
+        // (INA226 reset, log mutex). A transient wedge (e.g. a console uxTaskGetSystemState() briefly starving
+        // the DMA) recovers on one reset without a backoff; a persisting stall holds the start for 16 s.
+        // Calibration withholds fresh samples.
         bool calibrating = adcSampler.isCalibrating();
         static bool wasCalibrating = false;
         // calibration withholds NewData; give the first post-calibration sample the usual window
         if (wasCalibrating && !calibrating && timeLastSampler) timeLastSampler = nowUs;
         wasCalibrating = calibrating;
 
-        const uint8_t adcAct = adcGuard.step({nowMs, adcSampler.calibrationRunUs(nowUs) / 1000,
+        const uint8_t adcAct = adcGuard.step({nowMs, adcSampler.calibrationStuckRt(nowUs),
                                               samplerRet == ADC_Sampler::UpdateRet::AdcError,
                                               samplerRet == ADC_Sampler::UpdateRet::NewData, calibrating,
                                               timeLastSampler != 0,
                                               timeLastSampler && nowUs - timeLastSampler > 200000,
-                                              !converter.disabled() && !mppt.inBackoff()});
+                                              !mppt.inBackoff()});
         if (unlikely(adcAct)) {
             RT_COLD(
+            if (adcAct & (AdcStallGuard::Reset | AdcStallGuard::NoSample)) converter.disable();
+            if (adcAct & AdcStallGuard::Shutdown) stopAndBackoff(16);
             if (adcAct & AdcStallGuard::Stalled) mppt.lvPgood.release();
+            if (adcAct & AdcStallGuard::Shutdown)
+                ESP_LOGE("main", "ADC stall %llu ms, shutdown (nSamples=%lu)", nowMs - adcGuard.stalledSinceMs,
+                         lastMpptUpdateNumSamples);
             if (adcAct & AdcStallGuard::Reset) {
                 ESP_LOGW("main", "ADC stall (%s, last sample %lu ms ago), resetting",
                          samplerRet == ADC_Sampler::UpdateRet::AdcError ? "AdcError"
@@ -890,12 +896,6 @@ static void loopRT(void *arg) {
                 adcSampler.resetPeripherals();
                 if (adcAct & AdcStallGuard::Recalibrate) adcSampler.startCalibration();
             }
-            if (adcAct & AdcStallGuard::Shutdown) {
-                ESP_LOGE("main", "ADC stall %llu ms, shutdown (nSamples=%lu)", nowMs - adcGuard.stalledSinceMs,
-                         lastMpptUpdateNumSamples);
-                stopAndBackoff(16);
-            }
-            if (adcAct & AdcStallGuard::NoSample) converter.disable();
             if (adcAct & AdcStallGuard::Log) ESP_LOGE("main", "Never got a sample! Please check ADC");
             if (adcAct & AdcStallGuard::Restart) systemRestart();
             );

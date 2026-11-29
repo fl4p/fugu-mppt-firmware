@@ -17,6 +17,7 @@
 namespace {
 
 constexpr uint8_t kBlock = 0x80;
+constexpr uint64_t kCalGapMs = 1000, kCalMaxMs = 10000; // the sampler's calibrationStuckRt() limits in the model
 int g_fail = 0;
 
 long long rel(uint64_t t, uint64_t from) { return t ? (long long) (t - from) : -1; } // -1: never
@@ -28,7 +29,7 @@ struct Run {
     uint64_t startMs = 8000;  // sampler begin(), ms since boot
     long calNeeded = 1500;    // calibration samples, LONG_MAX = never completes, 0 = no calibration
     bool dead = false;        // the ADC delivers nothing
-    bool converterOn = false;
+    bool noBackoff = false;
     uint64_t gapFrom = 0, gapTo = 0; // samples stop in [gapFrom, gapTo)
     // results
     uint64_t firstSampleMs = 0, restartMs = 0, firstNoSampleMs = 0, firstRecalMs = 0, shutdownMs = 0;
@@ -38,7 +39,7 @@ struct Run {
     void go(uint64_t untilMs) {
         AdcStallGuard g;
         g.begin(startMs);
-        uint64_t t = startMs, calStart = startMs, lastSample = 0, lastLog = 0;
+        uint64_t t = startMs, calStart = startMs, calProgress = startMs, lastSample = 0, lastLog = 0;
         long calDone = 0;
         bool calibrating = calNeeded > 0;
         while (t < untilMs && !restartMs) {
@@ -46,6 +47,7 @@ struct Run {
             bool newData = false;
             if (!dead && !gap) {
                 if (calibrating) {
+                    calProgress = t;
                     if (++calDone >= calNeeded) calibrating = false;
                 } else {
                     newData = true;
@@ -53,15 +55,16 @@ struct Run {
                     if (!firstSampleMs) firstSampleMs = t;
                 }
             }
-            const uint8_t a = g.step({t, calibrating ? t - calStart : 0, false, newData, calibrating, lastSample != 0,
-                                      lastSample && t - lastSample > 200, converterOn});
+            const bool stuck = calibrating && (t - calProgress > kCalGapMs || t - calStart > kCalMaxMs);
+            const uint8_t a = g.step({t, stuck, false, newData, calibrating, lastSample != 0,
+                                      lastSample && t - lastSample > 200, noBackoff});
             if (a & AdcStallGuard::Reset) ++resets;
             if (a & AdcStallGuard::Recalibrate) {
-                ++recals, calDone = 0, calStart = t, calibrating = true;
+                ++recals, calDone = 0, calStart = calProgress = t, calibrating = true;
                 if (!firstRecalMs) firstRecalMs = t;
             }
             if (a & AdcStallGuard::Shutdown) {
-                ++shutdowns, converterOn = false;
+                ++shutdowns, noBackoff = false;
                 if (!shutdownMs) shutdownMs = t;
             }
             if ((a & AdcStallGuard::NoSample) && !firstNoSampleMs) firstNoSampleMs = t;
@@ -98,7 +101,19 @@ void test_calibration_stuck() {
                 rel(r.firstRecalMs, r.startMs), r.recals,
                 rel(r.restartMs, r.startMs), r.blocks);
     CHECK(r.blocks == 0, "the RT loop blocked %d times", r.blocks);
-    CHECK(r.firstRecalMs && r.firstRecalMs - r.startMs <= AdcStallGuard::kCalibMaxMs + 100, "no recalibration");
+    CHECK(r.firstRecalMs && r.firstRecalMs - r.startMs <= kCalMaxMs + 100, "no recalibration");
+    CHECK(r.restartMs && r.restartMs - r.startMs <= 90000, "restart at %llu", (unsigned long long) r.restartMs);
+}
+
+// the ADC stops during the boot calibration: no calibration progress, recalibrate, restart within the bound
+void test_calibration_no_progress() {
+    Run r;
+    r.dead = true;
+    r.go(r.startMs + 20 * 60000);
+    std::printf("calibration without samples: first recal +%lld ms (%d), restart +%lld ms\n",
+                rel(r.firstRecalMs, r.startMs), r.recals, rel(r.restartMs, r.startMs));
+    CHECK(r.blocks == 0, "the RT loop blocked %d times", r.blocks);
+    CHECK(r.firstRecalMs && r.firstRecalMs - r.startMs <= kCalGapMs + 100, "no recalibration");
     CHECK(r.restartMs && r.restartMs - r.startMs <= 90000, "restart at %llu", (unsigned long long) r.restartMs);
 }
 
@@ -125,14 +140,14 @@ void test_dead_adc() {
 // a running converter: a 500 ms gap resets but keeps converting, a 2 s gap shuts down; resumed samples clear the stall
 void test_transient_and_sustained_stall() {
     Run a;
-    a.converterOn = true;
+    a.noBackoff = true;
     a.gapFrom = 20000, a.gapTo = 20500;
     a.go(90000);
     std::printf("500 ms gap: resets %d, shutdowns %d, restarts %d\n", a.resets, a.shutdowns, a.restarts);
     CHECK(a.resets >= 1 && a.shutdowns == 0 && a.restarts == 0, "transient gap");
 
     Run b;
-    b.converterOn = true;
+    b.noBackoff = true;
     b.gapFrom = 20000, b.gapTo = 22000;
     b.go(150000);
     std::printf("2 s gap: shutdown at +%lld ms of the gap, restarts %d\n",
@@ -157,6 +172,7 @@ int main(int argc, char **argv) {
     const struct { const char *name; void (*fn)(); } tests[] = {
             {"late_start", test_late_start},
             {"calibration_stuck", test_calibration_stuck},
+            {"calibration_no_progress", test_calibration_no_progress},
             {"dead_adc", test_dead_adc},
             {"transient_and_sustained_stall", test_transient_and_sustained_stall},
             {"slow_calibration_ok", test_slow_calibration_ok},
