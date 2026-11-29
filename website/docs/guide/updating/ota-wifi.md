@@ -149,6 +149,8 @@ The device refuses the update unless all of the following hold:
 - Conversion is stopped with `dc 0` (manual mode, target 0, converter disabled). The command does not stop the
   converter itself; it checks again after the download.
 - The running app is confirmed (not *pending verify*), and flash encryption and secure boot are disabled.
+- No restart is pending. A restart and the copy claim the same flag, so a restart requested during the copy is
+  refused, and the copy does not start while a restart is pending.
 - The image is fully downloaded and verifies: ESP image magic, chip id, segment checksum, and the appended SHA-256.
   ESP-IDF checks only the checksum on bootloader images, so the firmware checks the hash itself.
 - The image fits the bootloader region, uses the same SPI flash mode as the installed bootloader, and does not

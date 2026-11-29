@@ -97,6 +97,8 @@
 #include "etc/heap_diag.h"
 #include "etc/net_guard.h"
 #include "etc/restart_req.h"
+#include "esp_private/system_internal.h"
+#include "esp_rom_sys.h"
 #include <ota_ble.h>
 #if CONFIG_FUGU_WITH_RTPROF
 #include "etc/rtprof.h"
@@ -146,7 +148,12 @@ AppState g_app{}; // mode flags / per-iteration max-lag bookkeeping (see app_sta
 KeyValueStorage nvs{};
 
 void systemRestart();
-static RestartReq s_restart;
+
+// RT core: reset now, without the IDF shutdown handlers, which can wait on whatever holds up core 0. IRAM only.
+static IRAM_ATTR __attribute__((noinline, noreturn)) void rtEmergencyReset() {
+    esp_rom_printf(DRAM_STR("restart teardown overdue, reset\n"));
+    esp_restart_noos();
+}
 
 static void loopNetwork_task(void *arg);
 
@@ -810,7 +817,7 @@ static void loopRT(void *arg) {
 
         time_ms nowMs = nowUs / 1000ULL;
 
-        if (unlikely(s_restart.overdue((uint32_t) nowMs)) && !g_restartBlocked) RT_COLD(esp_restart();); // core 0 did not finish
+        if (unlikely(g_restart.overdue((uint32_t) nowMs))) rtEmergencyReset(); // core 0 did not finish the restart
 
         if (unlikely(adcSampler.adcResetPending())) {
             RT_COLD(
@@ -2043,20 +2050,19 @@ static void restartCloseTelnet() {
 void systemRestart() {
     converter.inhibitStart(true, SynchronousConverter::InhibitBoot);
     converter.disable();
+    const auto ms = (uint32_t) (esp_timer_get_time() / 1000);
     const bool rt = xPortGetCoreID() == RT_CORE;
-    if (!rt) mppt.scanSave(), mppt.rectCal.saveFinal(converter, (uint32_t) (wallClockUs() / 1000000));
-    if (g_restartBlocked) {
-        s_restart.cancel();
+    if (g_restartBlocked || (!rt && !g_restart.teardown(ms))) {
+        g_restart.cancel();
         converter.inhibitStart(false, SynchronousConverter::InhibitBoot);
         ESP_LOGE("main", "restart refused: bootloader region not verified");
         return;
     }
-    const auto ms = (uint32_t) (esp_timer_get_time() / 1000);
     if (rt) {
-        if (s_restart.request(ms)) rt_defer([](void *, float, float) { systemRestart(); }, nullptr);
+        if (g_restart.request(ms)) rt_defer([](void *, float, float) { systemRestart(); }, nullptr);
         return;
     }
-    s_restart.teardown(ms);
+    mppt.scanSave(), mppt.rectCal.saveFinal(converter, (uint32_t) (wallClockUs() / 1000000));
     mppt.meter.commit(false, true); // energy counters are otherwise only committed at sweep start / UV
     UART_LOG("Rebooting");
     restartCloseTelnet();

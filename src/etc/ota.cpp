@@ -27,6 +27,7 @@
 #endif
 
 #include "ota.h"
+#include "restart_req.h"
 #include "sha256.h"
 #include "util.h"
 #include "logging.h"
@@ -227,11 +228,13 @@ static const char *blStageAndCopy(const char *url, const esp_partition_t *prim, 
         return "flash read failed";
     if (!memcmp(a, b, 32)) {
         g_restartBlocked = false;
+        g_restart.releaseCopy(); // held by an earlier failed copy
         ESP_LOGI("ota", "bootloader identical, not written");
         return nullptr;
     }
     if (!convOff()) return "conversion running again, not written";
 
+    if (!g_restart.claimCopy()) return "restart pending, not written"; // no reset can start during the copy
     ESP_LOGW("ota", "writing bootloader (%u bytes), do not reset or power off", (unsigned) len);
     consoleFlush();
     bool ok = false;
@@ -241,8 +244,9 @@ static const char *blStageAndCopy(const char *url, const esp_partition_t *prim, 
         ok = esp_partition_copy(prim, 0, stage, 0, len) == ESP_OK && flashSha(ESP_PRIMARY_BOOTLOADER_OFFSET, len, a)
              && !memcmp(a, b, 32);
     dangerousWriteProtection(true);
-    if (!ok) return "BOOTLOADER WRITE FAILED, do not reset or power off, retry the update";
+    if (!ok) return "BOOTLOADER WRITE FAILED, do not reset or power off, retry the update"; // keeps the claim
     g_restartBlocked = false;
+    g_restart.releaseCopy();
     ESP_LOGI("ota", "bootloader written and verified, active after the next reset");
     return nullptr;
 }
@@ -253,6 +257,7 @@ const char *doOtaBootloader(const char *url, bool (*convOff)()) {
     if (otaPendingVerify())
         return "running app not yet confirmed (rollback pending)";
     if (!convOff()) return "conversion running, stop it first (dc 0)";
+    if (g_restart.pending()) return "restart pending";
 
     // staging: unallocated flash after the last partition, keeps the passive slot's rollback image
     uint32_t stageOff = 0, flashSize = 0;

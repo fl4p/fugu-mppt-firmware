@@ -45,7 +45,7 @@ TESTS=(
   "plot-test|-std=gnu++17 -fexceptions -I $H -I src||"
   "pv-shade-test|-std=gnu++20 -fexceptions -I $H -I src|$VC|"
   "rect-cal-test|-std=gnu++20 -O2 -fexceptions -DMOCK=1 -I $H -I src|$VC|"
-  "restart-req-test|-std=gnu++20 -I src||"
+  "restart-req-test|-std=gnu++20 -O1 -pthread -I src||"
   "ripple-freq-test|-std=gnu++17 -O2 -I src -I test -I $H/esp||"
   "service-test|-std=gnu++17 -fexceptions -I $H -I src||"
   "settle-test|-std=gnu++20 -O2 -fexceptions $SIM|$H/esp/sim_stubs.cpp $H/esp/sim_alloc.cpp|"

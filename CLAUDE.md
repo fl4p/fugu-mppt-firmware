@@ -133,7 +133,8 @@ self-revert.
 
 **Bootloader OTA (unsafe, no recovery bootloader on S3).** `ota bootloader <url>` (host: `etc/ota.py --bootloader -m
 <name>`, `-n` shows current vs new from the `bootinfo` `bootloader:` line). Refuses unless conversion was stopped with
-`dc 0` (manual target 0, converter disabled), the app is confirmed, flash encryption/secure boot are off. Stages the
+`dc 0` (manual target 0, converter disabled), the app is confirmed, flash encryption/secure boot are off, no restart
+is pending (restart and copy share one claim, `src/etc/restart_req.h`). Stages the
 image in unallocated flash after the last partition (never the passive slot), checks chip id, appended SHA-256 (IDF only
 checks the 8-bit checksum of bootloaders), flash mode and size; skips an identical image, then erases only the sectors
 it needs at 0x0 and reads back (3 tries; on failure `systemRestart()` refuses until a retry succeeds). A reset or power

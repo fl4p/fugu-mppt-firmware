@@ -168,10 +168,15 @@ The `svc` command (alias `service`) manages services from any console. See
 close, then calls `g_services.stopAll()` while Wi-Fi is still up. Stopping MQTT before Wi-Fi drops ends its task
 cleanly instead of letting it run into transport errors during the reset.
 
-The teardown always runs in the network loop on core 0, which also uses the services it stops. Called on the
-real-time core, `systemRestart()` only blocks converter starts and disables the converter, then hands the rest to the
-network loop. If the network loop has not started the teardown within 5 s, or not finished it within 20 s, the
-real-time loop resets the chip without it.
+A restart requested on the real-time core does not run the teardown there, because the network loop on core 0 is
+still using the services it stops. `systemRestart()` on the real-time core only blocks converter starts, disables the
+converter and queues the rest for the network loop. Other callers run it on their own task: the network loop, or the
+OTA watchdog task when an update over Wi-Fi hangs.
+
+The real-time loop resets the chip itself when the network loop has not started the teardown within 5 s, or has not
+finished it, including the saves before it, within 20 s. That reset skips ESP-IDF's shutdown handlers
+(`esp_restart_noos()`, from IRAM), since they could wait on whatever holds up core 0. A pending restart and a
+bootloader copy claim the same flag, so neither starts while the other holds it.
 
 Stopping MQTT first marks it disconnected and removes the console log mirror, so no new publish starts. It then waits
 up to 1 s for publishes still running on other tasks, before any call into the MQTT client, because a running publish
