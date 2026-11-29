@@ -24,6 +24,7 @@ uint32_t esp_get_free_heap_size();
 int64_t esp_timer_get_time();
 typedef void *TaskHandle_t;
 TaskHandle_t xTaskGetCurrentTaskHandle();
+void delay(uint32_t ms);
 
 typedef const char *esp_event_base_t;
 typedef void (*esp_event_handler_t)(void *arg, esp_event_base_t base, int32_t id, void *data);

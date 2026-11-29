@@ -65,6 +65,7 @@ const char *esp_err_to_name(esp_err_t) { return "ERR"; }
 uint32_t esp_get_free_heap_size() { return 8000; }
 int64_t esp_timer_get_time() { return 0; }
 TaskHandle_t xTaskGetCurrentTaskHandle() { return nullptr; }
+void delay(uint32_t) {}
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *) { ++g_live; return new esp_mqtt_client; }
 esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t c, esp_mqtt_event_id_t, esp_event_handler_t h, void *a) {
     c->h = h; c->arg = a; return ESP_OK;

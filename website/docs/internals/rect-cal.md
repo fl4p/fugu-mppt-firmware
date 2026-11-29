@@ -376,10 +376,10 @@ withdrawn save is retried a minute later; successful writes are at least 10 minu
 An unsaved value meets restarts and edits as follows:
 
 - A software restart (`restart`, an OTA update over Wi-Fi or BLE including its timeout, the network
-  watchdog, the task watchdog) writes it at once, without the 10 s off time: it first blocks
+  watchdog, the task watchdog, the ADC stall watchdog) writes it at once, without the 10 s off time: it first blocks
   converter starts and switches the converter off, so the stall cannot hit a running converter.
-- Restarts from the control loop (ADC stall, no sample) and resets that skip the restart path
-  (panic, brown-out, hardware watchdog, the no-output watchdog) lose it.
+- Resets that skip the restart path (panic, brown-out, hardware watchdog, the no-output watchdog,
+  a restart from the control loop whose teardown did not finish in time) lose it.
 - Editing a `rect_offset*` key of `coil.conf` (`set-config`, `del-config`) or committing the USB
   config drive drops it, so the edit is kept.
 

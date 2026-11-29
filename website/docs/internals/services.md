@@ -167,3 +167,12 @@ The `svc` command (alias `service`) manages services from any console. See
 `systemRestart()` disables the converter, half-closes the telnet connection and waits up to 2 s for the client to
 close, then calls `g_services.stopAll()` while Wi-Fi is still up. Stopping MQTT before Wi-Fi drops ends its task
 cleanly instead of letting it run into transport errors during the reset.
+
+The teardown always runs in the network loop on core 0, which also uses the services it stops. Called on the
+real-time core, `systemRestart()` only blocks converter starts and disables the converter, then hands the rest to the
+network loop. If the network loop has not started the teardown within 5 s, or not finished it within 20 s, the
+real-time loop resets the chip without it.
+
+Stopping MQTT first marks it disconnected and removes the console log mirror, so no new publish starts. It then waits
+up to 1 s for publishes still running on other tasks before it frees the client. If one is still running after that,
+the client is not freed (`publish still in flight, client leaked`).

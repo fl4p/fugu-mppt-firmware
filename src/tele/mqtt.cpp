@@ -16,6 +16,25 @@
 
 static void mqttLogCallback(const char *str, uint16_t len);
 
+// Publishes in flight on any task; close() waits for them before it frees the client.
+static std::atomic<int> s_inPub{0};
+struct PubRef {
+    PubRef() { s_inPub.fetch_add(1); }
+    ~PubRef() { s_inPub.fetch_sub(1); }
+};
+
+// Stops new publishes, then waits up to 1 s for those in flight. Order matters: a publisher counts
+// itself in before it reads the connected flag.
+static bool quiescePublish(std::atomic<bool> &connected) {
+    connected = false;
+    removeLogCallback(mqttLogCallback);
+    for (int i = 0; s_inPub.load() > 0; ++i) {
+        if (i == 100) return false;
+        delay(10);
+    }
+    return true;
+}
+
 static std::string presenceTopic() { return "pv/dev/" + getHostname(true); }
 
 static void log_error_if_nonzero(const char *message, int error_code) {
@@ -32,6 +51,7 @@ void MqttService::subscribeTopic(const std::string &topic, MqttMsgCallback fn) {
 }
 
 bool MqttService::publish(const char *topic, const void *data, size_t len, int qos, bool retain) {
+    PubRef ref;
     return mqttConnected && client &&
            esp_mqtt_client_publish(client, topic, (const char *) data, (int) len, qos, retain) >= 0;
 }
@@ -118,6 +138,7 @@ void MqttService::_handleEvent(esp_event_base_t base, int32_t event_id, void *ev
 static void mqttLogCallback(const char *str, uint16_t len) {
     static char *topic = nullptr;
     static volatile TaskHandle_t inPublish = nullptr;
+    PubRef ref;
     if (!MQTT.isConnected()) return;
     if (strnstr(str, ") mqtt:", len) != nullptr) return; // don't publish mqtt messages
 
@@ -211,10 +232,12 @@ void MqttService::close() {
             publish(presenceTopic().c_str(), "offline", 1, true); // a clean disconnect skips the LWT
             esp_mqtt_client_disconnect(client);
         }
-        // stop() waits for an in-flight connect, whose CONNECTED event still sets the flag
+        quiescePublish(mqttConnected);
+        // stop() waits for an in-flight connect, whose CONNECTED event still sets the flag and the log sink
         esp_mqtt_client_stop(client);
         esp_mqtt_client_unregister_event(client, MQTT_EVENT_ANY, mqtt_event_handler);
-        esp_mqtt_client_destroy(client);
+        if (quiescePublish(mqttConnected)) esp_mqtt_client_destroy(client);
+        else ESP_LOGE(TAG, "publish still in flight, client leaked");
         client = nullptr; // else a restart with empty broker_uri (init() early-returns) leaves it dangling
     }
 #if CONFIG_FUGU_WITH_HTTPS

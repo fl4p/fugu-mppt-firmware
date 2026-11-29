@@ -5,8 +5,11 @@
 //   clang++ -std=gnu++20 -fexceptions -I test/host-stub/mqtt-stub -I test/host-stub -I src \
 //       -o /tmp/mqtt-service-test test/host-stub/mqtt-service-test.cpp && /tmp/mqtt-service-test
 
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <cstdint>
+#include <thread>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -44,7 +47,17 @@ static bool g_connectInFlight = false; // stop() waits for this connect, which t
 const char *esp_err_to_name(esp_err_t) { return "ERR"; }
 uint32_t esp_get_free_heap_size() { return 8000; }
 int64_t esp_timer_get_time() { return 0; }
-TaskHandle_t xTaskGetCurrentTaskHandle() { return nullptr; }
+TaskHandle_t xTaskGetCurrentTaskHandle() { thread_local char self; return &self; }
+void delay(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+
+// destroy() records what another task could still do with the client at that moment
+static std::atomic<bool> g_pubHold{false}, g_pubInFlight{false};
+static thread_local bool t_holdPub = false; // only this thread's publishes are held
+static int g_destroys = 0, g_destroyWithSink = 0, g_destroyConnected = 0, g_destroyInFlight = 0;
+static bool logSinkRegistered() {
+    for (auto &c: g_stubLogCbs) if (c.load()) return true;
+    return false;
+}
 
 static void deliver(esp_mqtt_client *c, esp_mqtt_event_id_t id) {
     esp_mqtt_event_t ev{};
@@ -83,6 +96,10 @@ esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t c) {
 }
 esp_err_t esp_mqtt_client_disconnect(esp_mqtt_client_handle_t) { return ESP_OK; }
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t c) {
+    ++g_destroys;
+    g_destroyWithSink += logSinkRegistered();
+    g_destroyConnected += MQTT.isConnected();
+    g_destroyInFlight += g_pubInFlight.load();
     --g_live;
     delete c;
     return ESP_OK;
@@ -90,6 +107,12 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t c) {
 int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t, const char *, int) { return ++g_subs; }
 static std::string g_pubData; // last published payload, as esp-mqtt sends it (len 0 = strlen)
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t, const char *, const char *d, int len, int, int) {
+    if (g_pubHold && t_holdPub) { // a publish on another task that takes a while (API lock, socket write)
+        g_pubInFlight = true;
+        while (g_pubHold) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        g_pubInFlight = false;
+        return 0;
+    }
     g_pubData.assign(d, len ? (size_t) len : std::strlen(d));
     return 0;
 }
@@ -237,6 +260,49 @@ void test_publish_binary_len() {
     assert(!MQTT.publish("t", bin, sizeof bin, 0, false));
 }
 
+// flat 2026-11-29: the client was destroyed while the log mirror could still pass its connected check.
+// At destroy time the sink must be gone and the service must not report connected, also when a
+// CONNECTED event lands during stop() and re-arms both.
+void test_close_order() {
+    fresh();
+    MQTT.client->started = true;
+    g_connectInFlight = true;
+    g_destroyWithSink = g_destroyConnected = 0;
+    const int d = g_destroys;
+    MQTT.stop();
+    std::printf("close: destroys %d, with log sink %d, connected %d\n", g_destroys - d, g_destroyWithSink,
+                g_destroyConnected);
+    assert(g_destroys == d + 1);
+    assert(g_destroyWithSink == 0 && g_destroyConnected == 0);
+    assert(!logSinkRegistered());
+}
+
+// a log line being mirrored on another task while the service stops: the client outlives that publish
+void test_close_waits_for_publish() {
+    fresh();
+    assert(logSinkRegistered());
+    LogCallback cb = nullptr;
+    for (auto &c: g_stubLogCbs) if (c.load()) cb = c.load();
+    g_destroyInFlight = 0;
+    const int d = g_destroys;
+    g_pubHold = true;
+    std::thread logger([cb] {
+        t_holdPub = true;
+        cb("I (1) main: line\n", 18);
+    });
+    for (int i = 0; !g_pubInFlight && i < 2000; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    assert(g_pubInFlight);
+    std::thread stopper([] { MQTT.stop(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const int early = g_destroys - d;
+    g_pubHold = false;
+    logger.join();
+    stopper.join();
+    std::printf("publish in flight: destroyed during it %d, after %d, live %d\n", early, g_destroys - d, g_live);
+    assert(early == 0 && g_destroyInFlight == 0);
+    assert(g_destroys == d + 1 && g_live == 0);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -251,6 +317,8 @@ int main(int argc, char **argv) {
             {"failed_with_live_client", test_failed_with_live_client_not_connected},
             {"before_connect_clears_flag", test_before_connect_clears_flag},
             {"publish_binary_len", test_publish_binary_len},
+            {"close_order", test_close_order},
+            {"close_waits_for_publish", test_close_waits_for_publish},
     };
     for (auto &t: tests)
         if (argc < 2 || std::strstr(t.name, argv[1])) {

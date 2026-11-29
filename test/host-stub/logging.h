@@ -2,6 +2,7 @@
 // host-test shim for src/logging.h — just enough for plot.h to compile and run.
 // printf_mux / UART_LOG are routed to stdout; ESP_LOG* comes from esp_log.h.
 
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <functional>
@@ -32,8 +33,21 @@ typedef void (*RtDeferredFn)(void *ctx, float a, float b);
 inline bool rt_defer(RtDeferredFn, void *, float = 0, float = 0) { return true; }
 
 typedef void (*LogCallback)(const char *, unsigned short);
-inline void addLogCallback(LogCallback) {}
-inline void removeLogCallback(LogCallback) {}
+// registered sinks, for tests that emit a log line from another thread (g_stubLogCbs)
+inline std::atomic<LogCallback> g_stubLogCbs[4] = {};
+inline void addLogCallback(LogCallback cb, bool = true) {
+    for (auto &c: g_stubLogCbs) if (c == cb) return;
+    for (auto &c: g_stubLogCbs) {
+        LogCallback none = nullptr;
+        if (c.compare_exchange_strong(none, cb)) return;
+    }
+}
+inline void removeLogCallback(LogCallback cb) {
+    for (auto &c: g_stubLogCbs) {
+        LogCallback x = cb;
+        c.compare_exchange_strong(x, nullptr);
+    }
+}
 
 class ESPTelnet;
 inline void set_logging_telnet(ESPTelnet *) {}

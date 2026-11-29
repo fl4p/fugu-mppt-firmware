@@ -96,6 +96,7 @@
 #include "etc/flash_probe.h"
 #include "etc/heap_diag.h"
 #include "etc/net_guard.h"
+#include "etc/restart_req.h"
 #include <ota_ble.h>
 #if CONFIG_FUGU_WITH_RTPROF
 #include "etc/rtprof.h"
@@ -145,6 +146,7 @@ AppState g_app{}; // mode flags / per-iteration max-lag bookkeeping (see app_sta
 KeyValueStorage nvs{};
 
 void systemRestart();
+static RestartReq s_restart;
 
 static void loopNetwork_task(void *arg);
 
@@ -807,6 +809,8 @@ static void loopRT(void *arg) {
         auto &nowUs(loopWallClockUs_);
 
         time_ms nowMs = nowUs / 1000ULL;
+
+        if (unlikely(s_restart.overdue((uint32_t) nowMs)) && !g_restartBlocked) RT_COLD(esp_restart();); // core 0 did not finish
 
         if (unlikely(adcSampler.adcResetPending())) {
             RT_COLD(
@@ -2034,16 +2038,25 @@ static void restartCloseTelnet() {
 #endif
 }
 
+// On the RT core only stops the converter and hands the teardown to loopNetwork_task, which uses the
+// services it frees; loopRT resets on its own if that does not finish in time (RestartReq).
 void systemRestart() {
     converter.inhibitStart(true, SynchronousConverter::InhibitBoot);
     converter.disable();
-    if (xPortGetCoreID() != RT_CORE)
-        mppt.scanSave(), mppt.rectCal.saveFinal(converter, (uint32_t) (wallClockUs() / 1000000));
+    const bool rt = xPortGetCoreID() == RT_CORE;
+    if (!rt) mppt.scanSave(), mppt.rectCal.saveFinal(converter, (uint32_t) (wallClockUs() / 1000000));
     if (g_restartBlocked) {
+        s_restart.cancel();
         converter.inhibitStart(false, SynchronousConverter::InhibitBoot);
         ESP_LOGE("main", "restart refused: bootloader region not verified");
         return;
     }
+    const auto ms = (uint32_t) (esp_timer_get_time() / 1000);
+    if (rt) {
+        if (s_restart.request(ms)) rt_defer([](void *, float, float) { systemRestart(); }, nullptr);
+        return;
+    }
+    s_restart.teardown(ms);
     mppt.meter.commit(false, true); // energy counters are otherwise only committed at sweep start / UV
     UART_LOG("Rebooting");
     restartCloseTelnet();
