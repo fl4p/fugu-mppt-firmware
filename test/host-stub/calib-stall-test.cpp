@@ -43,12 +43,12 @@ struct Result {
 
 // intervalUs: time per conversion (7813 = nominal 128 SPS); restartEveryUs: someone restarts the calibration
 Result run(uint64_t intervalUs, time_us deadFromUs = UINT64_MAX, uint64_t restartEveryUs = 0,
-           time_us haltFromUs = 0, time_us haltToUs = 0) {
+           time_us haltFromUs = 0, time_us haltToUs = 0, int nSensors = 4) {
     MuxADC adc;
     adc.deadFromUs = deadFromUs;
     ADC_Sampler sampler;
     sampler.notchAdaptive = false;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < nSensors; ++i) {
         CalibrationConstraints c{.maxAbsValue = i == 1 ? 1.6f : 100.f, .maxStddev = 2.f, .calibrateOffset = i == 1};
         sampler.addSensor(&adc, SensorParams{(uint8_t) i, {1.f, 0.f}, c, "probe", ' ', false}, 100.f, 10);
     }
@@ -120,6 +120,15 @@ void test_halt_mid_calibration() {
     CHECK(r.doneMs > 0 && r.recals == 0 && r.restartMs < 0, "halt");
 }
 
+// one sensor delivering 1 SPS (nominal 32): progress every second, but past the total limit (~15.8 s)
+void test_slow_progress_past_max() {
+    const Result r = run(1000000, UINT64_MAX, 0, 0, 0, 1);
+    std::printf("1 SPS: done %lld ms, first recal %lld ms, recals %d, restart %lld ms\n", r.doneMs, r.firstRecalMs,
+                r.recals, r.restartMs);
+    CHECK(r.firstRecalMs >= 10000 && r.firstRecalMs <= 18000, "first recal %lld", r.firstRecalMs);
+    CHECK(r.restartMs > 0 && r.restartMs <= 18000 + 60000 + 18000, "restart %lld", r.restartMs);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -128,6 +137,7 @@ int main(int argc, char **argv) {
             {"dead_mid_calibration", test_dead_mid_calibration},
             {"repeated_starts_without_samples", test_repeated_starts_without_samples},
             {"halt_mid_calibration", test_halt_mid_calibration},
+            {"slow_progress_past_max", test_slow_progress_past_max},
     };
     for (auto &t: tests)
         if (argc < 2 || std::strstr(t.name, argv[1])) {

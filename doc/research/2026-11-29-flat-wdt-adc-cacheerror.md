@@ -191,3 +191,22 @@ into it.
 4. **Diagnostics:**
    - Log the setup() phase durations (or put them in `bootinfo`), so a 19.75 s setup can be explained.
    - Keep the panic reason or PC in RTC memory, so a panic whose handler hangs (`OTHER_WDT`) can still be attributed.
+
+## Follow-ups
+
+Open after fixes 1 and 2 (Codex round 2 on 1691f77d, R2-F1/R2-F2). Neither blocks the fleet OTA; a whole-device
+restart clears both.
+
+- **R2-F1, close() still blocks on the event-loop mutex** (`src/tele/mqtt.cpp:242`). A publish can run inside the
+  MQTT event handler (CONNECTED → `addLogCallback` → log replay → `mqttLogCallback`, `mqtt.cpp:88`). When that
+  publish is stuck, the first `quiescePublish` times out and stop is skipped, but `esp_mqtt_client_unregister_event`
+  then waits with `portMAX_DELAY` for the event-loop mutex the stuck handler holds. Fix: retire the client without a
+  synchronous unregister (per-generation closing state that makes late events inert); add the event-mutex replay
+  case to `test/host-stub/mqtt-service-test.cpp`. `svc off|restart mqtt` has no fallback; `systemRestart()` has the
+  RT-core deadline reset.
+- **R2-F2, a leaked client stays live** (`src/tele/mqtt.cpp:233`, `:240`, `:246`, `:256`). On the timeout path the
+  client is neither stopped nor destroyed, and its handle is dropped. Once the stuck publish returns, its task keeps
+  reconnecting while `onStart()` builds a second client with the same MAC-derived client ID. Each leak holds at least
+  10 KiB (8 KiB task stack at `:186` plus buffers). With `CONFIG_FUGU_WITH_HTTPS`, `_ca` is freed at `:249` while the
+  leaked client still points at it (`:201`); the fleet build has HTTPS off. Fix: keep and reap retired clients, or
+  refuse the service restart and request a whole-device restart.

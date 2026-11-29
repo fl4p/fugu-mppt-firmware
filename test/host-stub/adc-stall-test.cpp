@@ -29,7 +29,7 @@ struct Run {
     uint64_t startMs = 8000;  // sampler begin(), ms since boot
     long calNeeded = 1500;    // calibration samples, LONG_MAX = never completes, 0 = no calibration
     bool dead = false;        // the ADC delivers nothing
-    bool noBackoff = false;
+    bool converterOn = false; // switching at the start
     uint64_t gapFrom = 0, gapTo = 0; // samples stop in [gapFrom, gapTo)
     // results
     uint64_t firstSampleMs = 0, restartMs = 0, firstNoSampleMs = 0, firstRecalMs = 0, shutdownMs = 0;
@@ -39,6 +39,7 @@ struct Run {
     void go(uint64_t untilMs) {
         AdcStallGuard g;
         g.begin(startMs);
+        uint64_t backoffUntil = 0, holdUntil = 0;
         uint64_t t = startMs, calStart = startMs, calProgress = startMs, lastSample = 0, lastLog = 0;
         long calDone = 0;
         bool calibrating = calNeeded > 0;
@@ -56,15 +57,26 @@ struct Run {
                 }
             }
             const bool stuck = calibrating && (t - calProgress > kCalGapMs || t - calStart > kCalMaxMs);
+            // the caller (loopRT): no start hold = no mppt backoff and no stopAndBackoff start delay
+#ifdef ADC_FEED_INBACKOFF_ONLY // 1691f77d: only the mppt backoff, which a disabled converter never arms
+            const bool noBackoff = t >= backoffUntil;
+#else
+            const bool noBackoff = t >= backoffUntil && t >= holdUntil;
+#endif
             const uint8_t a = g.step({t, stuck, false, newData, calibrating, lastSample != 0,
                                       lastSample && t - lastSample > 200, noBackoff});
+            if (a & (AdcStallGuard::Reset | AdcStallGuard::NoSample)) converterOn = false;
+            if (a & AdcStallGuard::Shutdown) { // stopAndBackoff(16)
+                if (converterOn) converterOn = false, backoffUntil = t + 5000;
+                holdUntil = t + 16000;
+            }
             if (a & AdcStallGuard::Reset) ++resets;
             if (a & AdcStallGuard::Recalibrate) {
                 ++recals, calDone = 0, calStart = calProgress = t, calibrating = true;
                 if (!firstRecalMs) firstRecalMs = t;
             }
             if (a & AdcStallGuard::Shutdown) {
-                ++shutdowns, noBackoff = false;
+                ++shutdowns;
                 if (!shutdownMs) shutdownMs = t;
             }
             if ((a & AdcStallGuard::NoSample) && !firstNoSampleMs) firstNoSampleMs = t;
@@ -134,26 +146,35 @@ void test_dead_adc() {
           (unsigned long long) r.firstNoSampleMs);
     CHECK(r.logs >= 1 && (r.logs == 1 || r.minLogGapMs >= AdcStallGuard::kLogMs), "log rate");
     CHECK(r.resets >= 1 && r.resets <= 60000 / AdcStallGuard::kLogMs + 2, "resets %d", r.resets);
+    CHECK(r.shutdowns <= 60000 / 16000 + 2, "shutdowns %d (one start hold per 16 s)", r.shutdowns);
     CHECK(r.restartMs && r.restartMs - r.startMs <= 90000, "restart at %llu", (unsigned long long) r.restartMs);
 }
 
 // a running converter: a 500 ms gap resets but keeps converting, a 2 s gap shuts down; resumed samples clear the stall
 void test_transient_and_sustained_stall() {
     Run a;
-    a.noBackoff = true;
+    a.converterOn = true;
     a.gapFrom = 20000, a.gapTo = 20500;
     a.go(90000);
     std::printf("500 ms gap: resets %d, shutdowns %d, restarts %d\n", a.resets, a.shutdowns, a.restarts);
     CHECK(a.resets >= 1 && a.shutdowns == 0 && a.restarts == 0, "transient gap");
 
     Run b;
-    b.noBackoff = true;
+    b.converterOn = true;
     b.gapFrom = 20000, b.gapTo = 22000;
     b.go(150000);
     std::printf("2 s gap: shutdown at +%lld ms of the gap, restarts %d\n",
                 rel(b.shutdownMs, b.gapFrom), b.restarts);
     CHECK(b.shutdowns == 1 && b.shutdownMs - b.gapFrom <= 200 + AdcStallGuard::kSustainedMs + 10, "sustained gap");
     CHECK(b.restarts == 0, "restart after samples resumed");
+
+    // a 10 s stall: one start hold, not one per iteration (the converter is already off after the first reset)
+    Run c;
+    c.converterOn = true;
+    c.gapFrom = 20000, c.gapTo = 30000;
+    c.go(150000);
+    std::printf("10 s gap: shutdowns %d (first at +%lld ms)\n", c.shutdowns, rel(c.shutdownMs, c.gapFrom));
+    CHECK(c.shutdowns == 1, "shutdowns %d", c.shutdowns);
     CHECK(b.blocks == 0 && a.blocks == 0, "blocked");
 }
 

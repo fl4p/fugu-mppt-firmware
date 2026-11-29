@@ -885,7 +885,7 @@ static void loopRT(void *arg) {
                                               samplerRet == ADC_Sampler::UpdateRet::NewData, calibrating,
                                               timeLastSampler != 0,
                                               timeLastSampler && nowUs - timeLastSampler > 200000,
-                                              !mppt.inBackoff()});
+                                              !mppt.inBackoff() && nowUs >= delayStartUntil});
         if (unlikely(adcAct)) {
             RT_COLD(
             if (adcAct & (AdcStallGuard::Reset | AdcStallGuard::NoSample)) converter.disable();

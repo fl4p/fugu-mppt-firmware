@@ -897,7 +897,8 @@ public:
     // running longer than calibMaxUs_. RT task only
     [[nodiscard]] bool calibrationStuckRt(time_us now) const {
         return calibrationState_.load(std::memory_order_relaxed) == CalibrationState::Active &&
-               (now - calibProgressUs_ > calibGapUs_ || now - calibStartUs_ > calibMaxUs_) && now > calibProgressUs_;
+               ((now > calibProgressUs_ && now - calibProgressUs_ > calibGapUs_) ||
+                (now > calibStartUs_ && now - calibStartUs_ > calibMaxUs_));
     }
     // RT task only
     bool takeCalibFailure() {

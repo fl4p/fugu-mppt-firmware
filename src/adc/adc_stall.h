@@ -13,7 +13,7 @@ struct AdcStallGuard {
     struct In {
         uint64_t nowMs;
         bool calibStuck; // ADC_Sampler::calibrationStuckRt()
-        bool adcError, newData, calibrating, haveSample, stale, noBackoff; // noBackoff: no start hold running
+        bool adcError, newData, calibrating, haveSample, stale, noBackoff; // noBackoff: no start hold (backoff, start delay)
     };
 
     uint64_t startMs = 0, stalledSinceMs = 0, lastResetMs = 0, lastLogMs = 0;

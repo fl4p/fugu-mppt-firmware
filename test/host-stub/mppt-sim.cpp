@@ -579,7 +579,7 @@ static void loopRTIterBody() {
                                           samplerRet == ADC_Sampler::UpdateRet::AdcError,
                                           samplerRet == ADC_Sampler::UpdateRet::NewData, adcSampler.isCalibrating(),
                                           timeLastSampler != 0, timeLastSampler && nowUs - timeLastSampler > 200000,
-                                          !mppt.inBackoff()});
+                                          !mppt.inBackoff() && nowUs >= delayStartUntil});
     if (adcAct & (AdcStallGuard::Reset | AdcStallGuard::NoSample)) converter.disable();
     if (adcAct & AdcStallGuard::Shutdown) stopAndBackoff(16);
     if (adcAct & AdcStallGuard::Stalled) mppt.lvPgood.release();

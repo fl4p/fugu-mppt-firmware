@@ -182,5 +182,6 @@ Stopping MQTT first marks it disconnected and removes the console log mirror, so
 up to 1 s for publishes still running on other tasks, before any call into the MQTT client, because a running publish
 holds the client's lock. Only then does it publish the retained `offline` status, disconnect and stop the client. A
 connect that completes during the stop marks it connected again, so it waits up to 1 s once more before it frees the
-client. If a publish is still running after either wait, the client is left allocated and not stopped
-(`publish still in flight, client leaked`), and the stop does not wait any longer.
+client. If a publish is still running after the first wait, the client is neither stopped nor freed; after the
+second, it is stopped but not freed (`publish still in flight, client leaked`). Removing the client's event handler
+still blocks when the stuck publish runs inside that handler, for example the log replay on connect.
