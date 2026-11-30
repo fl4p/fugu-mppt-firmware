@@ -1884,6 +1884,15 @@ public:
             syncRectMinDuty();
     }
 
+    // Core-0 (console) form: only the request; the RT's next pwmPerturb() moves the LS (manual mode runs one per tick).
+    // A driver write from here could land after the RT stopped the converter and, on LEDC, restart the LS output.
+    void requestSyncRect(bool enable) {
+        forcedPwm_(false);
+        if (enable != syncRectEnabled) UART_LOG("Sync rect %s", enable ? "enabled" : "disabled");
+        syncRectEnabled = enable;
+        if (!enable) lsClampCount.fetch_add(1, std::memory_order_relaxed); // voids a manual LS hold
+    }
+
     /**
      * Set rect sync duty cycle to minimum (buck: disable power conduction, just keep the bootstrapping powered for HS drive)
      * Notice that this is only needed if no inductor is connected to the half-bridge, as the inductor will push the

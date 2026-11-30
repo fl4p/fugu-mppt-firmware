@@ -207,8 +207,7 @@ static void cmdSync(cmd *c) {
         CMD_FAIL_RETURN("sync: only in manual PWM (use 'dc N' first)");
     auto on = arg == "on" or arg == "1";
     if (on or arg == "off" or arg == "0") {
-        converter.forcedPwm_(false);
-        converter.enableSyncRect(on, true);
+        converter.requestSyncRect(on);
     } else if (arg == "forced" or arg == "forced!") {
         // Plain `forced` arms the bring-up gate: the LS stays diode-emulating until the duty is
         // above the voltage ratio, so a ramp from 0 cannot boost back into the source. `forced!`

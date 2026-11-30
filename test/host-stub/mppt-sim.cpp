@@ -44,6 +44,7 @@
 //                              # dcd-ccm-flat|fry: deep CCM, P&O and a slow power-limiter retreat
 //                              # dcd-hv-step|train-flat|fry: 700-count duty cut at Vin ~80 V near the CCM boundary, one
 //                              #   step / the manual ramp: LS to its minimum, no reverse coil current, LS back
+//                              # sync-off-race: console `sync off` in manual mode, also raced by an RT stop: LS off
 //                              # mc-flat-iofs-p/-n: the same with a +0.5/-0.5 A Iout sensor offset
 //                              # hs-night-ov*, hs-night-race*: OV alert / core-0 disable() around the LS ramp and hold
 //   weather scenarios (PV string of 1..3 substrings, irradiance played from a time series; "== SUMMARY" line):
@@ -2888,6 +2889,50 @@ static int runMcFlat(const std::string &sc, const std::string &name) {
 //     no reverse output current, no protection trip, the duty held. dcd-slow-*: the same steps 3 samples apart.
 //   dcd-ccm-*: ~350 W deep CCM: 300 s of P&O, then a thermal derate that retreats the power limit from 110 % to 40 % of
 //     the PV power over 120 s: the rule never drops the LS to its minimum, no trip.
+// sync-off-race: console `sync off` in manual mode, flat's plant. Running: the LS drops to its minimum on the next RT
+//   tick. Raced: the RT stops the converter at the console call's LS driver write, if it makes one: the stopped
+//   converter's LS stays off (a stale console driver write would restart it on LEDC).
+static int runSyncOffRace(const std::string &sc) {
+    int f = 0;
+    auto chk = [&](bool c, const char *w) {
+        printf("== %s %s: %s\n", sc.c_str(), c ? "ok" : "FAIL", w);
+        f += !c;
+    };
+    settle(30);
+    // a few A: above the high-current-without-sync-rect trip's threshold the converter stops at `sync off`
+    if (!simPsuWait(mppt.requestPsuManual(converter.getCtrlOnPwmCnt(), -1))) printf("  manual: RT transition timed out\n");
+    for (int d = converter.getCtrlOnPwmCnt(); d > 100 && sensors.Iout->ewm.avg.get() > 3; d -= 4)
+        mppt.setManualTarget((uint16_t) d), run(0.3, 0);
+    const uint16_t lsMin = converter.getRectOnPwmMin();
+    auto fadeIn = [&] {
+        converter.requestSyncRect(true);
+        run(3, 0);
+        printf("== %s: D %u, LS %u (min %u), Iout %.2f A, %s\n", sc.c_str(), converter.getCtrlOnPwmCnt(),
+               converter.getRectOnPwmCnt(), lsMin, g_vconv.getIoutAvg(), modeStr());
+        return !converter.disabled() && converter.getRectOnPwmCnt() > lsMin + 8;
+    };
+    chk(fadeIn(), "running with the LS faded in");
+    converter.requestSyncRect(false);
+    run(0.01, 0);
+    chk(!converter.disabled() && converter.getRectOnPwmCnt() <= lsMin && g_vconv.getPwm().pwmRect <= lsMin,
+        "sync off: the LS at its minimum within 10 ms");
+    chk(fadeIn(), "sync on again: the LS faded in");
+    static bool stopped;
+    stopped = false;
+    g_simLsCommitHook = [] { if (!stopped) stopped = true, converter.disable(); };
+    converter.requestSyncRect(false);
+    g_simLsCommitHook = nullptr;
+    if (!stopped) converter.disable(); // the RT's stop, after the call
+    printf("== %s: stop %s the call; plant HS %u LS %u\n", sc.c_str(), stopped ? "inside" : "after",
+           g_vconv.getPwm().pwmCtrl, g_vconv.getPwm().pwmRect);
+    chk(!stopped, "the console call writes no LS driver (the stop above could land before such a write)");
+    chk(converter.disabled() && !g_vconv.getPwm().pwmCtrl && !g_vconv.getPwm().pwmRect,
+        "stopped during the call: both gates stay off");
+    mppt.setManualTarget(0);
+    printf("== SUMMARY %s: %s (%d failures)\n", sc.c_str(), f ? "FAILED" : "OK", f);
+    return f != 0;
+}
+
 static int runDcd(const std::string &sc) {
     int f = 0;
     auto chk = [&](bool c, const char *w) {
@@ -4690,7 +4735,7 @@ static int simMain(int argc, char **argv) {
     if (dcdFry) setenv("SIM_RING", "fry-off", 0), setenv("SIM_ADC_HZ", "513", 0);
     if (sc == "mc-flat-ring" || sc == "mc-flat-sync") setenv("SIM_RING", "flat", 0);
     const bool flatTake = sc == "bf-daily-flat" || sc.rfind("mc-flat", 0) == 0 || sc.rfind("bf-flat-ccm", 0) == 0 ||
-                          (dcd && !dcdFry);
+                          (dcd && !dcdFry) || sc == "sync-off-race";
     if (flatTake) setenv("SIM_RING", "flat-off", 0), setenv("SIM_ADC_HZ", "1469", 0);
     if (sc == "rcal-pv") setenv("SIM_RING", "fry", 0);
     if (sc.rfind("wx-", 0) == 0 && sc.size() > 4 && sc.compare(sc.size() - 4, 4, "-fry") == 0)
@@ -4897,6 +4942,7 @@ static int simMain(int argc, char **argv) {
     if (sc.rfind("mc-flat", 0) == 0) return runMcFlat(sc, name);
     if (sc.rfind("dcd-hv-", 0) == 0) return runDcdHv(sc);
     if (dcd) return runDcd(sc);
+    if (sc == "sync-off-race") return runSyncOffRace(sc);
     settle(sc == "d-noise" ? 60 : 60);
     size_t settleTrips = g_trips.size();
     printf("# trips during settle: %zu\n", settleTrips);
