@@ -138,6 +138,7 @@
   svg.chart text.empty { font-size:11px; }
   svg.chart path.curve { fill:none; stroke:var(--series-1); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
   svg.chart path.curve.flagged { stroke-opacity:.45; stroke-dasharray:5 3; }
+  svg.chart path.curve.saved { stroke-opacity:.35; }
   svg.chart path.recon { fill:none; stroke:var(--series-2); stroke-opacity:.7; stroke-width:1.5; stroke-dasharray:4 3; stroke-linejoin:round; }
   svg.chart path.recon.stale { stroke-opacity:.3; }
   svg.chart path.mpp { fill:var(--series-1); }
@@ -222,7 +223,7 @@ const LS = { url:"mqtt-url", user:"mqtt-user", pass:"dash-mqtt-pass", remember:"
              hosts:"mqtt-known-hosts", console:"dash-console", snap:"dash-devices" };
 const MODES = ["N/A", "CV", "CC", "CP", "MPPT", "Sweep"];
 const LEASE_S = 120, RENEW_MS = 60000, LEASE_WAIT_MS = 5000, SILENT_MS = 15000, PROBE_MS = 60000, CURVE_RETRIES = 2;
-const CFG = { curveTimeoutMs:4000, curveDebounceMs:1500, bleBackoffMs:[1000, 3000, 9000], bleRetryMs:500,
+const CFG = { curveTimeoutMs:4000, curveDebounceMs:1500, savedCurveMs:30000, bleBackoffMs:[1000, 3000, 9000], bleRetryMs:500,
               hostnameMs:8000, snapMs:10000, snapMax:16, wsProbeMs:3000, confMs:6000,
               chargerMs:300000, chargerTimeoutMs:6000, chargingMinW:1 };
 const SNAP_T = ["P","Ui","Uo","I","duty","state","stName","Pmax","Etoday","ntcT","mcuT","Ro","Rc","Rb"];
@@ -314,7 +315,7 @@ class Device {
     this.points = new Ring(2000);
     this.curve = null; this.curveNone = false;
     this.sc = new TD.SweepCurveParser();
-    this.curveReq = null; this.curveTimer = null; this.curveErr = "";
+    this.curveReq = null; this.curveTimer = null; this.curveErr = ""; this.curveTryAt = 0;
     this.log = new Ring(LOG_KEEP); this.logNew = [];
     this.history = []; this.histIdx = 0;
     this.lineListeners = new Set();
@@ -349,13 +350,16 @@ function loadSnaps(){
   catch(_){ return {}; }
 }
 
+// another tab may have stored a later sweep
+const newerCurve = (c, o) => c && o && o.t > c.t ? o : c;
+
 function snapOf(dev, old){
   const t = {};
   for (const k of SNAP_T) if (Number.isFinite(dev.tele[k])) t[k] = dev.tele[k];
   const b = dev.ble && dev.ble.device;
   return { host:dev.host, seen:Math.max(dev.seenAt, dev.lastAt, (old && old.seen) || 0),
            via:{ ble:dev.via.ble || !!dev.ble, mqtt:dev.via.mqtt || !!dev.mqtt.firstAt },
-           tele:t, lastAt:dev.lastAt, curve:dev.curve, pTop:dev.pTop,
+           tele:t, lastAt:dev.lastAt, curve:newerCurve(dev.curve, old && old.curve), pTop:dev.pTop,
            bleId:(b && b.id) || dev.bleId, bleName:(b && b.name) || dev.bleName, chg:dev.chg };
 }
 
@@ -1789,6 +1793,7 @@ function renderChart(dev){
     const pc = svg.querySelector("path.curve");
     pc.setAttribute("d", d(curve));
     pc.classList.toggle("flagged", !!(dev.curve && dev.curve.flag));
+    pc.classList.toggle("saved", !!dev.curveRestored);
     for (const s of ["path.mpp-halo", "path.mpp"]){
       const c = svg.querySelector(s);
       show(c, !!mpp);
@@ -1809,7 +1814,8 @@ function fmtSweepTime(ts){
 function renderCaption(dev){
   const c = dev.curve, parts = [];
   if (c){
-    if (c.t > 0) parts.push("sweep " + fmtSweepTime(c.t));
+    if (c.t > 0) parts.push("sweep " + fmtSweepTime(c.t) + (dev.curveRestored ? " (saved)" : ""));
+    else if (dev.curveRestored) parts.push("saved sweep");
     if (c.mpp.P > 0) parts.push("MPP " + c.mpp.P.toFixed(1) + " W @ " + c.mpp.V.toFixed(1) + " V");
     if (c.sweeping) parts.push("sweeping");
     else if (c.flag) parts.push("sky changed during sweep");
@@ -1884,7 +1890,7 @@ function tick(){
     if (leaseWanted(dev) && !L.busy){
       if (L.state === "off" && dev.mqtt.firstAt && t - dev.mqtt.firstAt >= LEASE_WAIT_MS){
         lease(dev);
-        if ((!dev.curve || dev.curveRestored) && !dev.curveNone) requestCurve(dev);
+        if (!dev.curve && !dev.curveNone) requestCurve(dev);
         requestChargerStatus(dev);
       } else if (leaseRetries(L) && dev.mqtt.teleSeen && t - dev.mqtt.teleAt >= SILENT_MS && t - L.silentAt >= SILENT_MS){
         L.silentAt = t;
@@ -1893,6 +1899,9 @@ function tick(){
         lease(dev);
       }
     }
+    // a saved curve: fetch as soon as the device is reachable, again every CFG.savedCurveMs until it is replaced
+    if (dev.curveRestored && !dev.curveReq && t - dev.curveTryAt >= CFG.savedCurveMs
+        && (dev.mqtt.firstAt || (dev.ble && dev.ble.state === "on")) && requestCurve(dev)) dev.curveTryAt = t;
     if (dev.ble) dev.ble.probe();
     if (dev.chgReqAt && t - dev.chgReqAt >= CFG.chargerMs && document.visibilityState === "visible"
         && (dev.mqtt.firstAt || (dev.ble && dev.ble.state === "on"))) requestChargerStatus(dev);

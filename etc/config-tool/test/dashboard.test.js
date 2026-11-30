@@ -998,6 +998,48 @@ test('snapshot: restored cards are stale with the age and the saved curve; first
   assert.equal(c.querySelector('svg.chart circle.live').getAttribute('visibility'), 'visible');
 });
 
+test('snapshot: a saved curve is marked, fetched once the device is seen, retried until replaced', async () => {
+  const snap = { fry: { host: 'fry', seen: 2, via: { mqtt: true }, tele: { P: 1 }, lastAt: 1,
+    curve: { t: 1763300000, n: 2, mpp: { P: 10, V: 30 }, sweeping: 0, points: [[30, 5], [31, 10]] } } };
+  const { window, Dash, client } = await withBroker({ 'dash-devices': JSON.stringify(snap) });
+  const c = clock(window);
+  Dash.CFG.curveTimeoutMs = 5;
+  await settle();
+  Dash.flush();
+  const path = () => card(window, 'fry').querySelector('svg.chart path.curve');
+  assert.ok(path().classList.contains('saved'));
+  assert.match(text(window, 'fry', '.chartbar .caption'), /\(saved\)/);
+  const curveReqs = () => pubs(client, 'pv/log/fry/cmd').filter(m => m === 'sweep-curve').length;
+  Dash.tick();
+  assert.equal(curveReqs(), 0, 'not before the device is seen');
+  log(client, 'fry', ['V=40/27 I=1/1A 40W st= MPPT, x']);
+  Dash.tick();
+  assert.equal(curveReqs(), 1, 'at once, without the lease wait');
+  await until(() => !Dash.devices.get('fry').curveReq, 1000, 'first round gives up');
+  const first = curveReqs();
+  assert.equal(first, 3, 'one round: 1 + 2 retries');
+  c.add(1000); Dash.tick();
+  assert.equal(curveReqs(), first, 'no new round before savedCurveMs');
+  c.add(Dash.CFG.savedCurveMs); Dash.tick();
+  assert.equal(curveReqs(), first + 1, 'next round');
+  log(client, 'fry', SC_LINES);
+  Dash.flush();
+  assert.equal(path().classList.contains('saved'), false);
+  assert.doesNotMatch(text(window, 'fry', '.chartbar .caption'), /saved/);
+  const n = curveReqs();
+  c.add(Dash.CFG.savedCurveMs * 2); Dash.tick();
+  assert.equal(curveReqs(), n, 'replaced: no more fetches');
+});
+
+test('snapshot: a later curve stored by another tab is not replaced by an older one', async () => {
+  const later = { t: 1763500000, n: 2, mpp: { P: 10, V: 30 }, sweeping: 0, points: [[30, 5], [31, 10]] };
+  const { window, Dash } = await loadDash({ storage: { 'dash-devices': JSON.stringify({ fry: { host: 'fry', seen: 1, curve: later } }) } });
+  const dev = Dash.devices.get('fry');
+  for (const l of SC_LINES) Dash.onLine(dev, l, 'test');
+  Dash.saveSnaps();
+  assert.equal(stored(window).fry.curve.t, later.t);
+});
+
 test('snapshot: forget (with confirm) removes the entry and the card', async () => {
   const { window, Dash } = await loadDash({ storage: { 'dash-devices': JSON.stringify({
     fry: { host: 'fry', seen: 2, tele: { P: 1 }, lastAt: 2 }, flat: { host: 'flat', seen: 1, tele: { P: 2 }, lastAt: 1 } }) } });

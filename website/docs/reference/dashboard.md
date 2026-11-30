@@ -120,6 +120,9 @@ cards appear at once, greyed, with the age of the values, until live data arrive
 host on the broker for its `hostname`. The **×** on a card removes the card and its snapshot. Log lines, live curve
 bins and credentials are not part of the snapshot.
 
+A saved sweep curve is drawn faded, with "(saved)" after its time in the caption. The page asks for the current
+curve as soon as the device is seen over MQTT or BLE, and again every 30 s until a reply replaces the saved one.
+
 ## Transports
 
 | Transport | Connection | Telemetry source | Requirements |
