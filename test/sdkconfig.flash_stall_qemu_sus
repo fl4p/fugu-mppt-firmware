@@ -1,0 +1,2 @@
+# variant of sdkconfig.flash_stall_qemu with flash auto-suspend (caches stay on during erase/program)
+CONFIG_SPI_FLASH_AUTO_SUSPEND=y
