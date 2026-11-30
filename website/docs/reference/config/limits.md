@@ -60,6 +60,9 @@ on the board itself and grades the excess power:
 | derate | excess power ≥ `wire_p_derate` (and ΔR ≥ `wire_dr_min`)     | output current capped at √(`wire_p_derate`/ΔR) |
 | trip   | excess power ≥ `wire_p_trip`, or the excess drop still ≥ 1.25 × `wire_p_derate` for 5 consecutive minutes while derated | converter stopped until `wire-reset` or reboot |
 
+The protection needs a build with `CONFIG_FUGU_WITH_WIRE_GUARD` (on by default). Without it the `wire_*`
+keys are not read, `wire_protect=1` logs a warning and `wire_protect=2` fails setup.
+
 The ΔR floor keeps normal temperature drift of the copper (about 0.4 %/K) from raising a level at high
 current. In PSU mode the output is not taken for the battery, and the protection gets no samples. Three estimates
 feed the grading:

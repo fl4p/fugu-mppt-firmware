@@ -509,7 +509,7 @@ void MpptController::updateManual() {
 
     const int16_t rampStep = std::max(1, (int) std::lround((float) converter.pwmMaxDriver() / 512.f));
 
-    const bool hold = inBackoff() || charger.wireGuard.tripped() || charger.params.awaitingDetect() ||
+    const bool hold = inBackoff() || charger.wireTripped() || charger.params.awaitingDetect() ||
                       (converter.disabled() && tempStartBlock());
     if (hold && !converter.disabled()) converter.disable();
     const float mcZ = mcBfZero.load(std::memory_order_acquire);
@@ -757,12 +757,14 @@ void MpptController::telemetry() {
             point.addField("Rc", rc * 1e3f, 2); // mΩ
             point.addField("Rb", rb * 1e3f, 2);
         }
+#if CONFIG_FUGU_WITH_WIRE_GUARD
         const auto &wg = charger.wireGuard;
         if (wg.conf.mode) {
             point.addField("wf", (int) wg.wf());
             const float pw = wg.pw();
             if (std::isfinite(pw)) point.addField("Pw", pw, 2);
         }
+#endif
         if (const uint8_t hs = hsFault.load(std::memory_order_relaxed)) point.addField("hs_short", (int) hs);
         if (bfFail.load(std::memory_order_relaxed)) point.addField("bf_fail", 1);
     }

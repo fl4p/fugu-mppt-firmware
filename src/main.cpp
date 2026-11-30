@@ -557,6 +557,7 @@ static void lfMarkOtaValid() {
         ESP_LOGE("main", "failed to confirm OTA image valid");
 }
 
+#if CONFIG_FUGU_WITH_WIRE_GUARD
 __attribute__((cold)) void wireGuardConf(const ConfFile &c, WireGuardConf &w) {
     w.mode = c.getByte("wire_protect", 1);
     w.pWarn = c.getFloat("wire_p_warn", 2.f);
@@ -589,6 +590,13 @@ __attribute__((cold)) static void wireGuardLoad() {
     else if (have) ESP_LOGI("wire", "baseline: %u days, Rc %.2f mOhm, Ro %.2f mOhm", g.dayCount(),
                             g.baseRc() * 1e3f, g.baseRo() * 1e3f);
 }
+#else
+__attribute__((cold)) void wireGuardConf(const ConfFile &c) {
+    const uint8_t m = c.getByte("wire_protect", 0);
+    assert_throw(m != 2, "wire_protect=2 needs CONFIG_FUGU_WITH_WIRE_GUARD");
+    if (m) ESP_LOGW("wire", "wire_protect=%u ignored, built without CONFIG_FUGU_WITH_WIRE_GUARD", m);
+}
+#endif
 
 static void idleProfileSetup(const ConfFile &boardConf);
 
@@ -667,14 +675,20 @@ __attribute__((cold)) void setup() {
     try {
         ConfFile limitsConf{"/littlefs/conf/limits.conf"};
         lim = Limits{limitsConf};
+#if CONFIG_FUGU_WITH_WIRE_GUARD
         wireGuardConf(limitsConf, mppt.charger.wireGuard.conf);
+#else
+        wireGuardConf(limitsConf);
+#endif
         limitsConf.warnUnknownKeys();
     } catch (const std::runtime_error &er) {
         logConfErr("limits.conf", er);
         g_app.setupFail("limits.conf: %s", er.what());
     }
 
+#if CONFIG_FUGU_WITH_WIRE_GUARD
     wireGuardLoad();
+#endif
 
 #if PIN_GPIO_ISR_TO_RT_CORE
     // Must run before setupConverterAndMppt → setupSensors → ADC_INA226/ADS::init → attachInterrupt.
@@ -1085,6 +1099,7 @@ static void lfStuckWatchdog() {
     esp_restart();
 }
 
+#if CONFIG_FUGU_WITH_WIRE_GUARD
 static void wireAlert(const WireGuard &g) {
     const int8_t a = g.wf();
     if (a == WireGuard::WF_UNVERIFIED) {
@@ -1140,6 +1155,7 @@ static void lfWireGuard(float iout) {
         else ESP_LOGE("wire", "baseline save failed");
     }
 }
+#endif
 
 // Low-frequency control reads (RT-adjacent, not in the ADC fast path): NTC + chip temp,
 // charger termination state, and the thermal-cap WiFi cutoff.
@@ -1169,7 +1185,9 @@ static void lfControl() {
         if (!mppt.charger.params.awaitingDetect())
             mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping());
         mppt.charger.updateWire(vout, iout, !mppt.converter.disabled() && !g_app.psuMode()); // PSU: Vout is no pack
+#if CONFIG_FUGU_WITH_WIRE_GUARD
         lfWireGuard(iout);
+#endif
     }
     alertTick();
     wifiShutdownIfHot(mppt.ucTemp.lastFresh());

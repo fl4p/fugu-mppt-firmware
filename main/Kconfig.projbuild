@@ -321,6 +321,14 @@ config FUGU_WITH_PSU
         Constant-voltage PSU mode and the PV-curve simulator: `psu`/`pv` console commands and
         converter.conf mode=psu|pv. Off, a board configured for either mode refuses to start.
 
+config FUGU_WITH_WIRE_GUARD
+    bool "Output wire-fault guard (limits.conf wire_*, wire commands)"
+    default y
+    help
+        Learns the output-path resistance and warns, derates or trips on excess wire loss
+        (limits.conf wire_protect). About 14 KB of flash. Off, the wire_* keys are not read and a
+        board with wire_protect=2 refuses to start.
+
 config FUGU_WITH_PWR_KNOBS
     bool "Runtime power knobs (pwr command, experiment tool)"
     default n

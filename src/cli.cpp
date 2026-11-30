@@ -118,7 +118,9 @@ void systemRestart();
 void netGuardPrint();
 
 void stopAndBackoff(uint32_t secondsDelay, const char *who = "stopAndBackoff");
+#if CONFIG_FUGU_WITH_WIRE_GUARD
 extern std::atomic<bool> g_wireResetReq;
+#endif
 
 void loopLF(const time_us &nowUs, bool interim); // both call sites pass interim explicitly
 
@@ -1956,7 +1958,11 @@ bool confCheck(const char *chargerPath, const char *limitsPath) {
         cf.warnUnknownKeys();
     };
     check(chargerPath, [](const ConfFile &cf) { BatChargerParams p; p.load(cf); });
+#if CONFIG_FUGU_WITH_WIRE_GUARD
     check(limitsPath, [](const ConfFile &cf) { Limits l{cf}; (void) l; WireGuardConf w; wireGuardConf(cf, w); });
+#else
+    check(limitsPath, [](const ConfFile &cf) { Limits l{cf}; (void) l; wireGuardConf(cf); });
+#endif
     return ok;
 }
 
@@ -2142,6 +2148,7 @@ static void cmdPv(cmd *c) {
 }
 #endif
 
+#if CONFIG_FUGU_WITH_WIRE_GUARD
 static void cmdWire(cmd *) {
     const auto &g = mppt.charger.wireGuard;
     static const char *const lvl[]{"ok", "warn", "derate", "trip"};
@@ -2174,6 +2181,7 @@ static void cmdWireReset(cmd *) {
     g_wireResetReq = true;
     UART_LOG("wire: latch and baseline cleared, learning restarts");
 }
+#endif
 
 static const char *const HOLIDAY_MODES[] = {"auto", "on", "off"};
 
@@ -2920,8 +2928,10 @@ void setupCli() {
     cli.addCommand("status", cmdStatus);
     cli.addBoundlessCmd("holiday", cmdHoliday); // holiday [auto|on|off]
     cli.addBoundlessCmd("balance", cmdBalance); // balance [now|skip]
+#if CONFIG_FUGU_WITH_WIRE_GUARD
     cli.addCommand("wire", cmdWire);
     cli.addCommand("wire-reset", cmdWireReset);
+#endif
 
     cli.addBoundlessCmd("hostname,hn", cmdHostname);
     cli.addBoundlessCmd("set-config,setc", cmdSetConfig);

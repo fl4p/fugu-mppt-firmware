@@ -11,7 +11,10 @@
 #include "out_impedance.h"
 #include "tele/mqtt.h"
 #include "util.h"
+#include "sdkconfig.h"
+#if CONFIG_FUGU_WITH_WIRE_GUARD
 #include "wire_guard.h"
+#endif
 
 struct BatChargerParams {
     float Vbat_max = NAN; // [V] max bat pack voltage = output voltage
@@ -600,7 +603,12 @@ public:
     Li_ChgTerminationCondition termCond{params};
     BatteryState batSt{};
     WireResistance wire{};
+#if CONFIG_FUGU_WITH_WIRE_GUARD
     WireGuard wireGuard{};
+    [[nodiscard]] bool wireTripped() const { return wireGuard.tripped(); }
+#else
+    static constexpr bool wireTripped() { return false; }
+#endif
 
 
     explicit BatteryCharger() = default;
@@ -1471,7 +1479,9 @@ public:
         const bool use = switching && iout > 0.3f && std::abs((int32_t) (t - batSt.ibat_t)) < 2000000;
         if (use && std::fabs(iout - _wirePrevI) < 0.5f) {
             wire.add(vout - batSt.vpack, iout, batSt.ibat_raw, (uint32_t) (wallClockUs() / 1000000));
+#if CONFIG_FUGU_WITH_WIRE_GUARD
             wireGuard.frame(vout - batSt.vpack, iout, batSt.ibat_raw);
+#endif
         }
         _wirePrevI = use ? iout : NAN;
     }
@@ -1537,8 +1547,10 @@ public:
 
         if (std::isfinite(ioutLim)) lim = min(lim, ioutLim);
         if (std::isfinite(_cvIlim)) lim = min(lim, _cvIlim);
+#if CONFIG_FUGU_WITH_WIRE_GUARD
         const float wireCap = wireGuard.ioutCap();
         if (std::isfinite(wireCap)) lim = min(lim, wireCap);
+#endif
         return fmaxf(lim, IOUT_LIM_FLOOR); // the CC limiter normalizes by its setpoint; 0 (e.g. ibat_lim_topic) would divide by 0
     }
 };

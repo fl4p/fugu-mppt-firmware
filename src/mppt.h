@@ -38,7 +38,11 @@
 #include "selftest/hs_short.h"
 
 bool rectCalPersist(int counts, uint8_t cal); // coil.conf, core 0
+#if CONFIG_FUGU_WITH_WIRE_GUARD
 void wireGuardConf(const ConfFile &c, WireGuardConf &w); // limits.conf wire_*, throws on bad values
+#else
+void wireGuardConf(const ConfFile &c); // throws on wire_protect=2
+#endif
 
 struct Limits {
     const float Vin_max{};
@@ -661,7 +665,7 @@ public:
         }
         if (charger.params.awaitingDetect()) return "bat-detect";
         if (inBackoff()) return "backoff";
-        if (charger.wireGuard.tripped()) return "wire-trip";
+        if (charger.wireTripped()) return "wire-trip";
         if (const char *t = tempStartBlock()) return t;
         if (!g_app.psuMode() &&
             !(converter.boost()
@@ -748,7 +752,7 @@ public:
             return false;
         }
 
-        if (unlikely(charger.wireGuard.tripped())) {
+        if (unlikely(charger.wireTripped())) {
             RT_COLD(
             ESP_LOGE("mppt", "wire fault trip, shutdown (wire-reset to clear)");
             shutdownDcdc("wire-trip", 5);
