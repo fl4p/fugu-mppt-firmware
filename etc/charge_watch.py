@@ -6,7 +6,7 @@ Never talks to the converters. Per device it prints the last telemetry age, powe
 and Ah since full. Flags: cell above --vmax, BMS data stale (the firmware omits vcell then), no telemetry, silent for 120 s
 (20 min below 5 W, where telemetry thins to ~4 points/h), no charger row while converting,
 and console log lines `ota_mqtt.RE_FAULT` matches (ADC stall, INA timeout, loop latency, protection backoff
-other than sweep-no-mpp/term-restored, panic, non-SW reset).
+other than sweep-no-mpp/term-restored and an idle (< 0.5 A) minpulse-M stop at dusk, panic, non-SW reset).
 A failed InfluxDB query or log read is a flag too, never OK. Exit 1 when anything is flagged.
 
   .venv/bin/python3 etc/charge_watch.py                       # fry,flat, last 30 min
@@ -26,6 +26,9 @@ IDLE_W, IDLE_SILENT_S = 5.0, 1200  # idle converters send ~4 points/h, the every
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ota_mqtt import RE_FAULT  # noqa: E402  same fault lines the OTA verify watch flags
+# the buck's LS min pulse stop (mppt.h) at dusk, Vin near Vout and ~0 A: designed, not a fault
+MINPULSE = re.compile(r"\(I ([-\d.]+)\) at the LS min pulse ratio limit")
+MINPULSE_IDLE_A, MINPULSE_PAIR_S = 0.5, 1.0
 LOG_LINE = re.compile(r"^(\S+ \S+)\s+(\S+): (.*)$")
 
 
@@ -75,14 +78,24 @@ def log_flags(lines, devices, t_min, now):
 def log_errors(lines, devices, t_min=0.0):
     """{device: [(ts, msg)]} for fault lines of the given devices logged at or after t_min (UTC epoch s)."""
     out = {d: [] for d in devices}
+    idle_stop = {}
     for ln in lines:
         m = LOG_LINE.match(ln)
-        if m and t_min:
-            t = _log_t(m[1])
-            if t is not None and t < t_min:
-                continue
+        t = m and _log_t(m[1])
+        if m and m[2] in out and "LS min pulse ratio limit" in m[3]:
+            mp = MINPULSE.search(m[3])
+            try:
+                idle = bool(mp) and abs(float(mp[1])) < MINPULSE_IDLE_A
+            except ValueError:
+                idle = False
+            idle_stop[m[2]] = t if idle and t else None
+        if m and t_min and t and t < t_min:
+            continue
         f = m and m[2] in out and RE_FAULT.search(m[3])
         if f and f[0].lower() != "rebooting":  # an OTA or `restart` reboot; the reset reason line follows
+            ts = idle_stop.pop(m[2], None) if "[minpulse-M]" in m[3] else None
+            if ts and t and 0 <= t - ts <= MINPULSE_PAIR_S:
+                continue
             out[m[2]].append((m[1], m[3].strip()))
     return out
 

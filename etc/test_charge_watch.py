@@ -25,6 +25,26 @@ def test_log_errors():
     assert [m for _, m in e["flat"]] == ["W (14991917) mppt: backoff 5s [minpulse-M]"]
 
 
+def test_minpulse():
+    L = ["2026-11-30 17:29:23,297     flat: W (1) mppt: Vout 26.40 / Vin 30.22 (I 0.03) at the LS min pulse ratio limit, shutdown",
+         "2026-11-30 17:29:23,306     flat: W (2) mppt: backoff 5s [minpulse-M]",
+         "2026-11-30 17:30:23,297     flat: W (3) mppt: Vout 26.40 / Vin 27.22 (I 4.10) at the LS min pulse ratio limit, shutdown",
+         "2026-11-30 17:30:23,306     flat: W (4) mppt: backoff 5s [minpulse-M]",
+         "2026-11-30 17:31:23,306     flat: W (5) mppt: backoff 5s [minpulse-M]"]
+    assert [m for _, m in cw.log_errors(L, ["flat"])["flat"]] == [
+        "W (4) mppt: backoff 5s [minpulse-M]", "W (5) mppt: backoff 5s [minpulse-M]"]
+    stale = ["2026-11-30 17:29:23,297     flat: W (1) mppt: Vout 26.40 / Vin 30.22 (I 0.03) at the LS min pulse ratio limit, shutdown",
+             "2026-11-30 17:29:23,306     flat: (9): PWM disabled (duty cycle was 941)",
+             "2026-11-30 23:31:00,000     flat: W (6) mppt: backoff 5s [minpulse-M]"]
+    assert len(cw.log_errors(stale, ["flat"])["flat"]) == 1  # orphan backoff long after an idle stop
+    t = datetime(2026, 11, 30, 17, 40, tzinfo=timezone.utc).timestamp()
+    pair_then_orphan = L[:2] + [stale[2]]
+    assert len(cw.log_errors(pair_then_orphan, ["flat"], t)["flat"]) == 1
+    assert cw.log_errors(L[:1] + stale[1:2] + L[1:2], ["flat"])["flat"] == []  # PWM line in between
+    other = L[:1] + ["2026-11-30 17:29:23,306      fry: W (7) mppt: backoff 5s [minpulse-M]"]
+    assert len(cw.log_errors(other, ["flat", "fry"])["fry"]) == 1
+
+
 def test_log_window():
     t = datetime(2026, 11, 30, 17, 40, tzinfo=timezone.utc).timestamp()
     e = cw.log_errors(LOG, ["fry", "flat"], t)
