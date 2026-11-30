@@ -17,7 +17,7 @@ foreach (_legacy WITH_BLE WITH_NETW WITH_SPROFILER WITH_VCONV WITH_MCPWM WITH_ME
     endif ()
 endforeach ()
 
-# Four flags must act *before* project() runs Kconfig (sdkconfig fragment layering,
+# These flags must act *before* project() runs Kconfig (sdkconfig fragment layering,
 # EXCLUDE_COMPONENTS), so they can't read CONFIG_* directly. Resolve them by reading the same
 # CONFIG_FUGU_* symbols out of the sdkconfig defaults chain (+ any live sdkconfig). main/CMakeLists
 # reads CONFIG_FUGU_* normally for everything that happens after project().
@@ -63,6 +63,10 @@ fugu_kconfig_bool(_fugu_netw CONFIG_FUGU_WITH_NETW 1)
 fugu_kconfig_bool(_fugu_tlscon CONFIG_FUGU_WITH_TLS_CONSOLE 0)
 if (_fugu_netw AND _fugu_tlscon)
     list(APPEND SDKCONFIG_DEFAULTS "sdkconfig.d/tls_console")
+endif ()
+fugu_kconfig_bool(_fugu_https CONFIG_FUGU_WITH_HTTPS 0)
+if (_fugu_netw AND _fugu_https)
+    list(APPEND SDKCONFIG_DEFAULTS "sdkconfig.d/tls")
 endif ()
 fugu_kconfig_bool(_fugu_usb_msc CONFIG_FUGU_WITH_USB_MSC 0)
 if (_fugu_usb_msc)

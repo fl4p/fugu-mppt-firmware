@@ -68,6 +68,10 @@ CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_STA=n
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 # CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT is auto-disabled by SOFTAP_SUPPORT=n.
 
+# No TLS by default: esp-tls gets a stub stack (src/sys/no_tls.cpp), so plain mqtt:// and http:// no longer
+# link the mbedTLS client (~68 KB). CONFIG_FUGU_WITH_HTTPS layers sdkconfig.d/tls, which brings it back.
+CONFIG_ESP_TLS_CUSTOM_STACK=y
+
 # mbedTLS prune — we are TLS *client* only (HTTPS-OTA, MQTT). Drop server, RNG-heavy curves,
 # CRL/CSR/PEM-write, PKCS7, SSL renegotiation, deterministic ECDSA, SHA-512. Saves ~30–50 KB.
 CONFIG_MBEDTLS_TLS_SERVER=n

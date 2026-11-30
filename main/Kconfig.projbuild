@@ -118,7 +118,8 @@ config FUGU_WITH_HTTPS
     select MBEDTLS_CERTIFICATE_BUNDLE
     help
         TLS for the HTTP client and MQTT, servers verified against the mbedTLS CA bundle.
-        Off, only http:// and mqtt:// URLs work.
+        Off, only http:// and mqtt:// URLs work, and esp-tls runs on a stub stack without mbedTLS
+        (~68 KB smaller); on, sdkconfig.d/tls puts it back on mbedTLS.
 
 config FUGU_WITH_NETTOOLS
     bool "Network debug tools (curl / ping console commands)"

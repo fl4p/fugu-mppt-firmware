@@ -147,6 +147,7 @@ idf_component_register(SRCS
         "../src/rt/rt.cpp"
         "../src/sys/flash_probe.cpp"
         "../src/sys/heap_diag.cpp"
+        "../src/sys/no_tls.cpp"
         ${RTPROF_SRC}
         "../src/math/float16.cpp"
         ${NETW_SRC}
@@ -219,6 +220,7 @@ set(_size_opt_srcs
         ../src/conf/conf_hash.cpp
         ../src/mqtt/alert.cpp
         ../src/sys/heap_diag.cpp
+        ../src/sys/no_tls.cpp
         ../src/rt/rt.cpp
         ../src/math/float16.cpp
 )

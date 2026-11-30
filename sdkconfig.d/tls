@@ -1,0 +1,2 @@
+# Layered by CMakeLists.txt when CONFIG_FUGU_WITH_HTTPS=y: esp-tls on mbedTLS (https:// OTA, mqtts://).
+CONFIG_ESP_TLS_USING_MBEDTLS=y

@@ -79,6 +79,7 @@
 #include "conf/key-value.h"
 #include "mqtt/alert.h"
 #include "conf/conf_hash.h"
+#include "sys/no_tls.h"
 #include "app_state.h"
 
 #include <esp_task_wdt.h>
@@ -669,6 +670,9 @@ __attribute__((cold)) void setup() {
     setupI2C(boardConf, noI2C);
     idleProfileSetup(boardConf);
 
+#if CONFIG_ESP_TLS_CUSTOM_STACK
+    noTlsRegister();
+#endif
     TeleConf teleConf = setupNetworkAtBoot();
 
     Limits lim{};
