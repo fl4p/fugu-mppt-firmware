@@ -44,15 +44,15 @@ When `WITH_NETW` is unset or non-zero, add `component_compile_definitions("WITH_
 | File | Why |
 |---|---|
 | `src/tele/telemetry.cpp` | UDP InfluxDB telemetry |
-| `src/tele/mqtt.cpp` | MQTT client |
-| `src/tele/HAMqttDevice.cpp` | Home Assistant discovery |
-| `src/tele/home_assistant.cpp` | HA wiring |
-| `src/tele/ftp_service.cpp` | FTP server |
-| `src/tele/telnet_service.cpp` | Telnet server |
+| `src/mqtt/mqtt.cpp` | MQTT client |
+| `src/mqtt/HAMqttDevice.cpp` | Home Assistant discovery |
+| `src/mqtt/home_assistant.cpp` | HA wiring |
+| `src/net/ftp_service.cpp` | FTP server |
+| `src/net/telnet_service.cpp` | Telnet server |
 | `src/tele/scope_service.cpp` | Scope TCP stream |
 | `src/tele/tamp_compress.cpp` | Used only by binary telemetry path |
 | `src/web/server.cpp` | HTTP server |
-| `src/etc/ota.cpp` | HTTPS OTA (cert bundle) |
+| `src/sys/ota.cpp` | HTTPS OTA (cert bundle) |
 
 Kept unconditionally (just gated by `WITH_BLE` as today):
 - `src/console_ble.cpp`, `src/etc/ota_ble.cpp`
@@ -77,7 +77,7 @@ In files that mix RT/control logic with WiFi calls, gate inline:
 - **Keep `loopNetwork_task` itself.** It is the only ticker for `g_services.tickAll()` (BLE service) and `loopLF()`.
 - The `WiFi.RSSI()` printout in the status line: replaced with a no-op or BLE-state print
 
-#### `src/cli.cpp`
+#### `src/console/cli.cpp`
 
 Gate out command registrations and their handlers:
 - `wifi` (on/off/[minutes])
@@ -86,7 +86,7 @@ Gate out command registrations and their handlers:
 - `ota` (the `<url>` HTTPS path — `otab` is the BLE OTA, keep)
 - Header `<WiFi.h>` and `extern uint32_t wifiReenableMs;`
 
-#### `src/mppt.cpp`
+#### `src/control/mppt.cpp`
 
 Gate the telemetry-publish block at line ~401 (`WiFi.isConnected() || !tele.influxdbHost` guard and the `lp.point(...)` calls). Include is via `tele/telemetry.h` — that header is still compiled, but contains no `#ifdef`s by us; calls into it are gated at the call site.
 

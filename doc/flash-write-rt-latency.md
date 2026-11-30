@@ -31,7 +31,7 @@ anything it waits for.
 2. Interrupts on the wrong core. The ADC DMA and I2C interrupts were installed from `setup()` on
    core 0. Core 0 runs Wi-Fi and littlefs from flash, so its interrupt latency during an erase is
    milliseconds. The continuous ADC tolerates about 1.9 ms before its DMA wedges, and only the 250 ms
-   no-sample watchdog recovers it. `runOnCore()` (`src/etc/rt.h`) now installs both on the RT core;
+   no-sample watchdog recovers it. `runOnCore()` (`src/rt/rt.h`) now installs both on the RT core;
    `intr` prints the table.
 3. Code the profiler cannot see: inside critical sections (`_i2c_hal_set_bus_timing`, once per I2C
    transaction), interrupt handlers (`__onPinInterrupt`), assembly without symbol sizes

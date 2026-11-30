@@ -1,4 +1,4 @@
-// Host test for src/conv_side.h: HV/LV side keys in sensor.conf / limits.conf map to roles by topo,
+// Host test for src/converter/conv_side.h: HV/LV side keys in sensor.conf / limits.conf map to roles by topo,
 // and a removed role key (vin_ch, iout_max, ...) throws with its replacement named.
 //
 // Build & run:
@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "conv_side.h"
+#include "converter/conv_side.h"
 
 static int failures = 0;
 #define EXPECT(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)

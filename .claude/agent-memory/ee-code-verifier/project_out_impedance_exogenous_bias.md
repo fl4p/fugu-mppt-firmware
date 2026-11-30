@@ -1,6 +1,6 @@
 ---
 name: project-out-impedance-exogenous-bias
-description: OutputImpedance (src/out_impedance.h, issue #47) dV/dI regression is biased negative by bus disturbances and toward 0 by Iout noise; reviewed 2026-10-08
+description: OutputImpedance (src/control/out_impedance.h, issue #47) dV/dI regression is biased negative by bus disturbances and toward 0 by Iout noise; reviewed 2026-10-08
 metadata:
   type: project
 ---

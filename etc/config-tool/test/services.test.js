@@ -6,7 +6,7 @@ const { loadEditor } = require('./_setup');
 
 const COLOR = { Running: '\x1b[32m', Failed: '\x1b[31m', Stopped: '\x1b[90m' };
 const pad = (s, n) => String(s).padEnd(n);
-// Same layout as cmdService() in src/cli.cpp: "%-10s %s %-6s %-8s %s", state wrapped in SGR.
+// Same layout as cmdService() in src/console/cli.cpp: "%-10s %s %-6s %-8s %s", state wrapped in SGR.
 const svcLine = s => `${pad(s.name, 10)} ${COLOR[s.state]}${pad(s.state, 8)}\x1b[0m ${pad(s.log, 6)} ${pad(s.enabled ? 'yes' : 'no', 8)} ${s.detail || ''}`;
 
 // A fake firmware: hostname, get-config and svc. `silent` lists commands that get no reply

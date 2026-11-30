@@ -134,7 +134,7 @@ self-revert.
 **Bootloader OTA (unsafe, no recovery bootloader on S3).** `ota bootloader <url>` (host: `etc/ota.py --bootloader -m
 <name>`, `-n` shows current vs new from the `bootinfo` `bootloader:` line). Refuses unless conversion was stopped with
 `dc 0` (manual target 0, converter disabled), the app is confirmed, flash encryption/secure boot are off, no restart
-is pending (restart and copy share one claim, `src/etc/restart_req.h`). Stages the
+is pending (restart and copy share one claim, `src/sys/restart_req.h`). Stages the
 image in unallocated flash after the last partition (never the passive slot), checks chip id, appended SHA-256 (IDF only
 checks the 8-bit checksum of bootloaders), flash mode and size; skips an identical image, then erases only the sectors
 it needs at 0x0 and reads back (3 tries; on failure `systemRestart()` refuses until a retry succeeds). A reset or power
@@ -213,7 +213,7 @@ export ESPPORT=/dev/cu.usbmodem...
 
 The set of conf files the firmware reads at boot (from `src/main.cpp::setup()`): `board.conf`, `sensor.conf`,
 `limits.conf`, `coil.conf`, `converter.conf`, `charger.conf`, `tracker.conf`, `mqtt.conf`, `tele.conf`, `pprof.conf`.
-Each `ConfFile` is a flat key=value parser (`src/conf.h`). Additionally each *service* (see Service architecture below)
+Each `ConfFile` is a flat key=value parser (`src/conf/conf.h`). Additionally each *service* (see Service architecture below)
 reads its own conf file for `enabled` (0/1) and `log_level` (error/warn/info): `mqtt.conf`, `tele.conf` (telemetry),
 `ftp.conf`, `telnet.conf`, `lcd.conf`, `scope.conf`.
 
@@ -276,6 +276,17 @@ There's a tiny `test/host-stub/` for host-side compile checks, but the canonical
 
 ## Architecture
 
+### Source layout
+
+`src/` holds only `main.cpp`, `util.*`, `app_state.h` and `service.h`; everything else sits in a folder by area:
+`control/` (MPPT, tracker, PD controllers, metering), `converter/` (buck, sides, rect-cal, wire guard), `charge/`
+(charger, battery, coulomb counter), `conf/` (conf files, NVS store), `console/` (CLI, console, logging, lock guard),
+`adc/` (sensors, sampler, I2C), `pwm/` (gate drivers), `math/`, `selftest/`, `sim/` (virtual converter), `rt/` (RT
+loop timing, profilers), `sys/` (OTA, restart, heap/flash diagnostics, power knobs), `lib/` (generic containers and
+helpers), `tele/` (telemetry, scope, extport), `mqtt/` (client, Home Assistant, alerts), `net/` (FTP, HTTP conf,
+telnet, TLS console), `ble/` (BLE console, Improv), `sync/`, `usb/`, `viz/`. Includes are relative to `src/`
+(`#include "control/mppt.h"`), or bare within the same folder. New files go into the matching folder, not `src/`.
+
 ### Dual-core task layout
 
 ESP32-S3 cores are split deliberately (see `loopRT` in `src/main.cpp`):
@@ -292,18 +303,18 @@ The RT loop never sleeps voluntarily — it blocks waiting for the next ADC samp
 
 ### Control-loop pipeline (each new ADC sample)
 
-`src/main.cpp::loopRTNewData` → `mppt.update()` (`src/mppt.cpp`):
+`src/main.cpp::loopRTNewData` → `mppt.update()` (`src/control/mppt.cpp`):
 
 1. **ADC sampler** (`src/adc/sampling.h` — `ADC_Sampler`) schedules async reads round-robin across channels and
    per-sensor IIR notch + moving median + EWM filters (`src/math/`). `Vout` is always sampled last so the controller
    reacts to it with minimum latency.
 2. **Protection** (`mppt.protect`, `mppt.protectLf`) — hard cutouts on Vout OV, Iout OC, Vin UV, temperature;
    `stopAndBackoff(seconds)` disables the converter on violation.
-3. **PD controllers** (`src/pd_control.h`) — five units: `VinCTRL`, `IinCTRL`, `VoutCTRL`, `IoutCTRL`, `PowerCTRL` (
+3. **PD controllers** (`src/control/pd_control.h`) — five units: `VinCTRL`, `IinCTRL`, `VoutCTRL`, `IoutCTRL`, `PowerCTRL` (
    thermal derate). The smallest response wins each tick; if negative, MPPT halts and duty decreases proportionally.
-4. **MPPT tracker** (`src/tracker.h`) — three phases: global sweep (0→max duty, captures peak), fast P&O around the
+4. **MPPT tracker** (`src/control/tracker.h`) — three phases: global sweep (0→max duty, captures peak), fast P&O around the
    captured MPP, then slow P&O. Re-sweep every `tracker.conf::sweep_interval` (30 min) or on major power change.
-5. **PWM update** via `SynchronousConverter` (`src/buck.h`) — uses Vin/Vout and coil L to compute when the LS rectifier
+5. **PWM update** via `SynchronousConverter` (`src/converter/buck.h`) — uses Vin/Vout and coil L to compute when the LS rectifier
    may turn on (diode emulation, CCM↔DCM), with a slow fade-in and reverse-current pullback. `L0` in `coil.conf` is
    undershot by 5% (`InductivityDcBias`) to model core saturation. See `website/docs/internals/diode-emulation.md`.
 
@@ -313,7 +324,7 @@ The RT loop never sleeps voluntarily — it blocks waiting for the next ADC samp
 `ADC_ESP32_Cont` (continuous internal ADC DMA), `ADC_Fake` (sinusoidal mock). `setupSensors()` in `src/adc/sensor_setup.cpp` builds the
 `Sensor` instances for `vin`/`iin`/`iout`/`vout`/`ntc` from `sensor.conf`: `<chn>_adc` picks the backend, `<chn>_ch`
 picks the channel (255 = absent). Hardware profiles name channels by side (`hv_v_`, `lv_v_`, `hv_i_`, `lv_i_`), mapped to
-roles by `converter.conf::topo` in `src/conv_side.h` (same for `limits.conf` `hv_max`/`lv_max`/`hv_i_max`/`lv_i_max`);
+roles by `converter.conf::topo` in `src/converter/conv_side.h` (same for `limits.conf` `hv_max`/`lv_max`/`hv_i_max`/`lv_i_max`);
 the old role keys fail setup with their replacement (`etc/migrate_side_keys.py` migrates configs; live boards before the
 OTA). `vconv`/`fake` mock channels are fixed by role, so their profiles use the side key of that role under their topo. A
 missing current sensor is replaced by a `VirtualSensor` computing it from the other side at a fixed 97 % efficiency. `LinearTransform{factor, midpoint}` scales raw ADC → physical units (auto-derived
@@ -321,7 +332,7 @@ from `*_rh`/`*_rl` for voltage dividers).
 
 ### Charger / battery termination
 
-`src/charger.h::Li_ChgTerminationCondition` implements the LFP/Li termination line between `cv_min` (e.g. 3.37V/cell
+`src/charge/charger.h::Li_ChgTerminationCondition` implements the LFP/Li termination line between `cv_min` (e.g. 3.37V/cell
 float) and `cv_eoc` (e.g. 3.65V/cell at low current). When a BMS is reachable over MQTT it publishes the highest cell
 voltage; the charger uses that instead of pack voltage / N_cells. If BMS data is stale (>180s,
 `VCELL_EXPIRATION_TIME_SEC`), `Vbat_fallback` is used.
@@ -342,14 +353,14 @@ registers them. `MqttService` *is* the service (`src/tele/mqtt.*`), with a
 
 ### Console & debugging surfaces
 
-Single command dispatcher `handleCommand()` in `src/cli.cpp` handles input from UART, USB-CDC, telnet, **and** MQTT (
+Single command dispatcher `handleCommand()` in `src/console/cli.cpp` handles input from UART, USB-CDC, telnet, **and** MQTT (
 same string protocol). Notable commands: `+N`/`-N` (PWM step), `dc N` (manual duty, switches to manual mode),
 `sweep`, `mppt` (re-enable auto), `psu <V>` (constant-voltage PSU mode), `sync on/off/forced`, `bf 0/1` (backflow switch), `fan N`, `set-config`/`get-config`,
 `ota <url>`, `rt-stats`, `sensor`, `status` (charger/battery snapshot), `wifi-add ssid:psk`, `restart`,
 `iset <A>`/`vset <V>` (charge current/voltage limit, RAM only, effective at once; a reboot restores the conf
 value; with `mqtt.conf::ibat_lim_topic` set, the next message on it replaces `iset`: fry ran 39 A from it vs
 `ibat_max` 100, so read `status` `Ibat_lim` before and restore that). See `website/docs/reference/console.md`.
-Before reporting that the firmware cannot do something at runtime, search `src/cli.cpp` (`cli.add*` registrations) and
+Before reporting that the firmware cannot do something at runtime, search `src/console/cli.cpp` (`cli.add*` registrations) and
 `console.md` for it; report "not found after searching X", not "no way".
 
 Host-side console client: `etc/fugu_console.py` drives this protocol from a PC over **serial (`-p`),
@@ -361,7 +372,7 @@ auto-selected when no mode flag is given and stdin is piped, so a heredoc just w
 and the default (a transport but no mode flag) is an
 interactive REPL. With no args at all it scans every transport for devices.
 **Lock guard:** state-changing commands (anything not in the firmware's `kRoCmds` list in
-`src/etc/con_guard.h` plus host-side `peek`/`sym`/`coredump info|get`/`pwr` reads; unknown commands
+`src/console/con_guard.h` plus host-side `peek`/`sym`/`coredump info|get`/`pwr` reads; unknown commands
 count as state-changing) to a hostname in `etc/protected-devices` (fry, flat; `$FUGU_PROTECTED`
 overrides) are refused before sending unless the caller holds the device lock (`lock.sh mine fry`;
 `ota-<dev>` counts for `ota`/`ota-ble` only, and refuses everything else while another caller holds it). `--take-lock [--lock-note WHY]` takes it for the run,
@@ -375,7 +386,7 @@ line-console mechanics live in the vendored `etc/fugu/` package (its own repo, `
 `MqttTransport`), `console.py` (`Console`: line assembly, `command()→Reply`); `fugu.py::FuguDevice`
 wraps `Console` for the PWM-aware `etc/ota.py`.
 
-In-firmware debug: `rtcount(label)` macros (`src/etc/rt.h`) accumulate per-section timings; `sprofiler` is a sampling
+In-firmware debug: `rtcount(label)` macros (`src/rt/rt.h`) accumulate per-section timings; `sprofiler` is a sampling
 profiler (only useful with OpenOCD attached, configured by `pprof.conf::sprofiler_hz`); `scope` streams raw ADC over TCP
 for noise debugging.
 

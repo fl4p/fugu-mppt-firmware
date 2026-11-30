@@ -12,9 +12,9 @@
 
 #include <string>
 
-#include "conf.h"
+#include "conf/conf.h"
 #include "adc/adc_esp32_cont.h"
-#include "i2c.h" // i2c_test_address
+#include "adc/i2c.h" // i2c_test_address
 
 // --- fry hardware constants (sensor.conf / board.conf) ---
 #define FRY_ADC_SR    22000

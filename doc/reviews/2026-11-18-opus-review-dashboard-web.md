@@ -64,7 +64,7 @@ Fix direction: clamp the plotted values to a sane range (|V|, P < 1e6), and cap 
 iterations.
 
 **M2. Every BLE connect and reconnect sends `set-time <browser clock>`, which steps an SNTP-synced live converter's clock.** Verified by reading.
-`dashboard.html:692` sends it unconditionally, and `src/cli.cpp:896-906` (`cmdSetTime`) calls `settimeofday` with
+`dashboard.html:692` sends it unconditionally, and `src/console/cli.cpp:896-906` (`cmdSetTime`) calls `settimeofday` with
 no check of the current sync state. A laptop clock that is off by seconds or minutes shifts the InfluxDB timestamps
 and the day boundary, and moves the device's wall-clock lease deadline (`tele_mqtt.cpp:65`; a forward step of more
 than 120 s expires an MQTT lease at once). On the page, a backward step stops `lastTs`/`intervals` updates
@@ -146,7 +146,7 @@ first use in a batch on the page, including later table frames. `frameDecodable`
 The fixtures do not cover this because they are generated only from well-formed streams.
 
 **L7. Device names from BLE are used in MQTT topics unchecked.** Suspected.
-A BLE `Hostname:` reply (`:688`, regex `\S+`) can contain `/`, `+` or `#`. `cmdHostname` (`src/cli.cpp:1626-1629`)
+A BLE `Hostname:` reply (`:688`, regex `\S+`) can contain `/`, `+` or `#`. `cmdHostname` (`src/console/cli.cpp:1626-1629`)
 does not validate. `send` then publishes to `pv/log/<host>/cmd` (`:411`): `#`/`+` is a protocol error at the
 broker (disconnect and reconnect), and `/` targets a different topic. Topic names that come from MQTT are safe,
 because brokers reject wildcards in PUBLISH and `onMqttMessage` ignores extra levels.
@@ -212,7 +212,7 @@ until `state === "off"`.
 - **`copy-tools.mjs`**: correct, fails loudly when a source is missing, and `static/tools/` is gitignored. One
   note: the hosted HTML carries the `<!-- …LLM generated placeholder -->` comment. It is invisible and not caught
   by docs-lint, because it is not a docs page.
-- **`sc:` parser**: matches the firmware format (`src/cli.cpp:496-519`: header `%lu/%u/%.1f,%.1f/%d`, up to 12
+- **`sc:` parser**: matches the firmware format (`src/console/cli.cpp:496-519`: header `%lu/%u/%.1f,%.1f/%d`, up to 12
   pairs per line, `sc: end`/`sc: none`), including prefixed and ANSI-coloured lines, and reports short or
   truncated curves.
 - **Fixture generator**: deterministic and reproduces the checked-in fixtures byte for byte.

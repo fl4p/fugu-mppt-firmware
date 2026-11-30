@@ -25,9 +25,9 @@
 #include "adc/vconv.h"
 #include "sim/vconv.h"
 #endif
-#include "../mppt.h"
-#include "../conf.h"
-#include "../conv_side.h"
+#include "control/mppt.h"
+#include "conf/conf.h"
+#include "converter/conv_side.h"
 #include "../util.h"
 
 // Globals owned by main.cpp.
@@ -37,7 +37,7 @@ extern MpptController mppt;
 
 #include "../app_state.h"
 #if CONFIG_FUGU_WITH_PWR_KNOBS
-#include "../etc/pwr_knobs.h"
+#include "sys/pwr_knobs.h"
 #endif
 
 static AsyncADC<float> *createAdcInstance(const std::string &adcName, const ConfFile &boardConf,

@@ -1,4 +1,4 @@
-// Host test for the terminated / no-Vout-authority pinning in BatteryCharger (src/charger.h).
+// Host test for the terminated / no-Vout-authority pinning in BatteryCharger (src/charge/charger.h).
 //
 //   clang++ -std=gnu++20 -fexceptions -I test/host-stub -I test/host-stub/arduino-shim -I src \
 //       test/host-stub/charger-term-test.cpp -o /tmp/charger-term-test && /tmp/charger-term-test
@@ -11,7 +11,7 @@
 using std::min;
 using std::max;
 #include "mock.h"
-#include "charger.h"
+#include "charge/charger.h"
 #include "lfp_pack.h"
 
 time_us loopWallClockUs_ = 0;

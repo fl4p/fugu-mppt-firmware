@@ -245,7 +245,7 @@ device's lock, named after the hostname, in the lock script `~/bin/lock.sh`, whi
 Without the lock, or without that script, the client refuses before sending anything, and names the lock and its
 current holder.
 
-Read-only commands are the firmware's read-only console list (`kRoCmds` in `src/etc/con_guard.h`) plus the host-side
+Read-only commands are the firmware's read-only console list (`kRoCmds` in `src/console/con_guard.h`) plus the host-side
 `peek`, `sym`, `peek-struct`, `coredump info|get` and the `pwr` reads. Everything else is state-changing, including
 `+N`, `-N` and unknown commands. A line is read-only only if each of its `;;`-separated commands is.
 

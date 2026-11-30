@@ -10,7 +10,7 @@ description: "Hardware behavior and runtime options live in flat key=value .conf
 
 Hardware behavior and runtime options live in flat `key=value` `.conf` files on the device's
 `littlefs` partition under `/littlefs/conf/`, rather than being compiled in. `ConfFile`
-(`src/conf.h`) parses them. The source-of-truth image for each board lives under `config/` (e.g.
+(`src/conf/conf.h`) parses them. The source-of-truth image for each board lives under `config/` (e.g.
 `config/fmetal`, `config/lab/wokwi_mock`).
 
 ## Editing configuration

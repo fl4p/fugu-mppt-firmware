@@ -6,7 +6,7 @@ INA226 keys ina22x_* to ina226_* (board.conf alert/addr, sensor.conf resistor/co
 rename board.conf adc_fake_freq and the vconv.conf keys (RENAMED_KEYS). setup_blockers() lists the
 keys a given image fails setup on (etc/ota_mqtt.py pre-flight).
 
-Firmware from the sensor-hv-lv change on reads only side keys (src/conv_side.h). A sensor.conf or
+Firmware from the sensor-hv-lv change on reads only side keys (src/converter/conv_side.h). A sensor.conf or
 limits.conf that still has a role key (vin_ch, iout_factor, vin_max, ...) fails setup at boot, so
 migrate every config BEFORE it meets the new firmware.
 
@@ -368,7 +368,7 @@ def live_steps(text, forced_topo=None, rollback=False, warnings=None):
 
 # ---- setup check: the keys a firmware image fails setup on
 
-# Byte strings only an image with that rule has (src/adc/sensor_setup.cpp, src/conv_side.h,
+# Byte strings only an image with that rule has (src/adc/sensor_setup.cpp, src/converter/conv_side.h,
 # src/pwm/backflow.h); image=None applies every rule.
 GATE_INA = b"ina22x_* was renamed to ina226_*"
 GATE_MOVED = b" is no longer read, move it to sensor.conf"

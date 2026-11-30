@@ -5,7 +5,7 @@
 Simulator only, not tested on hardware. Follows the fry 2026-11-27 08:12..08:42 UTC analysis in `README.md`
 (scan gated by `pMin` = 50 W and by the stale `iEnv` bound).
 
-## Change (`src/peak_scan.h`)
+## Change (`src/control/peak_scan.h`)
 
 - Rising light: power above `riseK` (1.15) x a reference `pLo` (the sweep-only field, reused after the sweep).
   The reference is the sweep MPP, raised to the tracking power 5 s after the sweep, to the destination probe power
@@ -33,7 +33,7 @@ Image (esp32s3, `build/scanfix`, default sdkconfig): 1754469 -> 1754377 B (-92 B
    cause seen in the trace (per-tick dump, SIM_PDUMP). Fix: a probe that settled in the band and leaves 2 % travels again (`band` flag; the travel timeout path
    is unchanged, so an unreachable target still ends in a measurement). Same case, Mac: 81.4 % / 956 s -> 98.5 % /
    136 s, the Back reads 22.1 W.
-3. Scan start not during a flash operation: `pMin = FLT max` while `flashOpActive()` (`src/mppt.cpp`).
+3. Scan start not during a flash operation: `pMin = FLT max` while `flashOpActive()` (`src/control/mppt.cpp`).
 
 Image after the follow-up: 1754749 B (base +280 B); flash .text +472 B, IRAM .text -168 B vs base.
 

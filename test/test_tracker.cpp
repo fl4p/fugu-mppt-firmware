@@ -3,8 +3,8 @@
 #include <memory>
 #include <esp_log.h>
 #include "util.h"   // loopWallClockUs_, wallClockMs() — tracker.h relies on its includer for these
-#include "tracker.h"
-#include "peak_scan.h"
+#include "control/tracker.h"
+#include "control/peak_scan.h"
 #include "sim/vconv.h"
 #include <algorithm>
 

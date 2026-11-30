@@ -16,7 +16,7 @@
 
 #include <stdexcept> // both before buck.h: pwm/ledc.h expands ESP_ERROR_CHECK_THROW
 #include "util.h"
-#include "buck.h"
+#include "converter/buck.h"
 
 #if defined(CONFIG_FUGU_WITH_BSYNC) && defined(HAVE_MCPWM)
 #define HAVE_BSYNC 1

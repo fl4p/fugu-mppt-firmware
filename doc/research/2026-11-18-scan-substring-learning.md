@@ -4,7 +4,7 @@
 
 Simulator and offline field replay only. Nothing here ran on a converter.
 
-`PeakScan` (`src/peak_scan.h`) learns the number of bypass-diode substrings $n$ from one shaded global sweep and
+`PeakScan` (`src/control/peak_scan.h`) learns the number of bypass-diode substrings $n$ from one shaded global sweep and
 persists it in `tracker.conf::pv_substrings` (a learned value; 0 = learn again after a restart). The scan stays off
 until then. Published description: `website/docs/internals/mppt-tracker.md`, "Substring count".
 

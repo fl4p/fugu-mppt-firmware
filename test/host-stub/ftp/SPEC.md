@@ -3,7 +3,7 @@
 # FTP e2e test spec
 
 End-to-end tests for the firmware FTP server
-([src/tele/ftp_server.cpp](../../../src/tele/ftp_server.cpp)). The server is
+([src/net/ftp_server.cpp](../../../src/net/ftp_server.cpp)). The server is
 compiled natively (POSIX sockets, POSIX file API, [../esp_log.h](../esp_log.h)
 for logging), serves a fresh `mkdtemp()` root on loopback ports and is driven
 over real TCP. Built with ASan + UBSan.

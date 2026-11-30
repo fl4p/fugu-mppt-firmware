@@ -6,7 +6,7 @@
 
 
 //#include "../adc/sampling.h"
-//#include "../store.h"
+//#include "conf/store.h"
 #include <string>
 
 class String; // Arduino String (handleCommand); avoid dragging <Arduino.h> into every includer

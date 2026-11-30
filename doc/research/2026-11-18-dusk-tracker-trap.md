@@ -96,7 +96,7 @@ DCM/CCM switching in the firmware (`dcm=1` throughout), quantization (the steps 
 
 ## Fix
 
-`Tracker::update()` (`src/tracker.h`): a reversal needs Vin to have moved the way the tracker steers.
+`Tracker::update()` (`src/control/tracker.h`): a reversal needs Vin to have moved the way the tracker steers.
 
 - `against` = how far Vin moved against the steering since the last reversal (0 when the reference is unknown).
 - 5 % rule: counts only a move in the steered direction. This is the change that removes the trap.

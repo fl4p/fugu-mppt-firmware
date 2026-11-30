@@ -201,8 +201,8 @@ Everything except one new verb is already present:
 
 | verb | status | used by | semantics |
 |---|---|---|---|
-| `dc <hs> [ls]` | exists (`src/cli.cpp`) | P1, P2, P3 | manual PWM; with `ls` switches to forced-rect (`manualRect`) |
-| `gpio <pin> <0\|1>` | exists (`src/cli.cpp`) | P4 | `digitalWrite` for the fault-driver pin |
+| `dc <hs> [ls]` | exists (`src/console/cli.cpp`) | P1, P2, P3 | manual PWM; with `ls` switches to forced-rect (`manualRect`) |
+| `gpio <pin> <0\|1>` | exists (`src/console/cli.cpp`) | P4 | `digitalWrite` for the fault-driver pin |
 | `mppt` | exists | reset between phases | leaves manual mode |
 | `get-config board.conf <key>` | exists | startup readback | reads `pwm_freq`, `pwm_max`, `pwm_deadtime_ns`, `pwm_hi`, `pwm_li`, `pwm_fault_pin` — tester does not need CLI args for these |
 | **`pwm-dump`** | **new** | P2, P3, P4 | one-line readback of live PWM state |
@@ -221,7 +221,7 @@ times. Derivation in the firmware:
 - `ls_on  = pwmCtrl + dtTicks`   (or `0` when LS is disabled / `pwmRect == 0`)
 - `ls_off = pwmCtrl + pwmRect`   (or `0` when LS is disabled)
 
-Implementation: ~15-line handler in `src/cli.cpp` reading from `Converter` getters and a
+Implementation: ~15-line handler in `src/console/cli.cpp` reading from `Converter` getters and a
 new `MCPWM_SyncLeg::getDtTicks()` getter. Per CLAUDE.md ("expose with a getter") — no new
 member variables.
 

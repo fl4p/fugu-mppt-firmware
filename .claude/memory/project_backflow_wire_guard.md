@@ -19,7 +19,7 @@ open. 944f541/19c9409: trip only if `dcmCurrent()` = D²·Vin·(Vin−Vout)/(2·
 3e0539c fixed 0b5c23b's protect()→stopAndBackoff(4) dropping the MPP. Host tests dcm-current-test.cpp, sim test/host-stub/sim/.
 
 ## Wire-fault guard (#47)
-Warn only (`limits.conf wire_protect=1`) since 11-12 (1b96f1f). `src/wire_guard.h`, plan `plans/wire-fault-protection.md`;
+Warn only (`limits.conf wire_protect=1`) since 11-12 (1b96f1f). `src/converter/wire_guard.h`, plan `plans/wire-fault-protection.md`;
 telemetry `wf`/`Pw`, retained `pv/alert/<host>/wire`, console `wire`/`wire-reset`, baseline in NVS blob "wire". Replay
 tools: etc/wire_replay_fetch.py + test/host-stub/wire-guard-replay.cpp.
 - Fits: Rc/Rb (BMS wire fit) work on fry (Rc ~14–18 mΩ, Rb 1.3–1.9). Tracker-step Ro is NOT viable (1-count step ≈ 8 mA,

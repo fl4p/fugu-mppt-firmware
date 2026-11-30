@@ -23,7 +23,7 @@ On the host, `etc/influx_binary_proxy.py --adv` receives it. Home Assistant's BT
 
 ## Context
 
-This spec lets Home Assistant (HA) discover a Fugu charger through its BTHome integration, which currently has no way to do so. Fugu chargers publish telemetry over MQTT/InfluxDB (Wi-Fi) and offer a BLE NUS console for service work (`src/tele/console_ble.cpp`). Many users keep a Bluetooth proxy in range of the converter but have no Wi-Fi on the converter itself, for example in a caravan or an off-grid shed, or when they monitor multiple chargers from one Home Assistant.
+This spec lets Home Assistant (HA) discover a Fugu charger through its BTHome integration, which currently has no way to do so. Fugu chargers publish telemetry over MQTT/InfluxDB (Wi-Fi) and offer a BLE NUS console for service work (`src/ble/console_ble.cpp`). Many users keep a Bluetooth proxy in range of the converter but have no Wi-Fi on the converter itself, for example in a caravan or an off-grid shed, or when they monitor multiple chargers from one Home Assistant.
 
 The spec adds an always-on, plaintext BTHome v2 service-data field to the existing NimBLE advertising. The single-frame layout publishes one of each BTHome property: PV voltage, charge power, NTC temperature, daily energy, and a bit-packed status byte. Charge power is signed, so backflow shows as negative. The frame omits currents and Vout, for the reasons in *Why these ranges / type choices*. AES-CCM, total-energy, and Vout/Iout rotation frames are deferred (see *Open items*).
 
@@ -31,7 +31,7 @@ The change is limited to the payload. It adds no Kconfig option of its own (it b
 
 ## On-air format
 
-The frame uses a legacy BLE advertising PDU, 31 B max. The existing NUS console keeps its 128-bit service UUID in the scan response (`setScanResponseData()` in `src/tele/console_ble.cpp`), and the advertising data carries BTHome instead. With `CONFIG_FUGU_WITH_BLE_ADV` the advertising data already rotates between the telemetry record, the device name and Improv data, so BTHome would need a slot in that rotation.
+The frame uses a legacy BLE advertising PDU, 31 B max. The existing NUS console keeps its 128-bit service UUID in the scan response (`setScanResponseData()` in `src/ble/console_ble.cpp`), and the advertising data carries BTHome instead. With `CONFIG_FUGU_WITH_BLE_ADV` the advertising data already rotates between the telemetry record, the device name and Improv data, so BTHome would need a slot in that rotation.
 
 The advertising data has the following structure (max 31 B, plaintext BTHome v2):
 
@@ -71,7 +71,7 @@ Every object ID appears exactly once, so HA names entities directly (`voltage`, 
 
 The state object is a single u8 that holds two nibbles:
 
-- Low nibble (bits 0..3): MPPT phase: `0 = off`, `1 = sweep`, `2 = fast P&O`, `3 = slow P&O`, `4 = CV`, `5 = CC`, `6 = CP`, `7 = manualPwm`. `MpptControlMode` (`src/mppt.h`) only has `None`, `CV`, `CC`, `CP`, `MPPT` and `Sweep`; the P&O phase and manual mode come from the tracker and the operating mode. The encoder fixes the final mapping. Document the exact byte values on this page once the encoder lands.
+- Low nibble (bits 0..3): MPPT phase: `0 = off`, `1 = sweep`, `2 = fast P&O`, `3 = slow P&O`, `4 = CV`, `5 = CC`, `6 = CP`, `7 = manualPwm`. `MpptControlMode` (`src/control/mppt.h`) only has `None`, `CV`, `CC`, `CP`, `MPPT` and `Sweep`; the P&O phase and manual mode come from the tracker and the operating mode. The encoder fixes the final mapping. Document the exact byte values on this page once the encoder lands.
 - High nibble (bits 4..7): charger phase: `0 = idle`, `1 = bulk`, `2 = absorption/CV`, `3 = float`, `4 = terminated`, `5 = fault/backoff`. Derived from `mppt.charger.termCond`, `Vout_max()`, and the protection state.
 
 Users can split the two nibbles with an HA template helper such as this one:
@@ -153,9 +153,9 @@ The service behaves as follows:
 - It depends on `BleConsoleService` starting first. It doesn't call `BLEDevice::init()` or `startAdvertising()`. It only calls `getAdvertising()->setServiceData(BLEUUID((uint16_t)0xFCD2), payload)` to populate the AD. `BleConsoleService` registers before `BleBthomeService` in `setup()`. Document this dependency in the service description so the manager start order is obvious.
 - If `BleConsoleService` is not running (NUS disabled / Wi-Fi-only deployment), `onStart()` reports `Failed` with detail `"requires ble console"`. A future v2 could own the advertising lifecycle when NUS is off, in a separate spec.
 - `onTick()` limits itself to ≥5 s between rebuilds. `loopNetwork_task` already calls the service tick often enough.
-- It pulls data only from `mppt` / `sensors` on core 0, with no extra synchronization. This is the same access pattern as `MpptController::telemetry()` in `src/mppt.cpp`.
+- It pulls data only from `mppt` / `sensors` on core 0, with no extra synchronization. This is the same access pattern as `MpptController::telemetry()` in `src/control/mppt.cpp`.
 
-### Modified: `src/tele/console_ble.cpp`
+### Modified: `src/ble/console_ble.cpp`
 
 The NUS service UUID already sits in the scan response, so the primary PDU holds only flags and the device name
 (or, with `CONFIG_FUGU_WITH_BLE_ADV`, the rotating telemetry record).
@@ -167,7 +167,7 @@ The file is a standard service conf (`enabled`, `log_level`) for the manager. v1
 
 ### Build / no flash growth claim
 
-The change adds `bthome.cpp` (≈ 100 lines including range clamps) and a one-file service wrapper, with no new dependencies. The NimBLE stack and `BLEAdvertising::setServiceData` are already linked (`src/tele/console_ble.cpp`). Image growth target: < 2 KB, well within the OTA slot margin.
+The change adds `bthome.cpp` (≈ 100 lines including range clamps) and a one-file service wrapper, with no new dependencies. The NimBLE stack and `BLEAdvertising::setServiceData` are already linked (`src/ble/console_ble.cpp`). Image growth target: < 2 KB, well within the OTA slot margin.
 
 ## Documentation changes
 

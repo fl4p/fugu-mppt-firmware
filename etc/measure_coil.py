@@ -11,7 +11,7 @@ sensors back, each point yields
 
 where D = pwmCtrl/period is the high-side on-fraction and fsw the switching frequency, both as
 realized by the driver (read from the `pwm-dump` console command). This is the
-inverse of the firmware's own rippleCurrent() (src/buck.h). We sweep duty upward from deep DCM
+inverse of the firmware's own rippleCurrent() (src/converter/buck.h). We sweep duty upward from deep DCM
 toward the CCM/DCM boundary and fit L across the DCM points. The switch node rings after the coil
 current reaches zero, which makes the per-point L oscillate with the dead time; fit_l0() fits that
 periodic term (ring frequency scanned) and reports the mean over whole ring periods.
@@ -55,14 +55,14 @@ _V_RE = re.compile(r"V=\s*(-?\d+\.?\d*)/\s*(-?\d+\.?\d*)")
 _I_RE = re.compile(r"I=\s*(-?\d+\.?\d*)/\s*(-?\d+\.?\d*)A")
 _HLM_RE = re.compile(r"(CCM|DCM)\(H\|L\|Lm\)=\s*(\d+)\|\s*(\d+)\|\s*(\d+)")
 _RANGE_RE = re.compile(r"out of range \[0,(\d+)\]")
-# `pwm-dump` (src/cli.cpp): realized frequency, timer period and the driver's pwmMax
+# `pwm-dump` (src/console/cli.cpp): realized frequency, timer period and the driver's pwmMax
 _PWM_DUMP_RE = re.compile(r"freq=(\d+\.?\d*)\s+nominal=\d+\s+period_ticks=(\d+)\s+pwmMax=(\d+)")
 _CONF_RE = re.compile(r"=\s*'([^']*)'\s*$")
-# `sensor avg` (src/cli.cpp cmdSensor) prints one compact line: "sens: vin=24.5000 iout=1.2300 ...":
+# `sensor avg` (src/console/cli.cpp cmdSensor) prints one compact line: "sens: vin=24.5000 iout=1.2300 ...":
 _SENS_LINE_RE = re.compile(r"sens:\s")
 _SENS_PAIR_RE = re.compile(r"(\w+)=(-?\d+\.?\d*)")
 
-MIN_DUTY_LS = 0.06  # src/buck.h MinDutyCycleLS -> pwmCtrlMax = pwmMax*(1-0.06) for a buck
+MIN_DUTY_LS = 0.06  # src/converter/buck.h MinDutyCycleLS -> pwmCtrlMax = pwmMax*(1-0.06) for a buck
 
 
 class StatusTap:

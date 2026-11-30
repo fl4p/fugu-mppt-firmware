@@ -24,8 +24,8 @@ emails alerts only for projects on a team with members (the alerting projects us
 Decode a pulled dump on a machine with the ELF archive: `python3 etc/idf-devtools/elf_archive.py decode <coredump.bin>`.
 
 Install (user unit, needs linger): copy `fugu_crash_watch.py`, `fugu_console.py`, `fugu/`, `protected-devices`,
-`idf-devtools/peek_symbols.py` and an `mqtt.env` under `<dir>/etc/`, and `src/etc/con_guard.h` under
-`<dir>/src/etc/` (without it the console's lock guard treats `bootinfo` as state-changing and refuses it), put `FCW_DSN=...` in `<dir>/env`, then a
+`idf-devtools/peek_symbols.py` and an `mqtt.env` under `<dir>/etc/`, and `src/console/con_guard.h` under
+`<dir>/src/console/` (without it the console's lock guard treats `bootinfo` as state-changing and refuses it), put `FCW_DSN=...` in `<dir>/env`, then a
 `systemd --user` service running `python3 -u <dir>/etc/fugu_crash_watch.py` with `EnvironmentFile=<dir>/env`,
 `Restart=always`.
 Tests: `python3 test_crash_watch.py` (induced vs real panics, no network). Test the matcher by hand: `FCW_DIR=/tmp/x FCW_CONSOLE=<stub> FCW_BOOT_DELAY_S=0.1 FCW_TEST_WAIT=2 python3 fugu_crash_watch.py --test < sample.log`.

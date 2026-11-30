@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-`src/buck.h:167, 303, 305, 328` all clamp `pwmRect ≤ pwmMax − pwmCtrl − 1`. The `−1` is load-bearing: if `cmpLS == period_ticks` the turn-off comparator event lands on the timer wrap and never fires — LS stays HIGH through the next HS-on edge → shoot-through.
+`src/converter/buck.h:167, 303, 305, 328` all clamp `pwmRect ≤ pwmMax − pwmCtrl − 1`. The `−1` is load-bearing: if `cmpLS == period_ticks` the turn-off comparator event lands on the timer wrap and never fires — LS stays HIGH through the next HS-on edge → shoot-through.
 
 Under the MCPWM driver (`src/pwm/mcpwm.h:138`), `pwmMax` is already `period_ticks − dtTicks` when dead-time is non-zero. So the absolute hardware ceiling is `period_ticks − dtTicks − 1`; the existing buck.h clamps satisfy this automatically because they use the shaved `pwmMax`. Do not "simplify" `pwmRect ≤ pwmMax − pwmCtrl` by dropping the `−1`.
 

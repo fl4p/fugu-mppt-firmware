@@ -2,8 +2,8 @@
 """Figures for website/docs/internals/mppt-tracker.md.
 
 Run from anywhere: .venv/bin/python3 website/scripts/plots/mppt_tracker.py [--check]
-Writes SVGs to website/docs/internals/img/mppt-tracker/. Constants mirror src/tracker.h, src/peak_scan.h and
-src/mppt.h (settleMs). The PV curve and the input-capacitor timeline are models.
+Writes SVGs to website/docs/internals/img/mppt-tracker/. Constants mirror src/control/tracker.h, src/control/peak_scan.h and
+src/control/mppt.h (settleMs). The PV curve and the input-capacitor timeline are models.
 """
 import os
 import re
@@ -217,7 +217,7 @@ def fig_pv():
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# 2. Effective relative threshold vs power (src/tracker.h setSlowMode / update)
+# 2. Effective relative threshold vs power (src/control/tracker.h setSlowMode / update)
 
 MODES = {"fast": (1.0, 0.015, BLUE), "slow": (0.5, 0.0015, ORANGE)}
 
@@ -280,7 +280,7 @@ def fig_band():
 # 4. Variance factor g(u) of a period mean over exponentially correlated noise
 
 def settle_ms(span, fs):
-    return (3320.0 * span + 2000.0) / fs  # src/mppt.h settleMs()
+    return (3320.0 * span + 2000.0) / fs  # src/control/mppt.h settleMs()
 
 
 def g_of(u):

@@ -2,7 +2,7 @@
 //#include <task.h>
 #include <Arduino.h>
 
-#include "storage/key-value.h"
+#include "conf/key-value.h"
 #include "util.h"
 
 //#warning "Test main"
@@ -30,13 +30,13 @@ volatile uint32_t loopWallTicks_ = 0;
 KeyValueStorage nvs{};
 
 // telemetry.cpp references the global `mppt`; mqtt.cpp references handleCommand() (cmd_input).
-// Both live in src/main.cpp / src/cli.cpp in the normal build, which RUN_TESTS excludes — so
+// Both live in src/main.cpp / src/console/cli.cpp in the normal build, which RUN_TESTS excludes — so
 // stub them here to link. The ctor args use internal linkage to avoid clashing with any test
 // TU's own globals; construction mirrors the real static-init (null sensors, empty LCD).
 #include "adc/sampling.h"
-#include "buck.h"
+#include "converter/buck.h"
 #include "viz/lcd.h"
-#include "mppt.h"
+#include "control/mppt.h"
 static ADC_Sampler s_adcSampler{};
 static VIinVout<const Sensor *> s_sensors{nullptr, nullptr, nullptr, nullptr};
 static SynchronousConverter s_converter{};
@@ -105,7 +105,7 @@ void test_calibration_restart_is_deferred_to_update();
 void test_calibration_cancel_is_deferred_to_update();
 void test_cycle_no_interleave_two_channels();
 void test_streamed_watchdog_does_not_deadlock_read();
-// etc/rt.h — TaskNotification binary-semaphore wait() (boot "ADC error" burst regression)
+// rt/rt.h — TaskNotification binary-semaphore wait() (boot "ADC error" burst regression)
 void test_tasknotification_burst_reads_as_one_wakeup();
 void test_tasknotification_single_wakeup_then_empty();
 
@@ -194,7 +194,7 @@ void test_mqtt_ibat_lim_accepts_valid();
 void test_mqtt_ibat_lim_rejects_negative();
 void test_mqtt_ibat_lim_rejects_nan();
 
-// asciichart/ascii.h
+// viz/ascii.h
 void test_ascii_empty_single_series_emits_nothing();
 void test_ascii_empty_multi_series_emits_nothing();
 void test_ascii_multi_with_only_empty_inner_emits_nothing();
@@ -504,7 +504,7 @@ void setup() {
     RUN_TEST(test_holiday_zero_load_quiet);
     RUN_TEST(test_holiday_restored_ref_sanity);
     RUN_TEST(test_holiday_window_phase);
-    // etc/coulomb_counter.h
+    // charge/coulomb_counter.h
     RUN_TEST(test_coulomb_counter_starts_at_zero);
     RUN_TEST(test_coulomb_counter_discharge_accumulates);
     RUN_TEST(test_coulomb_counter_charging_decrements);
@@ -519,7 +519,7 @@ void setup() {
     RUN_TEST(test_mqtt_ibat_lim_rejects_nan);
     RUN_TEST(test_mqtt_bat_temp_topics);
 
-    // asciichart/ascii.h — NaN handling regression + edge cases
+    // viz/ascii.h — NaN handling regression + edge cases
     RUN_TEST(test_ascii_empty_single_series_emits_nothing);
     RUN_TEST(test_ascii_empty_multi_series_emits_nothing);
     RUN_TEST(test_ascii_multi_with_only_empty_inner_emits_nothing);

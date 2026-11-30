@@ -12,7 +12,7 @@
 #include <memory>
 #include <string>
 #include "esp_log.h"
-#include "peak_scan.h"
+#include "control/peak_scan.h"
 
 int main(int argc, char **argv) {
     const bool crash = argc > 1 && !strcmp(argv[1], "crash");

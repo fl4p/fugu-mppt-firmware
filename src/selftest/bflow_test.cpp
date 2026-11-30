@@ -1,4 +1,4 @@
-#include "../mppt.h"
+#include "control/mppt.h"
 #include "bflow_test.h"
 
 #include <atomic>
@@ -6,7 +6,7 @@
 #include <cstring>
 #include <ctime>
 
-#include "../logging.h"
+#include "console/logging.h"
 #include "../app_state.h"
 
 #ifndef FUGU_HOST_SIM

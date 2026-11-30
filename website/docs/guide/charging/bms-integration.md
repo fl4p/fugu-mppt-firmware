@@ -88,7 +88,7 @@ The charger uses the data in three places:
 
 ## Stale data and fallback
 
-A feed is stale when no message arrived for 180 s. `VCELL_EXPIRATION_TIME_SEC` in `src/charger.h` sets this timeout,
+A feed is stale when no message arrived for 180 s. `VCELL_EXPIRATION_TIME_SEC` in `src/charge/charger.h` sets this timeout,
 and the same timeout applies to `ibat`. The following table shows the output voltage limit in each situation:
 
 | Situation | Output voltage limit |

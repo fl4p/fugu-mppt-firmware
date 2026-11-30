@@ -39,7 +39,7 @@ Three units with one responsibility each:
 
 ### Compile-time selector
 
-`WITH_VCONV` slots **inside** the existing `#ifndef MOCK` block in `src/buck.h`, alongside the MCPWM/LEDC branches —
+`WITH_VCONV` slots **inside** the existing `#ifndef MOCK` block in `src/converter/buck.h`, alongside the MCPWM/LEDC branches —
 vconv targets real on-device builds (it *is* the mock plant), not the `host-stub` MOCK build, which keeps using
 `PWM_Mock`:
 
@@ -430,7 +430,7 @@ vconv bat short                 # hard-short output preset (v_bat=0, r_bat=1e-3)
 vconv set <key> <value>         # in-memory setter; keys: c_in, c_out, l, r_bat, vbat_ac_amp, vbat_ac_freq
 ```
 
-Registered in `src/cli.cpp` alongside the existing commands. Dispatch reads / writes `g_vconv` directly. No persistence
+Registered in `src/console/cli.cpp` alongside the existing commands. Dispatch reads / writes `g_vconv` directly. No persistence
 — `set-config vconv.conf <key> <value>` is the path for that.
 
 ## Tests

@@ -7,9 +7,9 @@
 #include <esp_mac.h>
 
 #include "../service.h"
-#include "../mppt.h"
+#include "control/mppt.h"
 #include "../app_state.h"
-#include "../etc/version.h"
+#include "sys/version.h"
 #include "vedirect_text.h"
 
 extern ADC_Sampler adcSampler;

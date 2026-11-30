@@ -12,7 +12,7 @@
 
 #include "adc.h"
 #include "math/statmath.h"
-#include "etc/rt.h"
+#include "rt/rt.h"
 #include "util.h"
 #include "sdkconfig.h"
 

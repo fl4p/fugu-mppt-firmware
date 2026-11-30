@@ -5,7 +5,7 @@
 #include <Adafruit_ADS1X15.h>
 #include "adc.h"
 #include "util.h"
-#include "etc/rt.h"
+#include "rt/rt.h"
 #include "tele/scope.h"
 
 class ADC_ADS;

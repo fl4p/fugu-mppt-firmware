@@ -4,7 +4,7 @@ Issue: [fl4p/fugu-mppt-firmware#62](https://github.com/fl4p/fugu-mppt-firmware/i
 
 ## Context
 
-`pwm_freq` is read exactly once, at `src/buck.h:816`, so the only way to change the switching
+`pwm_freq` is read exactly once, at `src/converter/buck.h:816`, so the only way to change the switching
 frequency is `set-config board.conf pwm_freq <hz>` + `restart`. On the recirculating power-loop
 rig a restart of the buck is a reversed shutdown — fbuck drops to zero while fboost stays pumping
 at `dc 2499` — and the loop collapses (measured on flu 2026-09-04: Vout 27.2 V → 7.1 V over two
@@ -35,7 +35,7 @@ range.** `bestTiming()` (`src/pwm/mcpwm_timing.h:13`) raises the prescaler only 
 is always 1 and `resolutionHz` is always 160 MHz** across 5 kHz–500 kHz.
 
 Consequences:
-- The tick is 6.25 ns at every frequency, so `getPwmTickRate()` (`src/buck.h:760`, which returns
+- The tick is 6.25 ns at every frequency, so `getPwmTickRate()` (`src/converter/buck.h:760`, which returns
   `resolutionHz` on MCPWM) does not move.
 - `rectRefreshTicks`, `pwmRectMin`, `rectOnOffset` and `dtHlTicks`/`dtLhTicks` are **already
   frequency-invariant** and must be left alone. Their *duty fractions* change; that is physics.
@@ -68,7 +68,7 @@ Keep `setPeriodTicks()` as-is — bsync's 1 kHz sigma-delta (`src/sync/bsync.cpp
 not touching the members. Extend its comment: the "never below the init periodTicks" contract is
 now "never below the *current* `periodTicks`".
 
-### 2. `SynchronousConverter` — `src/buck.h`
+### 2. `SynchronousConverter` — `src/converter/buck.h`
 
 **Mailbox**, alongside `dtReqWord`/`dtAckWord` (line 142). Period ticks need 16 bits, so pack
 `[31:16] seq | [15:0] ticks`; same latest-value single-producer contract, same rationale comment.
@@ -136,7 +136,7 @@ existing private `drvPeriodTicks()`/`drvDtResolutionHz()`), and
 [[nodiscard]] double realizedFreqHz() const;   // (double) resolutionHz / periodTicks
 ```
 
-### 3. Duty targets held outside the converter — `src/mppt.h` / `src/mppt.cpp`
+### 3. Duty targets held outside the converter — `src/control/mppt.h` / `src/control/mppt.cpp`
 
 `manualTarget` (`mppt.h:200`) and `targetPwmCnt` (`mppt.cpp:368`) are **raw counts**, and
 `mppt.cpp:349` ramps `pwmCtrl` back toward `manualTarget` every tick. Rescaling only the converter
@@ -157,7 +157,7 @@ if (r > 0) {
 Call it from `src/main.cpp:598`, replacing the bare `converter.applyPendingDeadTimeRt()` line with
 the pair (both must run outside the `NewData` branch so a change also lands while idle).
 
-### 4. Console — `src/cli.cpp`
+### 4. Console — `src/console/cli.cpp`
 
 `cmdPwmFreq`, modelled on `cmdDeadTime` (`cli.cpp:194-253`) including the strtof full-token parse
 and the 1 s RT-ack wait on `esp_timer_get_time()` (not `wallClockMs()` — a wedged RT loop would
@@ -199,10 +199,10 @@ Register next to `dt` at `cli.cpp:1897`, inside the same `HAVE_MCPWM` guard.
 | File | Change |
 |---|---|
 | `src/pwm/mcpwm.h` | `setPeriod()`; amend the `setPeriodTicks` contract comment |
-| `src/buck.h` | mailbox, `requestPwmFrequency()`, `applyPendingPwmFreqRt()`, `realizedFreqHz()`, public period/resolution accessors |
-| `src/mppt.h`, `src/mppt.cpp` | `MpptController::applyPendingPwmFreqRt()` — rescale `manualTarget`/`targetPwmCnt`, reset captured MPP |
+| `src/converter/buck.h` | mailbox, `requestPwmFrequency()`, `applyPendingPwmFreqRt()`, `realizedFreqHz()`, public period/resolution accessors |
+| `src/control/mppt.h`, `src/control/mppt.cpp` | `MpptController::applyPendingPwmFreqRt()` — rescale `manualTarget`/`targetPwmCnt`, reset captured MPP |
 | `src/main.cpp:598` | call it from the RT loop |
-| `src/cli.cpp` | `pwm-freq` command + registration; `pwm-dump` reports realized freq + `period_ticks` |
+| `src/console/cli.cpp` | `pwm-freq` command + registration; `pwm-dump` reports realized freq + `period_ticks` |
 | `website/docs/reference/console.md`, `website/docs/reference/config/<file>.md`, `website/docs/internals/sync/{beacon,wired}-sync.md` | document |
 | `test/test_pwm.cpp` | tests below |
 

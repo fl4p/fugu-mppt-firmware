@@ -6,7 +6,7 @@ sidebar_position: 2
 
 # Charge termination
 
-`Li_ChgTerminationCondition` in `src/charger.h` implements a charge-termination
+`Li_ChgTerminationCondition` in `src/charge/charger.h` implements a charge-termination
 line for LFP and other lithium chemistries, as described in
 [Charging Marine Lithium Battery Banks](https://nordkyndesign.com/charging-marine-lithium-battery-banks/).
 It works on the highest cell voltage and the pack current reported by the [BMS](bms-integration.md), so

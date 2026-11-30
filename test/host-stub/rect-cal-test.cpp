@@ -1,4 +1,4 @@
-// Host test for src/rect_cal.h: rect_offset self-calibration, its RT/core-0 glue (RectCalCtl) and the
+// Host test for src/converter/rect_cal.h: rect_offset self-calibration, its RT/core-0 glue (RectCalCtl) and the
 // runtime backstop, driven with the real SynchronousConverter (MOCK driver at the MCPWM resolution,
 // 4103 counts) against the vconv cycle model with a hidden LS gate delay, LS body-diode drop, biased
 // Vout reading, sensor noise and irradiance drift. Host mirrors MpptController's per-sample order:
@@ -31,8 +31,8 @@
 inline void pinMode(uint8_t, int) {}
 inline void digitalWrite(uint8_t, int) {}
 
-#include "../../src/buck.h"
-#include "../../src/rect_cal.h"
+#include "../../src/converter/buck.h"
+#include "../../src/converter/rect_cal.h"
 #include "../../src/sim/vconv.h"
 #include "rect_cal_plant.h"
 #include "plant_boards.h"

@@ -141,7 +141,7 @@ test('review sheet flags an invalid value and the push asks once more', async ()
   assert.equal(sent().length, 1);
 });
 
-test('valueProblem follows the firmware number parser (src/conf.h)', async () => {
+test('valueProblem follows the firmware number parser (src/conf/conf.h)', async () => {
   const { window } = await loadEditor();
   const p = (k, v) => window.valueProblem(k, v);
   // long/byte via strtol_2_8_10_16

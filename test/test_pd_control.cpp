@@ -1,4 +1,4 @@
-// Tests for src/pd_control.h (PD_Control, PD_Control_SmoothSetpoint). Pure math.
+// Tests for src/control/pd_control.h (PD_Control, PD_Control_SmoothSetpoint). Pure math.
 // pd_control.h relies on the includer for EWMA / std::isnan / NAN.
 
 #include <unity.h>
@@ -7,7 +7,7 @@
 #include <Arduino.h>
 
 #include "math/statmath.h"
-#include "pd_control.h"
+#include "control/pd_control.h"
 
 // dt is ignored while Td is NaN (legacy per-sample Kd), so the value is arbitrary here.
 static constexpr float DT = 1e-3f;

@@ -1,14 +1,14 @@
 ---
 title: Logging
 sidebar_position: 2
-description: "src/logging.cpp multiplexes firmware log output (ESP_LOGx, UART_LOG, printf_mux) to the UART/USB console, telnet, MQTT, BLE and the other console sinks."
+description: "src/console/logging.cpp multiplexes firmware log output (ESP_LOGx, UART_LOG, printf_mux) to the UART/USB console, telnet, MQTT, BLE and the other console sinks."
 ---
 
 # Logging
 
 *Original hand-written note: [doc/Logging.md](https://github.com/fl4p/fugu-mppt-firmware/blob/main/doc/Logging.md).*
 
-`src/logging.cpp` multiplexes firmware log output (`ESP_LOGx`, `UART_LOG`, `printf_mux`) to the
+`src/console/logging.cpp` multiplexes firmware log output (`ESP_LOGx`, `UART_LOG`, `printf_mux`) to the
 UART/USB console, telnet, MQTT, BLE, and the other console sinks.
 
 ## Pipeline
@@ -55,7 +55,7 @@ first pass, because the first pass spends `argptr`.
 ## RT log ring
 
 Deferred lines go into `s_rtLog`, a fixed 16-slot lock-free multi-producer ring (`MpscRing`,
-`src/etc/mpsc_ring.h`). It never allocates. `enqueue_log` is `IRAM_ATTR`, masks interrupts on its
+`src/lib/mpsc_ring.h`). It never allocates. `enqueue_log` is `IRAM_ATTR`, masks interrupts on its
 core from claiming a slot to publishing it, and accepts producers on either core. The sole consumer
 is the core-0 network loop.
 

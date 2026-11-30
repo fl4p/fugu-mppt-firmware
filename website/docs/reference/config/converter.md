@@ -37,7 +37,7 @@ wired clock sync, and the control-loop gains. The firmware reads it at boot, so 
 
 ## Control-loop gains
 
-The five PD units in `src/mppt.h` limit duty against Vin (under-voltage), Vout (over-voltage and CV),
+The five PD units in `src/control/mppt.h` limit duty against Vin (under-voltage), Vout (over-voltage and CV),
 Iin, Iout, and power. Each unit produces a control value every tick, and the smallest response wins.
 Gains live here rather than in `charger.conf` because they are a property of the plant (L, output
 capacitance, `pwm_freq`, `pwmMax`, buck vs boost), not of the battery.

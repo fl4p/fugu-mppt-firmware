@@ -249,16 +249,19 @@ def _c_strings(path, pattern):
 
 
 def load_ro_list():
-    """Read-only command entries: the firmware's kRoCmds (src/etc/con_guard.h) plus _RO_HOST."""
-    fw = _c_strings(os.path.join(_REPO, "src", "etc", "con_guard.h"), r"kRoCmds\[\]\s*=\s*\{(.*?)\};")
+    """Read-only command entries: the firmware's kRoCmds (src/console/con_guard.h) plus _RO_HOST."""
+    pat = r"kRoCmds\[\]\s*=\s*\{(.*?)\};"
+    # src/etc/: layout before 2026-11-30, still in crash-watch installs
+    fw = (_c_strings(os.path.join(_REPO, "src", "console", "con_guard.h"), pat)
+          or _c_strings(os.path.join(_REPO, "src", "etc", "con_guard.h"), pat))
     if not fw:
-        print("lock guard: kRoCmds not found in src/etc/con_guard.h, every device command counts as "
+        print("lock guard: kRoCmds not found in src/console/con_guard.h, every device command counts as "
               "state-changing", file=sys.stderr)
     return list(fw) + list(_RO_HOST)
 
 
 def load_known_verbs():
-    names = _c_strings(os.path.join(_REPO, "src", "cli.cpp"), r'cli\.add\w+\(("[^"]+")')
+    names = _c_strings(os.path.join(_REPO, "src", "console", "cli.cpp"), r'cli\.add\w+\(("[^"]+")')
     return {v for n in names for v in n.split(",")} | {"sym", "peek-struct"}
 
 

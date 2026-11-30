@@ -22,9 +22,9 @@
 
 #include "vfat/vfat.h"
 #include "conf_drive.h"
-#include "../conf_stage.h"
-#include "cli.h"
-#include "logging.h"
+#include "conf/conf_stage.h"
+#include "console/cli.h"
+#include "console/logging.h"
 
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG || CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
 #error "the OTG controller owns the USB PHY: disable the USB-Serial-JTAG console (sdkconfig.d/usb_msc)"

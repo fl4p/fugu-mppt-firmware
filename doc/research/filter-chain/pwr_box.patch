@@ -37,10 +37,10 @@ index 230f088f..8778da93 100644
    // mqtt.conf
    "bat_charge_topic":"\"\"","bat_voltage_topic":"\"\"","broker_uri":"\"\"","cell_voltages_max_topic":"\"\"","cmd_input":"0","enabled":"1",
    "ibat_lim_topic":"\"\"","ibat_topic":"\"\"","log_level":"\"info\"","password":"\"\"",
-diff --git a/src/mppt.cpp b/src/mppt.cpp
+diff --git a/src/control/mppt.cpp b/src/control/mppt.cpp
 index bd6ba0b4..ef566e2c 100644
---- a/src/mppt.cpp
-+++ b/src/mppt.cpp
+--- a/src/control/mppt.cpp
++++ b/src/control/mppt.cpp
 @@ -293,8 +293,15 @@ void MpptController::update() {
          } else {
              controlMode = MpptControlMode::MPPT;
@@ -67,10 +67,10 @@ index bd6ba0b4..ef566e2c 100644
  
      if (tele.influxdbHost) {
          ESP_LOGI("main", "Influxdb telemetry to host %s", tele.influxdbHost.toString().c_str());
-diff --git a/src/mppt.h b/src/mppt.h
+diff --git a/src/control/mppt.h b/src/control/mppt.h
 index 00bdc10b..098c2694 100644
---- a/src/mppt.h
-+++ b/src/mppt.h
+--- a/src/control/mppt.h
++++ b/src/control/mppt.h
 @@ -298,6 +298,7 @@ private:
      uint16_t targetPwmCnt = 0; // config-derived boot duty; cleared on mppt/sweep to allow tracking
  
@@ -95,10 +95,10 @@ index 00bdc10b..098c2694 100644
          };
          return std::max(ms(sensorPhysicalI), ms(sensorPhysicalU));
      }
-diff --git a/src/tracker.h b/src/tracker.h
+diff --git a/src/control/tracker.h b/src/control/tracker.h
 index 1a3afadb..672f15fb 100644
---- a/src/tracker.h
-+++ b/src/tracker.h
+--- a/src/control/tracker.h
++++ b/src/control/tracker.h
 @@ -26,6 +26,7 @@ struct Tracker {
      time_ms _timeLastReverse = 0;
      time_ms _timeSettle = 0; // settle window start: reversal or limiter hand-back

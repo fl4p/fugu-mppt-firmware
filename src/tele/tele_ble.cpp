@@ -4,7 +4,7 @@
 #include <BLEServer.h>
 #include <BLE2902.h>
 
-#include "console_ble.h"
+#include "ble/console_ble.h"
 #include "telemetry.h"
 #include "tele_core.h"
 #include "compress.h"
@@ -14,8 +14,8 @@
 static std::unique_ptr<TelePacketEncoder> packetEncoder;
 static uint64_t firstPointMs = 0;
 #endif
-#include "../conf.h"
-#include "../mppt.h"
+#include "conf/conf.h"
+#include "control/mppt.h"
 
 extern MpptController mppt;
 

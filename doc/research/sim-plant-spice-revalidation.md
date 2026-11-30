@@ -605,7 +605,7 @@ skips happen often. A sweep of a hold cap max(F, k·settle) on pgx93 showed the 
 full, F ≥ 550 ms equals main (k 0 or 2 makes no difference). Capping the hold at 150-400 ms in fast mode as well
 cost 0.2-0.5 pp on wx-dusk, wx-low and flat wx-cloud-cv.
 
-**Change** (`src/tracker.h`): the Vin condition of the settle window applies in fast mode only:
+**Change** (`src/control/tracker.h`): the Vin condition of the settle window applies in fast mode only:
 `since < 1000 && (since < settleMs() || (!slowMode && <Vin not back>))`. In slow mode the window is the filter
 settling time. A 500 ms period already outlasts the input-cap lag of the low-light cases the condition was added for
 (0.34 s in the tracker documentation). New unit test `test_tracker_slow_mode_settle_ignores_vin`; it fails on main's
@@ -684,7 +684,7 @@ Review of 51b3fa8 found two gaps:
   covered the first slow decision, so the wx-wob problem returned. With filter length 60 at `SIM_ADC_HZ` 200 (settle
   about 1 s), wx-wob-fry noise-free gave 95.3 % on both 1604eaf and 51b3fa8.
 
-Change (`src/tracker.h`): slow mode has no settle window at all (`!slowMode && since < 1000 && (filter || Vin)`).
+Change (`src/control/tracker.h`): slow mode has no settle window at all (`!slowMode && since < 1000 && (filter || Vin)`).
 New unit test case `test_tracker_slow_mode_settle_ignores_filter` (settleMs 900 ms); it fails on 51b3fa8.
 
 Validation on pgx93 (`results7-pgx93.tsv`, tag `wobfix2-val`): the new rule on every key of `results6`, and on

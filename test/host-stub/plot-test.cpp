@@ -1,4 +1,4 @@
-// Host-side unit tests for src/etc/plot.h — Plot / Series / _plotSeries with
+// Host-side unit tests for src/lib/plot.h — Plot / Series / _plotSeries with
 // low point counts.
 //
 // Motivation: a user-reported TLSF heap assert fired during a sweep plot where
@@ -26,7 +26,7 @@
 #include <random>
 #include <vector>
 
-#include "../../src/etc/plot.h"
+#include "../../src/lib/plot.h"
 
 namespace {
 

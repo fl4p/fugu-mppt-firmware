@@ -28,7 +28,7 @@
 #define OUTPUT 1
 inline void pinMode(uint8_t, int) {}
 inline void digitalWrite(uint8_t, int) {}
-#include "buck.h"
+#include "converter/buck.h"
 #include "sim/vconv.h"
 #include "plant_boards.h"
 void assertPinState(uint8_t, bool, const char *, bool) {}

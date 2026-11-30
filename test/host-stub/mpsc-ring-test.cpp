@@ -1,11 +1,11 @@
-// Host test for src/etc/mpsc_ring.h (RT log ring and rt_defer): concurrent producers, full ring,
+// Host test for src/lib/mpsc_ring.h (RT log ring and rt_defer): concurrent producers, full ring,
 // eviction of low-severity slots, and a claimed-but-unpublished slot.
 //
 // Build & run (plain and under ThreadSanitizer):
 //   clang++ -std=gnu++20 -O1 -pthread -o /tmp/mpsc-ring-test test/host-stub/mpsc-ring-test.cpp && /tmp/mpsc-ring-test
 //   clang++ -std=gnu++20 -O1 -g -pthread -fsanitize=thread -o /tmp/mpsc-ring-tsan test/host-stub/mpsc-ring-test.cpp && /tmp/mpsc-ring-tsan
 
-#include "../../src/etc/mpsc_ring.h"
+#include "../../src/lib/mpsc_ring.h"
 
 #include <cassert>
 #include <chrono>

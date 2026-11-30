@@ -10,7 +10,7 @@ current on 11-04).
 
 ### Setup
 
-- Code: `refs/heads/main` at 954dcb63 (`src/wire_guard.h`, `src/out_impedance.h`,
+- Code: `refs/heads/main` at 954dcb63 (`src/converter/wire_guard.h`, `src/control/out_impedance.h`,
   `test/host-stub/wire-guard-replay.cpp`), exported to a scratch dir, built with
   `clang++ -std=gnu++20 -O2`. Unchanged except for a scratch copy of the replay that also writes
   every fast-path minute to a CSV (`-m`, for the persistence statistics below).

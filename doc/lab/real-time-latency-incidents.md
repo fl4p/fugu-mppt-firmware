@@ -86,7 +86,7 @@ must never sit in front of the operation that proves liveness.
 **…but drain-first was necessary-not-sufficient — the real boot `ADC error` was `wait()` starving
 `read()`.** The reorder above still left every device tripping `E (….) main: ADC error` a second or
 two after boot. Root cause was *not* in the ADC code at all but in `TaskNotification::wait()`
-(`src/etc/rt.h`): it returned `ulTaskNotifyTake(pdFALSE, …) == 1`, i.e. true only when *exactly one*
+(`src/rt/rt.h`): it returned `ulTaskNotifyTake(pdFALSE, …) == 1`, i.e. true only when *exactly one*
 notification was pending. At boot `loopRT` arms the watchdog in `start()`, then sits in the
 `delay(1000)` under `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS` before the drain loop spins up — so the
 conv-done ISR piles up *thousands* of notifications. `wait()` then returns false (`count != 1`),

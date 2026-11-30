@@ -76,9 +76,9 @@ IGNORED_CONFS: set[str] = set()
 # to (`callee(first arg`): {rel: {call: conf}}.
 LAMBDA_ARG_CONFS = {
     # confCheck() re-runs the loaders on the files it is given, and its only caller passes the
-    # literal charger.conf / limits.conf paths (src/cli.cpp, `conf-check`). Following that path
+    # literal charger.conf / limits.conf paths (src/console/cli.cpp, `conf-check`). Following that path
     # through the generic `check` lambda is beyond the scraper.
-    'src/cli.cpp': {'check(chargerPath': 'charger.conf', 'check(limitsPath': 'limits.conf'},
+    'src/console/cli.cpp': {'check(chargerPath': 'charger.conf', 'check(limitsPath': 'limits.conf'},
 }
 
 # Getter calls whose key is computed at runtime and cannot be followed to a
@@ -90,12 +90,12 @@ DYNAMIC_KEY_SITES = {
     **{('src/adc/sensor_setup.cpp', f'key + \'_\' + "{sfx}"'): _CHAN
        for sfx in ('ch', 'adc', 'rh', 'rl', 'gain', 'offset', 'factor', 'midpoint', 'filt_len')},
     ('src/adc/sensor_setup.cpp', 'k'): 'migration guard: throws on board.conf ina226_* leftovers (now sensor.conf)',
-    ('src/conv_side.h', 'key'): 'limits.conf side keys from limitSideKey(): INDIRECT_KEYS',
-    ('src/pd_control.h', 'key'): 'pdReadGain(conf, "ctrl_<name>_kp|kd"): scan_pd_gains',
-    ('src/pd_control.h', 'p + "td"'): 'ctrl_<name>_td: scan_pd_gains',
-    ('src/cli.cpp', 'k'): 'pin diagnostics: is a pin one of the board.conf pin keys (read elsewhere)',
-    ('src/cli.cpp', 'key.c_str()'): 'set-config / get-config: any key of any file',
-    ('src/cli.cpp', 'key'): 'get-config: any key of any file',
+    ('src/converter/conv_side.h', 'key'): 'limits.conf side keys from limitSideKey(): INDIRECT_KEYS',
+    ('src/control/pd_control.h', 'key'): 'pdReadGain(conf, "ctrl_<name>_kp|kd"): scan_pd_gains',
+    ('src/control/pd_control.h', 'p + "td"'): 'ctrl_<name>_td: scan_pd_gains',
+    ('src/console/cli.cpp', 'k'): 'pin diagnostics: is a pin one of the board.conf pin keys (read elsewhere)',
+    ('src/console/cli.cpp', 'key.c_str()'): 'set-config / get-config: any key of any file',
+    ('src/console/cli.cpp', 'key'): 'get-config: any key of any file',
     ('src/tele/telemetry.cpp', 'k'): 'wifi.conf ssid_* entries: pattern-based in the editor',
     ('src/tele/telemetry.cpp', 'k + "_psk"'): 'wifi.conf ssid_*_psk: pattern-based',
     ('src/tele/telemetry.cpp', 'label'): 'add_ap() probing for a free ssid_* label: pattern-based',
@@ -105,7 +105,7 @@ DYNAMIC_KEY_SITES = {
 # Reads of a removed key that only exist to reject a leftover: {(rel, key): why}.
 MIGRATION_GUARD_READS = {
     ('src/adc/temperature.h', 'ntc_ch'): 'board.conf ntc_ch moved to sensor.conf; setup throws if board.conf still sets it',
-    ('src/buck.h', 'pwm_driver'): 'converter.conf pwm_driver is a build-time choice now; only warned about when set',
+    ('src/converter/buck.h', 'pwm_driver'): 'converter.conf pwm_driver is a build-time choice now; only warned about when set',
 }
 
 
@@ -122,7 +122,7 @@ class Indirect:
 
 INDIRECT_KEYS = [
     Indirect('limits.conf', ['hv_max', 'lv_max', 'hv_i_max', 'lv_i_max'], 'float',
-             ('src/conv_side.h', r'return std::string\(sideOf\(isInputRole\(roleKey\), boost\)\) \+ '
+             ('src/converter/conv_side.h', r'return std::string\(sideOf\(isInputRole\(roleKey\), boost\)\) \+ '
                                  r'\(roleKey\[0\] == \'i\' \? "_i_max" : "_max"\)'),
              'Limits() reads them via readMappedLimit()/limitSideKey(), side chosen by topo'),
 ]

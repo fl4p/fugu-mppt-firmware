@@ -5,8 +5,8 @@ metadata:
   type: project
 ---
 
-Traps found reviewing the `converter.conf::ctrl_<n>_{kp,kd,td}` refactor of `src/pd_control.h` +
-`src/mppt.cpp`. Companion to [[pd-control-loop-gain-anatomy]].
+Traps found reviewing the `converter.conf::ctrl_<n>_{kp,kd,td}` refactor of `src/control/pd_control.h` +
+`src/control/mppt.cpp`. Companion to [[pd-control-loop-gain-anatomy]].
 
 **`Td < 0` is accepted and inverts the D sign.** `PD_Control::update()` gates on
 `std::isfinite(Td)`, which is true for negatives. `loadCtrlGains()` logs the value but validates

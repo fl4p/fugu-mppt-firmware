@@ -70,7 +70,7 @@ stateDiagram-v2
 
 ## Global sweep
 
-A sweep (`startSweep()` in `src/mppt.h`) runs these steps:
+A sweep (`startSweep()` in `src/control/mppt.h`) runs these steps:
 
 1. It disables the converter, clears the fade target, and resets the PD controllers.
 2. It starts a sensor calibration. The periodic re-sweep doubles as periodic calibration. After a failed
@@ -270,7 +270,7 @@ The verdict and the landing power also appear in the `sweep-curve` header
 
 ## Perturb & observe
 
-`Tracker::update()` (`src/tracker.h`) averages power and Vin over one tracker period, then compares the period
+`Tracker::update()` (`src/control/tracker.h`) averages power and Vin over one tracker period, then compares the period
 mean with the last reference power. These rules set the direction:
 
 - If the power change exceeds the absolute or relative threshold and is negative, the direction reverses, unless
@@ -448,7 +448,7 @@ on and stays there until the next global sweep, even when another maximum is hig
 $n = 6$. (b) A scan from the 65 V maximum probes $0.97\,m\,s$ for $m$ = 3 to 5, skips $m$ = 1 and 2 by the
 current bound (step 2 below) and moves to $m = 4$.*
 
-`PeakScan` (`src/peak_scan.h`) probes one voltage per candidate maximum. It needs the number of substrings $n$,
+`PeakScan` (`src/control/peak_scan.h`) probes one voltage per candidate maximum. It needs the number of substrings $n$,
 which it learns from the global sweeps (below), and a buck converter (no-op on boost). It runs in tracking mode
 only (no limiter, sweep, fade, charge hold, rect-cal run, manual, PSU or PV emulator mode), above 5 % of
 `limits.conf::p_max`, or above 1 % of it in [rising light](#rising-light):

@@ -48,7 +48,7 @@ safe figure.
 
 ## Risks
 
-- STKFREE_B is the count of bytes still holding the 0xa5 fill from the low end of the stack (`src/etc/perf.h`),
+- STKFREE_B is the count of bytes still holding the 0xa5 fill from the low end of the stack (`src/rt/perf.h`),
   in bytes. A large local buffer that is declared but only partly written counts its unwritten part as free, so
   it can understate use, most likely in loopTask (console commands with big buffers).
 - High-water only covers the paths that ran. Overflow detection is the FreeRTOS canary

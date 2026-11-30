@@ -22,8 +22,8 @@
 | `main/CMakeLists.txt` | modify | Define `WITH_NETW=1` macro by default; drop network sources when off |
 | `sdkconfig.no_netw` | create | IDF Kconfig overrides disabling network stack |
 | `src/main.cpp` | modify | `#ifdef WITH_NETW` around WiFi calls, service regs, network conf reads |
-| `src/cli.cpp` | modify | `#ifdef WITH_NETW` around wifi/ip/ota commands + handlers + WiFi.h |
-| `src/mppt.cpp` | modify | `#ifdef WITH_NETW` around the `WiFi.isConnected()` guard in `telemetry()` |
+| `src/console/cli.cpp` | modify | `#ifdef WITH_NETW` around wifi/ip/ota commands + handlers + WiFi.h |
+| `src/control/mppt.cpp` | modify | `#ifdef WITH_NETW` around the `WiFi.isConnected()` guard in `telemetry()` |
 | `src/viz/lcd.cpp` | modify | `#ifdef WITH_NETW` around the WIFI FEATURE menu item |
 
 No new headers, no new abstractions. The flag is a coarse on/off across the firmware.
@@ -67,15 +67,15 @@ Replace the current `idf_component_register(SRCS ... )` block (lines 22-55) with
 ```cmake
 set(NETW_SRC
         "../src/tele/telemetry.cpp"
-        "../src/tele/ftp_service.cpp"
-        "../src/tele/telnet_service.cpp"
+        "../src/net/ftp_service.cpp"
+        "../src/net/telnet_service.cpp"
         "../src/tele/scope_service.cpp"
-        "../src/tele/mqtt.cpp"
-        "../src/tele/HAMqttDevice.cpp"
-        "../src/tele/home_assistant.cpp"
+        "../src/mqtt/mqtt.cpp"
+        "../src/mqtt/HAMqttDevice.cpp"
+        "../src/mqtt/home_assistant.cpp"
         "../src/tele/tamp_compress.cpp"
         "../src/web/server.cpp"
-        "../src/etc/ota.cpp"
+        "../src/sys/ota.cpp"
 )
 
 # WITH_NETW=1 (default) compiles the WiFi/mDNS/MQTT/telemetry/HTTPS-OTA path. WITH_NETW=0 drops
@@ -93,14 +93,14 @@ endif ()
 idf_component_register(SRCS
         ${MAIN_SRC}
         "../src/sensor_setup.cpp"
-        "../src/mppt.cpp"
-        "../src/logging.cpp"
+        "../src/control/mppt.cpp"
+        "../src/console/logging.cpp"
         "../src/util.cpp"
         "../src/adc/adc_esp32_cont.cpp"
         "../src/viz/lcd.cpp"
-        "../src/console.cpp"
+        "../src/console/console.cpp"
         "../src/console_ble.cpp"
-        "../src/etc/rt.cpp"
+        "../src/rt/rt.cpp"
         "../src/etc/ota_ble.cpp"
         "../src/math/float16.cpp"
         ${NETW_SRC}
@@ -564,11 +564,11 @@ EOF
 ## Task 3: Source gates in `cli.cpp`
 
 **Files:**
-- Modify: `src/cli.cpp` — header include, externs, wifi/ota commands, ip command, command registrations
+- Modify: `src/console/cli.cpp` — header include, externs, wifi/ota commands, ip command, command registrations
 
 - [ ] **Step 3.1: Gate the `<WiFi.h>` include and telemetry/OTA headers**
 
-`src/cli.cpp:4` (`#include <WiFi.h>`), `src/cli.cpp:20` (`#include "tele/telemetry.h"`), `src/cli.cpp:21` (`#include "etc/ota.h"`):
+`src/console/cli.cpp:4` (`#include <WiFi.h>`), `src/console/cli.cpp:20` (`#include "tele/telemetry.h"`), `src/console/cli.cpp:21` (`#include "etc/ota.h"`):
 
 Current:
 ```cpp
@@ -603,7 +603,7 @@ become:
 
 - [ ] **Step 3.2: Gate the WiFi externs**
 
-`src/cli.cpp:33-34`:
+`src/console/cli.cpp:33-34`:
 ```cpp
 extern bool disableWifi;
 extern uint32_t wifiReenableMs;
@@ -658,7 +658,7 @@ Repeat for `cmdWifiAdd`, `cmdOta`, `cmdIp`.
 
 - [ ] **Step 3.4: Gate the command registrations**
 
-`src/cli.cpp:521-523` (currently):
+`src/console/cli.cpp:521-523` (currently):
 ```cpp
     cli.addBoundlessCmd("wifi", cmdWifi); // wifi on | off [minutes]
     cli.addSingleArgCmd("wifi-add", cmdWifiAdd);
@@ -676,7 +676,7 @@ becomes:
 Also find and gate the `ip` and `hostname` registrations. Search for `cmdIp` in the registration block — at the time of writing it's not visible in the excerpts above, but the registrations live in `setupCli()` near the bottom of the file. Use:
 
 ```bash
-grep -n 'cmdIp\|"ip"' src/cli.cpp
+grep -n 'cmdIp\|"ip"' src/console/cli.cpp
 ```
 
 If a registration like `cli.addBoundlessCmd("ip", cmdIp);` exists, wrap it. `hostname` stays unconditional — it just edits NVS and doesn't touch WiFi.
@@ -692,7 +692,7 @@ Expected: build succeeds; size within ±512 bytes of baseline-on.
 - [ ] **Step 3.6: Commit**
 
 ```bash
-git add src/cli.cpp
+git add src/console/cli.cpp
 git commit -m "$(cat <<'EOF'
 gate(cli): WITH_NETW around wifi/ip/ota commands
 
@@ -706,14 +706,14 @@ EOF
 ## Task 4: Source gate in `mppt.cpp`
 
 **Files:**
-- Modify: `src/mppt.cpp:400-402` — the `WiFi.isConnected()` guard at the head of `MpptController::telemetry()`
+- Modify: `src/control/mppt.cpp:400-402` — the `WiFi.isConnected()` guard at the head of `MpptController::telemetry()`
 
 - [ ] **Step 4.1: Make `MpptController::telemetry()` a no-op when WITH_NETW=0**
 
-Wrap the entire body of `MpptController::telemetry()` with `#ifdef WITH_NETW` / `#endif`. The function starts at `src/mppt.cpp:400` with `void MpptController::telemetry() {`. Find its closing brace:
+Wrap the entire body of `MpptController::telemetry()` with `#ifdef WITH_NETW` / `#endif`. The function starts at `src/control/mppt.cpp:400` with `void MpptController::telemetry() {`. Find its closing brace:
 
 ```bash
-awk 'NR>=400 && /^}$/ {print NR; exit}' src/mppt.cpp
+awk 'NR>=400 && /^}$/ {print NR; exit}' src/control/mppt.cpp
 ```
 
 Insert `#ifdef WITH_NETW` on its own line immediately after the opening `{` (i.e., as a new line after line 400) and `#endif` on its own line immediately before the closing `}` reported by the awk command. The result should look like:
@@ -738,7 +738,7 @@ When `WITH_NETW` is undefined, the function compiles as an empty body and the ca
 
 Run:
 ```bash
-grep -n 'tele/telemetry\|WiFi\.h\|tele\.h' src/mppt.cpp
+grep -n 'tele/telemetry\|WiFi\.h\|tele\.h' src/control/mppt.cpp
 ```
 
 If `mppt.cpp` `#include`s `tele/telemetry.h` directly (not via `mppt.h`), wrap that include with `#ifdef WITH_NETW`. If `tele` types (`TeleConf`, `tele.influxdbHost`) come via `mppt.h`, the include stays; instead, gate the field access — but since the whole function body is already gated, no further work needed.
@@ -747,7 +747,7 @@ If `mppt.cpp` `#include`s `tele/telemetry.h` directly (not via `mppt.h`), wrap t
 
 Run:
 ```bash
-grep -n 'WiFi\.' src/mppt.cpp
+grep -n 'WiFi\.' src/control/mppt.cpp
 ```
 
 Expected: only the one occurrence at line 401 (now gated). If more appear, gate each.
@@ -762,7 +762,7 @@ Expected: build succeeds; size within ±512 bytes of baseline-on.
 - [ ] **Step 4.5: Commit**
 
 ```bash
-git add src/mppt.cpp
+git add src/control/mppt.cpp
 git commit -m "$(cat <<'EOF'
 gate(mppt): WITH_NETW around telemetry()
 

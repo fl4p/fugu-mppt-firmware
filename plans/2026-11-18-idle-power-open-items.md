@@ -29,7 +29,7 @@ flat did not hit it the same night: its guard tripped at dusk (`cpu stays 160 MH
 Likely cause (from code reading, NOT verified): the start inhibit `InhibitIdle` is released only
 after the network loop sees the wake flag (`converter.takeStartWanted()` in `idleProfileTick`,
 `src/main.cpp`). The flag is raised in two places: the RT start branch (`src/main.cpp` ~1354,
-`if (blocked == kIdleBlock) converter.wantStart()`) and a refused `pwmPerturb()` (`src/buck.h`
+`if (blocked == kIdleBlock) converter.wantStart()`) and a refused `pwmPerturb()` (`src/converter/buck.h`
 ~1381). With a sweep armed from the previous day (`st=START,1`, `mppt.active()` true), the RT loop
 takes the `mppt.update()` branch instead of the start branch, and the start is presumably rejected
 by `startBlockReason()` before `pwmPerturb()` is reached, so neither place raises the flag.
@@ -61,13 +61,13 @@ To do:
 Cause confirmed: with a sweep armed, `MpptController::update()` returned at its start gate
 (`converter.disabled() && !startCondition()`) without raising the wake.
 
-- `MpptController::startBlockReasonRt()` (`src/mppt.h`): `startBlockReason()` plus `converter.wantStart()`
+- `MpptController::startBlockReasonRt()` (`src/control/mppt.h`): `startBlockReason()` plus `converter.wantStart()`
   when the only blocker is the idle bit. Used by both RT start gates: the start branch in `loopRTNewData`
   (`st=START,0`) and the gate at the top of `update()` (`st=START,1`). `pwmPerturb()` keeps its own raise
   (manual duty, measure-coil, rect-cal, sweep enable).
 - Backstop 1 (`idleProfileTick`): leaves the profile when `InhibitIdle` is set, the mode is not manual and
   `startBlockReason()` has been exactly `idle profile` for more than 1 s (`idleBackstopWake()` in
-  `src/etc/idle_profile.h`). Log `idle profile off (start, backstop)`: that line means an RT path
+  `src/sys/idle_profile.h`). Log `idle profile off (start, backstop)`: that line means an RT path
   lacks the wake.
 - Backstop 2 (`idleCpuTick`): `InhibitIdle` set in CPU state `boot` or `pre` is cleared, logged once as
   `idle profile: stray start inhibit cleared`.

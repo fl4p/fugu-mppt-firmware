@@ -18,7 +18,7 @@ using std::max;
 #include "mock.h"
 #include "math/statmath.h"
 #include "sim/vconv.h"
-#include "battery.h"
+#include "charge/battery.h"
 
 static int g_fail = 0;
 #define CHECK(cond, msg) do { if (!(cond)) { printf("  FAIL: %s\n", msg); ++g_fail; } } while (0)

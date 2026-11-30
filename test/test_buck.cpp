@@ -1,4 +1,4 @@
-// Tests for src/buck.h SynchronousConverter diode-emulation math (the safety-critical
+// Tests for src/converter/buck.h SynchronousConverter diode-emulation math (the safety-critical
 // reverse-current-prevention path): ripple current, CCM/DCM decision + hysteresis, and
 // the rect/ctrl duty ratio. init() is driven from in-memory ConfFiles; skip_assert=1
 // bypasses the GPIO pin-state checks, and init_pwm configures the real LEDC on-target.
@@ -11,7 +11,7 @@
 #include <stdexcept>
 
 #include "util.h" // defines ESP_ERROR_CHECK_THROW used by pwm/ledc.h (included from buck.h)
-#include "buck.h"
+#include "converter/buck.h"
 
 // fL = pwm_freq * L0 * 0.95 = 39000 * 50e-6 * 0.95 = 1.8525
 // rippleCurrent(60,30) = 30/fL * (1 - 30/60) ~= 8.1 A

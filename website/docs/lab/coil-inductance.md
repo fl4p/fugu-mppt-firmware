@@ -26,7 +26,7 @@ In **continuous conduction (CCM)** the inductor sees `Vin−Vout` while the high
    = Vout·(1 − Vout/Vin) / (fsw·L)
 ```
 
-This is exactly `SynchronousConverter::rippleCurrent()` (`src/buck.h`), where `fL = fsw·L·0.95`
+This is exactly `SynchronousConverter::rippleCurrent()` (`src/converter/buck.h`), where `fL = fsw·L·0.95`
 (the 0.95 `InductivityDcBias` undershoots `L` slightly; see §4).
 
 At the CCM/DCM boundary, the valley of the ripple touches zero. The average current then equals
@@ -136,7 +136,7 @@ for diode emulation specifically (see §4).
 
 ## 4. Wrong `L0`
 
-`L0` feeds only `rippleCurrent()` → `computeDCM()` (`src/buck.h`). The low-side turn-off ratio
+`L0` feeds only `rippleCurrent()` → `computeDCM()` (`src/converter/buck.h`). The low-side turn-off ratio
 `rectCtrlRatio(M) = 1/M − 1` depends on the voltage ratio alone, not on `L0`. The only influence
 of `L0` is therefore this single decision:
 

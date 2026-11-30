@@ -15,8 +15,8 @@
 
 #include <Arduino.h>
 
-#include "../conf.h"
-#include "../storage/key-value.h"
+#include "conf/conf.h"
+#include "conf/key-value.h"
 
 #ifdef CONFIG_FUGU_WITH_TELE_BINARY
 SymbolTable g_symtab;                    // shared interning table for the binary wire (telemetry.h)

@@ -1,8 +1,8 @@
-// Host build of src/conf_hash.cpp for test/host_py/test_conf_hash.py, which compares it with
+// Host build of src/conf/conf_hash.cpp for test/host_py/test_conf_hash.py, which compares it with
 // etc/conf_hash.py.  `conf-hash-test DIR` prints the conf-hash lines; `conf-hash-test -r` redacts stdin.
 //   c++ -std=gnu++17 -Wall -I test/host-stub -I src -o /tmp/conf-hash-test test/host-stub/conf-hash-test.cpp
 
-#include "../../src/conf_hash.cpp"
+#include "../../src/conf/conf_hash.cpp"
 
 int main(int argc, char **argv) {
     if (argc != 2) return 2;

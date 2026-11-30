@@ -96,7 +96,7 @@ menu "PWM drivers"
         bool "LEDC fan PWM + anaw"
         default y
         help
-            LEDC peripheral for the fan PWM (src/cooling.h) and the `anaw` console command. Off
+            LEDC peripheral for the fan PWM (src/control/cooling.h) and the `anaw` console command. Off
             strips libesp_driver_ledc.a + esp32-hal-ledc (~7 KB). The LEDC gate driver selects it.
 
 endmenu # PWM drivers

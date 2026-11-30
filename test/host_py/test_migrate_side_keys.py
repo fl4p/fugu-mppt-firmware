@@ -3,7 +3,7 @@
 The reference is every profile as it was before side keys (BASE, role keys only), read the way that
 firmware read it. Both the migrated BASE profiles and today's config/ must resolve to the same Vin,
 Vout, Iin and Iout channels (ADC, channel, divider, factor incl. sign, midpoint, filt_len) and the
-same four limits, read the way the current firmware (src/conv_side.h) reads them.
+same four limits, read the way the current firmware (src/converter/conv_side.h) reads them.
 
 Run: python3 -m pytest test/host_py/test_migrate_side_keys.py
 """

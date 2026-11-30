@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <Arduino.h>
 
-#include "etc/pinconfig.h"
+#include "sys/pinconfig.h"
 #include "util.h"
 #include <atomic>
 #if CONFIG_FUGU_WITH_VCONV

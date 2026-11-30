@@ -118,7 +118,7 @@ def build_has_networking(bin_path):
 
 def build_is_plant_sim(bin_path):
     """True/False if the build that produced bin_path has CONFIG_FUGU_WITH_VCONV, None if unknown.
-    With VCONV the real LEDC PwmDriver is swapped for a plant simulator (src/buck.h), so the
+    With VCONV the real LEDC PwmDriver is swapped for a plant simulator (src/converter/buck.h), so the
     half-bridge never switches: flashing it to a real converter yields 0W while the device still
     samples real sensors and looks alive."""
     return _build_flag(bin_path, 'FUGU_WITH_VCONV')

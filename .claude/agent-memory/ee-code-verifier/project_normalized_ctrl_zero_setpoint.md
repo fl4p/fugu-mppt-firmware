@@ -5,10 +5,10 @@ metadata:
   type: project
 ---
 
-`PD_Control::update()` with `normalize=true` computes `measurement /= setpoint` (src/pd_control.h).
+`PD_Control::update()` with `normalize=true` computes `measurement /= setpoint` (src/control/pd_control.h).
 `VinController/VoutController/IinController` and `IoutCurrentController`/`powerController`
-(PD_Control_SmoothSetpoint, which forces normalize=true, src/mppt.h:307-311) all use it. The CVP
-array in `MpptController::update()` (src/mppt.cpp ~line 98) feeds `charger.Iout_max()` in as the CC
+(PD_Control_SmoothSetpoint, which forces normalize=true, src/control/mppt.h:307-311) all use it. The CVP
+array in `MpptController::update()` (src/control/mppt.cpp ~line 98) feeds `charger.Iout_max()` in as the CC
 setpoint.
 
 **Rule: never hand these controllers a 0 (or NAN) limit.** Clamp any derived limit to a small

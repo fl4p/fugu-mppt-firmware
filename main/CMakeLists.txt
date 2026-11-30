@@ -31,7 +31,7 @@ elseif (DEFINED ENV{MAIN_SRC})
 else ()
     # cli.cpp, bsync.cpp and measure_coil.cpp extern main.cpp's globals, so they're only built
     # alongside the real main (not test mains).
-    set(MAIN_SRC "../src/main.cpp" "../src/cli.cpp" "../src/tele/alert.cpp" "../src/selftest/bflow_test.cpp")
+    set(MAIN_SRC "../src/main.cpp" "../src/console/cli.cpp" "../src/mqtt/alert.cpp" "../src/selftest/bflow_test.cpp")
     if (CONFIG_FUGU_WITH_BSYNC)
         list(APPEND MAIN_SRC "../src/sync/bsync.cpp")
     endif ()
@@ -44,14 +44,14 @@ else ()
         list(APPEND MAIN_SRC "../src/usb/usb_dev.cpp")
     endif ()
     if (CONFIG_FUGU_WITH_PWR_KNOBS)
-        list(APPEND MAIN_SRC "../src/etc/pwr_knobs.cpp")
+        list(APPEND MAIN_SRC "../src/sys/pwr_knobs.cpp")
     endif ()
 endif ()
 
 set(NETW_SRC
         "../src/tele/telemetry.cpp"
-        "../src/tele/mqtt.cpp"
-        "../src/etc/ota.cpp"
+        "../src/mqtt/mqtt.cpp"
+        "../src/sys/ota.cpp"
 )
 
 # CONFIG_FUGU_WITH_NETW (default y) compiles the WiFi/mDNS/MQTT/telemetry/HTTPS-OTA path; off drops
@@ -61,29 +61,29 @@ if (NOT CONFIG_FUGU_WITH_NETW)
     set(NETW_SRC "")
 endif ()
 if (CONFIG_FUGU_WITH_TELNET)
-    list(APPEND NETW_SRC "../src/tele/telnet_service.cpp")
+    list(APPEND NETW_SRC "../src/net/telnet_service.cpp")
 endif ()
 if (CONFIG_FUGU_WITH_TLS_CONSOLE)
-    list(APPEND NETW_SRC "../src/tele/tls_console.cpp")
+    list(APPEND NETW_SRC "../src/net/tls_console.cpp")
 endif ()
 if (CONFIG_FUGU_WITH_SCOPE)
     list(APPEND NETW_SRC "../src/tele/scope_service.cpp")
 endif ()
 if (CONFIG_FUGU_WITH_FTP)
-    list(APPEND NETW_SRC "../src/tele/ftp_service.cpp" "../src/tele/ftp_server.cpp")
+    list(APPEND NETW_SRC "../src/net/ftp_service.cpp" "../src/net/ftp_server.cpp")
 endif ()
 if (CONFIG_FUGU_WITH_HTTP_CONF)
-    list(APPEND NETW_SRC "../src/tele/http_conf.cpp" "../src/tele/http_conf_service.cpp")
+    list(APPEND NETW_SRC "../src/net/http_conf.cpp" "../src/net/http_conf_service.cpp")
 endif ()
 if (CONFIG_FUGU_WITH_HA)
-    list(APPEND NETW_SRC "../src/tele/HAMqttDevice.cpp" "../src/tele/home_assistant.cpp")
+    list(APPEND NETW_SRC "../src/mqtt/HAMqttDevice.cpp" "../src/mqtt/home_assistant.cpp")
 endif ()
 if (CONFIG_FUGU_WITH_TELE_MQTT)
     list(APPEND NETW_SRC "../src/tele/tele_mqtt.cpp")
 endif ()
 
 set(BLE_SRC
-        "../src/tele/console_ble.cpp"
+        "../src/ble/console_ble.cpp"
 )
 
 # CONFIG_FUGU_WITH_BLE (default y) compiles the NimBLE console + OTA path; the sdkconfig.d/ble layering
@@ -112,7 +112,7 @@ if (CONFIG_FUGU_WITH_BLE_ADV)
     list(APPEND BLE_SRC "../src/tele/tele_adv.cpp")
 endif ()
 if (CONFIG_FUGU_WITH_IMPROV)
-    list(APPEND BLE_SRC "../src/tele/improv_ble.cpp")
+    list(APPEND BLE_SRC "../src/ble/improv_ble.cpp")
 endif ()
 
 # CONFIG_FUGU_WITH_VCONV replaces the physical gate driver + ADC with a software converter plant
@@ -126,7 +126,7 @@ endif ()
 
 # FUGU_RT_FLASH=1 keeps the RT path in flash, for a first rtprof profile of all of it
 if (CONFIG_FUGU_WITH_RTPROF)
-    set(RTPROF_SRC "../src/etc/rtprof.cpp")
+    set(RTPROF_SRC "../src/rt/rtprof.cpp")
 endif ()
 # S3 only: the classic ESP32 has no IRAM to spare and no flash auto-suspend
 if (CONFIG_IDF_TARGET_ESP32S3 AND NOT "$ENV{FUGU_RT_FLASH}")
@@ -137,16 +137,16 @@ idf_component_register(SRCS
         ${MAIN_SRC}
         ${VCONV_SRC}
         "../src/adc/sensor_setup.cpp"
-        "../src/mppt.cpp"
-        "../src/logging.cpp"
+        "../src/control/mppt.cpp"
+        "../src/console/logging.cpp"
         "../src/util.cpp"
         "../src/adc/adc_esp32_cont.cpp"
         "../src/viz/lcd.cpp"
-        "../src/console.cpp"
-        "../src/conf_hash.cpp"
-        "../src/etc/rt.cpp"
-        "../src/etc/flash_probe.cpp"
-        "../src/etc/heap_diag.cpp"
+        "../src/console/console.cpp"
+        "../src/conf/conf_hash.cpp"
+        "../src/rt/rt.cpp"
+        "../src/sys/flash_probe.cpp"
+        "../src/sys/heap_diag.cpp"
         ${RTPROF_SRC}
         "../src/math/float16.cpp"
         ${NETW_SRC}
@@ -208,18 +208,18 @@ endif ()
 # bench tools — compile -Os to claw back flash. -fexceptions has to stay global because service.h
 # try/catch is included by everything; selectively dropping it would mean rewiring error paths.
 set(_size_opt_srcs
-        ../src/cli.cpp
+        ../src/console/cli.cpp
         ../src/selftest/bflow_test.cpp
         ../src/sync/bsync.cpp
         ../src/adc/sensor_setup.cpp
-        ../src/logging.cpp
+        ../src/console/logging.cpp
         ../src/util.cpp
         ../src/viz/lcd.cpp
-        ../src/console.cpp
-        ../src/conf_hash.cpp
-        ../src/tele/alert.cpp
-        ../src/etc/heap_diag.cpp
-        ../src/etc/rt.cpp
+        ../src/console/console.cpp
+        ../src/conf/conf_hash.cpp
+        ../src/mqtt/alert.cpp
+        ../src/sys/heap_diag.cpp
+        ../src/rt/rt.cpp
         ../src/math/float16.cpp
 )
 if (CONFIG_FUGU_WITH_NETW)
@@ -235,7 +235,7 @@ if (CONFIG_FUGU_WITH_USB_MSC)
     list(APPEND _size_opt_srcs ../src/usb/usb_dev.cpp)
 endif ()
 if (CONFIG_FUGU_WITH_PWR_KNOBS)
-    list(APPEND _size_opt_srcs ../src/etc/pwr_knobs.cpp)
+    list(APPEND _size_opt_srcs ../src/sys/pwr_knobs.cpp)
 endif ()
 list(APPEND _size_opt_srcs ${TELE_CORE_SRC})
 set_source_files_properties(${_size_opt_srcs} PROPERTIES COMPILE_OPTIONS "-Os")
@@ -284,7 +284,7 @@ endif ()
 if (NOT CONFIG_ESP_ERR_TO_NAME_LOOKUP)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_err_to_name") # src/util.cpp
 endif ()
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_log_impl_lock_timeout" "-Wl,--wrap=xQueueSemaphoreTake") # src/logging.cpp
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_log_impl_lock_timeout" "-Wl,--wrap=xQueueSemaphoreTake") # src/console/logging.cpp
 if (CONFIG_FUGU_PBUF_PROBE)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=pbuf_free")
 endif ()

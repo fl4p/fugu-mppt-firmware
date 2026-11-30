@@ -49,7 +49,7 @@ flat after OTA. **How to apply:** to install on a core, use a plain task pinned 
 during any flash write. Install with flags 0 while the dispatcher stays in flash; IRAM is now conditional on `FUGU_GPIO_ISR_IRAM` (src/main.cpp, see [[project_ina226]]). Affinity comes from the installing task.
 
 ## flat .bss corruption = Tracker table OOB
-2026-06 (after MCPWM e6762ce). `pwmPowerTable`/`pwmTimeTable` sized [2048] in `src/tracker.h`, indexed by raw PWM count;
+2026-06 (after MCPWM e6762ce). `pwmPowerTable`/`pwmTimeTable` sized [2048] in `src/control/tracker.h`, indexed by raw PWM count;
 MCPWM pwmMax ~4103 → writes past the arrays into `limits.Vin_max`, `charger.termCond.p`, `bflow.panelEN` (values were
 wallClockMs timestamps). Fixed 2026-06-08 by deleting the tables (write-only dead code; frees ~16 KB); flat recovered to ~465 W. Never-instantiated `AdaptiveEWMATable` had the same 2048 arrays — size before use. Scope buf[-1] and bootLogCapture fixes were red
 herrings; found by bisecting with `elf-archive/index.jsonl`. See [[project_mcpwm]], [[project_tracker_sweep]].

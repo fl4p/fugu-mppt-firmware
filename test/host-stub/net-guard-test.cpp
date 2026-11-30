@@ -1,4 +1,4 @@
-// Host-side tests for src/etc/net_guard.h (NetGuard, LogLimiter) and
+// Host-side tests for src/sys/net_guard.h (NetGuard, LogLimiter) and
 // ServiceManager::startEnabledNetworkServices().
 //
 // Build & run:
@@ -10,7 +10,7 @@
 #include <functional>
 
 #include "../../src/service.h"
-#include "../../src/etc/net_guard.h"
+#include "../../src/sys/net_guard.h"
 
 namespace {
 

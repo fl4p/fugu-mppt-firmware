@@ -139,7 +139,7 @@ CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC=y
 ### perf
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
-# `rt-stats` console command (print_real_time_stats in src/etc/perf.h): per-task CPU usage.
+# `rt-stats` console command (print_real_time_stats in src/rt/perf.h): per-task CPU usage.
 # Needs the trace facility (enlarges TCBs) + the run-time-stats counter (esp_timer-based, core 0).
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

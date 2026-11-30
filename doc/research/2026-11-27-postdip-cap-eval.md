@@ -2,7 +2,7 @@
 
 # CV-hold post-dip cap (from 3168f2e0) vs origin/main 21626ec2
 
-Evaluation only; the cap was not landed (cv-hold-known-issues.md). Patch (not kept): `/tmp/capeval-wt-cap.patch` (cap in `src/charger.h`, host test
+Evaluation only; the cap was not landed (cv-hold-known-issues.md). Patch (not kept): `/tmp/capeval-wt-cap.patch` (cap in `src/charge/charger.h`, host test
 `test_bal_cloud_dip_cap`, sim knobs `SIM_IBAT_NOISE=A` (alternating +-A on BMS ibat frames) and
 `SIM_CELL_DT=s[,s..][@t]` (cell frame intervals from t) in `test/host-stub/lfp_pack.h` / `mppt-sim.cpp`; sim only).
 

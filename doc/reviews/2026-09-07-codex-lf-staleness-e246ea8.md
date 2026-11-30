@@ -31,13 +31,13 @@ Temperature Sensor - ESP32-S3 - — ESP-IDF Programming Guide v5.5 documentation
 
 2. **High — (c) Staleness fails open for the running converter’s OTP and Wi-Fi cutoff.**
 
-   [`protectLf()`](src/mppt.h:552) uses `stale_NaN > Temp_max`, which is false, so stale sensors do not stop a running converter. [`wifiShutdownIfHot()`](src/main.cpp:710) similarly does nothing for NaN. Automatic MPPT normally falls back to a 25% power cap at [`src/mppt.cpp:63`](src/mppt.cpp:63), but manual mode calls `updateManual()` instead of the thermal-derating path at [`src/main.cpp:1046`](src/main.cpp:1046). It can therefore continue without either derate or stale-temperature shutdown.
+   [`protectLf()`](src/control/mppt.h:552) uses `stale_NaN > Temp_max`, which is false, so stale sensors do not stop a running converter. [`wifiShutdownIfHot()`](src/main.cpp:710) similarly does nothing for NaN. Automatic MPPT normally falls back to a 25% power cap at [`src/control/mppt.cpp:63`](src/control/mppt.cpp:63), but manual mode calls `updateManual()` instead of the thermal-derating path at [`src/main.cpp:1046`](src/main.cpp:1046). It can therefore continue without either derate or stale-temperature shutdown.
 
-   Conversely, [`startBlockReason()`](src/mppt.h:508) blocks a start when MCU temperature is NaN. Mechanically, this matches the previous policies—optional NTC NaN allowed, MCU NaN blocks start, runtime NaN ignored—but those policies are not safety-consistent when NaN now also means “the mandatory refresh task stopped.” A running converter needs an explicit stale policy, such as stop/backoff or at least full fan plus a hard power limit.
+   Conversely, [`startBlockReason()`](src/control/mppt.h:508) blocks a start when MCU temperature is NaN. Mechanically, this matches the previous policies—optional NTC NaN allowed, MCU NaN blocks start, runtime NaN ignored—but those policies are not safety-consistent when NaN now also means “the mandatory refresh task stopped.” A running converter needs an explicit stale policy, such as stop/backoff or at least full fan plus a hard power limit.
 
 3. **Medium — (c) `_lastReadUs` is a new cross-core data race and can tear.**
 
-   `_lastReadUs` is a plain 64-bit field at [`src/adc/temperature.h:11`](src/adc/temperature.h:11). The repository itself documents that 64-bit accesses are not atomic on Xtensa at [`src/charger.h:103`](src/charger.h:103). Compiling a minimal access with this checkout’s Xtensa GCC 14.2 emitted two `l32i` instructions for a read and two `s32i` instructions for a write.
+   `_lastReadUs` is a plain 64-bit field at [`src/adc/temperature.h:11`](src/adc/temperature.h:11). The repository itself documents that 64-bit accesses are not atomic on Xtensa at [`src/charge/charger.h:103`](src/charge/charger.h:103). Compiling a minimal access with this checkout’s Xtensa GCC 14.2 emitted two `l32i` instructions for a read and two `s32i` instructions for a write.
 
    At the 32-bit-low-word rollover every 4,294.967296 seconds—about 71m35s—a torn value can appear roughly 71 minutes old, returning NaN, or roughly 71 minutes in the future, incorrectly returning fresh. Practically this will usually affect only one or a few RT iterations, briefly applying the 25% cap or blocking a start, but in C++ it is formally undefined behavior at every concurrent access.
 
@@ -45,7 +45,7 @@ Temperature Sensor - ESP32-S3 - — ESP-IDF Programming Guide v5.5 documentation
 
 4. **Medium — (c, pre-existing but widened) The temperature maximum calculation loses a valid die temperature when NTC is NaN.**
 
-   At [`src/mppt.cpp:51`](src/mppt.cpp:51), `ntcTemp` begins as NaN and `ucTemp > ntcTemp` is false. A valid, hot MCU temperature therefore cannot drive the fan or thermal derate when the NTC is missing, failed, or uniquely stale. The fan receives NaN and all comparisons in [`fanUpdateTemp()`](src/cooling.h:72) are false, leaving its prior duty unchanged.
+   At [`src/control/mppt.cpp:51`](src/control/mppt.cpp:51), `ntcTemp` begins as NaN and `ucTemp > ntcTemp` is false. A valid, hot MCU temperature therefore cannot drive the fan or thermal derate when the NTC is missing, failed, or uniquely stale. The fan receives NaN and all comparisons in [`fanUpdateTemp()`](src/control/cooling.h:72) are false, leaving its prior duty unchanged.
 
    This bug existed with raw `last()`, but `lastFresh()` adds more ways for NTC to become NaN. A NaN-aware maximum such as `fmaxf()` would retain either valid sensor and produce NaN only when neither is usable.
 
@@ -53,9 +53,9 @@ Temperature Sensor - ESP32-S3 - — ESP-IDF Programming Guide v5.5 documentation
 
    The scheduler check happens after console processing, networking, and all service ticks at [`src/main.cpp:1192`](src/main.cpp:1192). Legitimate blockers include:
 
-   - `sleep`, explicitly allowed for 60 seconds at [`src/cli.cpp:1827`](src/cli.cpp:1827).
+   - `sleep`, explicitly allowed for 60 seconds at [`src/console/cli.cpp:1827`](src/console/cli.cpp:1827).
    - FTP passive connection setup, which can wait twice for 30 seconds at [`FtpServer.cpp:1344`](components/SimpleFTPServer/SimpleFTPServer/FtpServer.cpp:1344).
-   - HTTP OTA, bounded by a two-minute watchdog, although that path first stops conversion and halts ADC sampling at [`src/cli.cpp:639`](src/cli.cpp:639).
+   - HTTP OTA, bounded by a two-minute watchdog, although that path first stops conversion and halts ADC sampling at [`src/console/cli.cpp:639`](src/console/cli.cpp:639).
 
    Ordinary Wi-Fi reconnect is bounded around six seconds, scope waits one tick, and MQTT connection work is asynchronous. ESP-IDF 5.5’s temperature read is a register read with a 300 µs delay only when changing measurement range—not a plausible 20-second block ([driver](https://github.com/espressif/esp-idf/blob/v5.5/components/esp_driver_tsens/src/temperature_sensor.c#L302-L318), [raw-read implementation](https://github.com/espressif/esp-idf/blob/v5.5/components/esp_hw_support/sar_periph_ctrl_common.c#L108-L166)).
 
@@ -63,13 +63,13 @@ Temperature Sensor - ESP32-S3 - — ESP-IDF Programming Guide v5.5 documentation
 
 6. **Low — (c) Print pacing is not exactly preserved, and telnet no longer forces an immediate line.**
 
-   Telnet still zeroes `lastTimeOutUs` at [`src/tele/telnet_service.cpp:98`](src/tele/telnet_service.cpp:98), but that value is now tested only inside `loopLF()`. The outer scheduler at [`src/main.cpp:1204`](src/main.cpp:1204) ignores it, so connection can wait almost three seconds for the next LF tick. Previously zero caused the outer gate to enter immediately.
+   Telnet still zeroes `lastTimeOutUs` at [`src/net/telnet_service.cpp:98`](src/net/telnet_service.cpp:98), but that value is now tested only inside `loopLF()`. The outer scheduler at [`src/main.cpp:1204`](src/main.cpp:1204) ignores it, so connection can wait almost three seconds for the next LF tick. Previously zero caused the outer gate to enter immediately.
 
    More generally, after arbitrary console input the 3-second live-converter print deadline is sampled only on fixed 3-second work ticks. The automatic line therefore occurs 3–<6 seconds later rather than approximately three seconds later. With six-second polling the number of lines is normally unchanged, but their spacing can cluster around the next poll.
 
 7. **Low — (b) `lastTimeOutUs` is not strictly set only after output.**
 
-   [`loopLF()`](src/main.cpp:993) assigns it after calling `lfStatusLine()`, but that function may return without printing when sensors are unavailable or a coil measurement is active at [`src/main.cpp:839`](src/main.cpp:839). Console input also intentionally sets it without printing at [`src/console.cpp:43`](src/console.cpp:43). The assumption holds on the ordinary valid-sensor/non-measurement automatic path, but not universally.
+   [`loopLF()`](src/main.cpp:993) assigns it after calling `lfStatusLine()`, but that function may return without printing when sensors are unavailable or a coil measurement is active at [`src/main.cpp:839`](src/main.cpp:839). Console input also intentionally sets it without printing at [`src/console/console.cpp:43`](src/console/console.cpp:43). The assumption holds on the ordinary valid-sensor/non-measurement automatic path, but not universally.
 
 8. **Medium — (c) Three raw-cache consumers remain, including one safety permission.**
 
@@ -83,7 +83,7 @@ No category **(a) arithmetic error** was found.
 
 ## SURVIVED
 
-- **Issue #65’s polling acceptance test passes by code trace.** Successful commands still call the interim snapshot at [`src/cli.cpp:2135`](src/cli.cpp:2135), but this no longer changes `lastLfWorkUs`. The non-interim path consequently reaches `lfControl()` every approximately three seconds regardless of `dc 0`, `dc 1`, or one-/six-second status polling. Both temperatures are refreshed at [`src/main.cpp:817`](src/main.cpp:817). The values therefore track in roughly three-second/filter-smoothed steps rather than freezing. Hardware confirmation remains unverified.
+- **Issue #65’s polling acceptance test passes by code trace.** Successful commands still call the interim snapshot at [`src/console/cli.cpp:2135`](src/console/cli.cpp:2135), but this no longer changes `lastLfWorkUs`. The non-interim path consequently reaches `lfControl()` every approximately three seconds regardless of `dc 0`, `dc 1`, or one-/six-second status polling. Both temperatures are refreshed at [`src/main.cpp:817`](src/main.cpp:817). The values therefore track in roughly three-second/filter-smoothed steps rather than freezing. Hardware confirmation remains unverified.
 
 - **The scheduler decoupling fixes the main starvation.** Watchdogs, charger update, meter update, OTA validation, LED work, and temperature reads are no longer gated by console quiet time.
 

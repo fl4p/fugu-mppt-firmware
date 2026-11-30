@@ -6,8 +6,8 @@
 
 #endif
 
-#include "etc/pinconfig.h"
-#include "store.h"
+#include "sys/pinconfig.h"
+#include "conf/store.h"
 
 /**
  * topping mode: blue 0,9,48

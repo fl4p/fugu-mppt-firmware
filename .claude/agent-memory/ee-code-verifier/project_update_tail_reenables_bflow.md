@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-`MpptController::update()` (src/mppt.cpp) ends with `bflow.enable(aboveThres || boost || psu)` and
+`MpptController::update()` (src/control/mppt.cpp) ends with `bflow.enable(aboveThres || boost || psu)` and
 `converter.enableSyncRect(aboveThres)`, where aboveThres comes from the lagging EWM current. Any
 `shutdownDcdc()` fired *inside* update() is followed by that tail unless the path returns early;
 after the shutdown `active()` is false, loopRT stops calling update(), so bflow stays ON through the

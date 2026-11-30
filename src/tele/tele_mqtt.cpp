@@ -3,7 +3,7 @@
 #include <esp_heap_caps.h>
 #include <esp_log.h>
 
-#include "mqtt.h"
+#include "mqtt/mqtt.h"
 #include "telemetry.h"
 #include "tele_core.h"
 #ifdef CONFIG_FUGU_WITH_TELE_PMINI

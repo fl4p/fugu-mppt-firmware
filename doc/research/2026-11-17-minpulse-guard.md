@@ -28,7 +28,7 @@ guard that waits for reverse current reacts after the damage. The guard has to a
 
 ## Design
 
-Ratio limits from config, in `SynchronousConverter` (`src/buck.h`):
+Ratio limits from config, in `SynchronousConverter` (`src/converter/buck.h`):
 
 ```
 T       = driverPwmMax + dt_LH ticks

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host twin of the firmware's `conf-hash` (src/conf_hash.cpp); must agree byte for byte.
+"""Host twin of the firmware's `conf-hash` (src/conf/conf_hash.cpp); must agree byte for byte.
 
     etc/conf_hash.py DIR
 

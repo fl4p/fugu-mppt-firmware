@@ -1,4 +1,4 @@
-// Spec §4.1 — side (hv_/lv_) keys; the removed role keys (vin_/vout_/iin_/iout_) are flagged, src/conv_side.h.
+// Spec §4.1 — side (hv_/lv_) keys; the removed role keys (vin_/vout_/iin_/iout_) are flagged, src/converter/conv_side.h.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadEditor } = require('./_setup');

@@ -192,7 +192,7 @@ tracker's fixed thresholds ($k < 1$) the two terms are of similar size.
 The published page used to say: a scan takes 1.5 to 4 s and costs 10 to 150 J at 200 to 450 W, depending on the
 number of probes (the power given up at the probes plus the travel between them). A scan that moves to a better
 maximum pays this back within seconds. The code bounds each probe at 1.5 s travel + at most 1 s settle + 100 ms
-averaging, and the scan at 30 s (`src/peak_scan.h`).
+averaging, and the scan at 30 s (`src/control/peak_scan.h`).
 
 ## Moved from the published page (2026-11-24)
 

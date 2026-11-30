@@ -14,7 +14,7 @@ idf.py build
 Safety guards (read from the build's sdkconfig.json, see ota_common.py):
 - a no-network build (CONFIG_FUGU_WITH_NETW=n) warns; devices lose Wi-Fi after OTA.
 - a plant-sim build (CONFIG_FUGU_WITH_VCONV=y) warns hard: VCONV swaps the real PWM driver for a
-  simulator (src/buck.h) so a real converter makes 0W while looking alive.
+  simulator (src/converter/buck.h) so a real converter makes 0W while looking alive.
 - an uncommitted build (git-describe version ends in '-dirty') warns: the image maps to no commit.
 - a gate-driver change (image MCPWM vs device LEDC/VCONV or the reverse, probed with a no-arg
   `pwm-freq`) warns; so does a device whose driver can't be established.
@@ -365,7 +365,7 @@ async def main():
     sim = build_is_plant_sim(FIRMWARE_BIN)
     if sim:
         print('⛔  this is a PLANT-SIMULATION build (CONFIG_FUGU_WITH_VCONV=y) — the real PWM '
-              'driver is replaced by a simulator (src/buck.h), so the half-bridge never switches. '
+              'driver is replaced by a simulator (src/converter/buck.h), so the half-bridge never switches. '
               'Flashing it to a real converter yields 0W (Vin pinned at Voc) while the device '
               'still looks alive. This is a bench/sim image; do NOT push it to fry/flat.')
 

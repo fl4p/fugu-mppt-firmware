@@ -14,7 +14,7 @@
 #include "adc.h"
 #include "math/statmath.h"
 #include "util.h"
-#include "etc/rt.h"
+#include "rt/rt.h"
 
 #include "tele/scope.h"
 #include "math/notch.h"

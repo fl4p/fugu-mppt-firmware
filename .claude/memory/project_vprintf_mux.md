@@ -10,7 +10,7 @@ metadata:
   originSessionId: 01a207b9-17c4-72ed-9de3-1f02898edde0
 ---
 
-Three bugs in `src/logging.cpp`, all producing the same user-visible symptom — **UART/serial console
+Three bugs in `src/console/logging.cpp`, all producing the same user-visible symptom — **UART/serial console
 clean, but the telnet/BLE/MQTT mirror shows float-byte gibberish** — which is why they were fixed
 one at a time.
 

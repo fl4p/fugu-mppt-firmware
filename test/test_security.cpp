@@ -1,8 +1,8 @@
 // Regression tests for three security/robustness fixes:
 //   #7  src/util.cpp::strntof()  — out-of-bounds read on an empty (len==0) payload.
-//   #8  src/storage/key-value.h::KeyValueStorage::readString() — abort/boot-loop on a value
+//   #8  src/conf/key-value.h::KeyValueStorage::readString() — abort/boot-loop on a value
 //        longer than the old fixed 64-byte buffer.
-//   #9  src/console.cpp::consoleDispatchAsync — network console commands must be DEFERRED
+//   #9  src/console/console.cpp::consoleDispatchAsync — network console commands must be DEFERRED
 //        (enqueue_task), not run inline in the transport callback (UAF when the command tears it down).
 
 #include <unity.h>
@@ -12,10 +12,10 @@
 #include <string>
 
 #include "util.h"            // strntof
-#include "logging.h"         // enqueue_task, process_queued_tasks
-#include "storage/key-value.h"
+#include "console/logging.h"         // enqueue_task, process_queued_tasks
+#include "conf/key-value.h"
 
-#include "console.h"           // consoleDispatchAsync
+#include "console/console.h"           // consoleDispatchAsync
 
 // Owned by test/main.cpp (the instrumented handleCommand stub).
 extern int g_handleCommandCalls;

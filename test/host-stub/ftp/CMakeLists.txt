@@ -1,4 +1,4 @@
-# Host-side e2e tests for src/tele/ftp_server.cpp, built natively against POSIX sockets and the
+# Host-side e2e tests for src/net/ftp_server.cpp, built natively against POSIX sockets and the
 # host file system (../esp_log.h stands in for ESP-IDF logging).
 
 cmake_minimum_required(VERSION 3.16)
@@ -9,7 +9,7 @@ set(CMAKE_CXX_EXTENSIONS ON)
 
 add_executable(ftp_e2e_test
     test_ftp_e2e.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/tele/ftp_server.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../src/net/ftp_server.cpp
 )
 target_include_directories(ftp_e2e_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_compile_options(ftp_e2e_test PRIVATE -Wall -Wextra -Werror=missing-field-initializers -fsanitize=address,undefined)

@@ -80,7 +80,7 @@ interval of 1 s or more, every point carries all fields.
 | `Vset`        | V      | float | every 10th, PSU mode | Output voltage setpoint (moves in PV emulator mode)                            |
 | `cv_lim_idx`  |        | int   | when a limiter was active | Lowest index of the limiters that were active since the last point, see below |
 
-Source: `MpptController::telemetry()` in [`src/mppt.cpp`](https://github.com/fl4p/fugu-mppt-firmware/blob/main/src/mppt.cpp).
+Source: `MpptController::telemetry()` in [`src/control/mppt.cpp`](https://github.com/fl4p/fugu-mppt-firmware/blob/main/src/control/mppt.cpp).
 
 ### `mppt_state`
 

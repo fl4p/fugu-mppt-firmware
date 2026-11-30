@@ -1,7 +1,7 @@
-diff --git a/src/buck.h b/src/buck.h
+diff --git a/src/converter/buck.h b/src/converter/buck.h
 index 4bdc9864..d15de210 100644
---- a/src/buck.h
-+++ b/src/buck.h
+--- a/src/converter/buck.h
++++ b/src/converter/buck.h
 @@ -1405,8 +1405,10 @@ public:
              if (advanceDither) rectDitherErr = v - (float) ls;
              pwmRectMax = (uint16_t) std::max<long>(0, ls);

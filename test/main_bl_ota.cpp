@@ -10,8 +10,8 @@
 #include <cstring>
 #include <algorithm>
 
-#include "etc/ota.h"
-#include "etc/sha256.h"
+#include "sys/ota.h"
+#include "lib/sha256.h"
 #include "util.h"
 
 time_us loopWallClockUs_ = 0;

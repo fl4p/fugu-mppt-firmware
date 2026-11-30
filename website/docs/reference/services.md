@@ -128,7 +128,7 @@ pbufs.
 
 ## Network watchdog
 
-The network loop evaluates a watchdog once per second (`src/etc/net_guard.h`, wired in
+The network loop evaluates a watchdog once per second (`src/sys/net_guard.h`, wired in
 `src/main.cpp`). It acts only while Wi-Fi is connected and not switched off with `wifi off`; a
 Wi-Fi outage restarts all of its timers.
 
@@ -188,15 +188,15 @@ defined in `mqtt.cpp`):
 
 | Service | Header | Touches main.cpp globals? | Registered with |
 |---|---|---|---|
-| `MqttService` | `src/tele/mqtt.h` / `mqtt.cpp` | the service *is* the MQTT module | `CONFIG_FUGU_WITH_NETW` |
+| `MqttService` | `src/mqtt/mqtt.h` / `mqtt.cpp` | the service *is* the MQTT module | `CONFIG_FUGU_WITH_NETW` |
 | `TelemetryService` | `src/tele/telemetry_service.h` | `mppt` (extern) | `CONFIG_FUGU_WITH_NETW` |
-| `FtpService` | `src/tele/ftp_service.h` | no | `CONFIG_FUGU_WITH_FTP` (default on) |
-| `HttpConfService` | `src/tele/http_conf_service.h` | no | `CONFIG_FUGU_WITH_HTTP_CONF` (default off) |
-| `TelnetService` | `src/tele/telnet_service.h` | no | `CONFIG_FUGU_WITH_TELNET` (default on) |
-| `TlsConsoleService` | `src/tele/tls_console.h` | no | `CONFIG_FUGU_WITH_TLS_CONSOLE` (default off) |
+| `FtpService` | `src/net/ftp_service.h` | no | `CONFIG_FUGU_WITH_FTP` (default on) |
+| `HttpConfService` | `src/net/http_conf_service.h` | no | `CONFIG_FUGU_WITH_HTTP_CONF` (default off) |
+| `TelnetService` | `src/net/telnet_service.h` | no | `CONFIG_FUGU_WITH_TELNET` (default on) |
+| `TlsConsoleService` | `src/net/tls_console.h` | no | `CONFIG_FUGU_WITH_TLS_CONSOLE` (default off) |
 | `LcdService` | `src/viz/lcd_service.h` | owns the `LCD` as a member; also `adcSampler`, `sensors`, `mppt` (extern) | always |
 | `ScopeService` | `src/tele/scope_service.h` | owns the `Scope` object as a member; the global `scope` pointer aims at it | `CONFIG_FUGU_WITH_SCOPE` (default on) |
-| `BleConsoleService` | `src/tele/console_ble_service.h` | no; the whole header is empty without BLE | `CONFIG_FUGU_WITH_BLE` |
+| `BleConsoleService` | `src/ble/console_ble_service.h` | no; the whole header is empty without BLE | `CONFIG_FUGU_WITH_BLE` |
 | `ExtPortService` | `src/tele/extport_service.h` | `adcSampler`, `sensors`, `mppt` (extern) | `CONFIG_FUGU_WITH_EXTPORT` (default off) |
 | [`BeaconSyncService`](../development/sync/beacon-sync.md) | `src/sync/bsync.h` / `bsync.cpp` | the converter's MCPWM leg | `CONFIG_FUGU_WITH_BSYNC` with the MCPWM gate driver |
 
@@ -248,7 +248,7 @@ Two other services have extra lifecycle details:
 
 ## Per-service conf file
 
-Each service owns a flat key=value conf file (parsed by `ConfFile`, `src/conf.h`) with two
+Each service owns a flat key=value conf file (parsed by `ConfFile`, `src/conf/conf.h`) with two
 service-layer keys alongside the subsystem's own configuration:
 
 ```

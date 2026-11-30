@@ -23,7 +23,7 @@ No repository files modified. New tests ran on this Mac; staged vup results were
 
    This demonstrates reachability, not that either live converter currently experiences this ripple. Disabling despike would not fix this case. Separate retry timing from successful-calibration age.
 
-   Sources: [sampling.h:551](src/adc/sampling.h:551), [sampling.h:650](src/adc/sampling.h:650), [mppt.cpp:97](src/mppt.cpp:97). [Reproduction log](/private/tmp/codex-review-1e-filter/sim-loop.txt).
+   Sources: [sampling.h:551](src/adc/sampling.h:551), [sampling.h:650](src/adc/sampling.h:650), [mppt.cpp:97](src/control/mppt.cpp:97). [Reproduction log](/private/tmp/codex-review-1e-filter/sim-loop.txt).
 
 2. **High, before deployment — (c) The `rev_k` port introduces an unguarded flash function into the RT path.**
 
@@ -31,7 +31,7 @@ No repository files modified. New tests ran on this Mac; staged vup results were
 
    This creates a potential flash-operation stall in the control path. I did not reproduce a target-device stall; the port needs placement verification and timing validation before deployment.
 
-   Sources: [port tracker.h:155](.claude/worktrees/agent-a1533e95825db54ec/src/tracker.h:155), [firmware map:103626](build/fugu-firmware.map:103626).
+   Sources: [port tracker.h:155](.claude/worktrees/agent-a1533e95825db54ec/src/control/tracker.h:155), [firmware map:103626](build/fugu-firmware.map:103626).
 
 3. **Medium — (c) The dusk profiles reproduce their construction, but fry’s current polarity is wrong and the profiles contain plant motion.**
 
@@ -49,7 +49,7 @@ No repository files modified. New tests ran on this Mac; staged vup results were
 
    Its inferred marginal sigma is approximately **0.56× actual at 450 Hz**, **0.60× at 506 Hz**, and **0.86× at 1470 Hz**. Consequently, k does not have the claimed consistent noise-relative meaning across sample rates. Empirical harvest gains would remain measurable, but the mathematical calibration of the threshold is wrong.
 
-   Sources: [port tracker.h:70](.claude/worktrees/agent-a1533e95825db54ec/src/tracker.h:70), [port tracker.h:155](.claude/worktrees/agent-a1533e95825db54ec/src/tracker.h:155). [Calculation results](/private/tmp/codex-review-1e-filter/compare_chain.txt).
+   Sources: [port tracker.h:70](.claude/worktrees/agent-a1533e95825db54ec/src/control/tracker.h:70), [port tracker.h:155](.claude/worktrees/agent-a1533e95825db54ec/src/control/tracker.h:155). [Calculation results](/private/tmp/codex-review-1e-filter/compare_chain.txt).
 
 5. **Medium — (c) The study’s causal conclusions exceed what its comparisons establish.**
 
@@ -57,7 +57,7 @@ No repository files modified. New tests ran on this Mac; staged vup results were
 
    The box experiment also changes the comparison: the offline equal-latency box is approximately **100–167 ms**, whereas the simulator prototype uses approximately **30 ms** in fast mode and removes most settling allowance. Correlated EWMA means do reduce adjacent-difference noise, but that mechanism was not isolated. Furthermore, `_lastPower` can remain held across multiple periods; the decision is not always an adjacent-period difference.
 
-   Sources: [lowband_vin.py:14](doc/research/filter-chain/lowband_vin.py:14), [latency_study.py:29](doc/research/filter-chain/latency_study.py:29), [pwr_box.patch:127](doc/research/filter-chain/pwr_box.patch:127), [tracker.h:117](src/tracker.h:117).
+   Sources: [lowband_vin.py:14](doc/research/filter-chain/lowband_vin.py:14), [latency_study.py:29](doc/research/filter-chain/latency_study.py:29), [pwr_box.patch:127](doc/research/filter-chain/pwr_box.patch:127), [tracker.h:117](src/control/tracker.h:117).
 
 6. **Medium — (c) Parallel result writes corrupt record association, and the comparison script accepts it silently.**
 
@@ -94,9 +94,9 @@ Excluding `fry-dusk014` therefore changes the mean-based conclusion. However, th
 
 - **The suspected calibration bookkeeping problems did not reproduce.** Notch/despike cannot alter this raw-sample gate. Reset plus the 100-sample warm-up removes the sweep-boundary/initial-NaN concern. Normal calibration paths finish well before the uint16 counter cap. [sampling.h:546](src/adc/sampling.h:546).
 
-- **Despike does not bypass direct OV/OC protection.** Raw `last` and the independently maintained median remain available to those checks. EWMA-dependent protection and regulation can change. Scale-zero warm-up passes the first deviation, and a clipped extreme outlier raises the next threshold: k=8 is neither an eight-sigma guarantee nor a robust MAD estimator. [sampling.h:137](src/adc/sampling.h:137), [mppt.h:710](src/mppt.h:710).
+- **Despike does not bypass direct OV/OC protection.** Raw `last` and the independently maintained median remain available to those checks. EWMA-dependent protection and regulation can change. Scale-zero warm-up passes the first deviation, and a clipped extreme outlier raises the next threshold: k=8 is neither an eight-sigma guarantee nor a robust MAD estimator. [sampling.h:137](src/adc/sampling.h:137), [mppt.h:710](src/control/mppt.h:710).
 
-- **RT logging is deferred**, including float formatting. Warnings are limited by 2048 sampler updates, not elapsed seconds. A host benchmark measured roughly 8.0–8.2 ns/sample without despike versus 8.5–9.2 with it; **ESP32 timing remains unverified**. [logging.cpp:287](src/logging.cpp:287).
+- **RT logging is deferred**, including float formatting. Warnings are limited by 2048 sampler updates, not elapsed seconds. A host benchmark measured roughly 8.0–8.2 ns/sample without despike versus 8.5–9.2 with it; **ESP32 timing remains unverified**. [logging.cpp:287](src/console/logging.cpp:287).
 
 - **Profile construction and absolute residual magnitudes reproduce:** all three `.fnz` files rebuilt byte-for-byte; RMS values are **8.07, 10.90, 10.97 mA**. `SIM_NOISE_EXP=0` correctly makes current-noise amplitude independent of simulated current, including converter-off periods. This validates implementation, not a universal physical noise floor.
 

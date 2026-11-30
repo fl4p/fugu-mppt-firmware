@@ -42,7 +42,7 @@ Notes:
 - The first 7 days with enough data are a learning phase: warnings only.
 - Optional absolute cap `wire_r_max` (mΩ) for installations that may already be bad when first
   learned.
-- Persisted as one NVS blob through the existing `KeyValueStorage` (`src/storage/key-value.h`),
+- Persisted as one NVS blob through the existing `KeyValueStorage` (`src/conf/key-value.h`),
   so a reboot doesn't restart learning. It is written at most once a day and only while the
   converter is disabled (night), because flash writes stall the RT loop by 33–65 ms. Not stored
   in a conf file: reprovisioning a board (`provision.py`) rewrites the conf partition and would
@@ -167,7 +167,7 @@ The keys go into the config reference page and the conf editor (`META` + `FILE_K
 
 ## Implementation notes (2026-11-12)
 
-Code: `src/wire_guard.h` (logic, host-testable), `src/tele/alert.*` (MQTT alert topic), glue in
+Code: `src/converter/wire_guard.h` (logic, host-testable), `src/tele/alert.*` (MQTT alert topic), glue in
 `charger.h`, `main.cpp`, `mppt.*`, `cli.cpp`. Test: `test/host-stub/wire-guard-test.cpp`.
 
 Deviations from the design above:

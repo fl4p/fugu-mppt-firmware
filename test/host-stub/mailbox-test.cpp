@@ -1,4 +1,4 @@
-// Host test for src/etc/mailbox.h (ReqSlot, SeqLock): coalescing, stale ack, cancel, tag wrap-around,
+// Host test for src/lib/mailbox.h (ReqSlot, SeqLock): coalescing, stale ack, cancel, tag wrap-around,
 // two producers against one consumer on std::thread, and the PSU pattern (payload seqlock + command slot).
 //
 // Build & run (repo root):
@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 
-#include "etc/mailbox.h"
+#include "lib/mailbox.h"
 
 static int failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++failures; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); \

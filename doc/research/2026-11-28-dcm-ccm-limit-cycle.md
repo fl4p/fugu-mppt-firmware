@@ -52,7 +52,7 @@ passes.
 
 ## Fix (patch)
 
-`src/buck.h` `computePwmRectMax()`, CCM branch: `pwmRectMax = max(0, pwmMax - D - 1 - pwmMax/128)`.
+`src/converter/buck.h` `computePwmRectMax()`, CCM branch: `pwmRectMax = max(0, pwmMax - D - 1 - pwmMax/128)`.
 This is a 32-count (200 ns) gap at 4103 counts, so the LS never enters the driver's dead time. No new
 state and no heap use; one subtract. The existing `max(pwmRectMin, .)` clamp is unchanged.
 Also changed: the `dcd-hv-*` precondition compares with `getRectOnPwmMax()` (it hard-coded the

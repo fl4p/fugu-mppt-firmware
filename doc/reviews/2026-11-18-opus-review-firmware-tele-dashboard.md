@@ -21,9 +21,9 @@ the fleet sdkconfig with the build dirs on disk. No tracked file was modified an
 
 ## Findings, ranked
 
-### 1. MEDIUM: the similar() fix lets `timeLastPower` go stale, so a reboot on a low-yield day splits the day (6aa17297; src/metering.h:214-221, 147)
+### 1. MEDIUM: the similar() fix lets `timeLastPower` go stale, so a reboot on a low-yield day splits the day (6aa17297; src/control/metering.h:214-221, 147)
 
-The old `similar()` compared `todayEnergy` against `totalEnergy`. With a fleet-sized total that comparison is always "different", so every `commit()` wrote the file. Commits run at sweep start (src/mppt.h:923) and on supply-UV (src/mppt.h:529), with a 2-minute floor. Each write refreshed the stored `timeLastPower`. With the fix, a write needs |ΔE_total| ≥ 5 Wh, |ΔE_today| ≥ 5 Wh, a boot-count change, or (since 79ed4339) |ΔP_max| ≥ 5 W. `timeLastPower` is not compared at all.
+The old `similar()` compared `todayEnergy` against `totalEnergy`. With a fleet-sized total that comparison is always "different", so every `commit()` wrote the file. Commits run at sweep start (src/control/mppt.h:923) and on supply-UV (src/control/mppt.h:529), with a 2-minute floor. Each write refreshed the stored `timeLastPower`. With the fix, a write needs |ΔE_total| ≥ 5 Wh, |ΔE_today| ≥ 5 Wh, a boot-count change, or (since 79ed4339) |ΔP_max| ≥ 5 W. `timeLastPower` is not compared at all.
 
 Failure scenario: an overcast November day averages under ~10 W, so less than 5 Wh accrues between 30-minute re-sweeps. The stats file then keeps a `timeLastPower` several hours old even though power is flowing. An OTA or crash reboot at that point runs `DailyEnergyMeter::restore()`, and its `now - timeLastPower < 3600*3` check at metering.h:147 fails. Today's energy is archived to the daily ring as a separate "day", and `E_today` restarts from 0. Before the fix, `timeLastPower` was at most one sweep (~30 min) old.
 
@@ -52,15 +52,15 @@ The RT protection on core 1 is unaffected.
 
 The flag set is verified identical to `build-fry-main/sdkconfig` plus four options: `BLE_TELE`, `BLE_ADV`, `TELE_BINARY` and **`PWR_KNOBS`**. The commit message names only BLE telemetry and the advert broadcast.
 
-- **`PWR_KNOBS`** adds the `pwr` experiment command. It is reachable over every console, MQTT included. It can stop the MCPWM timer (`pwr pwm 0`) and change the CPU frequency, PM settings and RT rate. It also adds an extra `timerOff()/timerResume()` branch to the gate-enable path (src/buck.h:439-441), and sets the network-loop delay from `g_pwrNetLoopMs`. This is an experiment tool on two real power converters. It should be a conscious choice, not a side effect of the fleet fragment.
+- **`PWR_KNOBS`** adds the `pwr` experiment command. It is reachable over every console, MQTT included. It can stop the MCPWM timer (`pwr pwm 0`) and change the CPU frequency, PM settings and RT rate. It also adds an extra `timerOff()/timerResume()` branch to the gate-enable path (src/converter/buck.h:439-441), and sets the network-loop delay from `g_pwrNetLoopMs`. This is an experiment tool on two real power converters. It should be a conscious choice, not a side effect of the fleet fragment.
 - **`BLE_ADV`** is active by default. `tele.conf::adv_ms` defaults to 500 (src/tele/tele_adv.cpp:43), so after the OTA both converters start switching between connectable and non-connectable adverts and rewriting the adv data every 500 ms (adv interval 100-250 ms). The BLE link is the documented backup when Wi-Fi/MQTT dies, and fry's link is already weak. A reconciler bug here would take away that backup. It also adds radio duty, and an earlier note found BLE raised die temperature.
 - **Recommendation:** either drop `PWR_KNOBS` from the fleet fragment or state it in the commit message. Provision `adv_ms=0` on fry/flat, or bench-soak `BLE_ADV` on an S3 Fugu2 first.
 
-### 4. LOW: the sweep block is now held permanently, costing about 1.9 KB of steady-state heap (63d6a4c7; src/etc/plot.h:24-48)
+### 4. LOW: the sweep block is now held permanently, costing about 1.9 KB of steady-state heap (63d6a4c7; src/lib/plot.h:24-48)
 
 `PlotPoints` is now 4 + 4 + 2·120·8 = 1928 B plus TLSF overhead. It is allocated at the first sweep and never freed. Before, a 3848 B block existed only between sweep start and plot. Peak heap during a sweep is therefore lower, but the steady-state free heap on fry/flat drops by about 1.9 KB permanently. That matters on boards running at 14-30 KB free, and the 11-14 heap incident on flat came from heap exhaustion. Acceptable, but count it in the heap budget.
 
-### 5. LOW: `sweep-curve` returns wrong or empty results in some sweep states; cosmetic only (63d6a4c7; src/cli.cpp:495-518, src/mppt.h:1386-1412)
+### 5. LOW: `sweep-curve` returns wrong or empty results in some sweep states; cosmetic only (63d6a4c7; src/console/cli.cpp:495-518, src/control/mppt.h:1386-1412)
 
 - **No-MPP sweep** (`_stopSweep` returns before `handOver()`, common at dawn/dusk), `abortSweep()`, or a trip mid-sweep: `collecting` stays set. `last()` then returns nullptr and `sweep-curve` prints `sc: none` until the next completed sweep. The previous good curve is gone too, because it lived in the same block.
 - **Very short sweep:** if it ends before the deferred `begin()` runs, `begin()` arms a stale `collecting` after the sweep, with the same `none` result.
@@ -76,7 +76,7 @@ The flag set is verified identical to `build-fry-main/sdkconfig` plus four optio
 
 ### 7. LOW: vconv sun numeric corners, simulator only (e7b4ea84)
 
-- **Seed conversion:** `vconv set sun_seed <v>` does `(uint32_t) std::fabs(v)` (src/cli.cpp:2131). For v ≥ 2^32 that is undefined behaviour; it saturates on Xtensa. Clamp it.
+- **Seed conversion:** `vconv set sun_seed <v>` does `(uint32_t) std::fabs(v)` (src/console/cli.cpp:2131). For v ≥ 2^32 that is undefined behaviour; it saturates on Xtensa. Clamp it.
 - **Float clock:** `SunModel::t` is a float that advances by 0.05 s steps (vconv.h:32). Above about 2.1e6 s the ulp is 0.125, so `t += 0.05` no longer advances and the "day" freezes. Above about 1e6 s the steps are quantised to 0.0625 s. This only applies to `sun_day_s + night` above about 1e6. Real-day values (86 400 s, ulp about 0.008) are fine. The cloud test uses `setDay(1e6)` but only reaches t ≤ 72 000.
 - **Cross-core races:** the console setters and `sun.reset()` write `SunModel` fields from core 0 while the simulator steps on the RT side. The result is a one-step glitch at worst, the same pattern as the other vconv setters.
 

@@ -4,7 +4,7 @@
 #include <esp_log.h>
 #include <esp_private/log_lock.h>
 
-#include "logging.h"
+#include "console/logging.h"
 #include "util.h"
 
 time_us loopWallClockUs_ = 0;

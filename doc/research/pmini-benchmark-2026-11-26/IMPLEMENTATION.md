@@ -54,7 +54,7 @@ An isolated full ESP-IDF build was attempted in `/tmp/fugu-pmini-idf`.
 The existing bootguard dependency required RTC-reservation settings absent from
 the starting sdkconfig; these were added to the temporary configuration only.
 The build subsequently stopped in unrelated, pre-existing working-tree edits to
-`src/cli.cpp`: `BatChargerParams` lacks `awaitingDetect` (lines 1945/2225) and
+`src/console/cli.cpp`: `BatChargerParams` lacks `awaitingDetect` (lines 1945/2225) and
 `vbatAuto` (line 2225). Those edits were preserved. The touched telemetry sources
 and all three new native implementation units cross-compile successfully with
 ESP32-S3 flags, including pmini, BLE telemetry and MQTT telemetry enabled.

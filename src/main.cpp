@@ -3,7 +3,7 @@
 #endif
 
 
-#include "logging.h"
+#include "console/logging.h"
 
 #include <Arduino.h>
 #include <esp_app_desc.h>
@@ -14,11 +14,11 @@
 #include "adc/sampling.h"
 #include "adc/adc_stall.h"
 
-#include "console.h"
-#include "tele/console_ble.h"
-#include "cli.h"
-#include "buck.h"
-#include "mppt.h"
+#include "console/console.h"
+#include "ble/console_ble.h"
+#include "console/cli.h"
+#include "converter/buck.h"
+#include "control/mppt.h"
 #include "service.h"
 #include "adc/sensor_setup.h"
 #include "util.h"
@@ -28,28 +28,28 @@
 #include "tele/extport_service.h"
 #endif
 #include "viz/led.h"
-#include "tele/console_ble_service.h"
-#include "etc/network_shim.h"
+#include "ble/console_ble_service.h"
+#include "sys/network_shim.h"
 #include "tele/tele_mqtt.h" // also supplies the no-network tick stub
 #ifdef CONFIG_FUGU_WITH_NETW
 #include "tele/telemetry.h"
 #if CONFIG_FUGU_WITH_FTP
-#include "tele/ftp_service.h"
+#include "net/ftp_service.h"
 #endif
 #if CONFIG_FUGU_WITH_HTTP_CONF
-#include "tele/http_conf_service.h"
+#include "net/http_conf_service.h"
 #endif
 #if CONFIG_FUGU_WITH_TELNET
-#include "tele/telnet_service.h"
+#include "net/telnet_service.h"
 #endif
 #if CONFIG_FUGU_WITH_TLS_CONSOLE
-#include "tele/tls_console.h"
+#include "net/tls_console.h"
 #endif
 #include "tele/telemetry_service.h"
 #if CONFIG_FUGU_WITH_HA
-#include "tele/home_assistant.h"
+#include "mqtt/home_assistant.h"
 #endif
-#include "etc/ota.h"
+#include "sys/ota.h"
 #endif
 #if CONFIG_FUGU_WITH_SCOPE
 #include "tele/scope_service.h"
@@ -63,9 +63,9 @@
 #endif
 #include "selftest/bflow_test.h"
 
-#include "etc/version.h"
+#include "sys/version.h"
 
-#include "etc/perf.h"
+#include "rt/perf.h"
 #ifdef CONFIG_FUGU_WITH_SPROFILER
 #include <sprofiler.h>
 #endif
@@ -76,9 +76,9 @@
 
 #endif
 
-#include "storage/key-value.h"
-#include "tele/alert.h"
-#include "conf_hash.h"
+#include "conf/key-value.h"
+#include "mqtt/alert.h"
+#include "conf/conf_hash.h"
 #include "app_state.h"
 
 #include <esp_task_wdt.h>
@@ -91,22 +91,22 @@
 #include <driver/gpio.h>
 #include <dirent.h>
 
-#include "etc/rt_core_check.h"
-#include "etc/rt_task.h"
-#include "etc/flash_probe.h"
-#include "etc/heap_diag.h"
-#include "etc/net_guard.h"
-#include "etc/restart_req.h"
+#include "rt/rt_core_check.h"
+#include "rt/rt_task.h"
+#include "sys/flash_probe.h"
+#include "sys/heap_diag.h"
+#include "sys/net_guard.h"
+#include "sys/restart_req.h"
 #include "esp_private/system_internal.h"
 #include "esp_rom_sys.h"
 #include <ota_ble.h>
 #if CONFIG_FUGU_WITH_RTPROF
-#include "etc/rtprof.h"
+#include "rt/rtprof.h"
 #endif
 #if CONFIG_FUGU_WITH_PWR_KNOBS
-#include "etc/pwr_knobs.h"
+#include "sys/pwr_knobs.h"
 #endif
-#include "etc/idle_profile.h"
+#include "sys/idle_profile.h"
 #include <soc/rtc.h>
 #include <fugu_flash_chip.h>
 

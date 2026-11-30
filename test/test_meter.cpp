@@ -1,6 +1,6 @@
 #include <unity.h>
 #include <memory>
-#include "metering.h"
+#include "control/metering.h"
 
 void test_integrator() {
     TrapezoidalIntegrator<float, unsigned long, float> intE{

@@ -26,7 +26,7 @@
 inline void pinMode(uint8_t, int) {}
 inline void digitalWrite(uint8_t, int) {}
 
-#include "../../src/buck.h"
+#include "../../src/converter/buck.h"
 #include "../../src/sim/vconv.h"
 #include "plant_boards.h"
 

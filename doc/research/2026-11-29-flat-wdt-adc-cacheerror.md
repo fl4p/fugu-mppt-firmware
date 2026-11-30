@@ -49,13 +49,13 @@ Facts:
   `INT_WDT` (300 ms); a task hang as a `TASK_WDT` panic.
 - Gap between the last line and the new boot: 10.3 s, which fits either "panic handler hung 10 s" or "fast reset,
   then bootloader hung 9 s".
-- No new coredump was stamped on the 10:51 boot (`coredumpStampIfNew`, `src/cli.cpp:1673-1696`, would log
+- No new coredump was stamped on the 10:51 boot (`coredumpStampIfNew`, `src/console/cli.cpp:1673-1696`, would log
   `coredump: new dump`). The panic handler therefore did not finish a coredump.
 - Fault window: after the sweep start was logged and before its follow-up lines and the stats write. Every flat sweep
-  start does `rt_defer(... vTaskDelay(10); meter.commit() ...)` (`src/mppt.h:1149-1156`), so `/littlefs/stats` is
+  start does `rt_defer(... vTaskDelay(10); meter.commit() ...)` (`src/control/mppt.h:1149-1156`), so `/littlefs/stats` is
   written on core 0 about 30 ms after the RT core starts the sweep (seen at every sweep 07:56-10:40 the same day).
 - The probe tags `error(crash)` for any non-SW, non-brownout reset that happened while auto-suspend was active
-  (`src/etc/flash_probe.cpp:322-326`). The tag says the reset happened while suspend was on; it does not say that
+  (`src/sys/flash_probe.cpp:322-326`). The tag says the reset happened while suspend was on; it does not say that
   suspend caused it.
 - No external trigger: no OTA, no conf write, no state-changing command to flat between 10:30 and 10:50. Another
   session ran a `set-config labtest.conf` burst on fry at 10:45:48-10:45:52 (`console-commands.jsonl`), not on flat.
@@ -128,9 +128,9 @@ The race in code:
 
 - `Service::stop()` calls `onStop()` before it sets `_state = Stopped` (`src/service.h:87-96`).
 - `MqttService::close()` stops and destroys the client first and clears `client`, `mqttConnected` and the log
-  callback only afterwards (`src/tele/mqtt.cpp:208-225`).
+  callback only afterwards (`src/mqtt/mqtt.cpp:208-225`).
 - `mqttLogCallback` checks `MQTT.isConnected()` and then uses `MQTT.client` (`mqtt.cpp:121`, `:139`;
-  `mqtt.h:38`), from a callback snapshot taken earlier (`src/logging.cpp:445`).
+  `mqtt.h:38`), from a callback snapshot taken earlier (`src/console/logging.cpp:445`).
 
 Run from two cores, this is a use-after-free on the destroyed client: its api lock, its state and the outbox are
 written into freed heap blocks, which corrupts the TLSF free list. The next malloc, a 1700 B Wi-Fi RX buffer, walked
@@ -141,8 +141,8 @@ into it.
 
 ## 4. Status on origin/main and the rest of the fleet
 
-- `git diff 06b7e390 origin/main` shows no change to `src/etc/flash_probe.cpp`, `components/fugu_flash_chip`,
-  `src/main.cpp`, `src/tele/mqtt.cpp`, `src/logging.cpp`, `src/service.h`, `src/store.h`, `src/metering.h`, `main/*.lf`,
+- `git diff 06b7e390 origin/main` shows no change to `src/sys/flash_probe.cpp`, `components/fugu_flash_chip`,
+  `src/main.cpp`, `src/mqtt/mqtt.cpp`, `src/console/logging.cpp`, `src/service.h`, `src/conf/store.h`, `src/control/metering.h`, `main/*.lf`,
   `sdkconfig.defaults*` or `sdkconfig.d/fleet`. The 1282..1295 delta is charger and docs only. 5ed46a58 (RT IRAM)
   is already in 1282.
 - 1295's `pass -> active` only shows that a new fwTag reruns the self-test (`flash_probe.cpp:323-344`). It is not a
@@ -197,14 +197,14 @@ into it.
 Open after fixes 1 and 2 (Codex round 2 on 1691f77d, R2-F1/R2-F2). Neither blocks the fleet OTA; a whole-device
 restart clears both.
 
-- **R2-F1, close() still blocks on the event-loop mutex** (`src/tele/mqtt.cpp:242`). A publish can run inside the
+- **R2-F1, close() still blocks on the event-loop mutex** (`src/mqtt/mqtt.cpp:242`). A publish can run inside the
   MQTT event handler (CONNECTED → `addLogCallback` → log replay → `mqttLogCallback`, `mqtt.cpp:88`). When that
   publish is stuck, the first `quiescePublish` times out and stop is skipped, but `esp_mqtt_client_unregister_event`
   then waits with `portMAX_DELAY` for the event-loop mutex the stuck handler holds. Fix: retire the client without a
   synchronous unregister (per-generation closing state that makes late events inert); add the event-mutex replay
   case to `test/host-stub/mqtt-service-test.cpp`. `svc off|restart mqtt` has no fallback; `systemRestart()` has the
   RT-core deadline reset.
-- **R2-F2, a leaked client stays live** (`src/tele/mqtt.cpp:233`, `:240`, `:246`, `:256`). On the timeout path the
+- **R2-F2, a leaked client stays live** (`src/mqtt/mqtt.cpp:233`, `:240`, `:246`, `:256`). On the timeout path the
   client is neither stopped nor destroyed, and its handle is dropped. Once the stuck publish returns, its task keeps
   reconnecting while `onStart()` builds a second client with the same MAC-derived client ID. Each leak holds at least
   10 KiB (8 KiB task stack at `:186` plus buffers). With `CONFIG_FUGU_WITH_HTTPS`, `_ca` is freed at `:249` while the

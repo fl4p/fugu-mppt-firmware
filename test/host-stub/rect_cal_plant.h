@@ -6,7 +6,7 @@
 #include <memory>
 #include <random>
 
-#include "rect_cal.h"
+#include "converter/rect_cal.h"
 
 // DCM plant for RectCal::feed() held at its calibration point: current shape around the zero crossing,
 // a baseline slope over LS, a soft PV source (a current drop raises Vin), bus resistance, sensor noise

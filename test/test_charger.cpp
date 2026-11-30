@@ -1,5 +1,5 @@
-// Tests for src/charger.h (BatChargerParams, BatteryState, Li_ChgTerminationCondition,
-// BatteryCharger MQTT callbacks) and src/etc/coulomb_counter.h.
+// Tests for src/charge/charger.h (BatChargerParams, BatteryState, Li_ChgTerminationCondition,
+// BatteryCharger MQTT callbacks) and src/charge/coulomb_counter.h.
 //
 // Termination/coulomb tests are pure-function — they construct the units under test
 // directly and never touch MQTT.
@@ -15,8 +15,8 @@
 #include <cstring>
 #include <unordered_map>
 
-#include "charger.h"
-#include "tele/mqtt.h"
+#include "charge/charger.h"
+#include "mqtt/mqtt.h"
 
 // ------------------------------------------------------------------
 //  Helpers

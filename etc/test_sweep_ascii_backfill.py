@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Unit test of etc/sweep_ascii_backfill.py: two real fry sweep charts from the havan console log (2026-11-27, with
-interleaved flat/bench139c lines), and charts rendered by `chart()`, a port of src/asciichart/ascii.h
+interleaved flat/bench139c lines), and charts rendered by `chart()`, a port of src/viz/ascii.h
 Asciichart::Plot, decoded against their known series.
 
     .venv/bin/python3 -m pytest etc/test_sweep_ascii_backfill.py

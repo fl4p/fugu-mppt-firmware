@@ -15,7 +15,7 @@
 #include <random>
 #include <string>
 
-#include "mppt.h"
+#include "control/mppt.h"
 #include "../../../src/sim/vconv.h" // plant always from this tree, firmware from $SRC
 #include "viz/lcd.h"
 

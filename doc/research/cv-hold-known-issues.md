@@ -2,7 +2,7 @@
 
 # CV hold: known overshoot issues (2026-11-27)
 
-Two known limits of the CV hold (`src/charger.h`, origin/main as of a7dee6e8). A hold-current "re-entry cap" was
+Two known limits of the CV hold (`src/charge/charger.h`, origin/main as of a7dee6e8). A hold-current "re-entry cap" was
 built against the first one and rejected after review; its record is below so the work is not repeated blind.
 
 ## 1. Re-entry overshoot after a BMS gap or a cloud

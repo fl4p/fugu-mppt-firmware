@@ -1,4 +1,4 @@
-// Host tests for src/etc/con_guard.h: secret masking of console/conf lines, read-only command allowlist.
+// Host tests for src/console/con_guard.h: secret masking of console/conf lines, read-only command allowlist.
 // The same vectors are checked against the host-side ports in test/host_py/test_mask_secrets.py.
 //
 // Build & run:
@@ -9,7 +9,7 @@
 #include <iterator>
 #include <string>
 
-#include "../../src/etc/con_guard.h"
+#include "../../src/console/con_guard.h"
 
 static int fails = 0;
 

@@ -7,7 +7,7 @@ description: "rect-cal sweeps the low-side window across the inductor zero cross
 # Rectifier timing calibration
 
 `rect-cal` measures the [timing correction](diode-emulation.md#timing-correction-rect_offset_ns)
-`coil.conf::rect_offset_ns` on a running buck (`src/rect_cal.h`). It runs the
+`coil.conf::rect_offset_ns` on a running buck (`src/converter/rect_cal.h`). It runs the
 [bench LS sweep](diode-emulation.md#bench-measurement) itself.
 
 The run lowers HS to `0.55·M` of the

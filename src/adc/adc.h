@@ -1,6 +1,6 @@
 #pragma once
 
-#include "store.h" // ConfFile
+#include "conf/store.h" // ConfFile
 
 // How the sampler must pull samples from an ADC backend.
 enum class AdcReadMode : uint8_t {

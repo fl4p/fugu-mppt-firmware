@@ -9,8 +9,8 @@ havan-ts:'pv/archive/*.xz' /tmp/logs/`. Log times are havan's local time (Python
 --tz) and are converted to UTC.
 
 Each sweep prints `Stop sweep ... MPP=(P W,pwm,V V)`, `Grouping n V points (x0,y0)~(x1,y1) into 100 bins`, a
-16-row asciichart (src/asciichart/ascii.h) of the 100 bin averages and the footer `P|V x0 .. x1`. Bin i sits at
-Vin = x0 + i (x1 - x0) / 100 (src/etc/plot.h). Chart column i draws the segment bin i -> i+1: '─╭╰' mark the row of
+16-row asciichart (src/viz/ascii.h) of the 100 bin averages and the footer `P|V x0 .. x1`. Bin i sits at
+Vin = x0 + i (x1 - x0) / 100 (src/lib/plot.h). Chart column i draws the segment bin i -> i+1: '─╭╰' mark the row of
 bin i+1, '─╮╯' that of bin i. With mn, mx the series min and max, r = 16 / (mx - mn), a bin of power v sits on row
 lround(v r) - lround(mn r) (from the bottom), rows = lround(mx r) - lround(mn r), row k has the label
 lround(mn + k (mx - mn) / rows), the axis shows '┼' on the zero row and on bin 0's row. Every (mn, mx) consistent

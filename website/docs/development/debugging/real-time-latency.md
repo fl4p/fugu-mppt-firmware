@@ -66,7 +66,7 @@ void setup() {
 
 The loop follows these design rules:
 
-- The loop waits on task notifications, not semaphores. `TaskNotification` (`src/etc/rt.h`) wraps them. FreeRTOS
+- The loop waits on task notifications, not semaphores. `TaskNotification` (`src/rt/rt.h`) wraps them. FreeRTOS
   documents them as faster than a binary semaphore.
 - The notification clears on exit. `wait()` calls `ulTaskNotifyTake(pdTRUE, …)` and treats any non-zero count as one
   wake-up, so `read()` drains everything that accumulated. A decrement-by-one variant that returns true only for a
@@ -113,7 +113,7 @@ CONFIG_ESP_TIMER_TASK_AFFINITY_CPU0=y
 With BLE enabled, `sdkconfig.d/ble` adds `CONFIG_BT_CTRL_PINNED_TO_CORE_0=y` and `CONFIG_BT_NIMBLE_PINNED_TO_CORE_0=y`.
 The Wi-Fi task stays on its IDF default, core 0.
 
-`src/etc/rt_core_check.h` turns placement drift into a build error: Arduino runtime, main task, esp_timer task and ISR,
+`src/rt/rt_core_check.h` turns placement drift into a build error: Arduino runtime, main task, esp_timer task and ISR,
 lwIP, mDNS, default pthread core, NimBLE host, Wi-Fi, and MQTT tasks must all be off `RT_CORE`. A FreeRTOS timer
 service task pinned to `RT_CORE` produces a build warning.
 
@@ -197,7 +197,7 @@ On the ESP32-S3 the firmware keeps the caches on during flash writes with two me
 
 - Flash auto-suspend (`CONFIG_SPI_FLASH_AUTO_SUSPEND` in `sdkconfig.defaults.esp32s3`): the flash chip suspends an
   erase or program when the cache needs to read. The chip driver in `components/fugu_flash_chip` still disables the
-  caches until a boot self-test (`src/etc/flash_probe.cpp`) has verified suspend and resume on the fitted chip. A chip
+  caches until a boot self-test (`src/sys/flash_probe.cpp`) has verified suspend and resume on the fitted chip. A chip
   that fails the test stays in cache-off mode. The test suspends an erase by command, then runs a sector erase and 16
   page programs with the caches on while the other core reads flash, and checks the read data, the read stalls and
   the written data.
@@ -303,7 +303,7 @@ the mutex. A caller waits for up to 10 ms (`MAX_MUTEX_WAIT_MS` in ESP-IDF's `log
 
 On the RT core the firmware only tries the mutex: if a core-0 task holds it, the line is dropped at once instead of
 stalling the loop. Link-time wrappers of `esp_log_impl_lock_timeout()` and `xQueueSemaphoreTake()`
-(`src/logging.cpp`) set the timeout to zero for that call on core 1. `test/main_log_lock.cpp` checks this under QEMU
+(`src/console/logging.cpp`) set the timeout to zero for that call on core 1. `test/main_log_lock.cpp` checks this under QEMU
 with `test/rt_task_qemu.py`: with core 0 holding the mutex, the core-1 call returns in about 0.2 ms, against 10.8 ms
 without the wrappers.
 

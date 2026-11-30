@@ -1,4 +1,4 @@
-// Host-side end-to-end tests for src/tele/ftp_server.cpp. The server is compiled natively
+// Host-side end-to-end tests for src/net/ftp_server.cpp. The server is compiled natively
 // (POSIX sockets + file API), serves a fresh mkdtemp() root on loopback ports and is driven over
 // raw TCP from forked test processes. See SPEC.md.
 //
@@ -21,7 +21,7 @@
 #include <thread>
 #include <unistd.h>
 
-#include "../../../src/tele/ftp_server.h"
+#include "../../../src/net/ftp_server.h"
 
 namespace {
 

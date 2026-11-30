@@ -64,10 +64,10 @@ Document MQTT HA integration, BLE streaming, and custom advertising as implement
 | Source | Contradiction | Required correction |
 |---|---|---|
 | [Internal ADC.md:54](</Users/fab/dev/pv/fugu-mppt-firmware/doc/Internal ADC.md:54>) | Claims automatic fallback when ADS is absent. [sensor_setup.cpp:34](/Users/fab/dev/pv/fugu-mppt-firmware/src/adc/sensor_setup.cpp:34) explicitly selects the configured backend; initialization failure throws at 52–54. | Explain sensor configuration changes alongside rewiring. |
-| [OTA over BLE.md:62](</Users/fab/dev/pv/fugu-mppt-firmware/doc/OTA over BLE.md:62>) | Documents `otab begin/end/abort`; [cli.cpp:2090](/Users/fab/dev/pv/fugu-mppt-firmware/src/cli.cpp:2090) registers `ota-ble`. | Correct executable commands, distinguishing them from `OTAB` response records. |
+| [OTA over BLE.md:62](</Users/fab/dev/pv/fugu-mppt-firmware/doc/OTA over BLE.md:62>) | Documents `otab begin/end/abort`; [cli.cpp:2090](/Users/fab/dev/pv/fugu-mppt-firmware/src/console/cli.cpp:2090) registers `ota-ble`. | Correct executable commands, distinguishing them from `OTAB` response records. |
 | [OTA over BLE.md:130](</Users/fab/dev/pv/fugu-mppt-firmware/doc/OTA over BLE.md:130>) | Describes re-advertisement as success for the host generally. [ota_ble.py:199](/Users/fab/dev/pv/fugu-mppt-firmware/etc/ota_ble.py:199) verifies the exact image on a changed running slot for direct BLE; proxy verification remains weaker at 515–519. | Document the two completion guarantees separately. |
 | [Services.md:146](/Users/fab/dev/pv/fugu-mppt-firmware/doc/Services.md:146) | Calls the service `telemetry`; the actual name is `tele`. Its blanket network-service default at 175–176 also misses telemetry’s default-off behavior. | Match [telemetry_service.h:19](/Users/fab/dev/pv/fugu-mppt-firmware/src/tele/telemetry_service.h:19). Add registered `bsync`; correct the BLE header path at 128. |
-| [Configuration.md:294](/Users/fab/dev/pv/fugu-mppt-firmware/doc/Configuration.md:294) | Says BLE is enabled by default. [console_ble_service.h:22](/Users/fab/dev/pv/fugu-mppt-firmware/src/tele/console_ble_service.h:22) defaults it off. | Distinguish firmware fallback from supplied profile values. |
+| [Configuration.md:294](/Users/fab/dev/pv/fugu-mppt-firmware/doc/Configuration.md:294) | Says BLE is enabled by default. [console_ble_service.h:22](/Users/fab/dev/pv/fugu-mppt-firmware/src/ble/console_ble_service.h:22) defaults it off. | Distinguish firmware fallback from supplied profile values. |
 | [mcpwm-sync-buck-driver.md:87](/Users/fab/dev/pv/fugu-mppt-firmware/doc/mcpwm-sync-buck-driver.md:87) | Says HS has no delay and gap equals `dtHlTicks`; line 104 correctly says the realized gap is one tick shorter. Line 191 says the other transition is “realized exactly,” contradicting line 107 and code. | Reconcile timing explanations against [mcpwm.h:185](/Users/fab/dev/pv/fugu-mppt-firmware/src/pwm/mcpwm.h:185). |
 
 These are stronger reasons to withdraw ✅ than the ubiquitous placeholder notices.
@@ -103,7 +103,7 @@ I would **not** invent additional command-page omissions: scripts, network diagn
 The “fix relative links” step is insufficient. Concrete inbound references include:
 
 - README: `Console.md` at 27, Internal ADC at 29/134, MCPWM at 102, Diode Emulation at 280. Its `Serial Console.md` link at 170 is **already broken**.
-- Source: `src/charger.h:25`, `src/buck.h:70`, `src/cli.h:8`, `src/sync/bsync.h:10`, `src/main.cpp:748`.
+- Source: `src/charge/charger.h:25`, `src/converter/buck.h:70`, `src/console/cli.h:8`, `src/sync/bsync.h:10`, `src/main.cpp:748`.
 - Tools/tests: `etc/fugu_console.py:5`, `etc/e2e-test/test_measure_coil.py:26`, `test/test_pwm.cpp:1`.
 - Maintenance rules: [CLAUDE.md:126](/Users/fab/dev/pv/fugu-mppt-firmware/CLAUDE.md:126), `.claude/agents/ee-code-verifier.md:62`, `etc/config-tool/spec.md:175`.
 - External skill: [~/.claude-sc/skills/fugu/SKILL.md:259](/Users/fab/.claude-sc/skills/fugu/SKILL.md:259), plus references at 229, 341, 428, and 445.

@@ -1,4 +1,4 @@
-// Host test for MqttService (src/tele/mqtt.cpp) against a stubbed esp-mqtt client: restart, failed
+// Host test for MqttService (src/mqtt/mqtt.cpp) against a stubbed esp-mqtt client: restart, failed
 // init/start, a throwing preStart, a CONNECTED event that lands while close() stops the client, and
 // close() with a publish stuck in another task or in the event handler (retire, refuse, reap, restart).
 //
@@ -33,7 +33,7 @@ const std::string &getHostname(bool) { static std::string h{"test"}; return h; }
 static int g_restarts = 0;
 void systemRestart() { ++g_restarts; }
 
-#include "../../src/tele/mqtt.cpp"
+#include "../../src/mqtt/mqtt.cpp"
 
 time_us loopWallClockUs_ = 0;
 volatile uint32_t loopWallTicks_ = 0;

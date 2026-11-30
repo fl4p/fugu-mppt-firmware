@@ -208,7 +208,7 @@ moves during those scans, so the start-of-scan truth is stale there.
 
 ## Files
 
-* `src/peak_scan.h`: probe rule (`probeLow` 0.97 below m0, `probeHigh` 1.015 above since round 2; 1.03 in round 1).
+* `src/control/peak_scan.h`: probe rule (`probeLow` 0.97 below m0, `probeHigh` 1.015 above since round 2; 1.03 in round 1).
 * `test/host-stub/mppt-sim.cpp`: `wx-shade-gen`, `scan-static`, `== PROBE` / `== PROBES` lines, `SIM_SCAN_LOW` /
   `SIM_SCAN_UP`.
 * `test/test_tracker.cpp`, `test/main.cpp`: `test_scan_probe_above_weak_peak`.
@@ -459,7 +459,7 @@ heated cases. No factor meets it: every factor has a cell mean below -0.1 (wx-sh
   | h1 (heated) | 98.83 % | 98.84 % (+0.01) | 98.86 % (+0.02) | 98.84 % (+0.01) |
 
   `kVmp` dominates. It is learned only from an *unshaded* sweep MPP, and only if `v/voc` lies in `(0.74, 0.86)`
-  (`src/peak_scan.h`); a shaded maximum deliberately keeps the last value. With the shade already in at the boot
+  (`src/control/peak_scan.h`); a shaded maximum deliberately keeps the last value. With the shade already in at the boot
   sweep it therefore stays at the **0.820 default** while the plant's `kp` is **0.860** - a systematic **-4.7 %** on
   every probe, worth up to ~1.4 points of harvest.
   `voc` is secondary: it is the **Vin at the sweep start** and is never refreshed, so it sits below the true Voc.
@@ -475,7 +475,7 @@ heated cases. No factor meets it: every factor has a cell mean below -0.1 (wx-sh
   Raising the fallback from 0.82 to **0.84** recovers the whole gap and costs nothing at the bottom of the field's
   0.79-0.85 range, so the wider-window and sweep-maxima candidates are not needed. The constants reproduce their
   references exactly (`kVmp`=0.82 gives the base 97.34, `kVmp`=0.86 gives `kVmp exact` 98.75), so the constant does
-  stand in for the fallback. Shipped as `kVmp = 0.84f` in `src/peak_scan.h`.
+  stand in for the fallback. Shipped as `kVmp = 0.84f` in `src/control/peak_scan.h`.
 * Regression-tested over the whole matrix, because a constant is only faithful where the learning never fires.
   `SIM_KVMP_START` sets the fallback once, before the first sweep, so the sweep's own learning still overwrites it; a
   per-tick constant would suppress the learning and fake a regression in every unshaded cell. 28 cells x {0.82, 0.84} x
@@ -495,7 +495,7 @@ heated cases. No factor meets it: every factor has a cell mean below -0.1 (wx-sh
   sit in the `l*` ramp cells, where the shade is already in at the boot sweep so the fallback is the value in use. The
   `a*` cells (shade arrives after an unshaded boot sweep) and the h1-h4 heating cells are flat - the control: where the
   sweep learns, the fallback is irrelevant and the change is invisible. So `kVmp = 0.82f` -> `0.84f` in
-  `src/peak_scan.h` is a strict improvement where it acts and a no-op elsewhere. That is the fallback
+  `src/control/peak_scan.h` is a strict improvement where it acts and a no-op elsewhere. That is the fallback
   (line 50) only: the substring-count grid in `learn()` carries its own literal `0.82` (line 155) and is a separate,
   unmeasured knob, left as it was.
 
@@ -618,8 +618,8 @@ h4 stays below round 2 with the hold too (-0.62, se 0.22; round 2 +0.03). Not bi
 commits since the round 2 base (the near-probe sequence of ba83c76c, the house base load and pack refit of 52063f84)
 or from the hold lengthening the scans.
 
-Main at 96bbd0bf (this commit's parent) has no change to `src/peak_scan.h`, `src/buck.h` or the scan path of
-`src/mppt.cpp` since b8a489c5; its `mppt-sim.cpp` has more scenarios and knobs (`SIM_KVMP_*` above), not re-run here.
+Main at 96bbd0bf (this commit's parent) has no change to `src/control/peak_scan.h`, `src/converter/buck.h` or the scan path of
+`src/control/mppt.cpp` since b8a489c5; its `mppt-sim.cpp` has more scenarios and knobs (`SIM_KVMP_*` above), not re-run here.
 
 ### Recommendation
 
@@ -659,7 +659,7 @@ python3 agg.py /tmp/results.txt
 
 About 19 runs per minute on pgx93 (18 slots, ~50 s per run), 1400 runs in about 75 min. Bisect step (Mac): `git archive
 <commit> src test config`, 51994123's `test/host-stub/mppt-sim.cpp` over it, `patch -p1` with e7a1376d's
-`src/peak_scan.h` hunk where `probeHigh` is missing, the mppt-sim.sh compile line, then
+`src/control/peak_scan.h` hunk where `probeHigh` is missing, the mppt-sim.sh compile line, then
 `SIM_CONF=tracker.conf:pv_substrings=6 SIM_RING=fry SIM_NOISE=fry SIM_NOISE_OFS=0 SIM_SHADE=2,0.65,r,0,0.45
 SIM_SCAN_UP=1.015 <bin> wx-shade-gen`.
 
@@ -669,13 +669,13 @@ The round 3 sim patch, implemented in the firmware.
 
 ### Change
 
-* `SynchronousConverter::lsFading()` (`src/buck.h`): sync rect on and the LS command more than `pwmMax/64` below
+* `SynchronousConverter::lsFading()` (`src/converter/buck.h`): sync rect on and the LS command more than `pwmMax/64` below
   its limit. The same expression already decided when `pwmPerturbFractional()` keeps the fade going on a zero
   step; that call now uses the getter, so no state is duplicated.
-* `PeakScan::update(..., bool hold = false)` (`src/peak_scan.h`): while `hold` is set, a settled measurement
+* `PeakScan::update(..., bool hold = false)` (`src/control/peak_scan.h`): while `hold` is set, a settled measurement
   restarts its settle time and drops its partial average. Shared by every phase: the reference P0 and P0', the
   candidates, the near-point probes, the move's landing measurement and the sweep return pass.
-* `MpptController::update()` (`src/mppt.cpp`) passes `converter.lsFading() && !converter.forcedPwm_()` at both
+* `MpptController::update()` (`src/control/mppt.cpp`) passes `converter.lsFading() && !converter.forcedPwm_()` at both
   call sites (scan and return pass). RT cost: a few loads and compares per tick, no new member, no RAM.
 * Bound: the 30 s timeout now also covers the near-point phase (counted from the scan start; the candidates'
   30 s still start after it). Without that a fade that never ends would stall the scan in its near probes

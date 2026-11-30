@@ -4,7 +4,7 @@
 #include "../service.h"
 #include "lcd.h"
 #include "../adc/sampling.h"
-#include "../mppt.h"
+#include "control/mppt.h"
 
 extern ADC_Sampler adcSampler;
 extern VIinVout<const Sensor *> sensors;

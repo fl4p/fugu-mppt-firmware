@@ -134,10 +134,10 @@ Diode Emulation (~166), Termination (~115), Bench Operations (multi-agent sectio
 BTHome (~180), LFP Longevity (local archive path ~203).
 
 **Content wrong vs code — fix while moving:**
-- `OTA over BLE.md`: `otab begin/end/abort` → `ota-ble begin/end/abort` (`src/cli.cpp:2088`); document direct-BLE vs
+- `OTA over BLE.md`: `otab begin/end/abort` → `ota-ble begin/end/abort` (`src/console/cli.cpp:2088`); document direct-BLE vs
   proxy completion guarantees separately (`etc/ota_ble.py`).
 - `Services.md`: service is `tele`, not `telemetry` (`src/tele/telemetry_service.h:19`), default off; add `bsync`.
-- `Configuration.md`: BLE service defaults **off** (`src/tele/console_ble_service.h:23`).
+- `Configuration.md`: BLE service defaults **off** (`src/ble/console_ble_service.h:23`).
 - `Internal ADC.md`: no automatic ADS→internal fallback; backend is what `sensor.conf` selects.
 - `mcpwm-sync-buck-driver.md`: reconcile dead-time gap statements (realized gap = dt−1) with `src/pwm/mcpwm.h`.
 - `Signal Filters.md`: describe the implemented adaptive notch (`src/adc/sampling.h`), drop the speculative tail.
@@ -147,7 +147,7 @@ BTHome (~180), LFP Longevity (local archive path ~203).
 
 **Migration mechanics:**
 - Keep an old→new path manifest; update inbound refs: README (its `Serial Console.md` link is already broken),
-  `src/charger.h`, `src/buck.h`, `src/cli.h`, `src/sync/bsync.h`, `src/main.cpp`, `etc/fugu_console.py`,
+  `src/charge/charger.h`, `src/converter/buck.h`, `src/console/cli.h`, `src/sync/bsync.h`, `src/main.cpp`, `etc/fugu_console.py`,
   `etc/e2e-test/test_measure_coil.py`, `test/test_pwm.cpp`, `etc/config-tool/spec.md`,
   `.claude/agents/ee-code-verifier.md`, CLAUDE.md, `~/.claude-sc/skills/fugu/SKILL.md`.
 - CLAUDE.md conf-key rule → "update the per-file page under `website/docs/reference/config/` and the editor

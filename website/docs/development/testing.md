@@ -45,7 +45,7 @@ and every pull request that changes `src/`, `test/host-stub/`, `config/` or `com
 
 ### Closed-loop simulation
 
-`test/host-stub/mppt-sim.sh [scenario ...]` builds `mppt-sim.cpp` with the real `src/mppt.cpp`, sensor setup and the
+`test/host-stub/mppt-sim.sh [scenario ...]` builds `mppt-sim.cpp` with the real `src/control/mppt.cpp`, sensor setup and the
 virtual converter plant (`src/sim/vconv.cpp`), then runs the named scenarios (default: all, `--list` prints them). The
 exit status reports whether any scenario failed. `minpulse-sim.sh` runs closed-loop checks on top of it.
 

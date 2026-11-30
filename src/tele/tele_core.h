@@ -5,7 +5,7 @@
 
 #include <string>
 #include <cstdint>
-#include "../etc/readerwriterqueue.h"
+#include "lib/readerwriterqueue.h"
 
 // SPSC: producer = net-loop (telemetryAddPoint), consumer = UDP flushTask only.
 struct QueuedTelePoint {

@@ -8,7 +8,7 @@
 
 #include "util.h"
 #include "fugu_flash_chip.h"
-#include "etc/flash_probe.h"
+#include "sys/flash_probe.h"
 
 time_us loopWallClockUs_ = 0;
 volatile uint32_t loopWallTicks_ = 0;

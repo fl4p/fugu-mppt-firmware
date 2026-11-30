@@ -235,7 +235,7 @@ const LIM = { P:50000, V:2000 };
 const sane = (V, P) => Number.isFinite(V) && Number.isFinite(P) && V >= 0 && V <= LIM.V && Math.abs(P) <= LIM.P;
 const SPLIT_MAX = 16384;
 
-// Device reply patterns (contract with src/cli.cpp)
+// Device reply patterns (contract with src/console/cli.cpp)
 const REPLY = {
   hostname:   /Hostname:\s*(\S+)/,
   ok:         /\bOK: /,
@@ -603,7 +603,7 @@ function finishCurveReq(dev){
   clearTimeout(dev.curveTimer); dev.curveTimer = null; dev.curveReq = null;
 }
 
-// `status` reply (src/cli.cpp cmdStatus) -> charger snapshot; unmatched fields stay undefined.
+// `status` reply (src/console/cli.cpp cmdStatus) -> charger snapshot; unmatched fields stay undefined.
 const CHG_STATES = ["terminated", "charging", "blocked", "hold", "cvhold"];
 const CHG_RE = {
   state:   /Charger: (TERMINATED|charging|BLOCKED|PARTIAL HOLD|CV HOLD)\b(?: \(([^)]*)\))?/,
@@ -615,7 +615,7 @@ const CHG_RE = {
   temp:    /pack temp (-?[\d.]+?)\.\.(-?[\d.]+?)°C/,
   modes:   /Mode time:((?: \w+=\d+)+) s/,
 };
-// `Mode time:` buckets (src/mppt.h ModeBucket), display order
+// `Mode time:` buckets (src/control/mppt.h ModeBucket), display order
 const MODE_TIME = [["mppt","MPPT","#2ea043"],["sweep","sweep","#4493f8"],["ilim","I limit","#d29922"],["derate","derate","#f0883e"],["cv","CV","#a371f7"],["float","float","#39c5bb"],
   ["low","low light","#6e7f94"],["off","off","#4c5a6b"]];
 function parseChargerStatus(lines){

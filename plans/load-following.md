@@ -32,7 +32,7 @@ regulating termination, and the converter should participate.
 
 ### Changes
 
-#### `src/charger.h` — `_updatePackVoltagePinning()`, `!voutAuthority` branch
+#### `src/charge/charger.h` — `_updatePackVoltagePinning()`, `!voutAuthority` branch
 
 Current (line 296-317):
 ```cpp
@@ -75,7 +75,7 @@ if (!voutAuthority && batDataOk) {
 }
 ```
 
-#### `src/mppt.cpp` line 70 — allow sweeps when discharging
+#### `src/control/mppt.cpp` line 70 — allow sweeps when discharging
 
 Current:
 ```cpp
@@ -200,7 +200,7 @@ Key decisions:
 
 ### Changes
 
-#### `src/charger.h`
+#### `src/charge/charger.h`
 
 1. **`BatteryState`**: Add `volatile uint32_t ibat_t = 0;` set in
    `updateBatCurrent()`.
@@ -246,7 +246,7 @@ Key decisions:
    `nowTerm && batDataOk` float branch. This unifies authority/non-authority
    paths — both converters call `_loadFollowUpdate()` with the same `ibat`.
 
-#### `src/cli.cpp`
+#### `src/console/cli.cpp`
 
 `cmdStatus()`:
 ```cpp

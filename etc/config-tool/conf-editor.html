@@ -1127,7 +1127,7 @@ const CHAN_SUFFIX = {
   offset:{unit:"V",desc:"Per-board offset (voltage channels), see gain; within ±10 V (exclusive), else sensor setup fails",type:"float"},
 };
 
-/* Role keys the firmware no longer reads (src/conv_side.h): sensor.conf vin_/vout_/iin_/iout_
+/* Role keys the firmware no longer reads (src/converter/conv_side.h): sensor.conf vin_/vout_/iin_/iout_
    channel keys and limits.conf vin_max/vout_max/iin_max/iout_max. A file with one fails setup at
    boot; etc/migrate_side_keys.py migrates it. */
 const ROLE_CHAN_RE = /^(vin|vout|iin|iout)_(adc|ch|rh|rl|factor|midpoint|filt_len|gain|offset)$/;
@@ -1719,7 +1719,7 @@ function renderApp(){
   refreshConn();
 }
 
-// Mirrors ConfFile::getX (src/conf.h) on the trimmed value: what it throws on, or reads unexpectedly. "" = fine.
+// Mirrors ConfFile::getX (src/conf/conf.h) on the trimmed value: what it throws on, or reads unexpectedly. "" = fine.
 // file: the conf file's path or name (charger.conf's vout_max also takes "auto")
 function valueProblem(key, v, file){
   v = v.trim();
@@ -2383,7 +2383,7 @@ function getConfig(file, timeoutMs=3000){
   });
 }
 
-// The firmware's masked form of a console line (src/etc/con_guard.h secretCut):
+// The firmware's masked form of a console line (src/console/con_guard.h secretCut):
 // the secret part of the OK/ERR marker and of log lines reads "***".
 const isSecretKey = k => /pass|psk|key|secret|token|cred/i.test(k);
 function maskSecrets(s){

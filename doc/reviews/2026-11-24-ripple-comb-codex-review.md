@@ -32,7 +32,7 @@ Severity: P2 = actionable functional defect; P3 = lower-priority documentation o
 
 ### 1. P2 (c): the controller's delay and settling estimates omit the comb
 
-Changed location: `src/adc/sampling.h:150-153`. A comb is inserted ahead of median/EWM, but `src/mppt.h:385-402` still computes delay and settling from only median-5 plus two-pass EWM. `sweepFiltDelay()` supplies the sweep speed bound (`src/mppt.cpp:254-255`); `powerSettleMs()` supplies tracker reversal suppression (`src/tracker.h:124`) and admission of peak-scan measurements (`src/peak_scan.h:234-235`). The omission therefore reaches actual control decisions, not just telemetry.
+Changed location: `src/adc/sampling.h:150-153`. A comb is inserted ahead of median/EWM, but `src/control/mppt.h:385-402` still computes delay and settling from only median-5 plus two-pass EWM. `sweepFiltDelay()` supplies the sweep speed bound (`src/control/mppt.cpp:254-255`); `powerSettleMs()` supplies tracker reversal suppression (`src/control/tracker.h:124`) and admission of peak-scan measurements (`src/control/peak_scan.h:234-235`). The omission therefore reaches actual control decisions, not just telemetry.
 
 Reproduction uses the actual RippleComb, RunningMedian5, EWM and NotchFilter implementations, with settled zero history and a unit step. `filt_len=3` is accepted without clamping by `src/adc/sensor_setup.cpp:230` and occurs in existing configurations.
 
@@ -74,7 +74,7 @@ If the rule is literally no heap anywhere on core 1, relocate/defer the free. If
 
 Location: `website/docs/internals/signal-filters.md:100-101` (“Protection reads the raw sample”).
 
-The Vout OV trip does use `last` (`src/mppt.h:763`) and is unaffected by the comb's delay. However, Iout OC includes median and EWM thresholds at 1.25x and 1.15x the limit (`src/mppt.h:815-817`), alongside the raw 1.5x trip. Reverse-average-current protection also reads EWM (`src/mppt.h:844`); short-current/low-output-voltage protection reads EWM at line 895. The new FIR therefore changes some protection timing and response to smeared spikes.
+The Vout OV trip does use `last` (`src/control/mppt.h:763`) and is unaffected by the comb's delay. However, Iout OC includes median and EWM thresholds at 1.25x and 1.15x the limit (`src/control/mppt.h:815-817`), alongside the raw 1.5x trip. Reverse-average-current protection also reads EWM (`src/control/mppt.h:844`); short-current/low-output-voltage protection reads EWM at line 895. The new FIR therefore changes some protection timing and response to smeared spikes.
 
 Narrow the assurance to raw Vout OV and other specifically identified raw branches. No failure of the raw emergency threshold was found; no claim of unchanged latency for all protection branches is justified.
 

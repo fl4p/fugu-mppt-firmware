@@ -48,7 +48,7 @@ its peak:
   +2 V gain of 0.4–1.8 %, inside the noise.
 - Median reference power of flat's 14 scans was 127 W; none started at ≥300 W, where 73 % of
   flat's energy is. A scan, and with it the near probe, is skipped when no other peak could
-  beat the operating point (`src/peak_scan.h`, `if (!nc)`), which is the normal case with the
+  beat the operating point (`src/control/peak_scan.h`, `if (!nc)`), which is the normal case with the
   full string conducting in bright light.
 
 ## 30-day study band loss

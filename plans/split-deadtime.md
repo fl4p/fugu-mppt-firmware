@@ -56,7 +56,7 @@ three (driver chip owns dead-time, both stay 0).
    applyPendingDeadTimeRt ordering argument survives with two values, re-derive it in the
    comment there.
 
-## Phase 2 — `SynchronousConverter` (src/buck.h)
+## Phase 2 — `SynchronousConverter` (src/converter/buck.h)
 
 1. **Conf parse in `drvInit()`** (lines ~152–185): read the three keys, resolve
    `hlNs`/`lhNs`, then run the existing validation *per value*:
@@ -87,7 +87,7 @@ three (driver chip owns dead-time, both stay 0).
    - `hasDeadTime()` semantics unchanged (module exists), `deadTimeTicksFor()` unchanged
      (pure ns→ticks).
 
-## Phase 3 — Console (src/cli.cpp)
+## Phase 3 — Console (src/console/cli.cpp)
 
 1. `dt` (cmdDeadTime):
    - no args → report both: `dt hl=%.0f ns (%u ct, gap %u ct) lh=%.0f ns (%u ct)

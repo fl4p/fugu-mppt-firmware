@@ -495,7 +495,7 @@ the 1.57× difference is two different inductors, not measurement error, cross-c
 battery shunt. Check there before measuring anything.
 
 Note `coil.conf::L0=40e-6` in both `buck_bench*` profiles matches **neither** board and is
-stale. A wrong `L0` also **stops the board booting** at low `pwm_freq`: `src/buck.h` asserts
+stale. A wrong `L0` also **stops the board booting** at low `pwm_freq`: `src/converter/buck.h` asserts
 `pwm_freq * L0 * 0.95` in (1, 20) during init, so 40e-6 refuses below ~26.3 kHz and 80e-6 below
 ~13.2 kHz. A board silent after a `pwm_freq` change is this, not a bad flash — read `coil.conf`.
 

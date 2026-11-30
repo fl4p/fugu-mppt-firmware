@@ -54,9 +54,9 @@ flowchart LR
    [Signal filters](signal-filters.md).
 2. **Protection** (`mppt.protect`, `mppt.protectLf`): hard cut-outs. A violation turns the converter off and arms a backoff.
    See [Protection](protection.md).
-3. **PD controllers** (`src/pd_control.h`): the smallest response wins. See [Control loop](control-loop.md).
-4. **MPP tracker** (`src/tracker.h`): global sweep, then fast and slow perturb & observe. See [MPP tracker](mppt-tracker.md).
-5. **Converter** (`src/buck.h`): computes the low-side on-time. See [Diode emulation](diode-emulation.md) and
+3. **PD controllers** (`src/control/pd_control.h`): the smallest response wins. See [Control loop](control-loop.md).
+4. **MPP tracker** (`src/control/tracker.h`): global sweep, then fast and slow perturb & observe. See [MPP tracker](mppt-tracker.md).
+5. **Converter** (`src/converter/buck.h`): computes the low-side on-time. See [Diode emulation](diode-emulation.md) and
    [MCPWM driver](pwm-drivers.md).
 
 ## Configuration and state
@@ -81,12 +81,12 @@ The table maps source paths to their contents.
 | Path | Contents |
 |---|---|
 | `src/main.cpp` | `setup()`, task creation, service registration |
-| `src/cli.cpp` | Console command dispatcher |
-| `src/mppt.*`, `src/tracker.h`, `src/pd_control.h` | Control loop |
-| `src/buck.h`, `src/pwm/` | Converter model and gate drivers |
+| `src/console/cli.cpp` | Console command dispatcher |
+| `src/mppt.*`, `src/control/tracker.h`, `src/control/pd_control.h` | Control loop |
+| `src/converter/buck.h`, `src/pwm/` | Converter model and gate drivers |
 | `src/adc/` | ADC backends and the sampler |
 | `src/math/` | Filters and statistics |
-| `src/charger.h` | Charge termination, see [charge termination](../guide/charging/termination.md) |
+| `src/charge/charger.h` | Charge termination, see [charge termination](../guide/charging/termination.md) |
 | `src/tele/` | MQTT, telemetry, FTP, Home Assistant |
 | `src/service.h` | Service base class |
 | `src/sim/` | Virtual converter |

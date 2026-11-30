@@ -16,7 +16,7 @@ The page ended with this open TODO list (unverified against the code, moved verb
 ```
 
 The same page and `guide/charging/termination.md` claimed that the default `tail_c_rate=0.05` "will never be
-premature on LFP and never over-charges". The code does not support the absolute: `src/charger.h`
+premature on LFP and never over-charges". The code does not support the absolute: `src/charge/charger.h`
 (`Li_ChgTerminationCondition::update`) caps the termination line at `cv_eoc` and backstops it with `cv_ceiling`, which
 bounds the voltage for any tail rate, and termination.md itself documents a premature termination seen in the field
 (July 2026, EOC feedback loop). Both pages now state only the cap and the backstop.

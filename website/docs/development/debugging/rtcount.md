@@ -48,7 +48,7 @@ rtcount("someFunc");
 
 `rtcount()` runs on the RT core and must never touch the heap. A first-seen key allocating mid-loop once tripped a
 TLSF heap assert. For this reason, stats live in a fixed, pre-allocated `rtcount_entry[RTCOUNT_MAX]` table
-(`src/etc/rt.h`) instead of a map.
+(`src/rt/rt.h`) instead of a map.
 
 The fixed table has two consequences for callers:
 

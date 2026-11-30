@@ -1,5 +1,5 @@
 """Pins `conf-hash`: etc/conf_hash.py against a hand-built digest, and against the firmware's
-src/conf_hash.cpp (host build of test/host-stub/conf-hash-test.cpp) on every config/ profile.
+src/conf/conf_hash.cpp (host build of test/host-stub/conf-hash-test.cpp) on every config/ profile.
 
 Run: .venv/bin/python3 test/host_py/test_conf_hash.py -v
 """

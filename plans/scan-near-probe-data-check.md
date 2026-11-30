@@ -53,7 +53,7 @@ question disagree. The archive is durable and is now the source of truth.
 3. Count `drift` and `near_only` samples: if most bright samples drift, the 1 % threshold or the probe timing
    needs a look.
 4. Probe cost: near-only runs every `scan_interval` (300 s), ~0.6 s each; check no rise in tracking loss.
-5. The probe needs a sweep on flat: `PeakScan::update()` runs from the return pass after a sweep (`src/mppt.cpp:305`)
+5. The probe needs a sweep on flat: `PeakScan::update()` runs from the return pass after a sweep (`src/control/mppt.cpp:305`)
    or normal tracking (`:363`, requiring `controlMode == None`). flat is CV-limited when it is, so its probes ride
    the return pass. flat does sweep at high power; a manual `sweep` also works but briefly drops a live converter
    to ~0 W — only with Fab's go-ahead, and take the lock:
@@ -62,7 +62,7 @@ question disagree. The archive is durable and is now the source of truth.
 ## Decision
 
 - +2V consistently > 1 (most clean samples, median ≥ ~1.005) on flat only: the offset is real. Look at the tracker's
-  reversal rules and the 5 %-Vin rules in `src/tracker.h`, estimate Wh/day from the ratio, plan a sim-tested fix.
+  reversal rules and the 5 %-Vin rules in `src/control/tracker.h`, estimate Wh/day from the ratio, plan a sim-tested fix.
 - Both sides < 1 in most clean samples: flat is at its peak; close the question and update the research note.
 - Mixed or too few clean samples: wait for more days.
 

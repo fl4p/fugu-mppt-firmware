@@ -1,5 +1,5 @@
-// Host test for the fixed-reference Iout current-controller normalization: src/pd_control.h
-// (PD_Control_SmoothSetpoint's normalize flag), src/mppt.h (IoutCtrlRefA), src/mppt.cpp (the Iout CVP).
+// Host test for the fixed-reference Iout current-controller normalization: src/control/pd_control.h
+// (PD_Control_SmoothSetpoint's normalize flag), src/control/mppt.h (IoutCtrlRefA), src/control/mppt.cpp (the Iout CVP).
 //
 // Unit boundary: this exercises the PD_Control normalization law through the production constructor
 // (PD_Control_SmoothSetpoint(Kp, Kd, 200, false)) with actual and target divided by IoutCtrlRefA=40.
@@ -17,7 +17,7 @@
 #define unlikely(x) (x)
 #endif
 #include "math/statmath.h" // EWMA, used by pd_control.h
-#include "pd_control.h"
+#include "control/pd_control.h"
 
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { std::printf("  FAIL: " __VA_ARGS__); std::printf("\n"); ++fails; } } while (0)

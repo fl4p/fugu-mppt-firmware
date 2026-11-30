@@ -1,5 +1,5 @@
 #pragma once
-// Host stub of esp-mqtt's mqtt_client.h with the declarations src/tele/mqtt.cpp uses.
+// Host stub of esp-mqtt's mqtt_client.h with the declarations src/mqtt/mqtt.cpp uses.
 // The functions are defined by the test (mqtt-service-test.cpp).
 #include <cinttypes>
 #include <cstdint>

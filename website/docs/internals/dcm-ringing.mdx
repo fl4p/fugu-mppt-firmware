@@ -205,7 +205,7 @@ occurs. The converter can stay in CCM in several ways:
   console (manual PWM only, `dc N` first). With the default `fpwm_gate=1` this only *requests*
   forced PWM, which takes effect once the duty reaches the voltage ratio (see
   [`fpwm_gate`](../reference/config/converter.md#fpwm_gate-fpwm_gate_margin)). Once effective
-  (`forcedPwm_()` in `src/buck.h`), `computeDCM` returns false and the LS runs complementary.
+  (`forcedPwm_()` in `src/converter/buck.h`), `computeDCM` returns false and the LS runs complementary.
   At a light-load DCM point the duty is below the voltage ratio, so the gated
   `sync forced` or `forced_pwm=1` does not engage there by itself.
 
@@ -262,7 +262,7 @@ The chart compares the free ring with a 200 ns LS pulse at two times:
   the chart, from 19.7 V to 29 V). A brief LS re-trigger at a current zero crossing, the "active clamp" of
   US8933635B2 [6] for LED drivers, is this case.
 
-The same applies to `rect_offset_ns` (`coil.conf`, calibrated per board; `rectOnOffset` in `src/buck.h`), which
+The same applies to `rect_offset_ns` (`coil.conf`, calibrated per board; `rectOnOffset` in `src/converter/buck.h`), which
 moves LS turn-off later, toward the zero crossing. An offset that puts turn-off past the crossing lets a small
 reverse current flow. At turn-off that current starts the ring with a larger amplitude, `√(V_out² + (Z_0 · i)²)` with `Z_0 = √(L / C_sw)`, instead of damping it.
 Increasing it also pushes the operating point toward the reverse-current cliff (see
@@ -292,7 +292,7 @@ The following table compares the reduction techniques:
 | Active damping (LS pulse) | DCM | FW | None: an LS pulse during the ring keeps or grows it | Low | Yes |
 
 For this project, the most promising approach that needs no hardware change is burst mode or pulse skipping at light load,
-which builds on the existing diode-emulation logic in `src/buck.h`. An LS pulse during the ring, including a short
+which builds on the existing diode-emulation logic in `src/converter/buck.h`. An LS pulse during the ring, including a short
 re-trigger at a valley, does not reduce it in the ideal model; valley switching of the next HS edge lowers the
 turn-on loss but does not damp the ring.
 

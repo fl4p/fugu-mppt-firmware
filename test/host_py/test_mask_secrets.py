@@ -1,4 +1,4 @@
-"""Host-side ports of the firmware secret masking (src/etc/con_guard.h secretCut) agree with it.
+"""Host-side ports of the firmware secret masking (src/console/con_guard.h secretCut) agree with it.
 
 Vectors: test/host-stub/con-guard-test.cpp. Ports: etc/fugu/console.py mask_secrets, conf-editor.html maskSecrets."""
 import json, re, shutil, subprocess, sys, unittest

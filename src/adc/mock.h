@@ -4,7 +4,7 @@
 #include "adc.h"
 #include <stdexcept>
 //#include "math/statmath.h"
-#include "etc/rt.h"
+#include "rt/rt.h"
 #include "tele/scope.h"
 #include "../util.h"
 #if CONFIG_FUGU_WITH_PWR_KNOBS

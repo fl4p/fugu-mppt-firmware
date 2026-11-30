@@ -4,8 +4,8 @@
 #include <cmath>
 
 #include "adc.h"
-#include "conf.h"
-#include "etc/rt.h"
+#include "conf/conf.h"
+#include "rt/rt.h"
 #include "sim/vconv.h"
 #include "tele/scope.h"
 

@@ -92,7 +92,7 @@ These console commands and firmware tools show the device's state while it runs:
 | `reset-lag [q]` | Resets the max loop-latency statistics (status `lag=`, telemetry `lag`) and prints the `rtcount` section timings; `q` skips the print |
 | `log <tag> <level>` | Sets the ESP-IDF log level of a tag at runtime; see [Logging](logging.md#log-levels) |
 | [`peek`](peek.md) | Reads memory at an address; `fugu_console.py` resolves symbols |
-| [`rtcount(label)`](rtcount.md) | Function in `src/etc/rt.h` that accumulates per-section timings |
+| [`rtcount(label)`](rtcount.md) | Function in `src/rt/rt.h` that accumulates per-section timings |
 | [`rtprof`](profiling.md#rtprof) | Core-1 call-stack sampler, needs `CONFIG_FUGU_WITH_RTPROF` |
 | `sprofiler` | Sampling profiler, needs OpenOCD, `CONFIG_FUGU_WITH_SPROFILER` and `pprof.conf` `sprofiler_hz` |
 | `scope` | Streams raw ADC samples over TCP; view with `./etc/scope.py` |

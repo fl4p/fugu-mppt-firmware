@@ -1,5 +1,5 @@
---- a/src/peak_scan.h	2026-11-24 19:20:28.000000000 +0000
-+++ b/src/peak_scan.h	2026-11-24 21:13:18.516133420 +0000
+--- a/src/control/peak_scan.h	2026-11-24 19:20:28.000000000 +0000
++++ b/src/control/peak_scan.h	2026-11-24 21:13:18.516133420 +0000
 @@ -38,6 +38,7 @@
      Phase phase = Idle;
      uint8_t k = 0, nc = 0;
@@ -16,8 +16,8 @@
          if (settled) {
              const float ts = std::fmin(settleMs(), 1000.f), dt = (float) (now - tPhase); // fmin: NAN -> 1 s
              if (dt > ts) acc.add(pw);
---- a/src/mppt.cpp	2026-11-24 19:20:28.000000000 +0000
-+++ b/src/mppt.cpp	2026-11-24 21:13:18.511793134 +0000
+--- a/src/control/mppt.cpp	2026-11-24 19:20:28.000000000 +0000
++++ b/src/control/mppt.cpp	2026-11-24 21:13:18.511793134 +0000
 @@ -301,6 +301,7 @@
          // lowers the duty: the sweep ends at a limit)
          const uint16_t d = converter.getCtrlOnPwmCnt();

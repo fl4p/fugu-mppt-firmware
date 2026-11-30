@@ -40,7 +40,7 @@ Re-measure the absolutes once these changes are on a clean tree.
 
 The following changes predate the dated rounds below:
 
-- Drop `<fstream>` from `src/conf.h`. `std::ifstream` + `std::getline` pulled in `locale_init.o` and the entire
+- Drop `<fstream>` from `src/conf/conf.h`. `std::ifstream` + `std::getline` pulled in `locale_init.o` and the entire
   classic-locale facet table for both `char` and `wchar_t` (`wlocale-inst.o`, `locale-inst.o`, `cxx11-*`). `fopen`/`fgets`
   replace them. Saved ~166 KB.
 - Drop `<sstream>` / `std::stringbuf` everywhere. The image doesn't link on xtensa-esp-elf 14.2 without this
@@ -100,13 +100,13 @@ In the 2026-05-25 round, per-file `-Os` on cold libmain TUs saved ~25 KB with no
 `main/CMakeLists.txt` applies `set_source_files_properties(... COMPILE_OPTIONS "-Os")` to these sources:
 
 - `cli.cpp`, `selftest/bflow_test.cpp`, `sync/bsync.cpp`, `adc/sensor_setup.cpp`, `logging.cpp`, `util.cpp`,
-  `viz/lcd.cpp`, `console.cpp`, `conf_hash.cpp`, `tele/alert.cpp`, `etc/heap_diag.cpp`, `etc/rt.cpp` and
+  `viz/lcd.cpp`, `console.cpp`, `conf_hash.cpp`, `mqtt/alert.cpp`, `sys/heap_diag.cpp`, `rt/rt.cpp` and
   `math/float16.cpp`
 - the enabled network sources (`NETW_SRC`: telemetry, mqtt, `etc/ota` and the optional telnet, TLS console, scope,
   FTP, HTTP conf, Home Assistant and MQTT telemetry files)
 - the BLE sources (`BLE_SRC`: console_ble and the optional BLE telemetry, advertising and Improv files)
 - the telemetry core (`tele_core`, `tamp_compress`)
-- `measure_coil.cpp`, `usb/*.cpp` and `etc/pwr_knobs.cpp` when enabled
+- `measure_coil.cpp`, `usb/*.cpp` and `sys/pwr_knobs.cpp` when enabled
 
 Since then, the top-level `CMakeLists.txt` also compiles the core-0-only components (`bt`, `lwip`, `mdns`, `littlefs`,
 `wpa_supplicant`, `mqtt`, the HTTP/TLS stack, `esp_wifi`, `esp-ota-ble` and others, list `FUGU_OS_COMPONENTS`) and
@@ -138,7 +138,7 @@ These files keep `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`): `main.cpp` (hosts 
 
 The 2026-05-30 round removed STL templates that no other TU shares:
 
-- Drop `std::filesystem` (`src/main.cpp`, `src/cli.cpp`): `~62 KB` (measured 8 % → 12 % free this build).
+- Drop `std::filesystem` (`src/main.cpp`, `src/console/cli.cpp`): `~62 KB` (measured 8 % → 12 % free this build).
   Two trivial directory operations (the `main.cpp` conf-dir listing on a bad board.conf and the `cli.cpp` `ls` console
   command) used `std::filesystem::{exists,directory_iterator,file_size}`. `std::filesystem::path` is built on
   `<codecvt>` (wchar UTF-8↔UTF-16), which pulled `locale-inst.o` (the single largest libstdc++ object) and the entire
@@ -150,14 +150,14 @@ The 2026-05-30 round removed STL templates that no other TU shares:
   code, so grep for `std::filesystem` to keep it out. The dead `<iostream>` include in `tele/scope.h` has since been
   removed as well.
 
-- Drop `std::unordered_map` from `rtcount` (`src/etc/rt.{h,cpp}`): `~80 KB` (measured 4 % → 8 % free this build).
+- Drop `std::unordered_map` from `rtcount` (`src/rt/rt.{h,cpp}`): `~80 KB` (measured 4 % → 8 % free this build).
   The per-section profiler keyed its stats by `const char*` in an `unordered_map`, which instantiated the whole
   hash-table and node-allocator template. Its `operator[]` also heap-allocated on a first-seen key from the RT core, and
   once tripped a TLSF heap assert in the middle of `mppt.update()`. The replacement is a fixed `rtcount_entry[64]` table
   matched by interned-literal pointer and appended via an atomic index. It uses no heap, looks up faster, and drops the
   template code. Most of the saving is libstdc++ hashtable code that no other TU pulls in.
 
-- `ConfFile` `unordered_map<string,string>` + `unordered_set<string>` → flat `vector<pair>` (`src/conf.h`):
+- `ConfFile` `unordered_map<string,string>` + `unordered_set<string>` → flat `vector<pair>` (`src/conf/conf.h`):
   only `~3.4 KB` (measured), much less than estimated. Other TUs already pull in `std::string`, `std::vector` and the
   string-hashing helpers, so only the `<string,string>`-specific hashtable code dropped. Removing a hashtable only pays
   when its key/value types aren't already instantiated elsewhere. The `const char*`-keyed one (rtcount) was unique and
@@ -180,7 +180,7 @@ self-tests. On boards that use the internal ADC, turning both off saves ~13 KB (
 Also from the 2026-10-08 round, `CONFIG_FUGU_WITH_HTTPS` (default off) gates the TLS client. When it is off, `sdkconfig.defaults` sets
 `CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=n` and `CONFIG_MQTT_TRANSPORT_SSL=n`, nothing attaches the mbedTLS CA bundle, and
 only `http://` OTA and `mqtt://` brokers work. When it is on, it selects both options and
-`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`, and OTA (`src/etc/ota.cpp`), `curl` and MQTT (`src/tele/mqtt.cpp`) verify the
+`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`, and OTA (`src/sys/ota.cpp`), `curl` and MQTT (`src/mqtt/mqtt.cpp`) verify the
 server against the CA bundle. The option adds about 72 KB of flash, most of it the CA bundle.
 
 ## Candidates (not applied)

@@ -11,7 +11,7 @@
 #include <WiFi.h>
 
 #include "../service.h"
-#include "../mppt.h"
+#include "control/mppt.h"
 #include "telemetry.h"
 #include "tele_core.h"
 

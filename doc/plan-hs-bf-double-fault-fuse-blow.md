@@ -6,7 +6,7 @@ Status: deferred (2026-11-20). Not implemented.
 
 ## Context
 
-The HS-short self-test (`src/selftest/hs_short.h`, `hsShortRt` in `src/mppt.cpp`) latches a fault and clamps the LS
+The HS-short self-test (`src/selftest/hs_short.h`, `hsShortRt` in `src/control/mppt.cpp`) latches a fault and clamps the LS
 FET on. With a working backflow (BF) switch the clamp shorts the panel through HS + LS, BflowS drops to ~0 V and the
 BF body diode blocks the battery. The battery stops receiving unregulated charge.
 

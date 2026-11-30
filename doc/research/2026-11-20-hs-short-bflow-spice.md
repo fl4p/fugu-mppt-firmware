@@ -246,7 +246,7 @@ added in the deck (above). The old copper runs as corner `pcb9ac7e69`: +3 % LS p
 ### Firmware facts used
 
 - `pwm_freq` 39 kHz, 4103 counts per period; MCPWM timer 160 MHz (6.25 ns per count).
-- `computeDCM` (src/buck.h): DCM when ir > 2.0·i (enter) or 1.8·i (exit), or i < 0.1 A.
+- `computeDCM` (src/converter/buck.h): DCM when ir > 2.0·i (enter) or 1.8·i (exit), or i < 0.1 A.
 - `iout_short` = 6 A. coil.conf L0 is 56 µH on flat and 40 µH on fry.
 
 ## Q1: hard LS clamp after an HS short

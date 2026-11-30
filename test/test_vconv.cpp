@@ -1,11 +1,11 @@
 #include <unity.h>
 #include <cmath>
 
-#include "etc/rt.h"
+#include "rt/rt.h"
 #include "sim/vconv.h"
 #include "adc/vconv.h"
 
-// Coverage for the vconv catch-up fix (src/etc/rt.h::waitCount + src/adc/vconv.h::hasData):
+// Coverage for the vconv catch-up fix (src/rt/rt.h::waitCount + src/adc/vconv.h::hasData):
 // when the RT loop overruns an ADC tick, the periodic-timer notifications coalesce. The old
 // hasData() stepped the plant by exactly one dt regardless of how many ticks piled up, so it
 // silently dropped sim-time and the plant clock drifted from any wall-clock-driven control logic.

@@ -10,7 +10,7 @@ In discontinuous conduction mode (DCM), when the inductor current reaches zero t
 rectifier turns off. The residual energy in the inductor then resonates with the parasitic
 capacitance at the switch node — MOSFET C_oss, LS FET junction capacitance, PCB trace
 capacitance — forming an LC tank. In a synchronous buck with diode emulation (this
-firmware, `src/buck.h`), the LS FET's C_oss is the dominant capacitance and the **main
+firmware, `src/converter/buck.h`), the LS FET's C_oss is the dominant capacitance and the **main
 inductor L** is the tank inductance.
 
 **Not to be confused with the HF transition ring.** There are two distinct ringing

@@ -1,7 +1,7 @@
 // rtLoopRunning() on target (QEMU or a bench board): MAIN_SRC=../test/main_rt_task.cpp, see test/rt_task_qemu.py
 #include <Arduino.h>
 
-#include "etc/rt_task.h"
+#include "rt/rt_task.h"
 #include "util.h"
 
 time_us loopWallClockUs_ = 0;

@@ -15,7 +15,7 @@
 inline void pinMode(uint8_t, int) {}
 inline void digitalWrite(uint8_t, int) {}
 
-#include "../../src/buck.h"
+#include "../../src/converter/buck.h"
 
 void assertPinState(uint8_t, bool, const char *, bool) {}
 void UART_LOG(const char *, ...) {}

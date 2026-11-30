@@ -13,12 +13,12 @@ unsourced field observations (no capture or log referenced). Kept here so the re
   `cv_eoc`" for a hold started at full current.
 
 Still on the published page and also unsourced: the short-term cell resistance "about 2–3 mΩ
-near the top for a 280 Ah cell" in the parallel-charger gain argument (also in a `src/charger.h`
+near the top for a 280 Ah cell" in the parallel-charger gain argument (also in a `src/charge/charger.h`
 comment as "field 2-3 mOhm").
 
 Corrected figures (2026-11-24): with the firmware defaults (`cv_eoc` 3.5 V, `cv_float`
 3.325 V, `tail_c_rate` 0.05) and 280 Ah, r = 0.175 V / 14 A = 12.5 mΩ, and the cell-loop
-bound R < r/1.5 is 8.3 mΩ. The page previously said 10.7 mΩ and 7 mΩ. `src/charger.h` comments
+bound R < r/1.5 is 8.3 mΩ. The page previously said 10.7 mΩ and 7 mΩ. `src/charge/charger.h` comments
 still carry wrong values: "~20mΩ" in `Li_ChgTerminationCondition::update` and "7 mOhm at
 280 Ah" above `_cvHoldStep`.
 

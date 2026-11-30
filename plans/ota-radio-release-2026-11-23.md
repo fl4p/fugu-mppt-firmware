@@ -17,7 +17,7 @@ Measured on bench139c only. Nothing was sent to fry or flat.
     2: `MAX_CONNECTIONS=1`, no extended advertising, and one advert at a time (connectable while idle;
     the non-connectable `WITH_BLE_ADV` advert exists only during a connection). The third is a spare.
   - NimBLE `TRANSPORT_ACL_FROM_LL_COUNT` 24 → **34**. This is an increase, see the next section.
-- **B, radio release** (`src/etc/ota.cpp`, `src/tele/console_ble.cpp`, `src/main.cpp`):
+- **B, radio release** (`src/sys/ota.cpp`, `src/ble/console_ble.cpp`, `src/main.cpp`):
   - `ota <url>`: `doOta()` calls `bleConsoleRelease()` before the download. That function drains
     the TX FIFO, stops the telemetry stream and advertising, disconnects the client and waits up to
     5 s for the disconnect, then calls `BLEDevice::deinit(true)` (NimBLE stop/deinit, controller

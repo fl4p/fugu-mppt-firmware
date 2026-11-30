@@ -133,7 +133,7 @@ the option.
 ## Home Assistant discovery
 
 With the build option `CONFIG_FUGU_WITH_HA` (on by default), the firmware announces one sensor through
-[MQTT discovery](https://www.home-assistant.io/integrations/sensor.mqtt/) (`src/tele/home_assistant.cpp`). The
+[MQTT discovery](https://www.home-assistant.io/integrations/sensor.mqtt/) (`src/mqtt/home_assistant.cpp`). The
 config payload mostly uses abbreviated keys, with `~` (`homeassistant/sensor/<device-id>-power`) as the topic base:
 
 | Key            | Value                                   |
@@ -158,7 +158,7 @@ longer than 30 s.
 ## BMS inputs
 
 The charger subscribes to BMS values when the corresponding `mqtt.conf` key names a topic
-(`src/charger.h`, `beginMqtt`). Each payload is a plain decimal number. The charger logs and ignores non-finite
+(`src/charge/charger.h`, `beginMqtt`). Each payload is a plain decimal number. The charger logs and ignores non-finite
 values, and also non-positive voltages and negative charge, spread and current-limit values. The keys have these
 effects:
 

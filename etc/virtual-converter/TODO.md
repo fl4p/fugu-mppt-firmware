@@ -9,7 +9,7 @@ Design: [doc/superpowers/specs/2026-05-23-virtual-converter-design.md](../../doc
 1. `src/sim/vconv.{h,cpp}` — pure model. Analytic per-cycle solver for I_L (HS-on / LS-on / off phases). Forward-Euler cap dynamics. PV exponential, stiff battery with backflow clamp.
 2. `src/pwm/vconv.h` — `PWM_VConv` shim, LEDC-style API, forwards `update_pwm` into `g_vconv`.
 3. `src/adc/vconv.h` — `ADC_VConv : AsyncADC<float>`, reuses `PeriodicTimer`/`TaskNotification` pattern from `ADC_Fake`.
-4. `src/buck.h` selector + CMake gate. `WITH_VCONV` mutually exclusive with `WITH_MCPWM`.
+4. `src/converter/buck.h` selector + CMake gate. `WITH_VCONV` mutually exclusive with `WITH_MCPWM`.
 5. `setupSensors()` in `main.cpp` recognises `*_adc=vconv`.
    - **Channel-mapping decision (open):** `ADC_VConv` has a fixed channel→quantity table (`0=Vin, 1=Vout, 2=I_out_avg, 4=NTC`) so the per-sensor `*_ch` knobs in conf are redundant. Pick one:
      - **A. Drop `*_ch` for vconv** — `setupSensors()` hard-codes the four-line handle assignment when backend is `vconv`. Simplest, no silently-wrong configs. Vconv looks different from real backends in conf.

@@ -5,7 +5,7 @@
 #include <Arduino.h>
 #include "esp_private/esp_gpio_reserve.h"
 
-#include "etc/pinconfig.h"
+#include "sys/pinconfig.h"
 #include "util.h"
 
 /**

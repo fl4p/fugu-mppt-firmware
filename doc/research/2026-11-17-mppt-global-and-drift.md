@@ -19,8 +19,8 @@ for single-run sanity checks, which are not mixed into the tables.
 
 | Feature | Switch (`tracker.conf`) | Default | Code |
 |---|---|---|---|
-| Partial global-peak scan | `pv_substrings` (0 = off, fry/flat: 6), `scan_interval` [s] (300; 0 = triggered only), `scan_trigger` (1) | off | `src/peak_scan.h`, hook in `MpptController::update()` |
-| Drift-compensated P&O (dP-P&O), slow mode only | `dp_po` (0/1) | removed 2026-11-18 | was in `src/tracker.h` |
+| Partial global-peak scan | `pv_substrings` (0 = off, fry/flat: 6), `scan_interval` [s] (300; 0 = triggered only), `scan_trigger` (1) | off | `src/control/peak_scan.h`, hook in `MpptController::update()` |
+| Drift-compensated P&O (dP-P&O), slow mode only | `dp_po` (0/1) | removed 2026-11-18 | was in `src/control/tracker.h` |
 
 Both are inert when off: the sim output with the switches at default is byte-identical to main (checked on
 wx-shade2-move, wx-cloud, wx-wob-flat, wx-dawn with fry noise replay).

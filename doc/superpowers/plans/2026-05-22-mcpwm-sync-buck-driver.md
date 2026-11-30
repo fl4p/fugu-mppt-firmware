@@ -100,7 +100,7 @@ Replaces the stub in `src/pwm/mcpwm.h`. Edge-aligned count-up, HS rises at TEZ, 
 
 **Files:**
 - Modify (replace contents): `src/pwm/mcpwm.h`
-- Modify: `src/buck.h:7` (remove legacy `#include "driver/mcpwm.h"` and the inline `PWM_MCPWM`/`PWMTimerSync` block at `src/buck.h:1-82`; these move/retire)
+- Modify: `src/converter/buck.h:7` (remove legacy `#include "driver/mcpwm.h"` and the inline `PWM_MCPWM`/`PWMTimerSync` block at `src/converter/buck.h:1-82`; these move/retire)
 
 - [ ] **Step 1: Write the leg core**
 
@@ -197,7 +197,7 @@ public:
 
 - [ ] **Step 2: Remove the legacy MCPWM block from buck.h**
 
-In `src/buck.h`: delete `#include "driver/mcpwm.h"` (line 7) and the entire `class PWM_MCPWM { ... };` plus `struct PWMTimerSync { ... };` block (lines ~14-82). Leave the `#include "pwm/ledc.h"` at line 13 untouched for now.
+In `src/converter/buck.h`: delete `#include "driver/mcpwm.h"` (line 7) and the entire `class PWM_MCPWM { ... };` plus `struct PWMTimerSync { ... };` block (lines ~14-82). Leave the `#include "pwm/ledc.h"` at line 13 untouched for now.
 
 - [ ] **Step 3: Build to verify the leg compiles on-target**
 
@@ -207,7 +207,7 @@ Expected: build succeeds (mcpwm.h not yet referenced by buck.h, but must compile
 - [ ] **Step 4: Commit**
 
 ```bash
-git add src/pwm/mcpwm.h src/buck.h
+git add src/pwm/mcpwm.h src/converter/buck.h
 git commit -m "feat(mcpwm): MCPWM_SyncLeg core (timer/oper/cmp/gen), drop legacy stub"
 ```
 
@@ -399,11 +399,11 @@ git commit -m "doc(conf): board.conf pwm_deadtime_ns/pwm_fault_pin keys"
 Select driver at compile time; map the two `update_pwm` overloads onto `setHsOff`/`setLsOff`; collapse the ordering dance.
 
 **Files:**
-- Modify: `src/buck.h` (driver typedef, `init`, the update block at ~`buck.h:313-350`, `disable`, `setManualRect` at `buck.h:148-149`)
+- Modify: `src/converter/buck.h` (driver typedef, `init`, the update block at ~`buck.h:313-350`, `disable`, `setManualRect` at `buck.h:148-149`)
 
 - [ ] **Step 1: Select the driver type**
 
-Near the top of `src/buck.h`, replace the `#include "pwm/ledc.h"` line with:
+Near the top of `src/converter/buck.h`, replace the `#include "pwm/ledc.h"` line with:
 ```cpp
 #if WITH_MCPWM
 #include "pwm/mcpwm.h"
@@ -433,7 +433,7 @@ Add private helpers to `SynchronousConverter` so call sites are identical for bo
 
 - [ ] **Step 3: Rewrite the update block to use the helpers**
 
-Replace the `largerDecrease` / `direction<0` / else block at `src/buck.h:313-350` with:
+Replace the `largerDecrease` / `direction<0` / else block at `src/converter/buck.h:313-350` with:
 ```cpp
 #if WITH_MCPWM
         // Comparators latch together on TEZ — order-independent, glitch-free.
@@ -519,7 +519,7 @@ Expected: complementary gates, correct fsw, dead-band present, fault forces both
 - [ ] **Step 9: Commit**
 
 ```bash
-git add src/buck.h CMakeLists.txt main/CMakeLists.txt
+git add src/converter/buck.h CMakeLists.txt main/CMakeLists.txt
 git commit -m "feat(buck): WITH_MCPWM driver path, glitch-free comparator updates"
 ```
 

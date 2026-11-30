@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <random>
 #include <algorithm>
-#include "out_impedance.h"
+#include "control/out_impedance.h"
 
 static int g_fail = 0;
 #define CHECK(cond, msg) do { if (!(cond)) { printf("  FAIL: %s\n", msg); ++g_fail; } } while (0)

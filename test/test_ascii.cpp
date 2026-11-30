@@ -1,4 +1,4 @@
-// Tests for src/asciichart/ascii.h — the streaming low-memory chart renderer.
+// Tests for src/viz/ascii.h — the streaming low-memory chart renderer.
 //
 // Each test invokes Plot() with a sink that collects emitted lines into a
 // vector, then asserts on line count and contents. The renderer is templated
@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "asciichart/ascii.h"
+#include "viz/ascii.h"
 
 namespace {
 

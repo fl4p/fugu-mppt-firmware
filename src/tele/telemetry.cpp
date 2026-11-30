@@ -8,7 +8,7 @@
 #include "scope.h"   // shared network-byte counter
 #include "../adc/sampling.h"
 #include "line_protocol.h"
-#include "../store.h"
+#include "conf/store.h"
 
 #include <WiFi.h>
 //#include <WiFiUdp.h>
@@ -21,14 +21,14 @@
 
 #include <Arduino.h>
 
-#include "../etc/readerwriterqueue.h"
+#include "lib/readerwriterqueue.h"
 
-#include "../storage/key-value.h"
+#include "conf/key-value.h"
 
 #include "compress.h"
-#include "../conf.h"
+#include "conf/conf.h"
 #include "tele_core.h"
-#include "../etc/idle_profile.h"
+#include "sys/idle_profile.h"
 #ifdef CONFIG_FUGU_WITH_TELE_PMINI
 #include "tele_packet.h"
 #include <memory>

@@ -3,7 +3,7 @@
 // are informational: that model ignores the notch transient and runs short by up to ~3 ms at high fs.
 // Build + run: test/host-stub/settle-test.sh
 #include <cstdio>
-#include "mppt.h"
+#include "control/mppt.h"
 
 static int fails = 0;
 

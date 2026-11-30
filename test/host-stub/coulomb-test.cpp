@@ -1,4 +1,4 @@
-// Host test for CoulombCounter (src/etc/coulomb_counter.h): two chargers on one BMS.
+// Host test for CoulombCounter (src/charge/coulomb_counter.h): two chargers on one BMS.
 //
 //   clang++ -std=gnu++20 -fexceptions -I test/host-stub -I src test/host-stub/coulomb-test.cpp \
 //       -o /tmp/coulomb-test && /tmp/coulomb-test
@@ -10,7 +10,7 @@
 #include <memory>
 #include <utility>
 #include "mock.h"
-#include "etc/coulomb_counter.h"
+#include "charge/coulomb_counter.h"
 
 time_us loopWallClockUs_ = 0;
 volatile uint32_t loopWallTicks_ = 0;

@@ -43,7 +43,7 @@ Fresh raw Influx queries were made for all 33 qualifying scans, surrounding dith
 
 # Quantitative detection check
 
-The ordering is **−2 V, +2 V, first reference p0, distant probes, final reference p1** (`src/peak_scan.h:227-291`). The log divides both near powers by `max(p0,p1)`. Thus the references bracket the distant probes but **do not bracket the near probes**. Rising irradiance can suppress both near ratios; falling irradiance can inflate them. Taking a maximum also biases a noisy denominator upward. The 15% endpoint-change test controls movement to a distant peak, not the validity of near ratios, and it admits all the ≥100 W examples here.
+The ordering is **−2 V, +2 V, first reference p0, distant probes, final reference p1** (`src/control/peak_scan.h:227-291`). The log divides both near powers by `max(p0,p1)`. Thus the references bracket the distant probes but **do not bracket the near probes**. Rising irradiance can suppress both near ratios; falling irradiance can inflate them. Taking a maximum also biases a noisy denominator upward. The 15% endpoint-change test controls movement to a distant peak, not the validity of near ratios, and it admits all the ≥100 W examples here.
 
 The observed absolute reference change `|p1-p0|/p0` is:
 
@@ -76,7 +76,7 @@ A concrete failure case uses the measured 7.214% reference rise and a 5 V offset
 
 # Settling, steering, and other loss checks
 
-The scanner continually steers duty toward `D*sqrt(Vin_fast/Vtarget)`, with per-tick slew limits (`src/peak_scan.h:231-239`, `src/mppt.cpp:363-369`). It starts the settle clock within 1% of target, or after a 1.5 s travel timeout, then waits for the power-filter settling estimate plus a 100 ms mean. `src/mppt.h:394-402` defines this as the estimated 99% settling of the physical power sensors, not an explicit capacitor-energy test. A travel timeout could still yield an invalid diagnostic in principle; none was demonstrated in these near-probe traces.
+The scanner continually steers duty toward `D*sqrt(Vin_fast/Vtarget)`, with per-tick slew limits (`src/control/peak_scan.h:231-239`, `src/control/mppt.cpp:363-369`). It starts the settle clock within 1% of target, or after a 1.5 s travel timeout, then waits for the power-filter settling estimate plus a 100 ms mean. `src/control/mppt.h:394-402` defines this as the estimated 99% settling of the physical power sensors, not an explicit capacitor-energy test. A travel timeout could still yield an invalid diagnostic in principle; none was demonstrated in these near-probe traces.
 
 All 66 target plateaus from the 33 qualifying scans were found in raw telemetry. The final 100 ms estimates were within **0.058 V** of the rounded nominal targets. Flat plateaus lasted 0.189–0.550 s; fry 0.188–0.232 s. Assuming the documented as-built input capacitance of 0.94 mF (`doc/research/2026-11-20-hs-short-bflow-spice.md:153`), estimated residual `η C V dV/dt` magnitudes in those final windows were at most **0.107% of P for flat and 0.031% for fry**. Telemetry-window alignment and the component value remain assumptions; this is not an instrumented firmware measurement of the exact accumulator window.
 
@@ -88,13 +88,13 @@ Other checks:
 - The 11-20 high-V flank interpretation is broadly supported: fresh fits find peaks reaching about **74.7 V**, and the accepted-window mean operating voltage is about **0.3 V below** the fitted optimum. Exact counts depend on filters and endpoint conventions; I did not independently reproduce the stated **42 / 0.23 V** combination. This supports rejecting the earlier inference that 73–75 V was automatically the wrong flank, not a universal zero-loss claim.
 - The low-light script explicitly examines sweep and scan state, with a 20 s landing allowance. Re-summing its saved accepted intervals gives **3.11 Wh/day fry and 3.51 Wh/day flat** over 11-14..23. Re-running that method against fresh 1 s data on 11-20 gives **4.08 and 7.64 Wh**, respectively. These are deficits against an interpolated baseline, with negative deficits clipped; they include possible weather/landing errors and are not measured recoverable savings. The averages are not a per-day upper bound.
 - Shared-bus idle time was **not overlooked**: `offtime.py:25-43` identifies own P<0.3 W while the other converter is producing and estimates availability from an own/other power ratio. Lines 54 onward classify recent high output voltage and limiting as charger-related. This is a proxy, not proof that the pack could absorb all estimated missing energy.
-- Battery/output-limited bins are explicitly excluded from the 30-day comparison (`analyze.py:37-40,86`). In live code, an active limiter can prevent or abort a scan (`src/mppt.cpp:360-378`). The review therefore does not close losses during or around those interactions. Absolute conversion efficiency also cannot be determined from virtual Iin: `src/adc/sensor_setup.h:15` sets 0.97, while `src/mppt.h:363-370,410-413` uses physical output current and voltage for P. Local output-power comparisons are still meaningful.
+- Battery/output-limited bins are explicitly excluded from the 30-day comparison (`analyze.py:37-40,86`). In live code, an active limiter can prevent or abort a scan (`src/control/mppt.cpp:360-378`). The review therefore does not close losses during or around those interactions. Absolute conversion efficiency also cannot be determined from virtual Iin: `src/adc/sensor_setup.h:15` sets 0.97, while `src/control/mppt.h:363-370,410-413` uses physical output current and voltage for P. Local output-power comparisons are still meaningful.
 
 # FINDINGS
 
 1. **[c — wrong conclusion] “Both ratios <1” does not establish “at peak,” and the note has no validated exclusion threshold.**
 
-   Evidence: note lines 21, 25–27 and 34; `src/peak_scan.h:251-292`; the sensitivity calculation above. In the exact live log pair:
+   Evidence: note lines 21, 25–27 and 34; `src/control/peak_scan.h:251-292`; the sensitivity calculation above. In the exact live log pair:
 
    ```text
    2026-11-24 11:15:19,336     flat: I (2878230) mppt: scan near: v0 55.1 V, -2.0V x0.873, +2.0V x0.936
@@ -109,7 +109,7 @@ Other checks:
 
    Evidence: all 14 qualifying flat pairs have median reference power only **127.25 W**. None starts at ≥300 W. Only the rising 291.1→312.1 W example reaches that band at the final reference. In the study, the >300 W band supplies **975.53 / 1328.18 = 73.45%** of the analysed flat energy per represented day. Even on November 24 before 14:25, live data show **286.43 Wh and 2218 seconds above 300 W**—there was substantial bright operation outside this near-probe sample.
 
-   `src/peak_scan.h:195-225` requires learned substrings and a reference, then constructs distant candidates. If pruning leaves no distant candidate, it returns **before the near probes**. Strong full-string operation can therefore omit the diagnostic precisely because there is no plausible alternative substring peak, even though a local offset would still matter. Limiters, sweeps, and PSU/full-pack states exclude further intervals. The trigger path requires five seconds of steadiness after a sustained change, but **periodic/forced scans do not share that steadiness requirement**; it would be incorrect to describe all scans as steady-light samples.
+   `src/control/peak_scan.h:195-225` requires learned substrings and a reference, then constructs distant candidates. If pruning leaves no distant candidate, it returns **before the near probes**. Strong full-string operation can therefore omit the diagnostic precisely because there is no plausible alternative substring peak, even though a local offset would still matter. Limiters, sweeps, and PSU/full-pack states exclude further intervals. The trigger path requires five seconds of steadiness after a sustained change, but **periodic/forced scans do not share that steadiness requirement**; it would be incorrect to describe all scans as steady-light samples.
 
    **The note should say:** “This single-day sample supports moderate-power behavior. It does not test bright flat operation sufficiently to dismiss its historical offset.” A representative local test must be able to run when the distant-candidate list is empty and must cover the energy-dominant bands.
 

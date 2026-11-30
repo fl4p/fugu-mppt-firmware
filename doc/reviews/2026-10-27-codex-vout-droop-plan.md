@@ -21,7 +21,7 @@ Live telemetry also challenges the proposed identification model. For **2026-10-
 
 These are matched buckets, not synchronous measurements. At 12:00, the difference was **508.46 mV**, with flat reporting **4.851 A**. Under the assumed common bus, constant calibration offset, and output-current interpretation, subtracting the overnight offset would imply approximately **−101 mΩ** for flat’s cable—physically inconsistent with that model.
 
-Consequently, **cable resistance and operating calibration mismatch remain unverified**. Also, `I` is the selected *physical* current sensor, which can be input current when Iout is virtual ([src/mppt.cpp:513](src/mppt.cpp:513), [src/mppt.h:369](src/mppt.h:369)). Verify deployed sensor mapping and voltage behavior before fitting resistance. I did not verify deployed `vout_rl`.
+Consequently, **cable resistance and operating calibration mismatch remain unverified**. Also, `I` is the selected *physical* current sensor, which can be input current when Iout is virtual ([src/control/mppt.cpp:513](src/control/mppt.cpp:513), [src/control/mppt.h:369](src/control/mppt.h:369)). Verify deployed sensor mapping and voltage behavior before fitting resistance. I did not verify deployed `vout_rl`.
 
 ## FINDINGS
 
@@ -53,11 +53,11 @@ There is also an independent restart path: fresh termination blocks rearming a d
 
 [Plan:81–86](plans/vout-droop.md:81)
 
-The existing `_loadFollowStep` authority gate protects against **upward** windup too. Its comment explicitly describes a disabled nighttime converter integrating house load toward `Vbat_max`, then charging at dawn ([src/charger.h:442](src/charger.h:442)).
+The existing `_loadFollowStep` authority gate protects against **upward** windup too. Its comment explicitly describes a disabled nighttime converter integrating house load toward `Vbat_max`, then charging at dawn ([src/charge/charger.h:442](src/charge/charger.h:442)).
 
 For a zero-current hold target and `ibat = −8 A`, each fresh frame adds the capped **20 mV**. Allowing this while disabled can move a 26.5 V pin to 29 V in **125 frames**. A lower bound at `bus − margin` does nothing to prevent it.
 
-“The hold pin” is not a defined independent upper bound: the current hold controller modifies `vpack_pin` itself, bounded by `Vbat_max` ([src/charger.h:450](src/charger.h:450)). An existing test explicitly requires the pin to remain unchanged without authority ([test/test_charger.cpp:756](test/test_charger.cpp:756)).
+“The hold pin” is not a defined independent upper bound: the current hold controller modifies `vpack_pin` itself, bounded by `Vbat_max` ([src/charge/charger.h:450](src/charge/charger.h:450)). An existing test explicitly requires the pin to remain unchanged without authority ([test/test_charger.cpp:756](test/test_charger.cpp:756)).
 
 History confirms two different failures:
 
@@ -78,7 +78,7 @@ History confirms two different failures:
 - minimum selection across limiters and the MPPT tracker;
 - asymmetric duty-step limits.
 
-See [src/pd_control.h:34](src/pd_control.h:34), [src/mppt.cpp:107](src/mppt.cpp:107), and [src/mppt.cpp:270](src/mppt.cpp:270).
+See [src/control/pd_control.h:34](src/control/pd_control.h:34), [src/control/mppt.cpp:107](src/control/mppt.cpp:107), and [src/control/mppt.cpp:270](src/control/mppt.cpp:270).
 
 Even the plan’s proposed **first-order-lag surrogate** invalidates its no-ringing assertion. For normalized current perturbation `x` and filtered current `z`, consider:
 
@@ -124,13 +124,13 @@ There is a second arithmetic problem: twice the stated **α=0.2** bound is **0.4
 
 [Plan:65–68](plans/vout-droop.md:65)
 
-The EOC branch is not a bidirectional integrator that increases the pin whenever cells fall below target. It runs only when `vcell_high >= v_eoc`, then subtracts the nonnegative error. Below target, execution instead reaches float/glide or bulk behavior ([src/charger.h:567](src/charger.h:567), [src/charger.h:595](src/charger.h:595)).
+The EOC branch is not a bidirectional integrator that increases the pin whenever cells fall below target. It runs only when `vcell_high >= v_eoc`, then subtracts the nonnegative error. Below target, execution instead reaches float/glide or bulk behavior ([src/charge/charger.h:567](src/charge/charger.h:567), [src/charge/charger.h:595](src/charge/charger.h:595)).
 
 So:
 
 - This EOC branch cannot simply wind upward to cancel droop.
 - Bulk and hold behavior may restore voltage, but only within their bounds.
-- Termination depends on a current-dependent line, not solely on reaching `cv_eoc` ([src/charger.h:198](src/charger.h:198)).
+- Termination depends on a current-dependent line, not solely on reaching `cv_eoc` ([src/charge/charger.h:198](src/charge/charger.h:198)).
 - Output current includes house loads; it need not approach zero when battery charging ends.
 
 For hypothetical synchronized bidirectional outer integrators, common-mode compensation would **preserve** the differential sharing benefit while restoring bus voltage—provided neither saturates. That is not proof of the existing EOC state machine’s behavior.
@@ -176,7 +176,7 @@ A standalone lag model cannot establish equivalence to the firmware’s authorit
 
 [Plan:129–135](plans/vout-droop.md:129)
 
-`set-config` writes the configuration file; it does not reload charger parameters ([src/cli.cpp:1506](src/cli.cpp:1506)). Charger parameters load through `begin()` ([src/charger.h:331](src/charger.h:331)).
+`set-config` writes the configuration file; it does not reload charger parameters ([src/console/cli.cpp:1506](src/console/cli.cpp:1506)). Charger parameters load through `begin()` ([src/charge/charger.h:331](src/charge/charger.h:331)).
 
 As written, OTA with droop zero followed by `set-config` can leave the running feature disabled.
 
@@ -184,7 +184,7 @@ As written, OTA with droop zero followed by `set-config` can leave the running f
 
 ## SURVIVED
 
-- **(b) No inherent P-only steady-state droop was established.** The important assumption happens to hold in the unsaturated CV regime because PD output **increments duty**; fractional increments accumulate ([src/buck.h:1355](src/buck.h:1355)). With default `Kp=1500` and slew factor `0.025`, the proportional contribution is `dD/dt = 37.5·e`. At 28 V, a persistent 10 mV error commands approximately **0.0134 duty/s**. It does not require a finite voltage error to sustain duty. Ideal steady-state error is zero; quantization, switching, and limit cycles require separate measurement.
+- **(b) No inherent P-only steady-state droop was established.** The important assumption happens to hold in the unsaturated CV regime because PD output **increments duty**; fractional increments accumulate ([src/converter/buck.h:1355](src/converter/buck.h:1355)). With default `Kp=1500` and slew factor `0.025`, the proportional contribution is `dD/dt = 37.5·e`. At 28 V, a persistent 10 mV error commands approximately **0.0134 duty/s**. It does not require a finite voltage error to sustain duty. Ideal steady-state error is zero; quantization, switching, and limit cycles require separate measurement.
 
 - **(b) The individual equilibrium formula survives conditionally.** With settled CV operation, available power, positive current, and consistent voltage frames, `I=(pin−Vbus)/(Rc+Rd)` is correct. Include sensor offset in the effective pin and clip for zero-current/PV/current limits.
 
@@ -192,6 +192,6 @@ As written, OTA with droop zero followed by `set-config` can leave the running f
 
 - **The 20 mΩ × 20 A = 0.4 V calculation survives.** Twenty milliohms is a plausible candidate for investigation, not a validated selection. The live telemetry makes calibration/sensing verification the appropriate first step. Natural cable droop could suffice if residual mismatch is sufficiently small; the present data cannot establish that.
 
-- **The direct `Vout_max()` consumer audit found no hidden sweep/watchdog target comparison.** Sweep stopping uses the selected limiter’s actual target ([src/mppt.h:1337](src/mppt.h:1337)); CV mode and `cv_lim_idx` follow limiter selection. The watchdog uses headroom/current/hold state. Periodic sweep suppression remains consequential because CV and charge hold suppress it ([src/mppt.cpp:90](src/mppt.cpp:90)).
+- **The direct `Vout_max()` consumer audit found no hidden sweep/watchdog target comparison.** Sweep stopping uses the selected limiter’s actual target ([src/control/mppt.h:1337](src/control/mppt.h:1337)); CV mode and `cv_lim_idx` follow limiter selection. The watchdog uses headroom/current/hold state. Periodic sweep suppression remains consequential because CV and charge hold suppress it ([src/control/mppt.cpp:90](src/control/mppt.cpp:90)).
 
 - **PSU/PV-sim exclusion and unchanged independent OV protection are compatible with the proposed insertion point.** They do not prove that the combined slow-path changes cannot raise operating voltage. Explicitly bypassing all new behavior at droop zero is sound; its bit-identical behavior still needs the proposed golden comparison.

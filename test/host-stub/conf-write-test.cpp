@@ -1,4 +1,4 @@
-// Host test for ConfFile writes (src/conf.h): staged <path>.cft + rename, with faults injected at each
+// Host test for ConfFile writes (src/conf/conf.h): staged <path>.cft + rename, with faults injected at each
 // file-API boundary. Error mode: the call fails (EIO). Reset mode: execution stops there (throws), as
 // a reset would; the boot cleanup then runs. Either way the old file and its other keys must survive.
 //
@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 #include <esp_log.h>
-#include "console.h"
+#include "console/console.h"
 
 enum Fault { None, ReadOpen, ReadErr, TmpOpen, Write, Flush, Sync, Close, Rename, NFaults };
 static const char *const kNames[] = {"none", "read-open", "read-error", "tmp-open", "write", "flush", "fsync",
@@ -70,7 +70,7 @@ static int f_rename(const char *a, const char *b) { return hit(Rename) ? -1 : re
 #define fsync f_fsync
 #define fclose f_fclose
 #define rename f_rename
-#include "conf.h"
+#include "conf/conf.h"
 #undef fopen
 #undef ferror
 #undef fputs

@@ -1,6 +1,6 @@
 #include <unity.h>
 #include <cmath>
-#include "mppt.h"
+#include "control/mppt.h"
 #include "app_state.h"
 
 extern MpptController mppt;

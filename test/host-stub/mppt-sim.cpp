@@ -234,8 +234,8 @@
 #include "adc/sampling.h"
 #include "adc/adc_stall.h"
 #include "adc/sensor_setup.h"
-#include "buck.h"
-#include "mppt.h"
+#include "converter/buck.h"
+#include "control/mppt.h"
 #include "app_state.h"
 #include "sim/vconv.h"
 #include "sim_alloc.h"
@@ -246,7 +246,7 @@
 #include "plant_boards.h"
 #include "lfp_pack.h"
 
-#if __has_include("peak_scan.h")
+#if __has_include("control/peak_scan.h")
 #define SCAN_ACTIVE() mppt.scan.active()
 #define SCAN_ACTIVE_DEFINED 1
 #else

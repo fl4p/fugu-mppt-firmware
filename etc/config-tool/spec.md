@@ -373,7 +373,7 @@ A changed row gets a 2 px amber bar at its left edge and an amber input border
 * **Enum keys** (`opts`): a select whose first option is `<not set>` /
   "(empty)"; an unknown current value is kept as an extra option.
 * **Number check** (`valueProblem`, non-blocking): mirrors the firmware's
-  `ConfFile` getters (`src/conf.h`) on the trimmed value, so it flags what the
+  `ConfFile` getters (`src/conf/conf.h`) on the trimmed value, so it flags what the
   firmware throws on at read time or reads differently:
   * `float` (`strtof`): a decimal number with optional sign, dot and exponent,
     or `inf`/`infinity`/`nan`; else "Not a number: …". Values that overflow a
@@ -429,18 +429,18 @@ Rules (with the firmware source they come from):
 
 | Keys | Rule | Source |
 | ---- | ---- | ------ |
-| board `pwm_driver_logic` | required, `HiLi` or `InEn` (no default; other values throw) | `src/buck.h:1205-1243` |
-| board `pwm_in`, `pwm_en` | used with `pwm_driver_logic=InEn`, required | `src/buck.h:1208-1222` |
-| board `pwm_hi`, `pwm_li` | used with `HiLi`, required | `src/buck.h:1223-1236` |
-| board `pwm_sd` | used with `HiLi` (optional, default 255) | `src/buck.h:1231` |
-| converter `psu_vout` | used with `mode=psu`, required; unused while tracker.conf `target_duty_cycle` is in [0,1] | `src/mppt.cpp:550-576` |
-| converter `pv_isc`, `pv_voc` | used with `mode=pv`, required; same override | `src/mppt.cpp:550-590` |
-| converter `pv_k`, `pv_slew`, `pv_iout_span` | used with `mode=pv`; same override | `src/mppt.cpp:550-590` |
-| board `hs_clamp` | "needs bflow_bat on (non-zero)" (`getByte`, any non-zero is on) | `src/mppt.cpp:537-538`, `src/mppt.h:1632,1650` |
+| board `pwm_driver_logic` | required, `HiLi` or `InEn` (no default; other values throw) | `src/converter/buck.h:1205-1243` |
+| board `pwm_in`, `pwm_en` | used with `pwm_driver_logic=InEn`, required | `src/converter/buck.h:1208-1222` |
+| board `pwm_hi`, `pwm_li` | used with `HiLi`, required | `src/converter/buck.h:1223-1236` |
+| board `pwm_sd` | used with `HiLi` (optional, default 255) | `src/converter/buck.h:1231` |
+| converter `psu_vout` | used with `mode=psu`, required; unused while tracker.conf `target_duty_cycle` is in [0,1] | `src/control/mppt.cpp:550-576` |
+| converter `pv_isc`, `pv_voc` | used with `mode=pv`, required; same override | `src/control/mppt.cpp:550-590` |
+| converter `pv_k`, `pv_slew`, `pv_iout_span` | used with `mode=pv`; same override | `src/control/mppt.cpp:550-590` |
+| board `hs_clamp` | "needs bflow_bat on (non-zero)" (`getByte`, any non-zero is on) | `src/control/mppt.cpp:537-538`, `src/control/mppt.h:1632,1650` |
 | board `bflow_bat` | "needs bflow_en or bflow_sd set to a pin (non-zero)" (pin 0 = none) | `src/pwm/backflow.h:38-39,86` |
-| board `bflow_bat`, `hs_clamp` | need converter.conf `topo=buck` | `src/mppt.h:1632`, `src/mppt.cpp:638` |
+| board `bflow_bat`, `hs_clamp` | need converter.conf `topo=buck` | `src/control/mppt.h:1632`, `src/control/mppt.cpp:638` |
 
-`psu_slew_down` is read in every mode (`src/mppt.cpp:609`), so it has no rule.
+`psu_slew_down` is read in every mode (`src/control/mppt.cpp:609`), so it has no rule.
 A `target_duty_cycle` that is absent (MPPT) or outside [0,1] (ignored with an
 error) leaves `mode` in force; an explicit `0` boots manual PWM at duty 0 and
 overrides it too.
@@ -1066,7 +1066,7 @@ When a key has no entry in any of these tables, the row still renders, with
 
 `sensor.conf` channels and the four mapped `limits.conf` limits are named by
 side (`hv_v_*`, `lv_v_*`, `hv_i_*`, `lv_i_*`; `hv_max`, `lv_max`, `hv_i_max`,
-`lv_i_max`); `converter.conf` `topo` maps them to roles (`src/conv_side.h`).
+`lv_i_max`); `converter.conf` `topo` maps them to roles (`src/converter/conv_side.h`).
 The firmware no longer reads the role keys (`vin_*`, `vout_*`, `iin_*`,
 `iout_*`; `vin_max`, `vout_max`, `iin_max`, `iout_max`) and fails setup on one.
 `vin_min`, `iout_short`, `p_max`, `ntc_*` and `charger.conf` `vout_max` are not
@@ -1212,7 +1212,7 @@ does not.
   ignored.
 * Subscribe `pv/dev/<hostname>` (presence). The firmware publishes `offline`
   when its mqtt service stops cleanly and `online` when it connects
-  (`src/tele/mqtt.cpp`). Live (not retained) messages are counted
+  (`src/mqtt/mqtt.cpp`). Live (not retained) messages are counted
   (`mqttPresence`); they show that a `svc off|restart mqtt` sent over MQTT took
   effect (§2.14, §6.1).
 * Each `write(str)` publishes one trimmed line to `pv/log/<hostname>/cmd`
@@ -1294,7 +1294,7 @@ changed field (`pendingCommands`), in file-list order:
 * `svc on|off <name>` for `enabled` = 1/0, and `svc log <name> <error|warn|info>`
   for `log_level`, in the conf file of a service (`<name>.conf`, `SERVICES`:
   mqtt, tele, ftp, http, telnet, tlscon, lcd, scope, ble, bsync). These write
-  the conf like `set-config` and apply it at once (`src/cli.cpp:2193-2205`),
+  the conf like `set-config` and apply it at once (`src/console/cli.cpp:2193-2205`),
   and reply `OK:` / `ERR:` like every command. Exceptions, sent as
   `set-config` ("after reboot"): `svc off` for the service the editor is
   connected through (mqtt over MQTT, ble over Bluetooth), so the push does not
@@ -1359,7 +1359,7 @@ The firmware applies nothing on `set-config`/`del-config`. `APPLY` maps a file
 | tele.conf | `adv_ms` | after `svc restart ble` |
 | tele.conf | `idle_interval_ms` | after reboot |
 | ftp.conf | all | after `svc restart ftp` |
-| ftp.conf | `ftp_user`, `ftp_pass` | after `svc restart ftp` and `svc restart http` (HTTP login); ignored while credentials are stored in NVS (`src/tele/conf_creds.h`) |
+| ftp.conf | `ftp_user`, `ftp_pass` | after `svc restart ftp` and `svc restart http` (HTTP login); ignored while credentials are stored in NVS (`src/net/conf_creds.h`) |
 | http.conf | all | after `svc restart http` |
 | tlscon.conf | all | after `svc restart tlscon` |
 | bsync.conf | all | after `svc restart bsync` |

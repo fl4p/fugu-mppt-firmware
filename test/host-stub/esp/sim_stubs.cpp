@@ -8,10 +8,10 @@
 #include "esp_timer.h"
 #include "freertos/task.h"
 #include "driver/gptimer.h"
-#include "logging.h"
-#include "etc/rt.h"
+#include "console/logging.h"
+#include "rt/rt.h"
 #include "viz/lcd.h"
-#include "tele/mqtt.h"
+#include "mqtt/mqtt.h"
 #include "adc/adc_esp32_cont.h"
 #include "sim_alloc.h"
 

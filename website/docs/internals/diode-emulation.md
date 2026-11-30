@@ -49,7 +49,7 @@ $$
 $$
 
 It leaves DCM only once $\Delta I_L \le 1.8 \cdot I_o$ (hysteresis). Below $I_o$ = 0.1 A it is
-always in DCM, and in forced PWM never. See [Implementation](#implementation-srcbuckh) for the
+always in DCM, and in forced PWM never. See [Implementation](#implementation-srcconverterbuckh) for the
 full rule. For a buck:
 
 $$
@@ -68,7 +68,7 @@ datasheets plot this ratio in percent, `%μ_i(H) = 100 · μ(H)/μ_i`.
 
 The firmware uses a flat margin instead of the full `μ(H)` model, which would need the core
 datasheet and a per-board geometry table. The margin is `L = L_0 · InductivityDcBias`
-with `InductivityDcBias = 0.95` (`μ/μ_i` as a fraction, i.e. a 5 % reduction, `src/buck.h`).
+with `InductivityDcBias = 0.95` (`μ/μ_i` as a fraction, i.e. a 5 % reduction, `src/converter/buck.h`).
 The flat margin is adequate for three reasons:
 
 - The boundary region between CCM and DCM is narrow in normal operation.
@@ -348,7 +348,7 @@ uncalibrated.
 
 The active offset is published as the `rect_off` telemetry field (counts).
 
-## Implementation (`src/buck.h`)
+## Implementation (`src/converter/buck.h`)
 
 The formulas above give the *ideal* LS on-time. The firmware applies the following steps on
 top of that value:

@@ -11,10 +11,10 @@
 #include <host/ble_hs_id.h>
 #include <esp_log.h>
 
-#include "console_ble.h"
-#include "improv_ble.h"
-#include "../conf.h"
-#include "../mppt.h"
+#include "ble/console_ble.h"
+#include "ble/improv_ble.h"
+#include "conf/conf.h"
+#include "control/mppt.h"
 #include "../app_state.h"
 #include "../math/float16.h"
 

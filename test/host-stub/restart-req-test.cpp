@@ -1,4 +1,4 @@
-// Host test for src/etc/restart_req.h: the RT core's restart request, the network task's teardown, the bootloader
+// Host test for src/sys/restart_req.h: the RT core's restart request, the network task's teardown, the bootloader
 // copy's claim on the same word and the RT core's fallback reset.
 //
 //   clang++ -std=gnu++20 -O1 -pthread -I src -o /tmp/restart-req-test test/host-stub/restart-req-test.cpp && /tmp/restart-req-test
@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <thread>
 
-#include "etc/restart_req.h"
+#include "sys/restart_req.h"
 
 int main() {
     // RT core asks repeatedly (the 60 s ADC-stall path calls every iteration): one deferred teardown

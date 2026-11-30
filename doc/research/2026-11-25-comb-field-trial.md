@@ -16,7 +16,7 @@ Lisbon time = UTC.
 - **Battery:** `batmon` `bat_caravan` current, mean per minute (same InfluxDB query as `datasets.batmon()`; the module
   itself does not import here because `bmslib` is missing). A **load minute** means pack current < -15 A, i.e. the
   inverter is running.
-- **Encodings** (from `src/mppt.cpp` and `src/mppt.h`):
+- **Encodings** (from `src/control/mppt.cpp` and `src/control/mppt.h`):
   - `mppt_state`: 0 N/A, 1 CV, 2 CC, 3 CP, 4 MPPT, 5 SWEEP. It is sent on every 20th point.
   - `cv_lim_idx` is the minimum `limIdx` reached during the telemetry interval, and is only present when a limiter
     was active. The indices are 0 Vin, **1 Vout (the cap)**, 2 Iin, 3 Iout and 4 power.

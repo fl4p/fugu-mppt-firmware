@@ -6,9 +6,9 @@ metadata:
 ---
 
 The five PD limiters (`VinController`, `VoutController`, `IinController`, `IoutCurrentController`,
-`powerController` in `src/mppt.h`) do **not** carry the whole loop gain. The controller output `cv`
+`powerController` in `src/control/mppt.h`) do **not** carry the whole loop gain. The controller output `cv`
 is dimensionless (all five use `normalize=true`, so `e` is a relative error) and gets turned into a
-**duty slew rate** by a per-path constant in `src/mppt.cpp`:
+**duty slew rate** by a per-path constant in `src/control/mppt.cpp`:
 
 - `kCtrlSlewLimit = 25*2/2000 = 0.025 s^-1` — limiter path, `update()`
 - `kCtrlSlewCV = 25*2/10000 = 0.005 s^-1` — CV path, `updateCV()`

@@ -31,7 +31,7 @@ The firmware has four built-in profiling tools:
 
 * sprofiler (sampling), described in [esp32-semihosting-profiler](#esp32-semihosting-profiler).
 * rtprof (sampling, core 1 only), described in [rtprof](#rtprof).
-* rt-stats (sampling), in `src/etc/perf.h` and `src/cli.cpp`. The console command `rt-stats` samples the FreeRTOS
+* rt-stats (sampling), in `src/rt/perf.h` and `src/console/cli.cpp`. The console command `rt-stats` samples the FreeRTOS
   run-time counters over ~2 s in the console task and prints CPU% per task per core. It then prints the RT task's heap
   operations (`rt-alloc:`, with `CONFIG_FUGU_RT_ALLOC_COUNT`), the loop-rate watchdog threshold, and the longest
   control-loop gap seen meanwhile (`loop gap during command: max <n> us`). Use it to check whether the RT loop is

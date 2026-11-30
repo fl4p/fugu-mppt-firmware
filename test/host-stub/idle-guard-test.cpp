@@ -1,4 +1,4 @@
-// Host test for the idle-profile CPU guard decision (src/etc/idle_profile.h).
+// Host test for the idle-profile CPU guard decision (src/sys/idle_profile.h).
 //
 // Build & run (repo root):
 //   clang++ -std=gnu++20 -I src -o /tmp/idle-guard-test test/host-stub/idle-guard-test.cpp && /tmp/idle-guard-test
@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <initializer_list>
 
-#include "etc/idle_profile.h"
+#include "sys/idle_profile.h"
 
 uint32_t g_teleMinPointUs = kTeleMinPointUs;
 

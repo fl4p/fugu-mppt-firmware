@@ -24,7 +24,7 @@ This change introduces a small service abstraction: each service wraps one build
 and exposes start() / stop() / restart(), reports a status (Running / Stopped / Failed),
 has its own runtime-adjustable log level, and an optional periodic tick(). State persists:
 each service owns a config file on littlefs (enabled + log_level keys), read at boot and
-written on runtime changes. There is already an empty class Service {} at src/tele/mqtt.h:9
+written on runtime changes. There is already an empty class Service {} at src/mqtt/mqtt.h:9
 (only MqttService derives from it) — this is promoted into the real base class.
 
 Scope: framework + wrap the six non-RT subsystems above. RT-critical core (ADC / MPPT /
@@ -45,7 +45,7 @@ Files
 
 - new src/service.h — Service base, ServiceManager, inline ServiceManager g_services, free helpers (levelToStr/strToLevel/stateStr).
   Header-only (no main/CMakeLists.txt edit).
-- src/tele/mqtt.h / mqtt.cpp — replace empty Service include; make MqttService derive from new base + implement hooks.
+- src/mqtt/mqtt.h / mqtt.cpp — replace empty Service include; make MqttService derive from new base + implement hooks.
 - src/main.cpp — define service wrapper globals near :46-51; register + start in setup(); rewrite tick dispatch in loopNetwork_task
   (:813-861); add service … commands to handleCommand (:882-1082).
 - src/tele/telemetry.cpp / .h — split ftpUpdate() (:44-49) into ftpHandle()/telnetLoop()/scopeUpdate(); add ftpEnd()/telnetStop()

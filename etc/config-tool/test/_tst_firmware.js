@@ -8,7 +8,7 @@ const HELP = ['help,?', 'restart,reset,reboot', 'mppt', 'sweep <value> <value> .
   'bootinfo', 'adc-cal', 'uptime', 'status', 'wire', 'wire-reset', 'hostname,hn <value> <value> ...', 'service,svc <value> <value> ...',
   'selftest <value> <value> ...'];
 
-// `sweep-curve` reply as src/cli.cpp cmdSweepCurve prints it: header (mpp=P,V), " %.2f %.1f" pairs, 12 per line.
+// `sweep-curve` reply as src/console/cli.cpp cmdSweepCurve prints it: header (mpp=P,V), " %.2f %.1f" pairs, 12 per line.
 // A one-diode panel model swept from near Voc down to 18 V.
 function sweepReply({ n = 87, t = Math.floor(Date.now() / 1000) - 120, sweeping = false, flag = '0', pts } = {}) {
   pts = pts || Array.from({ length: n }, (_, i) => {
@@ -206,7 +206,7 @@ function firmware(host, opts = {}) {
       (opts.curve || SWEEP).lines.forEach(x => s(x)); return ok();
     }
     if (cmd === 'sweep') {
-      // src/cli.cpp cmdSweep: the queued line comes before OK; older firmware only logs START blocked
+      // src/console/cli.cpp cmdSweep: the queued line comes before OK; older firmware only logs START blocked
       if (opts.night === 'new') { s(BLOCK('sweep: queued, ')); return ok(); }
       ok();
       later(5, () => s(I('mppt', 'Start calibration')));

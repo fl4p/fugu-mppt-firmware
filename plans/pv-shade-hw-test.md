@@ -4,7 +4,7 @@
 
 Firmware: `73164e32` (untested on HW). It adds `pv shade` / `converter.conf::pv_shade`: the emulated curve becomes a series
 string of 2..6 equal substrings with 0.5 V bypass diodes, a linear knee over the last 5 % of each substring's Isc, and an
-Iout limit that follows the string's Isc (`src/math/pv_model.h` `PvShade`, `src/mppt.cpp` `pvAdvanceSetpoint`).
+Iout limit that follows the string's Isc (`src/math/pv_model.h` `PvShade`, `src/control/mppt.cpp` `pvAdvanceSetpoint`).
 User docs: `website/docs/guide/operating-modes.md#partial-shade`.
 
 ## Goal

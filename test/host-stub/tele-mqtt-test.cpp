@@ -27,7 +27,7 @@ void logCmdResult(bool, const char *, int64_t) {}
 void systemRestart() {}
 const std::string &getHostname(bool) { static std::string h{"test"}; return h; }
 
-#include "../../src/tele/mqtt.cpp"
+#include "../../src/mqtt/mqtt.cpp"
 #include "../../src/tele/tele_mqtt.cpp"
 
 time_us loopWallClockUs_ = 0;

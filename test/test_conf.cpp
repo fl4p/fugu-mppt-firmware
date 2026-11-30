@@ -1,4 +1,4 @@
-// Tests for src/conf.h ConfFile getters using the in-memory map constructor (no file I/O).
+// Tests for src/conf/conf.h ConfFile getters using the in-memory map constructor (no file I/O).
 // Covers multi-base integer parsing, float/string getters, defaults and the
 // required-key (max-sentinel default) throw contract.
 
@@ -9,8 +9,8 @@
 #include <string>
 #include <cstdio>
 
-#include "conf.h"
-#include "store.h" // mountLFS
+#include "conf/conf.h"
+#include "conf/store.h" // mountLFS
 
 static ConfFile makeConf() {
     return ConfFile{{

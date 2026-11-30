@@ -1,7 +1,7 @@
 #include <unity.h>
 #include <array>
 
-#include "conf.h" // ConfFile
+#include "conf/conf.h" // ConfFile
 #include "adc/ina226_conv_time.h"
 #include "adc/adc.h"
 

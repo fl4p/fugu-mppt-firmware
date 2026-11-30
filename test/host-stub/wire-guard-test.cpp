@@ -11,8 +11,8 @@
 #include <cstring>
 #include <random>
 #include <vector>
-#include "out_impedance.h"
-#include "wire_guard.h"
+#include "control/out_impedance.h"
+#include "converter/wire_guard.h"
 
 static int g_fail = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { printf("  FAIL: " __VA_ARGS__); printf("\n"); ++g_fail; } } while (0)

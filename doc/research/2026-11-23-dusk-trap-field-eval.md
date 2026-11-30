@@ -6,7 +6,7 @@ Date: 2026-11-23. Read-only. No command was sent to fry or flat, and no firmware
 (1 s means 14:00-18:30 UTC per evening, 47 Hz raw for 204 sweeps that found an MPP) and the havan console log
 (`pv/fugu_console.log.10` .. `.log`, 11-10 10:58 onwards: build strings, `Stop sweep`, received commands).
 
-The fix under test is 55087dd7 + 7e31e1b9 in `src/tracker.h`. A reversal needs Vin to have moved in the steered
+The fix under test is 55087dd7 + 7e31e1b9 in `src/control/tracker.h`. A reversal needs Vin to have moved in the steered
 direction, the 5 % rule counts steered moves only, the power-drop rule gets a 1 % band, and there is a 3 s
 hand-back skip (`HandBackMs`). It went live with 179ae6e9 (flat 11-18 15:18, fry 15:20) and is in every later
 build (checked with `git merge-base --is-ancestor` for all 19 builds that ran since). Its own study

@@ -132,7 +132,7 @@ operating point, so power is back at once instead of after 50 s.
 On main as `f091ac33` (2026-11-23, rebased onto the stale-BMS decay `4f1e4879`; host test passes). Not built for
 target after the rebase, not HW-tested.
 
-- `src/charger.h`: a `sweep` parameter on `update()` and `_updatePackVoltagePinning()`; the step is frozen and the
+- `src/charge/charger.h`: a `sweep` parameter on `update()` and `_updatePackVoltagePinning()`; the step is frozen and the
   entry limits use the tail current while `sweep` is set.
 - `src/main.cpp`: `mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping())`.
 - `test/host-stub/charger-term-test.cpp`: `test_hold_sweep_keeps_limit(true/false)`. In the plant sim the hold sits

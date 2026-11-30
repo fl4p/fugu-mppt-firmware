@@ -2,8 +2,8 @@
 
 # Review: c9078ee4 "metering: accumulate lifetime energy in double"
 
-Scope: `src/metering.h` (SolarEnergyMeter, DailyEnergyMeter::update, PersistentState, commit/similar),
-`src/math/statmath.h` TrapezoidalIntegrator, RT call site `src/mppt.cpp:55`, telemetry `src/mppt.cpp:611-612`.
+Scope: `src/control/metering.h` (SolarEnergyMeter, DailyEnergyMeter::update, PersistentState, commit/similar),
+`src/math/statmath.h` TrapezoidalIntegrator, RT call site `src/control/mppt.cpp:55`, telemetry `src/control/mppt.cpp:611-612`.
 No device contacted, no tracked file modified. Scratch programs live in `/tmp/emeter-review/` (not in the repo).
 
 ## Verdict

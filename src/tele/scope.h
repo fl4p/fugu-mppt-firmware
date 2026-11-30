@@ -14,7 +14,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "../etc/rt.h"   // TaskNotification
+#include "rt/rt.h"   // TaskNotification
 
 // Network bytes accepted by the sinks (scope TCP stream + UDP telemetry). One shared counter with
 // two concurrent writers: the scope service runs on the main/LF task, the UDP flush on its own

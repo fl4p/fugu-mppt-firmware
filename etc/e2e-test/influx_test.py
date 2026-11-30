@@ -45,7 +45,7 @@ from fugu_console import autodetect_port  # noqa: E402
 
 UDP_PORT = 8086
 MEASUREMENT = "mppt"
-# Fields the firmware always populates for an enabled converter (telemetry() in src/mppt.cpp).
+# Fields the firmware always populates for an enabled converter (telemetry() in src/control/mppt.cpp).
 EXPECTED_FIELDS = {"I", "Ui", "Uo", "P", "P_smooth", "E", "mppt_state"}
 
 

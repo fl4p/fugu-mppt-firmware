@@ -32,8 +32,8 @@ committing. Suggested commit messages are still given for the user to use.
 | `etc/mcpwm_gate_verify.py` | tester entry point + all phases | rewritten (replaces 145-line stub) |
 | `test/python/test_pwm_helpers.py` | host-side unit tests for pure helpers (`edges`, `parse_pwm_dump`, `hs_grid`, `ls_grid`) | created |
 | `src/pwm/mcpwm.h` | add `MCPWM_SyncLeg::getDtTicks()` getter | modified |
-| `src/buck.h` | nothing — existing getters cover `pwmCtrl`, `pwmRect`, `pwmDriver.pwmMax` | unchanged |
-| `src/cli.cpp` | add `pwm-dump` handler | modified |
+| `src/converter/buck.h` | nothing — existing getters cover `pwmCtrl`, `pwmRect`, `pwmDriver.pwmMax` | unchanged |
+| `src/console/cli.cpp` | add `pwm-dump` handler | modified |
 
 ---
 
@@ -246,7 +246,7 @@ Suggested commit message: `pwm-test: pure helpers (edges, parse_pwm_dump, grids)
 
 **Files:**
 - Modify: `src/pwm/mcpwm.h` (add `getDtTicks()`)
-- Modify: `src/cli.cpp` (add `pwm-dump` handler)
+- Modify: `src/console/cli.cpp` (add `pwm-dump` handler)
 
 The tester needs `hs_off`, `ls_on`, `ls_off` event ticks from the live converter. Build
 these in firmware so the tester never re-derives buck math.
@@ -268,7 +268,7 @@ In `src/pwm/mcpwm.h`, inside `class MCPWM_SyncLeg`, near the other accessors:
 
 - [ ] **Step 3: Add the `pwm-dump` command handler**
 
-In `src/cli.cpp`, register a new command alongside `dc` / `gpio`. The exact registration
+In `src/console/cli.cpp`, register a new command alongside `dc` / `gpio`. The exact registration
 pattern depends on `s_commands[]` / `CmdEntry` shape — match what's already there.
 Handler body:
 
@@ -327,7 +327,7 @@ ls_on=1024+dtTicks where dtTicks comes from `board.conf::pwm_deadtime_ns`).
 - [ ] **Step 6: Stage and pause**
 
 ```bash
-git add src/pwm/mcpwm.h src/cli.cpp
+git add src/pwm/mcpwm.h src/console/cli.cpp
 git status
 # pause for user
 ```

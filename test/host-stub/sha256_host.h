@@ -1,5 +1,5 @@
 #pragma once
-// Host-test SHA-256 (FIPS 180-4) standing in for mbedTLS/PSA in src/conf_hash.cpp. Same interface
+// Host-test SHA-256 (FIPS 180-4) standing in for mbedTLS/PSA in src/conf/conf_hash.cpp. Same interface
 // as the device's Sha256 class: update(), finish().
 
 #include <cstdint>

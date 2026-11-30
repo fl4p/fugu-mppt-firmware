@@ -83,7 +83,7 @@ Implementation notes:
   core 0) pushes received bytes into a lock-free byte queue
   (reuse `etc/readerwriterqueue.h`, as `logging.cpp` already does). A `bleRead(buf,len)` drains
   that queue. `bleConsoleLoop()` calls `loopConsole(bleRead, bleWrite, nowMs)` — reusing the exact
-  line-editing/echo/`handleCommand()` logic from `src/console.cpp:29`.
+  line-editing/echo/`handleCommand()` logic from `src/console/console.cpp:29`.
 - **TX path**: `bleWrite(buf,len)` sets the TX characteristic value and `notify()`s (chunk to the
   negotiated MTU, default 20 B payload).
 - **Logging mirror**: on connect register a log sink, on disconnect deregister
@@ -96,7 +96,7 @@ Implementation notes:
     `managed_components/espressif__arduino-esp32/libraries/BLE` during implementation).
   Bonds persist in the `nvs` partition. Default `justworks` keeps Web Bluetooth working smoothly.
 
-### 2. `src/logging.cpp` / `src/logging.h` — allow multiple log sinks
+### 2. `src/console/logging.cpp` / `src/console/logging.h` — allow multiple log sinks
 Today there is a **single** `logCallback` (`logging.cpp:30`) and MQTT already owns it
 (`addLogCallback` at `mqtt.cpp`). BLE needs to coexist with MQTT, so generalize:
 - Replace the single `void(*logCallback)(...)` with a small fixed array (e.g.

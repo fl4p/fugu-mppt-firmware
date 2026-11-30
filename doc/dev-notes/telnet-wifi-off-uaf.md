@@ -38,7 +38,7 @@ client while/after that client's transport is being destroyed by the command its
 
 ## Fix
 
-Defer the WiFi teardown out of any input callback (`src/cli.cpp`, `src/main.cpp`, `src/service.h`):
+Defer the WiFi teardown out of any input callback (`src/console/cli.cpp`, `src/main.cpp`, `src/service.h`):
 
 - `cmdWifi` off-branch only sets `g_app.disableWifi` now — it no longer calls `disconnect_wifi()`.
 - `networkLoopTick()` gained a **WiFi-down edge** (latched once per edge) that runs the teardown on

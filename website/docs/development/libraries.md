@@ -44,7 +44,7 @@ The following libraries are vendored under `components/`. All except tamp are gi
 | INA226_WE | [fl4p fork](https://github.com/fl4p/INA226_WE) | INA226 backend |
 | Arduino-LiquidCrystal-I2C | [fdebrabander](https://github.com/fdebrabander/Arduino-LiquidCrystal-I2C-library) | HD44780 LCD over I²C |
 | ESPTelnet | [LennartHennigs](https://github.com/LennartHennigs/ESPTelnet) | Telnet console |
-| SimpleCLI | [SpacehuhnTech](https://github.com/SpacehuhnTech/SimpleCLI) | Console command parser (`src/cli.cpp`) |
+| SimpleCLI | [SpacehuhnTech](https://github.com/SpacehuhnTech/SimpleCLI) | Console command parser (`src/console/cli.cpp`) |
 | esp32-semihosting-profiler | [fl4p](https://github.com/fl4p/esp32-semihosting-profiler) | Sampling profiler (`CONFIG_FUGU_WITH_SPROFILER`) |
 | tamp | [BrianPugh](https://github.com/BrianPugh/tamp) | C sources copied into `components/tamp/`, see above |
 

@@ -13,7 +13,7 @@
 #include <cstring>
 #include <exception>
 
-#include "conf.h"
+#include "conf/conf.h"
 
 enum class ServiceState { Stopped, Running, Failed };
 

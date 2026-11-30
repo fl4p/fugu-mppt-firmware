@@ -146,7 +146,7 @@ The normal control path is safe without this because duty moves by a few counts 
 since the step between ticks is small.
 
 The order matters wherever `cmpHS` jumps by a large amount. On a PWM-frequency change
-(`src/buck.h`), `applyPendingPwmFreqRt()` rescales `cmpHS` by `newPeriod/oldPeriod`, which moves
+(`src/converter/buck.h`), `applyPendingPwmFreqRt()` rescales `cmpHS` by `newPeriod/oldPeriod`, which moves
 it by hundreds of counts. For example, a 75 → 39 kHz change at duty 0.61 moves `cmpHS` from 1281
 to 2464 against a stale `cmpLS` of 2100, giving 25.6 µs of shoot-through. On this path the
 writes are ordered: LS first when HS widens, HS first when HS narrows, so every mixed pair keeps

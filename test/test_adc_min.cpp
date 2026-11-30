@@ -20,7 +20,7 @@
 #include <freertos/task.h>
 
 #include "util.h"   // RT_CORE, NON_RT_CORE
-#include "etc/rt.h" // RT_PRIO
+#include "rt/rt.h" // RT_PRIO
 #include "qemu.h"
 
 // A GPIO used as a self-triggering interrupt source: driven as an output that feeds its own

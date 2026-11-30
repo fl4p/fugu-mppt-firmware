@@ -25,8 +25,8 @@
 #include <vector>
 #include <algorithm>
 #include <map>
-#include "out_impedance.h"
-#include "wire_guard.h"
+#include "control/out_impedance.h"
+#include "converter/wire_guard.h"
 
 struct M { int64_t t; float uo, i; };
 struct B { int64_t t; char k; float v; };

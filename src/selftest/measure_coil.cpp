@@ -4,11 +4,11 @@
 #include <atomic>
 #include <cmath>
 
-#include "../logging.h"
-#include "../conf.h"
+#include "console/logging.h"
+#include "conf/conf.h"
 #include "../util.h"
-#include "../buck.h"
-#include "../mppt.h"
+#include "converter/buck.h"
+#include "control/mppt.h"
 #include "../adc/sampling.h"
 #include "../math/asym_peak_fit.h"
 #include "coil_fit.h"

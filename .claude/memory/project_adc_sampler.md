@@ -12,7 +12,7 @@ FIXED (2026-05, after `81c9c10` regressed fry to 0 sps). `ADC_Sampler::_updateAd
 **Lesson:** a watchdog must never gate the operation that clears it.
 
 ## Boot "ADC error" = TaskNotify burst
-FIXED (fry-brk1 regression). `TaskNotification::wait()` (`src/etc/rt.h`) used `ulTaskNotifyTake(pdFALSE)==1`; during the
+FIXED (fry-brk1 regression). `TaskNotification::wait()` (`src/rt/rt.h`) used `ulTaskNotifyTake(pdFALSE)==1`; during the
 `delay(1000)` in loopRT the conv-done ISR piled up notifications → wait false → `read()` never ran → watchdog trip.
 Fix: `ulTaskNotifyTake(pdTRUE, …) != 0` (binary-semaphore use; old code also dropped samples when ≥2 frames queued).
 Debug gotcha: `%lld` misparses under newlib-nano ([[project_build_toolchain]]).

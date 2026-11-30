@@ -115,7 +115,7 @@ citations; Cao's window restates the vendor's 10–90 % recommendation.
 A second gap was found by the owner, not the reviewer: the practitioner article this firmware
 cites as the origin of its termination line (S23) was never read during the research, although
 it is referenced in `README.md`, the [LFP charging](../guide/charging/lfp-charging.md) and [termination](../guide/charging/termination.md) pages and
-`src/charger.h`. It plays no part in the evidence findings but is now archived and logged.
+`src/charge/charger.h`. It plays no part in the evidence findings but is now archived and logged.
 
 ## 6b. Digitized figure data
 

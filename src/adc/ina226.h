@@ -6,9 +6,9 @@
 
 #include "i2c.h"
 #include "i2c_hs.h"
-#include "conf.h"
-#include "logging.h"
-#include "etc/rt.h"
+#include "conf/conf.h"
+#include "console/logging.h"
+#include "rt/rt.h"
 #include "ina226_conv_time.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"

@@ -28,13 +28,13 @@ do not see the same node. Today's asymmetry is happening again with exactly this
 
 Two slow loops make it worse:
 
-- **The authority gate** (`src/main.cpp:888-899`, `src/charger.h:534`). A terminated unit at ~0 A
+- **The authority gate** (`src/main.cpp:888-899`, `src/charge/charger.h:534`). A terminated unit at ~0 A
   yields to `Vbat_fallback - vout_offset_max` (≈ 26.2 V) while the bus is at ≈ 26.75 V
   (2026-06-30, 2026-07-07). This is Phase 1 of `plans/load-following.md`, still open.
 - **Integrator history.** `32540e3` added authority gating to stop downward EOC ratcheting on a
   unit with no plant response. `12d5876` added the terminated yield after upward release caused
   re-injection and a ~60 s limit cycle. `_loadFollowStep` is also authority-gated so a disabled
-  converter does not integrate the night load up to `Vbat_max` (`src/charger.h:442`, test at
+  converter does not integrate the night load up to `Vbat_max` (`src/charge/charger.h:442`, test at
   `test/test_charger.cpp:756`). Any change must keep all three protections.
 
 ## Goal
@@ -54,7 +54,7 @@ mismatch is this large.
 
 1. Read-only `get-config sensor.conf vout_rl`, `sensor` and `get-config sensor.conf` on both
    units. Confirm the deployed divider values and which physical sensor feeds telemetry `I`.
-   `I` can be the input sensor when Iout is virtual (`src/mppt.cpp:513`, `src/mppt.h:369`).
+   `I` can be the input sensor when Iout is virtual (`src/control/mppt.cpp:513`, `src/control/mppt.h:369`).
 2. Plot the fry−flat Uo difference over a whole day against each unit's I, `ntc_temp` and
    `mcu_temp`. Decide between a fixed offset, a current-dependent offset (a shunt or ground path
    in the sense line) and a temperature-dependent offset.
@@ -115,7 +115,7 @@ Captures are in `doc/research/2026-10-30-step0-console-{fry,flat}.txt`.
   it always wins authority and fry always loses.
 - **So the asymmetry has two causes:**
   1. The authority-yield floor plus per-unit termination state make the outcome all-or-nothing.
-     That is firmware, and it is still present in `main` (`src/charger.h:534`).
+     That is firmware, and it is still present in `main` (`src/charge/charger.h:534`).
   2. flat's switching-dependent Vout error decides who wins.
 
   Fixing (2) alone turns a fixed loser into a race. Fixing (1) alone still lets flat over-drive.
@@ -138,7 +138,7 @@ New key `charger.conf::vout_droop` [Ω], default 0. When it is 0, none of the ne
 
 applied to the VoutController target only, never to `psuVsetpoint`.
 
-- **Target validity.** PD_Control normalizes by its target (`src/pd_control.h:34`). A
+- **Target validity.** PD_Control normalizes by its target (`src/control/pd_control.h:34`). A
   non-positive or tiny target inverts the CV limiter: pin 28 V, R_d 0.1 Ω and a corrupt 300 A
   give Vset = -2 V and an error of +15. So clamp Iout_droop to [0, Iout_max], cap the droop at a
   fixed maximum (e.g. 0.5 V), and require Vset > 0.9·Vout_max().
@@ -150,15 +150,15 @@ applied to the VoutController target only, never to `psuVsetpoint`.
 - **Stability.** The earlier `1 - α(1+G)` bound assumed the terminal reaches Vset instantly.
   That is wrong: even a first-order inner lag (β = 0.1, G = 4, α = 0.2) gives poles at
   0.81 ± 0.25j, which rings. Stability must come from the real inner loop: PD increments to duty
-  (`src/buck.h:1355`, Kp = 1500 and slew 0.025 → dD/dt ≈ 37.5·e), median-of-3 feedback, min()
+  (`src/converter/buck.h:1355`, Kp = 1500 and slew 0.025 → dD/dt ≈ 37.5·e), median-of-3 feedback, min()
   across limiters, and asymmetric slew. Measure the CV step response on a bench unit first, then
   pick the span.
 - **Cost.** At 20 mΩ and 20 A the setpoint drops 0.4 V. The EOC branch only pulls down
-  (`src/charger.h:567`); bulk and float targets do not wind up to cancel droop. So absorption
+  (`src/charge/charger.h:567`); bulk and float targets do not wind up to cancel droop. So absorption
   ends lower unless headroom remains. Check termination with sustained house load, since Iout
   includes the load. Do not claim "the pack does not end lower".
 - **Activation.** `set-config` writes the file but does not reload charger params
-  (`src/cli.cpp:1506`; params load in `Charger::begin()`, `src/charger.h:331`). Activation
+  (`src/console/cli.cpp:1506`; params load in `Charger::begin()`, `src/charge/charger.h:331`). Activation
   therefore needs a restart, or a runtime setter added like `vset`. Verify the live value through
   a status/get line, and roll back with `vout_droop=0` plus a restart.
 
@@ -252,7 +252,7 @@ Change:
 - The release now compares the deepest deficit since full (`updateDepth()`). With the
   integrator this is equivalent to the old check, because the check runs every frame.
 - `status` shows the source as `(bms)` or `(ibat)`, and the DoD line shows the depth.
-- Files: `src/etc/coulomb_counter.h`, `src/charger.h`, `src/cli.cpp`, docs (`reference/config/mqtt.md`,
+- Files: `src/charge/coulomb_counter.h`, `src/charge/charger.h`, `src/console/cli.cpp`, docs (`reference/config/mqtt.md`,
   `guide/charging/termination.md`), and `conf-editor.html`.
 
 Verification:
@@ -283,7 +283,7 @@ Guard checklist:
 9. **Runtime cost.** A few float operations per BMS frame on core 0, none on the RT core.
 
 Residual risk: units that latched on different frames (for example, one rebooted in between)
-hold different references. The authority-yield floor (`src/charger.h:534`) is unchanged, so
+hold different references. The authority-yield floor (`src/charge/charger.h:534`) is unchanged, so
 during *shared* termination flat still wins because of its Vout error.
 
 Deploy (needs Fab):
