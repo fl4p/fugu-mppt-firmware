@@ -12,7 +12,7 @@ The firmware has these test layers. The following table lists them from fastest 
 | Host unit tests | `test/host-stub/*-test.cpp` | A C++ compiler (clang++) |
 | Host closed-loop simulation | `test/host-stub/mppt-sim.cpp` (`mppt-sim.sh`) | A C++ compiler |
 | Host Python tests | `test/host_py/test_*.py`, `etc/test_*.py` | Python (`.venv`) |
-| QEMU tests | `test/unity_qemu.py`, `test/rt_task_qemu.py`, `test/bl_ota_qemu.py` | ESP-IDF with QEMU |
+| QEMU tests | `test/unity_qemu.py`, `test/rt_task_qemu.py`, `test/bl_ota_qemu.py`, `test/flash_stall_qemu.py` | ESP-IDF with QEMU; flash timing needs a patched QEMU |
 | On-target unit tests | `test/test_*.cpp` (Unity) | An ESP32-S3 board with no powered stage (drives gate pins) |
 | End-to-end tests | `etc/e2e-test/` | A device over serial/telnet; some clusters need a power stage |
 
@@ -100,9 +100,29 @@ detect QEMU by its blank factory MAC and report as Ignored.
 | `test/main_ads_rate.cpp` | ADS1x15 sample-rate check on a board |
 | `test/main_rt_task.cpp` | RT task start-up check, run in QEMU by `test/rt_task_qemu.py <build-dir>` |
 | `test/main_bl_ota.cpp` | Bootloader OTA refusal cases and install, run in QEMU by `test/bl_ota_qemu.py <build-dir>` |
+| `test/main_log_lock.cpp` | RT-core log line while core 0 holds the log level lock, run in QEMU by `test/rt_task_qemu.py <build-dir>` |
+| `test/main_flash_stall_qemu.cpp` | Core-1 loop gap during flash erase and program, and a flash call from an IRAM ISR with caches off, run by `test/flash_stall_qemu.py` |
 
-The two QEMU scripts expect a build in its own directory with `CONFIG_ESPTOOLPY_FLASHMODE_DIO=y` in that build's
+These QEMU tests expect a build in its own directory with `CONFIG_ESPTOOLPY_FLASHMODE_DIO=y` in that build's
 sdkconfig; the command is in each script's header.
+
+## Flash timing in QEMU
+
+Stock QEMU completes a flash erase or program instantly and never turns the caches off, so it can't show a flash
+stall. The patched QEMU in [fl4p/qemu](https://github.com/fl4p/qemu/tree/flash-timing), branch `flash-timing`, adds:
+
+- busy times for erase and program, from the flash chip's datasheet;
+- a fault when a core fetches from flash while the caches are off;
+- the flash's auto-suspend.
+
+`test/flash_stall_qemu.py --qemu <binary> --expect timing|sus|stock` runs QEMU with `-icount`, so guest time
+follows the instruction count, and checks a build against one of these outcomes:
+
+| `--expect` | Build | Pass condition |
+|---|---|---|
+| `timing` | Caches off during flash operations | A 4 KB erase stalls core 1 for 30 ms or more; the flash call from the IRAM ISR faults |
+| `sus` | Auto-suspend (`test/sdkconfig.flash_stall_qemu_sus`) | A caches-off 4 KB erase still stalls 30 ms or more; with auto-suspend every loop gap stays under 2 ms; the flash-suspend self-test passes |
+| `stock` | Either build, on stock QEMU | No stall above 5 ms and no fault |
 
 ## End-to-end tests
 

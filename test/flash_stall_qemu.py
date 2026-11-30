@@ -7,7 +7,7 @@ Auto-suspend variant (the fleet setting; also runs the firmware's flash-suspend 
   ... -B build/fstall-sus -DSDKCONFIG=build/fstall-sus/sdkconfig \
       -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;test/sdkconfig.flash_stall_qemu;test/sdkconfig.flash_stall_qemu_sus" build
 Run:
-  Q=~/dev/pv/esp-qemu-timing/build/qemu-system-xtensa   # timing QEMU (github.com/espressif/qemu + flash timing)
+  Q=~/dev/pv/esp-qemu-timing/build/qemu-system-xtensa   # timing QEMU: github.com/fl4p/qemu, branch flash-timing
   python3 test/flash_stall_qemu.py build/fstall --qemu $Q --expect timing
   python3 test/flash_stall_qemu.py build/fstall-sus --qemu $Q --expect sus
   python3 test/flash_stall_qemu.py build/fstall --expect stock      # qemu-system-xtensa from PATH (stock)
