@@ -137,7 +137,9 @@ These files keep `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`): `main.cpp` (hosts 
 
 Literal strings are not merged across translation units: xtensa GCC puts them in each object's plain `.rodata`, which
 also keeps the strings of an inline function whose code the linker dropped as a duplicate. Every source file that uses
-`ConfFile` (header-only) or a service header therefore carries its own copy of those strings.
+a service header therefore carries its own copy of those strings. For that reason `ConfFile` keeps only small
+accessors inline; its file I/O, parsing and warnings live in `conf/conf.cpp` (moving them there saved 15 KB on the
+fleet build, 6 KB of it strings).
 
 ### STL template removal
 

@@ -147,6 +147,7 @@ idf_component_register(SRCS
         "../src/adc/adc_esp32_cont.cpp"
         "../src/viz/lcd.cpp"
         "../src/console/console.cpp"
+        "../src/conf/conf.cpp"
         "../src/conf/conf_hash.cpp"
         "../src/rt/rt.cpp"
         "../src/sys/flash_probe.cpp"
@@ -223,6 +224,7 @@ set(_size_opt_srcs
         ../src/util.cpp
         ../src/viz/lcd.cpp
         ../src/console/console.cpp
+        ../src/conf/conf.cpp
         ../src/conf/conf_hash.cpp
         ../src/mqtt/alert.cpp
         ../src/sys/heap_diag.cpp
