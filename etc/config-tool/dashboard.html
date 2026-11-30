@@ -612,9 +612,8 @@ const CHG_RE = {
   modes:   /Mode time:((?: \w+=\d+)+) s/,
 };
 // `Mode time:` buckets (src/mppt.h ModeBucket), display order
-const MODE_TIME = [["mppt","MPPT","#2ea043"],["sweep","sweep","#4493f8"],["vin","Vin limit","#db61a2"],
-  ["ilim","I limit","#d29922"],["derate","derate","#f0883e"],["cv","CV","#a371f7"],["float","float","#39c5bb"],
-  ["off","off","#4c5a6b"]];
+const MODE_TIME = [["mppt","MPPT","#2ea043"],["sweep","sweep","#4493f8"],["ilim","I limit","#d29922"],["derate","derate","#f0883e"],["cv","CV","#a371f7"],["float","float","#39c5bb"],
+  ["low","low light","#6e7f94"],["off","off","#4c5a6b"]];
 function parseChargerStatus(lines){
   const c = {}, num = (x) => { const v = Number(x); return x !== undefined && Number.isFinite(v) ? v : undefined; };
   const find = (re) => { for (const l of lines){ const m = re.exec(TD.stripAnsi(String(l))); if (m) return m; } return null; };

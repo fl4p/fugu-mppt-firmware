@@ -210,14 +210,14 @@ test('snapshot: dev.chg round trip, restored as stale until a fresh reply', asyn
 
 test('mode time: parsed from the status reply', async () => {
   const { Dash } = await loadDash({ mqtt: false });
-  const line = 'Mode time: off=3600 sweep=36 mppt=18000 vin=0 ilim=0 derate=0 cv=3600 float=10764 s';
+  const line = 'Mode time: off=3600 sweep=36 mppt=18000 low=0 ilim=0 derate=0 cv=3600 float=10764 s';
   assert.deepEqual(plain(Dash.parseChargerStatus(['Charger: charging', line]).modes),
-    { off: 3600, sweep: 36, mppt: 18000, vin: 0, ilim: 0, derate: 0, cv: 3600, float: 10764 });
+    { off: 3600, sweep: 36, mppt: 18000, low: 0, ilim: 0, derate: 0, cv: 3600, float: 10764 });
   assert.equal(Dash.parseChargerStatus(['Charger: charging']).modes, undefined);
 });
 
 test('mode time: drawn as a stacked bar under the charger line', async () => {
-  const line = 'Mode time: off=3600 sweep=36 mppt=18000 vin=0 ilim=0 derate=0 cv=3600 float=10764 s';
+  const line = 'Mode time: off=3600 sweep=36 mppt=18000 low=0 ilim=0 derate=0 cv=3600 float=10764 s';
   const env = await withBroker();
   let t = 1_763_400_000_000;
   env.window.Date.now = () => t;

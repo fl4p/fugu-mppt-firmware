@@ -1200,7 +1200,7 @@ void MpptController::modeTimeLf(uint32_t nowMs) {
     else if (converter.disabled()) b = chg == 5 ? MtFloat : MtOff;
     else if (!ctrlState._limiting) b = MtMppt;
     else switch (ctrlState.limIdx) {
-        case 0: b = MtVin; break;
+        case 0: b = MtLow; break;
         case 1: b = chg == 5 ? MtFloat : MtCv; break;
         case 3: b = chg == 5 ? MtFloat : chg && chg < 4 ? MtCv : MtIlim; break;
         case 4: b = MtDerate; break;

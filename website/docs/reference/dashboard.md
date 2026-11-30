@@ -82,11 +82,11 @@ counts only during the energy meter's solar day:
 |--------|-----------|-----------|
 | `mppt` | MPPT | Converting, no limiter active: tracking the maximum power point (bulk), or held at a duty limit |
 | `sweep` | sweep | Global sweep in progress |
-| `vin` | Vin limit | `VinCTRL` holds `Vin` at its floor |
 | `ilim` | I limit | `IinCTRL` or `IoutCTRL` limits, charger not in a hold (also while charging is blocked by a cold pack) |
 | `derate` | derate | `PowerCTRL` limits (thermal derating or `P_max`) |
 | `cv` | CV | `VoutCTRL` limits, or `IoutCTRL` while the charger holds (CV hold, balance, partial hold), not terminated |
 | `float` | float | Charger terminated, converter stopped or held by `VoutCTRL` or `IoutCTRL` |
+| `low` | low light | `VinCTRL` holds `Vin` at its floor because the panel voltage has sagged to it, mostly at dusk and dawn at about 1 W or less |
 | `off` | off | Converter disabled: low input or backoff after a protection trip |
 
 Time in manual duty (`dc`) and PSU mode is not counted.
