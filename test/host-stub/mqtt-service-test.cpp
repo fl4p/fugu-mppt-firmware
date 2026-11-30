@@ -1,5 +1,6 @@
 // Host test for MqttService (src/tele/mqtt.cpp) against a stubbed esp-mqtt client: restart, failed
-// init/start, a throwing preStart, and a CONNECTED event that lands while close() stops the client.
+// init/start, a throwing preStart, a CONNECTED event that lands while close() stops the client, and
+// close() with a publish stuck in another task or in the event handler (retire, refuse, reap, restart).
 //
 // Build & run:
 //   clang++ -std=gnu++20 -fexceptions -I test/host-stub/mqtt-stub -I test/host-stub -I src \
@@ -29,6 +30,8 @@ bool handleCommand(const String &, const char *) { return true; }
 void consoleDispatchAsync(const char *, size_t, const char *) {}
 void logCmdResult(bool, const char *, int64_t) {}
 const std::string &getHostname(bool) { static std::string h{"test"}; return h; }
+static int g_restarts = 0;
+void systemRestart() { ++g_restarts; }
 
 #include "../../src/tele/mqtt.cpp"
 
@@ -61,15 +64,14 @@ static bool logSinkRegistered() {
     return false;
 }
 
-// esp_event holds the loop mutex while a handler runs; unregister_with takes it without a timeout
-static std::atomic<int> g_inHandler{0}, g_unregInHandler{0}, g_stops{0};
+// esp_event's loop mutex: held while a handler runs; unregistering a handler waits for it
+static std::recursive_mutex g_loopLock;
 static void deliver(esp_mqtt_client *c, esp_mqtt_event_id_t id) {
+    std::lock_guard<std::recursive_mutex> lk(g_loopLock);
     esp_mqtt_event_t ev{};
     ev.event_id = id;
     ev.client = c;
-    ++g_inHandler;
     if (c->h) c->h(c->arg, "MQTT_EVENTS", id, &ev);
-    --g_inHandler;
 }
 
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *) {
@@ -83,7 +85,7 @@ esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t c, esp_mqtt_ev
     return ESP_OK;
 }
 esp_err_t esp_mqtt_client_unregister_event(esp_mqtt_client_handle_t c, esp_mqtt_event_id_t, esp_event_handler_t) {
-    g_unregInHandler += g_inHandler.load() > 0; // would block forever on the device
+    std::lock_guard<std::recursive_mutex> lk(g_loopLock);
     c->h = nullptr;
     return ESP_OK;
 }
@@ -96,7 +98,6 @@ esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t c) {
 static std::recursive_mutex g_apiLock;
 esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t c) {
     std::lock_guard<std::recursive_mutex> lk(g_apiLock);
-    ++g_stops;
     if (!c->started) return ESP_FAIL;
     if (g_connectInFlight) { // the task holds the API lock while connecting; CONNECTED is dispatched first
         g_connectInFlight = false;
@@ -110,6 +111,7 @@ esp_err_t esp_mqtt_client_disconnect(esp_mqtt_client_handle_t) {
     return ESP_OK;
 }
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t c) {
+    if (c->started) esp_mqtt_client_stop(c); // as esp-mqtt does
     ++g_destroys;
     g_destroyWithSink += logSinkRegistered();
     g_destroyConnected += MQTT.isConnected();
@@ -120,7 +122,6 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t c) {
 }
 static std::atomic<bool> g_subHold{false}, g_subInFlight{false};
 int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t, const char *, int) {
-    std::lock_guard<std::recursive_mutex> lk(g_apiLock);
     if (g_subHold && t_holdPub) { // a subscribe blocked on a full socket
         g_subInFlight = true;
         while (g_subHold) std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -129,9 +130,10 @@ int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t, const char *, int) {
     return ++g_subs;
 }
 static std::string g_pubData; // last published payload, as esp-mqtt sends it (len 0 = strlen)
-int esp_mqtt_client_publish(esp_mqtt_client_handle_t, const char *, const char *d, int len, int, int) {
+int esp_mqtt_client_publish(esp_mqtt_client_handle_t, const char *topic, const char *d, int len, int, int) {
     std::lock_guard<std::recursive_mutex> lk(g_apiLock);
-    if (g_pubHold && t_holdPub) { // a publish on another task that takes a while (API lock, socket write)
+    // a log mirror publish on another task that takes a while (API lock, socket write)
+    if (g_pubHold && t_holdPub && !std::strncmp(topic, "pv/log/", 7)) {
         g_pubInFlight = true;
         while (g_pubHold) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         g_pubInFlight = false;
@@ -328,12 +330,12 @@ void test_close_waits_for_publish() {
 }
 
 // a publish stuck in the SDK (holding its API lock): close() must not wait on that lock. It returns within
-// its 1 s wait with the gate closed and retires the client. A restart is refused until the publish returns
-// (no second client with the same ID), then the retired client is stopped and freed (R2-F2)
+// its 1 s wait with the gate closed and leaves the client to the publisher
 void test_close_bounded_with_stuck_publish() {
     fresh();
     LogCallback cb = nullptr;
     for (auto &c: g_stubLogCbs) if (c.load()) cb = c.load();
+    auto *stuck = MQTT.client;
     const int d = g_destroys;
     g_pubHold = true;
     std::thread logger([cb] {
@@ -348,55 +350,103 @@ void test_close_bounded_with_stuck_publish() {
     for (int i = 0; !closed && i < 3500; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     const bool sink = logSinkRegistered(), conn = MQTT.isConnected(), wasClosed = closed;
-    const bool restartRefused = wasClosed && !MQTT.start();
-    const int liveWhileStuck = g_live;
     g_pubHold = false;
     logger.join();
     stopper.join();
-    std::printf("stuck publish: close returned %d after %lld ms, sink %d, connected %d, destroyed %d, restart refused %d, live %d\n",
-                wasClosed, (long long) ms, sink, conn, g_destroys - d, restartRefused, liveWhileStuck);
+    std::printf("stuck publish: close returned %d after %lld ms, sink %d, connected %d, destroyed %d\n", wasClosed,
+                (long long) ms, sink, conn, g_destroys - d);
     assert(wasClosed && ms < 2000);
-    assert(!sink && !conn && !MQTT.client);
-    assert(restartRefused && liveWhileStuck == 1 && g_destroys == d);
-    const int stops = g_stops;
-    assert(MQTT.start() && MQTT.client); // the 30 s retry after the publish returned
-    std::printf("after release: retired stopped %d, destroyed %d, live %d\n", g_stops - stops, g_destroys - d, g_live);
-    assert(g_stops > stops && g_destroys == d + 1 && g_live == 1);
+    assert(!sink && !conn && g_destroys == d && !MQTT.client);
+    assert(g_live == 1 && stuck->h); // retired, not destroyed
+    MQTT.reapRetired(true);              // its publish returned: freed
+    assert(g_destroys == d + 1 && g_live == 0);
 }
 
-// R2-F1: a publish stuck inside the event handler (CONNECTED -> log replay -> mirror) holds the event loop.
-// close() must not unregister under it, and a late event of the retired client must stay inert
-void test_close_with_stuck_handler() {
-    fresh();
-    auto *c = MQTT.client;
-    MQTT.onConnected = [] { MQTT.publish("t", "replay", 0, false); };
+// esp-mqtt runs handlers on its task under the event loop mutex. On CONNECTED the log sink's boot-log
+// replay publishes from inside the handler; if that publish is stuck, close() must still return without
+// waiting on the loop mutex (unregister) or the API lock, and the late rest of the handler stays inert.
+static std::thread connectWithStuckReplay() {
+    MQTT.stop();
+    g_initFail = g_startFail = 0;
+    g_connectInFlight = g_preThrow = false;
+    assert(MQTT.start());
     g_pubHold = true;
-    g_unregInHandler = 0;
+    g_stubReplay = "I (1) boot: replay\n";
+    auto *c = MQTT.client;
     std::thread task([c] {
         t_holdPub = true;
         deliver(c, MQTT_EVENT_CONNECTED);
     });
     for (int i = 0; !g_pubInFlight && i < 2000; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     assert(g_pubInFlight);
+    return task;
+}
+
+void test_close_with_stuck_event_handler() {
+    std::thread task = connectWithStuckReplay();
+    const int d = g_destroys;
+    std::atomic<bool> closed{false};
     const auto t0 = std::chrono::steady_clock::now();
-    MQTT.stop();
+    std::thread stopper([&closed] { MQTT.stop(); closed = true; });
+    for (int i = 0; !closed && i < 2200; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    const int unreg = g_unregInHandler;
+    const bool wasClosed = closed;
     g_pubHold = false;
     task.join();
-    MQTT.onConnected = nullptr;
-    deliver(c, MQTT_EVENT_CONNECTED); // the retired client reconnects before it is reaped
-    std::printf("stuck handler: close %lld ms, unregister under handler %d, connected after late event %d\n",
-                (long long) ms, unreg, MQTT.isConnected());
-    assert(ms < 2000 && unreg == 0 && !MQTT.isConnected() && !logSinkRegistered());
-    const bool st = MQTT.start();
-    std::printf("restart %d client new %d live %d\n", st, MQTT.client != c, g_live);
-    assert(st && MQTT.client != c && g_live == 1);
-    assert(g_unregInHandler == 0);
+    stopper.join();
+    g_stubReplay = nullptr;
+    std::printf("stuck handler: close returned %d after %lld ms, live %d\n", wasClosed, (long long) ms, g_live);
+    assert(wasClosed && ms < 2000);
+    assert(g_destroys == d && g_live == 1);
+    g_destroyWithSink = 0;
+    MQTT.reapRetired(true);
+    assert(g_destroys == d + 1 && g_live == 0 && g_destroyWithSink == 0 && !logSinkRegistered());
+}
+
+// after a retire: no second client with the same ID while the old one is busy; freed once it drains,
+// then a start brings a single client back. A client that never drains requests a restart after 60 s.
+void test_restart_after_retire() {
+    fresh();
+    auto *old = MQTT.client;
+    LogCallback cb = nullptr;
+    for (auto &c: g_stubLogCbs) if (c.load()) cb = c.load();
+    g_pubHold = true;
+    std::thread task([cb] {
+        t_holdPub = true;
+        cb("I (1) main: line\n", 18);
+    });
+    for (int i = 0; !g_pubInFlight && i < 2000; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    assert(g_pubInFlight);
+    MQTT.stop();
+    const int subs = g_subs;
+    for (auto id: {MQTT_EVENT_CONNECTED, MQTT_EVENT_DATA, MQTT_EVENT_DISCONNECTED}) deliver(old, id); // late events
+    const bool inert = g_subs == subs && !logSinkRegistered();
+    const bool startedBusy = MQTT.start(); // the 30 s retry
+    const int liveBusy = g_live;
+    const auto st = MQTT.state();
+    const int r = g_restarts;
+    MQTT.reapRetired(true);
+    const bool earlyRestart = g_restarts != r;
+    setWallClockUs(wallClockUs() + 61000000);
+    MQTT.reapRetired(false); // e.g. during a flash write: wait
+    const bool unsafeRestart = g_restarts != r;
+    MQTT.reapRetired(true);
+    const int restarts = g_restarts - r;
+    MQTT.reapRetired(true); // paced: not again at once
+    const int again = g_restarts - r;
+    g_pubHold = false;
+    task.join();
+    std::printf("retired busy: start %d, state %s, live %d, restarts %d/%d (early %d)\n", startedBusy, stateStr(st),
+                liveBusy, restarts, again, earlyRestart);
+    assert(!startedBusy && st == ServiceState::Failed && liveBusy == 1 && !MQTT.client);
+    assert(inert && !earlyRestart && !unsafeRestart && restarts == 1 && again == 1);
+    assert(MQTT.start() && g_live == 1 && MQTT.client); // reaped by close(), then one new client
+    connect();
+    assert(MQTT.isConnected());
 }
 
 // a CONNECTED handler blocked in a subscribe gets its client retired: the topic map it iterates must survive
-// until the reap (run under -fsanitize=address to see a use-after-free), and it must not mark itself connected
+// until the reap, and it must not mark itself connected or re-arm the log sink
 void test_retire_during_subscribe() {
     fresh();
     auto *c = MQTT.client;
@@ -407,14 +457,12 @@ void test_retire_during_subscribe() {
     });
     for (int i = 0; !g_subInFlight && i < 2000; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     assert(g_subInFlight);
-    const int subs = g_subs;
     MQTT.stop();
     g_subHold = false;
     task.join();
-    std::printf("retired in subscribe: later subscribes %d, connected %d, sink %d\n", g_subs - subs,
-                MQTT.isConnected(), logSinkRegistered());
-    assert(g_subs - subs == 2 && !MQTT.isConnected() && !logSinkRegistered());
-    MQTT.reapRetired(); // the network loop's call while the service stays stopped
+    std::printf("retired in subscribe: connected %d, sink %d\n", MQTT.isConnected(), logSinkRegistered());
+    assert(!MQTT.isConnected() && !logSinkRegistered());
+    MQTT.reapRetired(false); // the network loop's call while the service stays stopped
     assert(g_live == 0);
     assert(MQTT.start() && g_live == 1);
 }
@@ -436,7 +484,8 @@ int main(int argc, char **argv) {
             {"close_order", test_close_order},
             {"close_waits_for_publish", test_close_waits_for_publish},
             {"close_bounded_with_stuck_publish", test_close_bounded_with_stuck_publish},
-            {"close_with_stuck_handler", test_close_with_stuck_handler},
+            {"close_with_stuck_event_handler", test_close_with_stuck_event_handler},
+            {"restart_after_retire", test_restart_after_retire},
             {"retire_during_subscribe", test_retire_during_subscribe},
     };
     for (auto &t: tests)

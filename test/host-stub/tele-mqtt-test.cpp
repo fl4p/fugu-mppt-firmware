@@ -24,6 +24,7 @@ public:
 bool handleCommand(const String &, const char *) { return true; }
 void consoleDispatchAsync(const char *, size_t, const char *) {}
 void logCmdResult(bool, const char *, int64_t) {}
+void systemRestart() {}
 const std::string &getHostname(bool) { static std::string h{"test"}; return h; }
 
 #include "../../src/tele/mqtt.cpp"

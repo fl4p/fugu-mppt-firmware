@@ -46,10 +46,8 @@ void haMqttSendDiscovery() {
     powerSensorStateTopic = powerSensor.getStateTopic().c_str();
 
     auto payload = powerSensor.getConfigPayload();
-    auto res = esp_mqtt_client_publish(MQTT.client, powerSensor.getConfigTopic().c_str(), payload.c_str(),
-                                       payload.length(), 0, 1);
-    if (res < 0)
-        ESP_LOGE("mqtt", "publish error %d", res);
+    if (!MQTT.publish(powerSensor.getConfigTopic().c_str(), payload.c_str(), payload.length(), 0, true))
+        ESP_LOGE("mqtt", "publish error");
     else
         ESP_LOGD("mqtt", "published %s: %s", powerSensor.getConfigTopic().c_str(), payload.c_str());
 }
@@ -68,9 +66,8 @@ void haMqttUpdate(const HAMqttFields &fields) {
         if (len < 1)
             ESP_LOGE("mqtt", "snprintf error %d", len);
         else {
-            len = esp_mqtt_client_publish(MQTT.client, powerSensorStateTopic.c_str(), buf, len, 0, 0);
-            if (len < 0)
-                ESP_LOGE("mqtt", "publish error %d", len);
+            if (!MQTT.publish(powerSensorStateTopic.c_str(), buf, len, 0, false))
+                ESP_LOGE("mqtt", "publish error");
             else
                 ESP_LOGD("mqtt", "published %s: %s", powerSensorStateTopic.c_str(), buf);
         }

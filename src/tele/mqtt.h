@@ -28,12 +28,13 @@ public:
 private:
     std::unordered_map<std::string, MqttMsgCallback> mqttMsgHandlers{};
     std::atomic<bool> mqttConnected{false};
-    esp_mqtt_client_handle_t _retired{nullptr}; // closed while a publish was stuck in it, freed by reapRetired()
     bool _configured = false;
 #if CONFIG_FUGU_WITH_HTTPS
     std::string _ca; // mqtt.conf ca_file PEM, referenced by the client until close()
 #endif
     time_ms _lastTickMs = 0;
+
+    bool reap(); // frees a retired client once nothing runs in it; true when none is left
 
 public:
     // The client reported CONNECTED, still exists, and the service is Running.
@@ -54,7 +55,10 @@ public:
     // Creates and starts the client; false if that fails (nothing left allocated). True without a broker.
     bool init(const ConfFile &conf);
     void close();
-    bool reapRetired();
+
+    // Core 0, about once a second in any service state: frees a client close() had to retire, and requests
+    // a restart when it stays busy for a minute and restartOk.
+    void reapRetired(bool restartOk);
 
     bool onStart() override;
     void onStop() override;

@@ -35,11 +35,16 @@ inline bool rt_defer(RtDeferredFn, void *, float = 0, float = 0) { return true; 
 typedef void (*LogCallback)(const char *, unsigned short);
 // registered sinks, for tests that emit a log line from another thread (g_stubLogCbs)
 inline std::atomic<LogCallback> g_stubLogCbs[4] = {};
-inline void addLogCallback(LogCallback cb, bool = true) {
+// like the firmware, a newly added sink gets the boot log replayed synchronously on the caller's task
+inline const char *g_stubReplay = nullptr;
+inline void addLogCallback(LogCallback cb, bool replay = true) {
     for (auto &c: g_stubLogCbs) if (c == cb) return;
     for (auto &c: g_stubLogCbs) {
         LogCallback none = nullptr;
-        if (c.compare_exchange_strong(none, cb)) return;
+        if (c.compare_exchange_strong(none, cb)) {
+            if (replay && g_stubReplay) cb(g_stubReplay, (unsigned short) __builtin_strlen(g_stubReplay));
+            return;
+        }
     }
 }
 inline void removeLogCallback(LogCallback cb) {

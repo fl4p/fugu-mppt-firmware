@@ -1554,6 +1554,7 @@ static void netGuardTick(bool wifiUp) {
                   && !otaBleActive()
 #endif
             ;
+    MQTT.reapRetired(in.rebootOk);
     const uint32_t r = ngRtc();
     in.rebootHeld = r & kNgHold;
     if (in.rebootHeld && in.mqttConnected) s_ngRtc = r & ~kNgHold;
@@ -1574,7 +1575,6 @@ static void netGuardTick(bool wifiUp) {
         MQTT.restart();
     }
     if (a & NG_RETRY_FAILED) g_services.startEnabledNetworkServices();
-    MQTT.reapRetired(); // also when the service stays stopped
 }
 #endif
 

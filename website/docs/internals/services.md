@@ -178,13 +178,26 @@ finished it, including the saves before it, within 20 s. That reset skips ESP-ID
 (`esp_restart_noos()`, from IRAM), since they could wait on whatever holds up core 0. A pending restart and a
 bootloader copy claim the same flag, so neither starts while the other holds it.
 
-Stopping MQTT first marks it disconnected and removes the console log mirror, so no new publish starts. It then waits
-up to 1 s for publishes still running on other tasks, before any call into the MQTT client, because a running publish
-holds the client's lock. Only then does it publish the retained `offline` status, disconnect and stop the client. A
-connect that completes during the stop marks it connected again, so it waits up to 1 s once more before it frees the
-client. A running event handler counts as a publish, since it holds the client's event loop.
+Stopping MQTT starts by closing the client to new work. It clears the token that publishes and MQTT event handlers
+check, marks the client disconnected and removes the console log mirror. Each publish and handler counts itself in
+before it checks the token, so one that starts later returns without touching the client. The stop then waits up to
+1 s for those already running, before any call into the MQTT client: a running publish holds the client's lock, and a
+running event handler holds the event loop's lock. When they have finished, the stop publishes the retained `offline`
+status, which a disconnected client drops, and frees the client, which stops it with a clean disconnect. Events that
+arrive during that stop find the token cleared and change nothing.
 
-If either wait runs out, the client is retired (`publish still in flight, client retired`): no further call is made
-into it, and events it still delivers are ignored. The network loop stops and frees it once its publish has returned,
-also while the service stays stopped. A start fails until then (`retired client still publishing`), so two clients
-never share one client ID. The network loop retries a failed start every 30 s.
+A publish or handler can still be running after 1 s, for example a publish of the log replay on connect that waits on
+the socket. The stop then makes no call into the client (`publish still in flight, client retired`) and keeps the
+client, together with its TLS certificate. A retired client keeps its task and can reconnect under its client ID, but
+its events change nothing.
+
+The network loop checks the retired client every second in any service state, and each start of the service checks
+it first:
+
+- Once nothing runs in it, the client is freed with the `offline` status. Freeing waits for its task, which can hold
+  the network loop for up to the client's network timeout while that task is connecting.
+- Until then the service stays Failed instead of starting a second client with the same client ID
+  (`previous client still busy, not starting`).
+- If the client is still busy after 60 s, the device requests a restart (`retired client busy 60 s, restarting`) once
+  the network watchdog would allow its own reboot: more than 5 min after boot, with no flash write or BLE update
+  running.
