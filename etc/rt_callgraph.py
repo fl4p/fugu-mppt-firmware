@@ -5,6 +5,8 @@
   etc/rt_callgraph.py confirm <elf> # from the OTA-confirm calls to cache-disable / other-CPU stall / IPC
   etc/rt_callgraph.py path <elf> --root RE --sink RE
   etc/rt_callgraph.py flash <elf>   # flash functions reachable from the rt roots (direct edges only by default)
+  etc/rt_callgraph.py check <elf> --baseline main/rt_reach.baseline [--update]
+                                    # CI guard: flash calls and blocking sinks of the IRAM RT path vs a baseline
 
 Each function is decoded from its symbol for its symbol size (literal pools sit between functions), so the decode
 cannot lose sync the way objdump does on this toolchain. Edges, by kind:
@@ -21,7 +23,7 @@ import argparse, bisect, collections, glob, heapq, os, re, shutil, subprocess, s
 from elftools.elf.elffile import ELFFile
 
 ap = argparse.ArgumentParser()
-ap.add_argument('mode', choices=['rt', 'confirm', 'path', 'flash'])
+ap.add_argument('mode', choices=['rt', 'confirm', 'path', 'flash', 'check'])
 ap.add_argument('elf')
 ap.add_argument('--root', action='append', default=[], help='regex on demangled function names (adds to defaults)')
 ap.add_argument('--sink', action='append', default=[], help='regex on demangled function names (adds to defaults)')
@@ -31,6 +33,8 @@ ap.add_argument('--edges', help='extra edges file')
 ap.add_argument('--iram-only', action='store_true', help='walk only through IRAM/ROM functions (what can run while flash is busy)')
 ap.add_argument('--sites', action='store_true', help='list every reachable call site into each sink, with source lines')
 ap.add_argument('--all-paths', action='store_true', help='print every reached sink, not only the first per name')
+ap.add_argument('--baseline', help='check: baseline file')
+ap.add_argument('--update', action='store_true', help='check: rewrite the baseline from this ELF')
 ap.add_argument('--nm', default='xtensa-esp32s3-elf-nm')
 a = ap.parse_args()
 
@@ -45,7 +49,7 @@ DEF = {
     'rt': (
         [r'^loopRT\(', r'^adc_dma_intr$', r'^gpio_intr_service$', r'^__onPinInterrupt$',
          r'^i2c_master_isr_handler_default$', r'^SysTickIsrHandler$'],
-        [r'^xQueueSemaphoreTake$', r'^xQueueTakeMutexRecursive$', r'^xQueueReceive$', r'^xQueueGenericSend$',
+        [r'^(__wrap_)?xQueueSemaphoreTake$', r'^xQueueTakeMutexRecursive$', r'^xQueueReceive$', r'^xQueueGenericSend$',
          r'^xEventGroupWaitBits$', r'^vTaskDelay$', r'^vTaskDelayUntil$', r'^xTaskDelayUntil$',
          r'^xPortEnterCriticalTimeout$', r'^multi_heap_malloc$', r'^multi_heap_free$', r'^heap_caps_malloc',
          r'^_lock_acquire', r'^esp_ipc_call', r'^esp_ipc_isr_', r'^spi_flash_', r'^esp_flash_', r'^esp_log_write',
@@ -66,6 +70,11 @@ if a.mode == 'flash':
     roots_re, sinks_re = ([] if a.no_defaults else DEF['rt'][0]) + a.root, []
     if a.kinds == ap.get_default('kinds'):
         a.kinds = 'call,ptr'
+elif a.mode == 'check':
+    roots_re, sinks_re = DEF['rt']
+    a.kinds, a.iram_only = 'call,ptr', True
+    if not a.baseline:
+        sys.exit('check needs --baseline')
 elif a.mode == 'path':
     roots_re, sinks_re = a.root, a.sink
 else:
@@ -458,10 +467,10 @@ for r in roots:
 heapq.heapify(pq)
 while pq:
     d, u = heapq.heappop(pq)
-    if d > dist[u]:
-        continue
+    if d > dist[u] or (a.iram_only and FLASH(u) and u not in roots):
+        continue  # --iram-only: a flash function is reached but not walked through
     for v, k in E.get(u, {}).items():
-        if k not in kinds or (a.iram_only and FLASH(v) and v not in sinks_pre):
+        if k not in kinds:
             continue
         nd = d + STRONG[k]
         if nd < dist.get(v, 1 << 30):
@@ -498,6 +507,57 @@ print(f'{len(fn)} functions, {sum(len(v) for v in E.values())} edges; roots: {le
       f'reachable: {len(dist)} (kinds {",".join(sorted(kinds))})')
 if missing:
     print(f'roots not in this ELF: {missing}')
+
+if a.mode == 'check':
+    def norm(n):
+        return re.sub(r'[$.](isra|part|constprop|cold|lto_priv)[$.]\d+', '', n)
+
+    bad = []
+    if missing:
+        bad.append(f'roots not in this ELF: {missing}')
+    if len(dist) < 50:
+        bad.append(f'only {len(dist)} functions reached')
+    if badcall[0] > 0.02 * badcall[1]:
+        bad.append(f'decode: {badcall[0]} of {badcall[1]} call targets missed')
+    if bad:
+        print('cannot evaluate: ' + '; '.join(bad))
+        sys.exit(2)
+    cur = {}
+    for u in dist:
+        if FLASH(u) and u not in roots:
+            continue
+        for v, k in E.get(u, {}).items():
+            if k not in kinds:
+                continue
+            if FLASH(v):
+                cur.setdefault(f'flash {norm(fn[v][1])} <- {norm(fn[u][1])}', (u, v))
+            if v in sinks_pre:
+                cur.setdefault(f'sink {norm(fn[v][1])} <- {norm(fn[u][1])}', (u, v))
+    if a.update:
+        with open(a.baseline, 'w') as w:
+            w.write('# etc/rt_callgraph.py check <fleet elf> --baseline <this> --update\n'
+                    '# flash: flash functions called from IRAM code the RT loop and RT-core ISRs reach, as callee <- caller\n'
+                    '# sink: blocking or CPU-stopping calls from that IRAM code, as sink <- caller\n')
+            w.writelines(k + '\n' for k in sorted(cur))
+        print(f'wrote {a.baseline}: {len(cur)} entries')
+        sys.exit(0)
+    if not os.path.exists(a.baseline):
+        print(f'{a.baseline} missing (--update writes it)')
+        sys.exit(2)
+    base = {l.strip() for l in open(a.baseline) if l.strip() and not l.startswith('#')}
+    new, gone = sorted(set(cur) - base), sorted(base - set(cur))
+    for k in new:
+        u, v = cur[k]
+        print(f'NEW {k}\n      {fmt(path(u) + [(v, E[u][v])])}')
+    for k in gone:
+        print(f'GONE {k}')
+    if new or gone:
+        print(f'{len(new)} new, {len(gone)} gone vs {a.baseline}. A new flash call from the RT path runs from flash on '
+              f'every call (move it to IRAM: main/rt_iram*.lf); a new sink can block the RT loop. If intended, '
+              f'rerun with --update and commit the baseline.')
+        sys.exit(1)
+    print(f'{len(cur)} entries match {a.baseline}')
+    sys.exit(0)
 
 if a.mode == 'flash':
     fl = sorted((d, ad) for ad, d in dist.items() if FLASH(ad))

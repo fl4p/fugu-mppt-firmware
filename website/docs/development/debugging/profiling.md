@@ -121,7 +121,7 @@ A function the RT loop calls on every iteration should not be in the list.
 ## Static call graph
 
 `etc/rt_callgraph.py` builds a call graph of a linked ELF and reports which blocking or CPU-stopping functions given
-roots can reach, with the shortest path to each and its call sites. It has four commands:
+roots can reach, with the shortest path to each and its call sites. It has five commands:
 
 | Command | Roots | Sinks |
 |---|---|---|
@@ -129,6 +129,7 @@ roots can reach, with the shortest path to each and its call sites. It has four 
 | `confirm <elf>` | the calls of the OTA confirm (`esp_ota_mark_app_valid_cancel_rollback()` and its helpers) | cache disable or freeze, other-CPU stall, IPC, mmap, flash erase and write |
 | `path <elf> --root RE --sink RE` | regex on demangled names | regex on demangled names |
 | `flash <elf>` | as `rt` | none: lists the flash functions reachable over direct edges |
+| `check <elf> --baseline FILE` | as `rt`, IRAM code only | as `rt`; compares against a baseline (see [RT path guard](#rt-path-guard)) |
 
 Options:
 
@@ -140,7 +141,8 @@ Options:
 * `--edges FILE` adds edges from lines of the form `caller_regex -> callee_regex`.
 
 The tool decodes each function by recursive descent from its symbol, following branch targets, code addresses
-stored in data and the C++ exception landing pads listed in `.eh_frame`. objdump decodes literal pools and alignment fill as instructions on this toolchain and loses sync.
+stored in data and the C++ exception landing pads listed in `.eh_frame`. objdump decodes literal pools and alignment
+fill as instructions on this toolchain and loses sync.
 When a sink's first argument is a constant or a global, the output names it, for example the mutex passed to
 `xQueueSemaphoreTake`.
 
@@ -151,6 +153,24 @@ The graph has gaps:
 * About 0.5 % of direct call targets are not a function start, mostly in the Wi-Fi libraries.
 * ROM functions have no bytes in the ELF, so the walk stops at them.
 * Reachability says nothing about how often or for how long a path runs. Check a reported call site in the source.
+
+### RT path guard
+
+CI runs `check` on the fleet build against `main/rt_reach.baseline`. It walks the IRAM code reachable from `loopRT`
+and the RT-core interrupt handlers over resolved calls and records two kinds of entry:
+
+* `flash <function> <- <caller>`: a flash function that this IRAM code calls. It runs from flash on every call, and during a flash
+  operation each cache miss waits for an erase suspend.
+* `sink <function> <- <caller>`: a blocking or CPU-stopping call from this IRAM code, such as a mutex take or a heap
+  operation.
+
+Code below a flash function is not walked: a wait added inside a function already in the list passes. The step fails
+on any entry that is new or gone and prints the path to each new one. Exit status 2 means the ELF could
+not be evaluated, for example a missing root. Move a new flash function into IRAM (`main/rt_iram.lf`,
+`main/rt_iram_extra.lf`). If a change is intended, run
+`etc/rt_callgraph.py check build/fleet/fugu-firmware.elf --baseline main/rt_reach.baseline --update` and commit the
+baseline with it. On the fleet build from 2026-11-27, before `MpptController::hsShortRt` moved to IRAM, the check
+reports that function as a new flash call.
 
 ## gprof
 

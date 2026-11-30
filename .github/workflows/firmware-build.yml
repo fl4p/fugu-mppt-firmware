@@ -4,10 +4,10 @@ on:
   push:
     branches: [main]
     paths: ['src/**', 'main/**', 'components/**', 'sdkconfig*', 'sdkconfig.d/**', 'partitions*.csv', 'CMakeLists.txt',
-            'config/**', '.github/workflows/firmware-build.yml']
+            'config/**', 'etc/rt_callgraph.py', '.github/workflows/firmware-build.yml']
   pull_request:
     paths: ['src/**', 'main/**', 'components/**', 'sdkconfig*', 'sdkconfig.d/**', 'partitions*.csv', 'CMakeLists.txt',
-            'config/**', '.github/workflows/firmware-build.yml']
+            'config/**', 'etc/rt_callgraph.py', '.github/workflows/firmware-build.yml']
   workflow_dispatch:
 
 concurrency:
@@ -59,6 +59,13 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh" > /dev/null
           idf.py -B build/ci -DSDKCONFIG=build/ci/sdkconfig size | tail -15
+      - name: RT path guard
+        if: matrix.name == 'fleet'
+        shell: bash
+        # flash calls and blocking calls reachable from the RT loop's IRAM code, against main/rt_reach.baseline
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python etc/rt_callgraph.py check build/ci/fugu-firmware.elf --baseline main/rt_reach.baseline
       - name: Layout
         shell: bash
         run: |

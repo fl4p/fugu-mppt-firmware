@@ -1,0 +1,143 @@
+# etc/rt_callgraph.py check <fleet elf> --baseline <this> --update
+# flash: flash functions called from IRAM code the RT loop and RT-core ISRs reach, as callee <- caller
+# sink: blocking or CPU-stopping calls from that IRAM code, as sink <- caller
+flash ADC_Sampler::begin() <- loopRT(void*)
+flash AppState::setupFail(char const*, ...) <- loopRT(void*)
+flash MpptController::applyPendingPsuCommandSlow(bool) <- loopRT(void*)
+flash MpptController::applyPendingPwmFreqRt()::{lambda()#1}::operator()() const <- loopRT(void*)
+flash MpptController::boardPowerSupplyUnderVoltage(bool) const <- MpptController::startBlockReason() const
+flash MpptController::boardPowerSupplyUnderVoltage(bool) const <- loopRT(void*)
+flash MpptController::capNote(float) <- MpptController::_stopSweep(MpptControlMode, int, MpptController::CVP*)
+flash MpptController::capResweep(unsigned long) <- MpptController::update()
+flash MpptController::computeOvThreshold() const <- MpptController::startBlockReason() const
+flash MpptController::hsClampAllowed(bool) const <- MpptController::hsShortRt(unsigned long)
+flash MpptController::hsClearRt() <- MpptController::hsShortRt(unsigned long)
+flash MpptController::hsGatesOffRt(char const*) <- MpptController::hsShortRt(unsigned long)
+flash MpptController::hsLatchRt(unsigned long, float, char) <- MpptController::hsShortRt(unsigned long)
+flash MpptController::hsPendingRt(unsigned long, float) <- MpptController::hsShortRt(unsigned long)
+flash MpptController::hsRampRt(unsigned long) <- MpptController::hsShortRt(unsigned long)
+flash MpptController::hsShortRt(unsigned long)::{lambda()#1}::operator()() const <- MpptController::hsShortRt(unsigned long)
+flash MpptController::hsShortRt(unsigned long)::{lambda()#2}::operator()() const <- MpptController::hsShortRt(unsigned long)
+flash MpptController::noMppBatCheck() <- MpptController::update()
+flash MpptController::noMppBatCheck() <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#10}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#11}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#12}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#13}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#14}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#15}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#16}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#17}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#18}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#19}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#1}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#20}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#2}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#3}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#4}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#5}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#6}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#7}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#8}::operator()() const <- loopRT(void*)
+flash MpptController::protect(bool)::{lambda()#9}::operator()() const <- loopRT(void*)
+flash MpptController::protectLf(bool)::{lambda()#1}::operator()() const <- MpptController::protectLf(bool)
+flash MpptController::protectLf(bool)::{lambda()#2}::operator()() const <- MpptController::protectLf(bool)
+flash MpptController::protectLf(bool)::{lambda()#3}::operator()() const <- MpptController::protectLf(bool)
+flash MpptController::pvAdvanceSetpoint(float, float, float) <- MpptController::update()
+flash MpptController::sweepJudge(float, float, bool) <- MpptController::update()
+flash MpptController::sweepVerdict(unsigned long, float, bool) <- MpptController::update()
+flash MpptController::update()::{lambda()#1}::operator()() const <- MpptController::update()
+flash MpptController::updateManual() <- loopRT(void*)
+flash OutputImpedance::finish(unsigned long) <- MpptController::_stopSweep(MpptControlMode, int, MpptController::CVP*)
+flash PeakScan::begin(float, float, unsigned short, float, unsigned long, bool, bool, float) <- MpptController::update()
+flash PeakScan::nearStep(unsigned long, float) <- MpptController::update()
+flash PeakScan::refDone(float, float) <- MpptController::update()
+flash RectCalCtl<SynchronousConverter>::block(SynchronousConverter const&, RectCalIn const&, bool, bool) <- RectCalCtl<SynchronousConverter>::rt(SynchronousConverter&, RectCalIn const&)
+flash SynchronousConverter::applyPendingDeadTimeSlow() <- loopRT(void*)
+flash SynchronousConverter::applyPendingPwmFreqSlow() <- loopRT(void*)
+flash Tracker::resetDirection(bool, float) <- MpptController::update()
+flash _Unwind_Resume <- ADC_Sampler::_updateAdc(ADC_Sampler::AdcState&)
+flash _Unwind_Resume <- MpptController::update()
+flash _Unwind_Resume <- loopRT(void*)
+flash _ZN7RectCal5vfailEPKcffff <- MpptController::update()
+flash _ZZL13loopRTNewDatayENKUlvE_clEv <- loopRT(void*)
+flash _ZZL6loopRTPvENKUlvE0_clEv <- loopRT(void*)
+flash _ZZL6loopRTPvENKUlvE1_clEv <- loopRT(void*)
+flash _ZZL6loopRTPvENKUlvE_clEv <- loopRT(void*)
+flash __cxa_allocate_exception <- MpptController::update()
+flash __cxa_begin_catch <- loopRT(void*)
+flash __cxa_end_catch <- loopRT(void*)
+flash __cxa_free_exception <- MpptController::update()
+flash __cxa_throw <- MpptController::update()
+flash __math_set_invalidf <- lroundf
+flash delay <- loopRT(void*)
+flash log_printf <- digitalWrite
+flash log_printf <- perimanGetPinBus
+flash loggingEnableDefer() <- loopRT(void*)
+flash pathToFileName <- digitalWrite
+flash pathToFileName <- perimanGetPinBus
+flash perimanGetTypeName <- perimanGetPinBus
+flash rtAllocBegin() <- loopRT(void*)
+flash s_i2c_send_command_async <- i2c_master_isr_handler_default
+flash setLoopRateMin() <- loopRT(void*)
+flash std::_Function_base::~_Function_base() <- ADC_Sampler::_updateAdc(ADC_Sampler::AdcState&)
+flash std::__throw_bad_function_call() <- ADC_Sampler::update()
+flash std::out_of_range::out_of_range(char const*) <- MpptController::update()
+flash stopAndBackoff(unsigned long, char const*) <- loopRT(void*)
+flash vprintf <- esp_log
+flash vprintf_mux(char const*, __va_list_tag) <- UART_LOG(char const*, ...)
+sink __cxa_throw <- MpptController::update()
+sink __wrap_xQueueSemaphoreTake <- esp_log_impl_lock_timeout
+sink esp_cpu_stall <- esp_restart_noos
+sink esp_log <- ADC_Sampler::handleSensorCalib(Sensor&)
+sink esp_log <- ADC_Sampler::logZeroRt(Sensor const&, unsigned int, float const*)
+sink esp_log <- ADC_Sampler::update()
+sink esp_log <- MpptController::_stopSweep(MpptControlMode, int, MpptController::CVP*)
+sink esp_log <- MpptController::protectLf(bool)
+sink esp_log <- MpptController::shutdownDcdc(char const*, unsigned long)
+sink esp_log <- MpptController::update()
+sink esp_log <- Scope::addSample12(void const*, unsigned char, unsigned short const&)
+sink esp_log <- SynchronousConverter::computeSyncRectRatio(float, float, float)
+sink esp_log <- esp_cache_get_alignment
+sink esp_log <- gpio_set_level
+sink esp_log <- loopRT(void*)
+sink esp_log <- mcpwm_generator_set_force_level
+sink heap_caps_malloc <- pvPortMalloc
+sink heap_caps_malloc_base <- heap_caps_malloc
+sink multi_heap_free <- heap_caps_free
+sink multi_heap_malloc <- heap_caps_aligned_alloc_base
+sink vTaskDelay <- ADC_Sampler::update()
+sink vprintf <- esp_log
+sink xPortEnterCriticalTimeout <- esp_crosscore_int_send
+sink xPortEnterCriticalTimeout <- i2c_master_isr_handler_default
+sink xPortEnterCriticalTimeout <- multi_heap_aligned_alloc_offs
+sink xPortEnterCriticalTimeout <- multi_heap_free
+sink xPortEnterCriticalTimeout <- multi_heap_malloc
+sink xPortEnterCriticalTimeout <- prvNotifyQueueSetContainer
+sink xPortEnterCriticalTimeout <- prvReceiveGenericFromISR
+sink xPortEnterCriticalTimeout <- pvTaskIncrementMutexHeldCount
+sink xPortEnterCriticalTimeout <- regi2c_ctrl_write_reg_mask
+sink xPortEnterCriticalTimeout <- vRingbufferReturnItemFromISR
+sink xPortEnterCriticalTimeout <- vTaskDelay
+sink xPortEnterCriticalTimeout <- vTaskDelete
+sink xPortEnterCriticalTimeout <- vTaskPlaceOnEventList
+sink xPortEnterCriticalTimeout <- vTaskPriorityDisinheritAfterTimeout
+sink xPortEnterCriticalTimeout <- vTaskPrioritySet
+sink xPortEnterCriticalTimeout <- xQueueGenericReset
+sink xPortEnterCriticalTimeout <- xQueueGenericSend
+sink xPortEnterCriticalTimeout <- xQueueGenericSendFromISR
+sink xPortEnterCriticalTimeout <- xQueueGiveFromISR
+sink xPortEnterCriticalTimeout <- xQueueReceiveFromISR
+sink xPortEnterCriticalTimeout <- xQueueSemaphoreTake
+sink xPortEnterCriticalTimeout <- xRingbufferSendFromISR
+sink xPortEnterCriticalTimeout <- xTaskCheckForTimeOut
+sink xPortEnterCriticalTimeout <- xTaskGenericNotify
+sink xPortEnterCriticalTimeout <- xTaskGetTickCountFromISR
+sink xPortEnterCriticalTimeout <- xTaskIncrementTick
+sink xPortEnterCriticalTimeout <- xTaskIncrementTickOtherCores
+sink xPortEnterCriticalTimeout <- xTaskPriorityDisinherit
+sink xPortEnterCriticalTimeout <- xTaskPriorityInherit
+sink xPortEnterCriticalTimeout <- xTaskRemoveFromEventList
+sink xQueueGenericSend <- esp_log_impl_unlock
+sink xQueueGenericSend <- xQueueCreateMutex
+sink xQueueSemaphoreTake <- __wrap_xQueueSemaphoreTake
