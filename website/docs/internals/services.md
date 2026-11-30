@@ -194,10 +194,11 @@ its events change nothing.
 The network loop checks the retired client every second in any service state, and each start of the service checks
 it first:
 
-- Once nothing runs in it, the client is freed with the `offline` status. Freeing waits for its task, which can hold
-  the network loop for up to the client's network timeout while that task is connecting.
-- Until then the service stays Failed instead of starting a second client with the same client ID
-  (`previous client still busy, not starting`).
+- Once nothing runs in it, the client is freed with the `offline` status. Freeing is synchronous: it waits for the
+  client's task, which can span several network waits with no overall deadline. A task stuck inside the client holds
+  the network loop there, before the 60 s restart check below.
+- Until then each start attempt fails instead of starting a second client with the same client ID
+  (`previous client still busy, not starting`); a stopped service stays Stopped until such an attempt.
 - If the client is still busy after 60 s, the device requests a restart (`retired client busy 60 s, restarting`) once
   the network watchdog would allow its own reboot: more than 5 min after boot, with no flash write or BLE update
   running.
