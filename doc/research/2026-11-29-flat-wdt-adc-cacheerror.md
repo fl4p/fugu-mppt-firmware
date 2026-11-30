@@ -232,3 +232,20 @@ Bench: bench139c (S3 rev 0.2, flash JEDEC `464016`), vconv build of branch `fix-
   retired (no unregister, stop or destroy), its late events are ignored, and the next start reaps it or fails until it
   can. Host test `mqtt-service-test`: new `close_with_stuck_handler`, and `close_bounded_with_stuck_publish` now
   checks the refused restart and the reap. Both fail on origin/main (second live client; deadlock in `stop()`).
+
+### 2026-11-30 18:00: the same test on flat (Zbit `5e4016`)
+
+flat on fry-brk1-1329-gd1a3c4ad, at night (0 W), lock `flat` held, announced on the channel.
+
+- Self-test on flat's chip: `prog=pass 42ms stall=286us` on three boots.
+- `crash erase` 17:58:38: abort while loopTask polled the sector erase (`spi_flash_chip_generic_erase_sector` →
+  `wait_idle`). Next boot about 0.7 s later (setup() done at 9.7 s uptime, 10.3 s after the command). PANIC,
+  core dump `check=ok`.
+- `crash write` 18:05:15 (after a re-OTA to bring auto-suspend back): abort inside
+  `spi_flash_chip_generic_page_program`. Same timing, PANIC, complete core dump.
+- Hypothesis 1 in its "panic handler hangs in a suspended flash op" form is refuted on flat's chip: neither a panic
+  during an erase nor one during a program delays the reboot or loses the dump. The 11-29 `OTHER_WDT` (10.3 s gap, no
+  dump) still has no explanation; the remaining candidates are a hang that disables the TG watchdogs, or a fault
+  timing these tests do not hit (for example a panic inside the cache-miss window of an auto-suspend, or on core 1).
+- flat was restored to the fleet build 116c1809 of the same commit: auto-suspend active. Its stored core dump
+  (crashed=1796061925, 18:05) and the crash-watch events at 17:58 and 18:05 are these tests.
