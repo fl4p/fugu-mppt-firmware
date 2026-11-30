@@ -68,10 +68,15 @@ python3 etc/idf-devtools/elf_archive.py verify                             # row
 ```
 
 `find` and `decode --device` refuse a flash log row whose archived ELF is another build (its version differs), and
-`list` marks such rows with `!`. `verify` exits 1 on those rows, on a build retention keeps whose ELF is missing
-although it was never pruned (`LOST`, pruning is logged in `pruned.jsonl`), and on a private copy no run is
-compressing (`ORPHAN`). It lists stored builds without a log row as `UNINDEXED`, and counts missing ELFs of rows
-older than the prune log as `UNVERIFIED`.
+`list` marks such rows with `!`. `verify` exits 1 on any of these:
+
+- a flash log row whose archived ELF is another build
+- `LOST`: a build that retention keeps has no ELF, although it was never pruned (pruning is logged in
+  `pruned.jsonl`)
+- `ORPHAN`: a private copy that no run is compressing
+
+It also lists stored builds without a log row as `UNINDEXED`, and counts missing ELFs of rows older than the prune
+log as `UNVERIFIED`.
 
 Builds flashed before the archive existed need their ELF passed to `esp-coredump` by hand.
 
