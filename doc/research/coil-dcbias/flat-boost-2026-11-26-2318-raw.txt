@@ -1,0 +1,159 @@
+2026-11-26 23:17:49,315     flat: I (163997) main: received serial command: 'hn'
+2026-11-26 23:17:49,323     flat: Hostname: flat
+2026-11-26 23:17:49,416     flat: OK: hn
+2026-11-26 23:17:49,828     flat: I (164509) main: received serial command: 'hostname'
+2026-11-26 23:17:49,835     flat: Hostname: flat
+2026-11-26 23:17:49,930     flat: OK: hostname
+2026-11-26 23:17:50,958     flat: I (165641) main: received serial command: 'set-config converter.conf topo boost'
+2026-11-26 23:17:51,258     flat: I (165912) main: Set conf '/littlefs/conf/converter.conf:topo' = 'boost' (was buck)
+2026-11-26 23:17:51,267     flat: OK: set-config converter.conf topo boost
+2026-11-26 23:17:51,463     flat: I (166143) sampling: ripple notch -> 100.8Hz (snr=47)
+2026-11-26 23:17:51,671     flat: I (166354) main: received serial command: 'get-config converter.conf'
+2026-11-26 23:17:51,765     flat: I (166362) main: Conf '/littlefs/conf/converter.conf:forced_pwm' = '0'
+2026-11-26 23:17:51,774     flat: I (166365) main: Conf '/littlefs/conf/converter.conf:topo' = 'boost'
+2026-11-26 23:17:51,775     flat: OK: get-config converter.conf
+2026-11-26 23:17:52,186     flat: I (166868) main: received serial command: 'restart'
+2026-11-26 23:17:52,280     flat: I (166874) store: Wrote /littlefs/stats (size 32)
+2026-11-26 23:17:52,289     flat: I (166875) flash: Wrote flash value /littlefs/stats
+2026-11-26 23:17:52,289     flat: Rebooting
+2026-11-26 23:18:00,265     flat: I (7438) main: setup() done.
+2026-11-26 23:18:00,372     flat: I (7456) tele: Starting time sync
+2026-11-26 23:18:00,372     flat: WiFi power save: MIN_MODEM (active)
+2026-11-26 23:18:00,372     flat: W (7460) charger: Cell Voltage n/a, gliding vpPin 26.800V -> 26.800V over 5000ms
+2026-11-26 23:18:00,372     flat: W (7463) alert: wire unverified: no wire data on the last 4 charging days
+2026-11-26 23:18:00,372     flat: W (7471) main: temperature stale (ntc=0 mcu=1), converter held off
+2026-11-26 23:18:00,372     flat: I (7475) converter: Coil L0=49.5 µH rect_offset=0 ns (0 ct, uncalibrated)
+2026-11-26 23:18:00,372     flat: I (7493) tele: Time synced! Thu Nov 26 23:18:00 2026
+2026-11-26 23:18:00,880     flat: I (8157) sampler: Sensor iin calibration: avg=0.0006 std=0.003455
+2026-11-26 23:18:00,983     flat: I (8157) sampler: Sensor iin offset-calibrated: 0.000575
+2026-11-26 23:18:00,984     flat: I (8157) sampler: Sensor vin calibration: avg=26.4227 std=0.004085
+2026-11-26 23:18:01,187     flat: I (8452) sampler: Sensor vout calibration: avg=8.3736 std=0.005913
+2026-11-26 23:18:01,600     flat: I (8885) sampler: Sensor ntc calibration: avg=1.3874 std=0.000553
+2026-11-26 23:18:01,604     flat: I (8885) sampler: Calibration done!
+2026-11-26 23:18:02,416     flat: I (9703) main: temperature refresh recovered
+2026-11-26 23:18:02,532     flat: I (9820) main: received serial command: 'hn'
+2026-11-26 23:18:02,624     flat: Hostname: flat
+2026-11-26 23:18:02,625     flat: I (9828) mppt: START blocked: Vin-Vout (Vin=26.4 Vout=8.4 ntc=17 mcu=24)
+2026-11-26 23:18:02,625     flat: OK: hn
+2026-11-26 23:18:03,243     flat: I (10530) main: received serial command: 'dc 0'
+2026-11-26 23:18:03,339     flat: I (10534) main: Switched to manual PWM
+2026-11-26 23:18:03,340     flat: OK: dc 0
+2026-11-26 23:18:03,340     flat: W (10533) charger: release Vout pinning [psu off]: 26.800 -> 29.000
+2026-11-26 23:18:03,340     flat: I (10533) mppt: PSU off, manual PWM mode
+2026-11-26 23:18:03,447     flat: I (10735) main: received serial command: 'bootinfo'
+2026-11-26 23:18:03,452     flat: reset reason: SW
+2026-11-26 23:18:03,452     flat: setup: ok
+2026-11-26 23:18:03,549     flat: running: ota_1 @0x1e0000 (1828KB)  rollback=VALID
+2026-11-26 23:18:03,550     flat: heap: free=33576 min-ever=29452 largest=21504
+2026-11-26 23:18:03,551     flat: rt-alloc: 12 allocs, 0 frees by loopRt (+12/+0 since last print), last at 6499 ms
+2026-11-26 23:18:03,551     flat: netguard: mqtt down 0 s, re-inits 0, guard reboots 1 since power-on
+2026-11-26 23:18:03,551     flat: uptime: 10 s, app fugu-firmware v2.1.0 fry-brk1-1186-g5723fb03 (built Nov 26 2026 11:00:17, IDF v6.0.3)
+2026-11-26 23:18:03,551     flat: chip: model=9 rev=0.1  flash: jedec=5e4016 4096KB auto-suspend=on
+2026-11-26 23:18:03,551     flat: flash-suspend: supported tsus=17us erase=59444us sr1=03/00 sr2=82/02; auto: pass erase=124ms stall=2065us reads=62 -> active (cached); lag flash/other 787/971us (loopTask at 10s); isr core adc/alert 1/1
+2026-11-26 23:18:03,551     flat: bootloader: idf v5.5.1-dirty v1, May 29 2026 10:40:01, len 22576, sha c2779b2659723294
+2026-11-26 23:18:03,552     flat: OK: bootinfo
+2026-11-26 23:18:03,650     flat: I (10938) main: received serial command: 'status'
+2026-11-26 23:18:03,751     flat: Charger: charging
+2026-11-26 23:18:03,752     flat: Vbat_max=29.00V Vout_max=29.00V  Ibat_lim=39.0A Iout_max=39.0A
+2026-11-26 23:18:03,752     flat: OV limit=derived from Vbat_max
+2026-11-26 23:18:03,752     flat: v_term=3.350V cv_float=3.350 cv_eoc=3.500  Cbat=245.0Ah recharge_dod=0.15
+2026-11-26 23:18:03,752     flat: BMS vcell_high=0.000V (stale/na, 0s ago)  ibat=nanA (stale/na, 0s ago)  ahSinceFull=0.00Ah (ibat)  vout_avg=8.37V
+2026-11-26 23:18:03,752     flat: holiday off (auto)  quiet days 0/3 (gaps 0)  today: discharging 0.0h, mean 0.00/2.30A
+2026-11-26 23:18:03,752     flat: balance in 28.7d
+2026-11-26 23:18:03,753     flat: bflow: not checked (board.conf bflow_bat=0)
+2026-11-26 23:18:03,753     flat: OK: status
+2026-11-26 23:18:05,597     flat: W (12707) charger: Cell Voltage n/a, gliding vpPin 29.000V -> 26.800V over 5000ms
+2026-11-26 23:18:11,433     flat: W (18712) charger: release Vout pinning [no Vout authority]: 27.679 -> 29.000
+2026-11-26 23:18:23,829     flat: I (31116) main: received serial command: 'sensor'
+2026-11-26 23:18:23,919     flat: Sensor `vin` (ch0, physical):
+2026-11-26 23:18:23,919     flat: num= 33935  last= 26.397 V   prev= 26.420 V  raw= 12.8350
+2026-11-26 23:18:23,920     flat: EWM(  60):  avg=  26.421 V   std*= 0.0078 V  std%=  0.029 %
+2026-11-26 23:18:23,920     flat: ANF(span=  60):  Nstd=     nan   Sstd=    nan   NSR=    nan  (stale — run `anf on`)
+2026-11-26 23:18:23,920     flat: ripple: notch on f0=100.0Hz -15.0dB  comb off L=0.00 fs=1479.3Hz
+2026-11-26 23:18:23,920     flat: Sensor `iin` (ch1, physical):
+2026-11-26 23:18:23,920     flat: num= 33963  last= -0.003 A   prev=  0.004 A  raw= -0.0025
+2026-11-26 23:18:23,920     flat: zero= 0.0006 A  unsettled=0 (in a row)
+2026-11-26 23:18:23,920     flat: EWM(  60):  avg=   0.000 A   std*= 0.0003 A  std%=2314.634 %
+2026-11-26 23:18:23,920     flat: ANF(span=  60):  Nstd=     nan   Sstd=    nan   NSR=    nan  (stale — run `anf on`)
+2026-11-26 23:18:23,920     flat: ripple: notch on f0=100.0Hz -15.0dB  comb off L=0.00 fs=1479.3Hz
+2026-11-26 23:18:23,920     flat: Sensor `iout` (ch255, virtual):
+2026-11-26 23:18:23,921     flat: num= 33174  last=  0.000     prev=  0.000    raw=  0.0000
+2026-11-26 23:18:23,921     flat: EWM(  60):  avg=   0.000     std*= 0.0000    std%=  0.000 %
+2026-11-26 23:18:23,921     flat: ANF(span=  60):  Nstd=     nan   Sstd=    nan   NSR=    nan  (stale — run `anf on`)
+2026-11-26 23:18:23,921     flat: Sensor `ntc` (ch7, physical):
+2026-11-26 23:18:23,926     flat: num=  5141  last=  1.386 C   prev=  1.386 C  raw=  1.3856
+2026-11-26 23:18:23,927     flat: EWM(  50):  avg=   1.387 C   std*= 0.0003 C  std%=  0.020 %
+2026-11-26 23:18:23,927     flat: ANF(span=  50):  Nstd=     nan   Sstd=    nan   NSR=    nan  (stale — run `anf on`)
+2026-11-26 23:18:23,927     flat: ripple: notch on f0=100.0Hz -15.0dB  comb off L=0.00 fs=229.2Hz
+2026-11-26 23:18:23,932     flat: Sensor `vout` (ch3, physical):
+2026-11-26 23:18:24,026     flat: num= 10495  last=  8.376 V   prev=  8.367 V  raw=  0.2985
+2026-11-26 23:18:24,026     flat: EWM(  20):  avg=   8.366 V   std*= 0.0098 V  std%=  0.117 %
+2026-11-26 23:18:24,026     flat: ANF(span=  20):  Nstd=     nan   Sstd=    nan   NSR=    nan  (stale — run `anf on`)
+2026-11-26 23:18:24,026     flat: ripple: notch on f0=100.0Hz -15.0dB  comb off L=0.00 fs=458.3Hz
+2026-11-26 23:18:24,026     flat: OK: sensor
+2026-11-26 23:18:40,719     flat: I (48006) main: received serial command: 'hn'
+2026-11-26 23:18:40,724     flat: Hostname: flat
+2026-11-26 23:18:40,815     flat: OK: hn
+2026-11-26 23:18:41,236     flat: I (48519) main: received serial command: 'measure-coil l0'
+2026-11-26 23:18:41,327     flat: OK: measure-coil l0
+2026-11-26 23:18:41,327     flat: I (48523) mppt: PSU off, manual PWM mode
+2026-11-26 23:18:41,327     flat: measure-coil L0: fsw=38996 pwmMax=4103 band 687..2473 step 38  Vin=26.42 Vout=8.37 M=0.317 boost
+2026-11-26 23:18:41,333     flat: Back-flow switch enabled
+2026-11-26 23:18:41,334     flat: (48059544): Converter enabled
+2026-11-26 23:18:41,334     flat: (48060095): converter: CCM -> DCM (M=0.32, I=-0.00, ∆I/2=-15.54, pwm=8)
+2026-11-26 23:18:41,431     flat: (48217829): converter: DCM -> CCM (M=0.52, I=0.10, ∆I/2=-6.54, pwm=320)
+2026-11-26 23:18:41,532     flat: (48273411): converter: CCM -> DCM (M=1.03, I=0.21, ∆I/2=0.21, pwm=320)
+2026-11-26 23:18:43,887     flat: (50619270): Converter enabled
+2026-11-26 23:18:45,934     flat: H      D    Vin   Vout    Iin mode    L_uH
+2026-11-26 23:18:47,368     flat: 687  0.167  26.27  62.60  0.305  DCM   53.35
+2026-11-26 23:18:48,701     flat: 725  0.177  26.16  62.79  0.337  DCM   53.26
+2026-11-26 23:18:50,036     flat: 763  0.186  26.29  62.98  0.348  DCM   57.55
+2026-11-26 23:18:51,373     flat: 801  0.195  26.30  63.28  0.386  DCM   56.91
+2026-11-26 23:18:52,703     flat: 839  0.204  25.90  63.65  0.393  DCM   59.52
+2026-11-26 23:18:54,126     flat: 877  0.214  26.31  64.18  0.496  DCM   52.64
+2026-11-26 23:18:55,457     flat: 915  0.223  25.86  64.73  0.568  DCM   48.34
+2026-11-26 23:18:56,789     flat: 953  0.232  26.40  65.09  0.657  DCM   46.75
+2026-11-26 23:18:58,121     flat: 991  0.242  25.87  65.25  0.671  DCM   47.76
+2026-11-26 23:18:59,457     flat: 1029  0.251  26.35  65.45  0.721  DCM   49.34
+2026-11-26 23:19:00,784     flat: 1067  0.260  25.85  65.52  0.745  DCM   49.67
+2026-11-26 23:19:02,115     flat: 1105  0.269  26.38  65.59  0.764  DCM   53.69
+2026-11-26 23:19:03,450     flat: 1143  0.279  25.85  65.75  0.813  DCM   52.15
+2026-11-26 23:19:04,776     flat: 1181  0.288  26.28  65.97  0.850  DCM   54.63
+2026-11-26 23:19:06,107     flat: 1219  0.297  25.87  66.38  0.967  DCM   49.60
+2026-11-26 23:19:07,438     flat: 1257  0.306  26.24  66.86  1.110  DCM   46.80
+2026-11-26 23:19:08,874     flat: 1295  0.316  26.33  67.10  1.201  DCM   46.07
+2026-11-26 23:19:10,203     flat: 1333  0.325  25.98  67.17  1.198  DCM   47.86
+2026-11-26 23:19:11,534     flat: 1371  0.334  26.38  67.22  1.255  DCM   49.54
+2026-11-26 23:19:12,865     flat: 1409  0.343  25.86  67.26  1.272  DCM   49.92
+2026-11-26 23:19:14,199     flat: 1447  0.353  26.41  67.31  1.302  DCM   53.22
+2026-11-26 23:19:15,529     flat: 1485  0.362  25.82  67.43  1.320  DCM   53.24
+2026-11-26 23:19:16,859     flat: 1523  0.371  26.34  67.63  1.436  DCM   53.06
+2026-11-26 23:19:18,191     flat: 1561  0.380  25.76  68.01  1.625  DCM   47.34
+2026-11-26 23:19:19,528     flat: 1599  0.390  26.40  68.37  1.814  DCM   46.17
+2026-11-26 23:19:20,956     flat: 1637  0.399  25.92  68.53  1.911  DCM   44.52
+2026-11-26 23:19:22,288     flat: 1675  0.408  26.31  68.57  1.918  DCM   47.54
+2026-11-26 23:19:23,412     flat: W (90685) sampling: despike clipped 32 of 4708 sample(s) (k=8.0, mostly vin)
+2026-11-26 23:19:23,618     flat: 1713  0.417  25.83  68.59  1.951  DCM   47.45
+2026-11-26 23:19:24,949     flat: 1751  0.427  26.31  68.60  1.953  DCM   51.03
+2026-11-26 23:19:26,279     flat: 1789  0.436  26.31  68.63  1.994  DCM   52.18
+2026-11-26 23:19:27,714     flat: 1827  0.445  26.13  68.69  1.998  DCM   53.66
+2026-11-26 23:19:29,044     flat: 1865  0.455  25.91  68.92  2.182  DCM   50.40
+2026-11-26 23:19:30,377     flat: 1903  0.464  25.85  69.34  2.489  DCM   45.68
+2026-11-26 23:19:31,707     flat: 1941  0.473  26.38  69.61  2.659  DCM   45.83
+2026-11-26 23:19:33,040     flat: 1979  0.482  25.81  69.67  2.661  DCM   45.95
+2026-11-26 23:19:34,370     flat: 2017  0.492  26.35  69.68  2.730  DCM   48.11
+2026-11-26 23:19:35,701     flat: 2055  0.501  25.75  69.69  2.739  DCM   47.97
+2026-11-26 23:19:37,037     flat: 2093  0.510  26.40  69.71  2.759  DCM   51.38
+2026-11-26 23:19:38,370     flat: 2131  0.519  25.72  69.73  2.789  DCM   50.53
+2026-11-26 23:19:39,696     flat: 2169  0.529  26.28  69.83  2.855  DCM   52.89
+2026-11-26 23:19:41,027     flat: 2207  0.538  25.68  70.04  3.075  DCM   48.93
+2026-11-26 23:19:42,356     flat: 2245  0.547  26.30  70.49  3.534  DCM   45.56
+2026-11-26 23:19:43,694     flat: 2283  0.556  26.27  70.60  3.685  DCM   45.08
+2026-11-26 23:19:43,699     flat: near CCM; stopping
+2026-11-26 23:19:46,760     flat: measure-coil: L = 49.01 uH uncorrected (ring fit, 33 DCM pts, Iin>=0.74A, +-0.4% noise +-0.9% syst; ring 319 kHz = 5.1 nF node C, ripple +-7%, 3.7 periods; median of points 49.61 uH; uncorrected 49.01 uH)
+2026-11-26 23:19:46,775     flat: measure-coil: on-time offset -261 ns +-84 noise +-80 syst (L(Ipk) slope 0 +-0.5 %/A assumed), duty span 2.2x: offset or error beyond +-400 ns: FAIL, the DCM model does not fit, L not for coil.conf
+2026-11-26 23:19:46,775     flat: measure-coil: Iin zero -0.000/+0.004 A (off, before/after), subtracted
+2026-11-26 23:19:46,776     flat: measure-coil: L(Ipk), +-noise/offsets: 3.4-4.4A 49.85uH+-0.9/2.2% | 4.6-5.4A 49.31uH+-0.8/1.6% | 5.6-6.6A 48.49uH+-0.8/1.3% | 6.6-7.8A 48.48uH+-0.8/1.0%
+2026-11-26 23:19:46,776     flat: measure-coil: L(Ipk) slope -0.86 +-0.32 %/A over 3.4-7.8 A, Iout/on-time offsets add up to +-0.33: coil -1.82..+0.10 %/A, drop <= 1.8 %/A
+2026-11-26 23:19:46,776     flat: Back-flow switch disabled
+2026-11-26 23:19:46,776     flat: measure-coil: done, manual PWM at duty 0 ('mppt' resumes tracking)

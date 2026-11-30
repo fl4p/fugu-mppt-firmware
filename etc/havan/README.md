@@ -89,3 +89,52 @@ scp etc/havan/fugu-near-collector.service havan-ts:/tmp/ && ssh havan-ts 'sudo m
 ```
 
 Tests: `.venv/bin/python3 -m pytest etc/test_near_collector.py`.
+
+# Unattended measure-coil runs (`coil_night.py`)
+
+`coil_night.py` runs `measure-coil` steps on havan, next to the broker, so a client machine that sleeps or
+loses its tunnel cannot leave a converter in manual duty 0. Each `--step HOST:CMD`, in order:
+
+1. Skips when it is past `--deadline` (UTC `HH:MM`, its next occurrence after the start) or the device's
+   status line shows the panel side at or above `--max-vin` (default 10 V), or no status line arrives
+   within 60 s. Nothing is sent then.
+2. Sends `dc 0` (acknowledged by the device's `received serial command` line, 15 s, 3 tries), then the
+   command once (30 s for its acknowledgement; a resend would start a second run).
+3. Prints the `measure-coil` lines until `measure-coil: done`; `--step-timeout` (480 s) without it, an
+   abort line or `ERR: <cmd>` counts as a fault.
+4. Sends `mppt` until a status line shows the device out of `MANU`. The firmware refuses `mppt` and prints
+   no status line while a measurement runs, so this keeps trying for 20 min; `RESTORE FAILED` after that.
+
+A fault (TRIP, shutdown, ADC stall, timeout, latency, Vout-OV, panic, abort, refusal) cancels the remaining
+steps. Devices whose restore did not complete get `mppt` again on exit, also after an exception or SIGTERM
+(the first SIGTERM during that final restore lets it finish; later ones are ignored). The `--marker` file
+(default `~/pv/coil-night/run.state`, persistent) holds `running <pid> <hosts>` during the run and `ok` only
+when no step faulted and every device was restored. `--watchdog HOSTS` with the same marker sends `mppt` to
+`HOSTS` unless it says `ok`. A havan reboot kills the run and its transient timers; `coil-night-boot.service`
+(installed once, runs 60 s after the user manager starts, which `Linger=yes` makes happen at boot) calls
+`--boot-check ~/pv/coil-night`, which restores the hosts of every marker there left at `running`. Tests:
+`python3 etc/havan/test_coil_night.py`.
+
+Install once:
+
+```bash
+scp etc/havan/coil_night.py havan-ts:pv/ && scp etc/havan/coil-night-boot.service havan-ts:.config/systemd/user/
+ssh havan-ts 'systemctl --user daemon-reload && systemctl --user enable coil-night-boot.service'
+```
+
+Schedule the run and two watchdogs as transient user timers, times in UTC. Put the watchdogs after the
+deadline plus one step and its restore (about 40 min):
+
+```bash
+ssh havan-ts
+D=2026-12-01; P=$HOME/miniconda3/bin/python3; S=$HOME/pv/coil_night.py; E=$HOME/pv/fugu-tools/mqtt.env
+M=$HOME/pv/coil-night/$D.state
+systemd-run --user --on-calendar="$D 00:30 UTC" --unit coil-night-$D -p TimeoutStopSec=45min \
+  $P $S --env $E --marker $M --deadline 04:00 \
+  --step 'fry:measure-coil l0' --step 'fry:measure-coil l0 f=21500' --step 'flat:measure-coil l0'
+for t in 04:45 05:30; do
+  systemd-run --user --on-calendar="$D $t UTC" --unit coil-night-wd-$D-${t/:/} $P $S --env $E --marker $M --watchdog fry,flat
+done
+journalctl --user -u "coil-night*$D*"                         # output
+systemctl --user stop coil-night-$D.timer coil-night-$D.service  # cancel: restores, keeps the watchdogs
+```

@@ -222,6 +222,9 @@ by 100, which is the same law. The KDM chart is drawn down to about 1 %, so the 
   printed law (dashed) and the full calibrated grid in red with value labels.
 - `run_dsdig.sh`: re-runs all three readings.
 - `compare.py`: produces the comparison tables from the JSON.
+- `flat-boost-2026-11-26-2318-raw.txt`: havan console extract of flat's boost `measure-coil l0` on
+  2026-11-26 23:18 UTC (image 1186-g5723fb03, `topo=boost` set temporarily, `dc 0` after the restart):
+  the 33 DCM rows and the summary lines (L = 49.01 µH uncorrected, on-time offset -261 ns FAIL).
 
 Reproduce (from the dsdig worktree, `PYTHONPATH=src`, main venv):
 

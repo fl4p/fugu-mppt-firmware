@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore converters left in manual mode by an interrupted coil_night.py run
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 60
+ExecStart=%h/miniconda3/bin/python3 %h/pv/coil_night.py --env %h/pv/fugu-tools/mqtt.env --boot-check %h/pv/coil-night
+TimeoutStartSec=60min
+
+[Install]
+WantedBy=default.target
