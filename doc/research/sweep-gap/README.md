@@ -65,3 +65,11 @@ energy over start..T+8 s against the mean of pre and post).
 - `sweep_ascii` curves are not used for the gap, only the logged MPP and the telemetry.
 
 Files: `sweep_gap.py` (extraction), `sweep_gap.csv` (all sweeps), `sweep_gap_clean.csv`, `sweep_gap_wrongpeak.csv`.
+
+## Check at 600 s (2026-11-27 12:00 .. 11-30 08:45)
+
+Both converters ran `sweep_interval=600`. Same method: 96 clean sweeps (fry 65, flat 31). Wrong-peak events:
+fry 5 (bound 11.3 Wh), all but dawn noise from the 08:40 shade on 11-28 and 11-30 (gap 21–29 W at 72 V vs 34 V);
+flat 3 (bound 3.2 Wh). At 1800 s those fry events would cost ~7–8 Wh more on a shade day, flat ~2–3 Wh; the four
+extra sweeps per hour cost ~0.4 % of yield, ~9 Wh/day on fry (2.4 kWh) and ~11 Wh/day on flat (2.9 kWh).
+Set back to 1800 s on both 2026-11-30 08:51 UTC (set-config + restart).
