@@ -489,9 +489,10 @@ Confirm the device ip address with the `ip` command.
 The board design is the KiCad 10 project `~/dev/ee/hw/Fugu2` (no remote). For connectivity read its committed
 `netlist.md` (KiCad's own netlist as a digest: nets, parts, DNP, connector pins), never parse `.kicad_sch` by hand,
 and run `check` first (`python3 ~/.claude/skills/kicad-design/scripts/kicad_netlist.py check netlist.md`: 0 fresh,
-1 stale, 2 unverified), then read its `export`/`parity`/`copper` states. fry and flat are built from an older tagged
-revision than HEAD (dcdc-tools `board_as_built` records; per-device records for fry/flat still open): for device
-questions digest that commit (`digest ... --as-built FILE.yaml`), not HEAD.
+1 stale, 2 unverified; it reads the working tree, so uncommitted edits there count as stale), then read its
+`export`/`parity`/`copper` states. fry and flat are not HEAD: they are Fugu2 tag `12vPSUoff-ina226-to220` (5a4b582),
+recorded in `~/dev/pv/ee/dcdc-tools/boards/<device>.yaml`; for device questions read
+`~/dev/pv/ee/dcdc-tools/boards/<device>.netlist.md` (digest of that commit, `check` it the same way).
 
 # Device Data
 
