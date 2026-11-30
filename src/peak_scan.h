@@ -180,13 +180,13 @@ struct PeakScan {
     void reset(uint32_t now) { phase = Idle, ended = 0, pRef = -1, tLast = tOff = now, ret = false; }
 
     // RT, at the bottom of a sweep: the way back up probes the recorded maxima and the MPP (vm, pm), lowest Vin first,
-    // each against its down-pass power, then goes to the best. vc/pc stay for learn(). False: fewer than 2 above vMin,
-    // or a noisy sweep. d: fallback duty on a timeout.
-    bool startReturn(float vm, float pm, float vMin, uint16_t d, uint32_t now) {
+    // each against its down-pass power, then goes to the best. All are sweep points, so the sweep proved them
+    // reachable. vc/pc stay for learn(). False: fewer than 2, or a noisy sweep. d: fallback duty on a timeout.
+    bool startReturn(float vm, float pm, uint16_t d, uint32_t now) {
         if (nc > 6) return false;
         nr = 0;
         bool mpp = false;
-        const auto add = [&](float v, float p) { if (v >= vMin) rv[nr] = v, rp[nr] = p, ++nr; };
+        const auto add = [&](float v, float p) { rv[nr] = v, rp[nr] = p, ++nr; };
         for (int i = nc - 1; i >= 0; --i) {
             if (!mpp && vm < vc[i] * 0.98f) add(vm, pm), mpp = true;
             if (std::fabs(vc[i] - vm) <= 0.02f * vm) mpp = true;

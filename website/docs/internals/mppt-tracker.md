@@ -55,7 +55,7 @@ stateDiagram-v2
 | Transition | Label | Condition |
 |---|---|---|
 | → Sweep | start | Boot, `sweep` command, `sweep_interval` (30 min), low-light power ×2, or re-sweep |
-| Sweep → ReturnPass | 2+ maxima | Limiter or max duty on a bright buck sweep with 2+ local maxima above 1.05 times the Vin floor, at most 6 recorded (see [Return pass](#return-pass)) |
+| Sweep → ReturnPass | 2+ maxima | Limiter or max duty on a bright buck sweep with 2+ local maxima, at most 6 recorded (see [Return pass](#return-pass)) |
 | Sweep → FadeToMPP | sweep end | Limiter or max duty, otherwise |
 | Sweep → Backoff | low power | Best power < 0.2 % of `p_max` |
 | ReturnPass → Fast | pass ended | Landed on the best probe, or a limiter stopped it (no landing) |
@@ -125,11 +125,11 @@ than 0.05 A of current has no more power to find. It ends there like any other s
 
 The sweep records the local maxima of the power that have a dip of about 8 % on both sides (see
 [Substring count](#substring-count)). When a bright sweep (MPP at least 5 % of `limits.conf::p_max`) on a buck has
-recorded two or more of them above 1.05 times the input voltage floor, the captured MPP counted as one, the way back
-up from the bottom of the sweep measures them again, lowest Vin first (a boost has no return pass):
+recorded two or more of them, the captured MPP counted as one, the way back up from the bottom of the sweep measures
+them again, lowest Vin first (a boost has no return pass):
 
 1. The loop steers Vin to the recorded Vin of the maximum, as the [partial peak scan](#partial-peak-scan) steers to
-   a probe. Maxima below 1.05 times the input voltage floor are skipped.
+   a probe. The sweep has just run there, so unlike a scan probe it is not checked against the input voltage floor.
 2. Once Vin is within 1 % of it (or after 1.5 s), it waits for the power filter to settle (`powerSettleMs()`, at most
    1 s) and for the low side to fade back in (see [schedule and cost](#schedule-and-cost)), and averages the power for 100 ms.
    Vin is at rest then, so the input caps neither discharge nor charge, and the

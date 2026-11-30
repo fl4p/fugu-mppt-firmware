@@ -1694,8 +1694,7 @@ public:
         scan.onSweepMpp(maxPowerPoint.voltage, maxPowerPoint.power, 25 * sweepMinPower(), verify);
         // two or more maxima: the way back probes them (a bright buck sweep only)
         if (!converter.boost() && maxPowerPoint.power >= 25 * sweepMinPower() &&
-            scan.startReturn(maxPowerPoint.voltage, maxPowerPoint.power, 1.05f * vinFloor(true), maxPowerPoint.dutyCycle,
-                             (uint32_t) wallClockMs()))
+            scan.startReturn(maxPowerPoint.voltage, maxPowerPoint.power, maxPowerPoint.dutyCycle, (uint32_t) wallClockMs()))
             targetDutyCycle = 0, _svPhase = 3;
 
         auto z = outZ.finish((uint32_t) (wallClockUs() / 1000000));

@@ -75,9 +75,10 @@
 //                       calibrations keep the 30 min cadence ("== CALFAIL")
 //     wx-low-slow       wx-low with power-sensor filter length 60 (slow sensor profile; SIM_ADC_HZ=200 for ADS-like rates)
 //     wx-sweep-fall, wx-sweep-rise, wx-sweep-shade   cloud edge during a sweep (-shade: two peaks)
-//     wx-sweep-gust, wx-sweep-learn[-off], wx-sweep-scan, wx-sweep-return   sweep verdict: one re-sweep (one maximum,
+//     wx-sweep-gust, wx-sweep-learn[-off], wx-sweep-scan, wx-sweep-return[-low]   sweep verdict: one re-sweep (one maximum,
 //                       no substring count), no learning from a flagged sweep (-off: sweep_verify=0 learns from it),
-//                       scan on a flag, the return pass picking the better of two maxima after a cloud edge
+//                       scan on a flag, the return pass picking the better of two maxima after a cloud edge (-low:
+//                       the global peak near the Vin floor, three weaker maxima above it)
 //     wx-bms-late, wx-bms-none, wx-bms-full   boot sweep under the 26.8 V fallback cap before BMS cell data (SIM_BMS_AT,
 //                       default 20 s): -late re-sweeps once the data lifts the cap, -none/-full keep the boot sweep ("== BMSCAP")
 //     wx-bms-high       wx-bms-late with the pack (27.1 V) above the cap at boot: the cap cuts the boot sweep at 0 W; its
@@ -1989,6 +1990,14 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
         wx.cloud = {{e, 1}, {e + 1, 0.65f}};
         wx.sweepAt = wx.statsFrom = 60, wx.T = 240;
         wx.verdict = "ppvLppf", wx.sweeps = 1;
+    } else if (sc == "wx-sweep-return-low") {
+        // fry 2026-11-30 16:26: three substrings in sun, three shaded at different levels; the global peak (3 substrings,
+        // ~31.5 V) sits within 1.05 x the Vin floor (Vout 27 V), two weaker maxima above it: the return pass probes
+        // the MPP too and lands on it
+        fry6(250), wx.voc = 76.4f, wx.k = 0.84f, wx.vbat = 27.0f;
+        wx.sub[3] = {{0, 0.30f}}, wx.sub[4] = {{0, 0.25f}}, wx.sub[5] = {{0, 0.20f}};
+        wx.sweepAt = wx.statsFrom = 60, wx.T = 240;
+        wx.verdict = "ppppvppppv", wx.sweeps = 1; // the boot sweep too; 4 probes: the MPP is one
     } else if (sc == "wx-sweep-shade" || sc == "wx-sweep-scan") {
         // two peaks, the 68.8 V one 10 % higher; a rising cloud edge during the sweep favours the later 57 V one.
         // The edge hides the dip between them: one maximum, no return pass, one re-sweep. -scan: substring count known

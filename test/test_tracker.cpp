@@ -616,7 +616,7 @@ void test_scan_return_pass() {
         const float vc0 = r->s.vc[0];
         TEST_ASSERT_TRUE(nc >= 2);
         r->light = light, r->shade();
-        TEST_ASSERT_TRUE(r->s.startReturn(r->s.vc[0], r->s.pc[0], 29.f, (uint16_t) r->d, r->now));
+        TEST_ASSERT_TRUE(r->s.startReturn(r->s.vc[0], r->s.pc[0], (uint16_t) r->d, r->now));
         r->run(20'000);
         TEST_ASSERT_EQUAL_INT(6, r->ended);
         TEST_ASSERT_FLOAT_WITHIN(1.5f, 56.9f, r->vin());
@@ -628,7 +628,7 @@ void test_scan_return_pass() {
     // one maximum: no return pass
     auto c = std::make_unique<ScanRig>(30.f, 0);
     c->pv.setPvExact(true), c->shade(), c->sweep();
-    TEST_ASSERT_FALSE(c->s.startReturn(68.8f, 300, 29.f, (uint16_t) c->d, c->now));
+    TEST_ASSERT_FALSE(c->s.startReturn(68.8f, 300, (uint16_t) c->d, c->now));
 }
 
 // Trigger only (no period): a flickering cloud keeps the power off the reference but never steady, so no scan;
