@@ -96,6 +96,85 @@ class Realign(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(g(self.co, 'status', '--porcelain'), '')
 
+    def rename_upstream(self, text):
+        return self.upstream({'sub/a.txt': text}, rm=['a.txt'])
+
+    def test_rename_upstream_carries_local_edit(self):
+        new = self.rename_upstream(lines(1, 2, 3, 4, 5, 6, 7, 'eight'))
+        write(self.co, 'a.txt', lines('one', 2, 3, 4, 5, 6, 7, 8))
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('merged edits from a.txt: sub/a.txt', r.stdout)
+        self.assertEqual(self.head(), new)
+        self.assertEqual(self.read('sub/a.txt'), lines('one', 2, 3, 4, 5, 6, 7, 'eight'))
+        self.assertFalse(os.path.exists(os.path.join(self.co, 'a.txt')))
+        self.assertEqual(g(self.co, 'status', '--porcelain'), 'M sub/a.txt')
+        bk = r.stdout.split('backup: ')[1].split()[0]
+        self.assertEqual(open(os.path.join(bk, 'files', 'a.txt')).read(), lines('one', 2, 3, 4, 5, 6, 7, 8))
+
+    def test_rename_upstream_dry_run_changes_nothing(self):
+        self.rename_upstream(lines(1, 2, 3, 4, 5, 6, 7, 'eight'))
+        write(self.co, 'a.txt', lines('one', 2, 3, 4, 5, 6, 7, 8))
+        old = self.head()
+        r = self.run_tool('-n')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('merged edits from a.txt: sub/a.txt', r.stdout)
+        self.assertEqual(self.head(), old)
+        self.assertEqual(self.read('a.txt'), lines('one', 2, 3, 4, 5, 6, 7, 8))
+        self.assertFalse(os.path.exists(os.path.join(self.co, 'sub')))
+
+    def test_rename_upstream_conflict_keeps_old_path(self):
+        new = self.rename_upstream(lines('up', 2, 3, 4, 5, 6, 7, 8))
+        write(self.co, 'a.txt', lines('here', 2, 3, 4, 5, 6, 7, 8))
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('LEFT (renamed upstream to sub/a.txt, edited here: conflict): a.txt', r.stdout)
+        self.assertEqual(self.head(), new)
+        self.assertEqual(self.read('a.txt'), lines('here', 2, 3, 4, 5, 6, 7, 8))
+        self.assertEqual(self.read('sub/a.txt'), lines('up', 2, 3, 4, 5, 6, 7, 8))
+        self.assertEqual(g(self.co, 'status', '--porcelain'), '?? a.txt')
+        bk = r.stdout.split('backup: ')[1].split()[0]
+        self.assertIn('<<<<<<< here', open(os.path.join(bk, 'conflicts', 'a.txt')).read())
+
+    def test_rename_upstream_failed_write_keeps_old_path(self):
+        self.rename_upstream(lines(1, 2, 3, 4, 5, 6, 7, 'eight'))
+        write(self.co, 'a.txt', lines('one', 2, 3, 4, 5, 6, 7, 8))
+        os.makedirs(os.path.join(self.co, 'sub'))
+        os.chmod(os.path.join(self.co, 'sub'), 0o555)
+        try:
+            r = self.run_tool()
+        finally:
+            os.chmod(os.path.join(self.co, 'sub'), 0o755)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('LEFT (kept, its edits were not written to sub/a.txt): a.txt', r.stdout)
+        self.assertEqual(self.read('a.txt'), lines('one', 2, 3, 4, 5, 6, 7, 8))
+
+    def test_rename_upstream_carries_exec_bit(self):
+        self.rename_upstream(lines(1, 2, 3, 4, 5, 6, 7, 'eight'))
+        write(self.co, 'a.txt', lines('one', 2, 3, 4, 5, 6, 7, 8))
+        os.chmod(os.path.join(self.co, 'a.txt'), 0o755)
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertTrue(os.stat(os.path.join(self.co, 'sub/a.txt')).st_mode & 0o100)
+
+    def test_rename_upstream_source_edited_during_run(self):
+        self.rename_upstream(lines(1, 2, 3, 4, 5, 6, 7, 'eight'))
+        write(self.co, 'a.txt', lines('one', 2, 3, 4, 5, 6, 7, 8))
+        env = self.shim('read-tree', f"echo late >> '{self.co}/a.txt'")
+        r = subprocess.run([sys.executable, TOOL], cwd=self.co, capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('a.txt changed during the run, its edits not carried here', r.stdout)
+        self.assertEqual(self.read('a.txt'), lines('one', 2, 3, 4, 5, 6, 7, 8, 'late'))
+        self.assertFalse(os.path.exists(os.path.join(self.co, 'sub', 'a.txt')))
+
+    def test_rename_upstream_unedited_just_moves(self):
+        self.rename_upstream(lines(1, 2, 3, 4, 5, 6, 7, 'eight'))
+        r = self.run_tool()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.read('sub/a.txt'), lines(1, 2, 3, 4, 5, 6, 7, 'eight'))
+        self.assertFalse(os.path.exists(os.path.join(self.co, 'a.txt')))
+        self.assertEqual(g(self.co, 'status', '--porcelain'), '')
+
     def test_untracked_copy_of_an_upstream_commit_gets_the_later_fix(self):
         # an untracked copy of a file at its first upstream commit, plus a local edit; upstream fixes it later
         mid = lines('p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8')

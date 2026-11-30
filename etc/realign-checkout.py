@@ -6,6 +6,8 @@
 For each path that differs between HEAD and NEW:
   unchanged here            -> NEW's version (written, created or deleted; mode follows NEW)
   edited here               -> 3-way merge, base HEAD; any conflict leaves the working file as it is
+  edited here, renamed upstream -> 3-way merge onto the new path, the old path is removed; a conflict
+                               leaves the old path as it is and writes upstream's file at the new one
   untracked, added upstream -> 3-way merge with the upstream version closest to it as the base
   anything else             -> left as it is and reported (deleted on one side, symlinks, file/directory
                                swaps, case-only renames, binary conflicts, mode conflicts, a file edited
@@ -138,6 +140,38 @@ def plan_path(p, old, new):
     return ('write', merged, x, how), w
 
 
+def renames(old, new):
+    """{old path: new path} of the files git detects as renamed between old and new."""
+    z = zlist('diff', '-M', '--name-status', '-z', old, new)
+    res, i = {}, 0
+    while i < len(z):
+        if z[i][0] in 'RC':
+            if z[i][0] == 'R':
+                res[z[i + 1]] = z[i + 2]
+            i += 3
+        else:
+            i += 2
+    return res
+
+
+def plan_rename(src, dst, old, new):
+    """{path: (action, snapshot)} carrying src's local edits to dst, ('left', why, merged) on a conflict,
+    or None when the per-path plan applies (src not edited here, dst present here or before)."""
+    mo, bo = entry(old, src)
+    mn, bn = entry(new, dst)
+    ws, wd = local(src), local(dst)
+    if bo is None or bn is None or ws[0] != 'file' or wd[0] != 'none' or entry(old, dst)[0] \
+            or entry(new, src)[0] or ws[1] == bo:
+        return None
+    xo, xw = mo == '100755', ws[2]
+    x = (mn == '100755') if xw == xo else xw
+    merged, ok = merge3(ws[1], bo, bn)
+    if not ok:
+        return ('left', f'renamed upstream to {dst}, edited here: ' +
+                ('conflict' if merged else 'merge failed (binary?)'), merged or None)
+    return {src: (('delete', dst), ws), dst: (('write', merged, x, f'merged edits from {src}', (src, ws)), wd)}
+
+
 def submodule_pins(old, new, paths):
     res = []
     for p in paths:
@@ -220,8 +254,12 @@ def umask():
 def apply(plan, bk, top):
     """Write the planned paths (deletions first) if each still matches its snapshot; returns [(path, why)]."""
     failed = []
-    for p, (act, snap) in sorted(plan.items(), key=lambda kv: (kv[1][0][0] != 'delete', kv[0])):
+    order = lambda kv: (0 if kv[1][0] == ('delete',) else 2 if kv[1][0][0] == 'delete' else 1, kv[0])
+    for p, (act, snap) in sorted(plan.items(), key=order):
         kind = act[0]
+        if kind == 'delete' and len(act) > 1 and any(f == act[1] for f, _ in failed):
+            failed.append((p, f'kept, its edits were not written to {act[1]}'))
+            continue
         try:
             d = os.path.normpath(os.path.join(top, os.path.dirname(p)))
             if os.path.realpath(d) != d:
@@ -229,6 +267,9 @@ def apply(plan, bk, top):
             w = local(p)
             if w != snap:
                 failed.append((p, 'changed during the run, left as is'))
+                continue
+            if kind == 'write' and len(act) > 4 and local(act[4][0]) != act[4][1]:
+                failed.append((p, f'{act[4][0]} changed during the run, its edits not carried here'))
                 continue
             if w[0] == 'file':
                 b = os.path.join(bk, 'files', p)
@@ -333,6 +374,17 @@ def run(a, st):
             left.append((p, act[1], act[2]))
         elif act[0] != 'skip':
             plan[p] = (act, snap)
+    for src, dst in renames(old, new).items():
+        if len(folded.get(src.lower(), ())) > 1 or len(folded.get(dst.lower(), ())) > 1:
+            continue
+        r = plan_rename(src, dst, old, new)
+        if r is None:
+            continue
+        left = [lf for lf in left if lf[0] != src]
+        if isinstance(r, tuple):
+            left.append((src, r[1], r[2]))
+        else:
+            plan.update(r)
     subs = submodule_pins(old, new, paths)
     merged = [(p, act[3]) for p, (act, _) in plan.items() if act[0] == 'write' and act[3]]
     print(f'{branch.removeprefix("refs/heads/")} {old[:8]} -> {new[:8]}: {len(paths)} paths differ, '
