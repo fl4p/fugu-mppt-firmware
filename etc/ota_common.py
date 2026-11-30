@@ -344,6 +344,19 @@ def snapshot_image(bin_path, indent=''):
     return snap
 
 
+def store_image(snap, indent=''):
+    """elf_archive.store() of the picked image's snapshot, before anything is sent: a push that dies
+    before archive_elf() still leaves the ELF decodable. False, with an ERROR line, when not stored."""
+    try:
+        ok = snap is not None and bool(require_elf_archive().store(snap))
+    except Exception as e:
+        print(f'{indent}elf-archive: {e}')
+        ok = False
+    if not ok:
+        print(f'{indent}ERROR: the ELF of this image is not in the archive; a coredump of it will not decode')
+    return ok
+
+
 def archive_elf(device, method, version, bin_path=None, indent='', snap=None, served=None):
     """Archive the build ELF of a verified update for later coredump symbolication; a failure only
     warns. `snap` is the elf_archive.snapshot() taken when the image was picked; without it the

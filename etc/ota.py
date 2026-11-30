@@ -45,7 +45,7 @@ from ota_common import (archive_elf, build_gate_driver, build_has_networking,  #
                         gate_driver_verdict, image_is_dirty, is_current, parse_bootloader_line,
                         parse_device_app, parse_device_gate_driver, parse_uptime, print_table,
                         read_local_app_desc, read_local_bootloader, require_elf_archive,
-                        snapshot_image, verify_versions)
+                        snapshot_image, store_image, verify_versions)
 
 require_elf_archive()  # vendored submodule (github.com/fl4p/idf-devtools); fail before any OTA
 
@@ -396,6 +396,8 @@ async def main():
         for _, _, name in to_update:
             print(f'  - {name}')
         return True
+    if snap:
+        store_image(snap)  # before anything is sent: a push that dies still leaves the ELF
 
     if netw is False and not confirm(
             'proceed anyway? [y/N] ',

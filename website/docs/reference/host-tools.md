@@ -269,7 +269,8 @@ etc/idf-devtools/flash-diff.sh -p $ESPPORT
 `index.jsonl` flash log, so a later coredump can be decoded against the exact build. `idf.py flash`/`app-flash`,
 `ota.py` and `ota_mqtt.py` archive automatically; `ota_mqtt.py` also archives a failed push (method `ota-mqtt-failed`,
 skipped by the `--device` fallback), since a rolled-back image may have crashed first. The archive lives in
-`$ELF_ARCHIVE_DIR` or `./elf-archive`.
+`$ELF_ARCHIVE_DIR` or `./elf-archive`. The OTA tools and `fleet-build.sh` also `store` the ELF without a log row when
+the image is picked, before anything is sent, so the build decodes even when the push never finishes.
 
 When no archived build matches, `decode` searches the `build/` directories of the repository's git worktrees (and each
 `--search DIR`) for the ELF whose SHA-256 is in the dump, archives it as method `found-local` and decodes against it.
@@ -288,7 +289,9 @@ Each subcommand accepts the following flags.
 | Subcommand | Flags                                                                               |
 |------------|-------------------------------------------------------------------------------------|
 | `archive`  | `<device>`, `--method ota\|serial`, `--at ISO`, `--build-dir`, `--elf`, `--bin`, `--version`, `--foreground` |
+| `store`    | `--build-dir`, `--elf`, `--bin`, `--foreground` (exit 1 when not stored)            |
 | `list`     | `--device`                                                                          |
+| `verify`   | `--device`, `--deep` (exit 1 on rows of another build, `LOST` ELFs, `ORPHAN` copies) |
 | `find`     | `--device`, `--at`, `--sha`, `-o`/`--out`                                           |
 | `decode`   | `<core>`, `--device`, `--at`, `--sha`, `--search DIR`, `--core-format` (default `raw`) |
 

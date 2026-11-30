@@ -443,6 +443,61 @@ class RtcLayout(unittest.TestCase):
         self.assertEqual(rc, 2, out.getvalue())
         self.assertIn('refusing', out.getvalue())
 
+    def _main_killed_mid_push(self, *flags):
+        """main() up to the first device, which dies as if the process were killed there."""
+        class Out(io.StringIO):
+            def reconfigure(self, **kw):
+                pass
+        def killed(*a, **k):
+            raise KeyboardInterrupt
+        stub = lambda *a, **k: NS(stop=lambda: None, release=lambda: None)
+        argv = ['ota_mqtt.py', '--name', 'bench-x', '--bin', self.bin, '--broker', '127.0.0.1',
+                '--no-gw-boost', '--relay', 'never', *flags]
+        with patch.object(sys, 'argv', argv), patch.object(M, 'tools_fresh', lambda *a: True), \
+                patch.object(M, 'firmware_dirt', lambda *a: []), \
+                patch.object(M, 'broker_endpoint', lambda h, p: (h, 1883, None)), \
+                patch.object(M, 'route_src', lambda h: '127.0.0.1'), \
+                patch.object(M, 'LocalServer', stub), patch.object(M, 'Locks', stub), \
+                patch.object(M, 'run_device', killed), contextlib.redirect_stdout(Out()) as out, \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                M.main()
+        return out.getvalue()
+
+    def _blob(self):
+        import hashlib
+        sha = hashlib.sha256(open(os.path.join(self.bd, 'fugu-firmware.elf'), 'rb').read()).hexdigest()
+        return sha, os.path.join(M.elf_archive.BLOBS_DIR, f'{sha[:8]}.elf.zst')
+
+    def test_push_killed_after_pick_leaves_elf(self):
+        # known-bad: the ELF was stored only by archive_elf() after the push; a killed push left none
+        sha, blob = self._blob()
+        out = self._main_killed_mid_push()
+        for _ in range(200):
+            if os.path.exists(blob):
+                break
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(blob), out)
+        self.assertEqual(M.elf_archive.lookup(sha=sha), sha)
+        self.assertFalse([r for r in M.elf_archive._read_index() if r['sha'] == sha], 'no flash row')
+
+    def test_dry_run_stores_nothing(self):
+        sha, blob = self._blob()
+        self._main_killed_mid_push('-n')
+        time.sleep(0.3)
+        self.assertFalse(os.path.exists(blob))
+        self.assertFalse(os.path.exists(blob + '.src.tmp'))
+
+    def test_failed_store_refuses_the_push(self):
+        with patch.object(M.elf_archive, 'store', lambda *a, **k: None):
+            argv = ['ota_mqtt.py', '--name', 'bench-x', '--bin', self.bin, '--broker', '127.0.0.1']
+            class Out(io.StringIO):
+                def reconfigure(self, **kw):
+                    pass
+            with patch.object(sys, 'argv', argv), contextlib.redirect_stdout(Out()) as out:
+                self.assertEqual(M.main(), 2)
+        self.assertIn('ERROR: the ELF of this image is not in the archive', out.getvalue())
+
     def test_matching_row_compares(self):
         self.row('v1286', 'v1286', 'cd' * 32)
         res, out = self.check()

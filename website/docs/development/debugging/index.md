@@ -45,11 +45,17 @@ keeps those ELFs:
 - `idf.py flash` / `app-flash` and the OTA tools (`etc/ota.py`, `etc/ota_mqtt.py`, `etc/ota_ble.py`) archive the
   ELF after each flash, one `zstd -19` file per build under the gitignored `elf-archive/`, with a flash log in
   `index.jsonl`.
-- The archive keeps the 30 most recently flashed builds (`ELF_ARCHIVE_KEEP`) plus the last 3 builds of every device
-  (`ELF_ARCHIVE_KEEP_PER_DEVICE`).
+- The OTA tools also store the ELF, without a log row, when they pick the image and before they send anything, so a
+  push that dies midway still leaves a decodable build. `etc/fleet-build.sh` stores every production image the same way.
+- The archive keeps the 30 most recently flashed builds (`ELF_ARCHIVE_KEEP`), the last 3 builds of every device
+  (`ELF_ARCHIVE_KEEP_PER_DEVICE`) and the 20 newest stored builds without a log row (`ELF_ARCHIVE_KEEP_UNINDEXED`,
+  about 10 MB each).
 - The device name comes from `$FUGU_DEVICE`, else the serial port name. `./flash.sh <name>` sets it.
 - An ELF is stored only when it hashes to the image's `app_elf_sha256`. The OTA tools copy the image and its ELF
-  when they pick the image, so a rebuild during the push does not change what is archived.
+  when they pick the image, so a rebuild during the push does not change what is archived; `idf.py flash` copies
+  them before flashing.
+- Compression works on a private copy that is deleted only once the compressed file decompresses to it. A copy left
+  by a failed or killed compression is resumed by the next archiving run.
 
 `elf_archive.py` decodes dumps, lists the flash history, and extracts archived ELFs:
 
@@ -58,11 +64,14 @@ python3 etc/idf-devtools/elf_archive.py decode <core.bin>                  # mat
 python3 etc/idf-devtools/elf_archive.py decode --device <name> <core.bin>  # fallback: latest build for <name>
 python3 etc/idf-devtools/elf_archive.py list                               # flash history
 python3 etc/idf-devtools/elf_archive.py find --device <name> -o fw.elf     # extract an ELF
-python3 etc/idf-devtools/elf_archive.py verify                             # flash log rows that point at another build
+python3 etc/idf-devtools/elf_archive.py verify                             # rows of another build, lost ELFs, orphan copies
 ```
 
 `find` and `decode --device` refuse a flash log row whose archived ELF is another build (its version differs), and
-`list` marks such rows with `!`.
+`list` marks such rows with `!`. `verify` exits 1 on those rows, on a build retention keeps whose ELF is missing
+although it was never pruned (`LOST`, pruning is logged in `pruned.jsonl`), and on a private copy no run is
+compressing (`ORPHAN`). It lists stored builds without a log row as `UNINDEXED`, and counts missing ELFs of rows
+older than the prune log as `UNVERIFIED`.
 
 Builds flashed before the archive existed need their ELF passed to `esp-coredump` by hand.
 

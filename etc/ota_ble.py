@@ -52,7 +52,7 @@ _sys.path.append(_HERE)
 from ota_common import (archive_elf, build_gate_driver, build_is_plant_sim, confirm, device_driver_label,
                         gate_driver_verdict, is_current, parse_device_gate_driver,
                         parse_device_version, read_local_app_desc, require_elf_archive,
-                        snapshot_image)
+                        snapshot_image, store_image)
 import os
 import re
 import sys
@@ -413,6 +413,8 @@ async def push(bin_path, link, force=False, assume_yes=False, xform="auto", base
     if snap and snap.bin_sha256 != sha:
         print("  WARN: the image changed while it was read; this push will not be archived")
         snap = None
+    if snap:
+        store_image(snap, indent="  ")  # before anything is sent
     print(f"image {bin_path}: {len(data)} bytes, sha256={sha}, version={local_ver}")
 
     # Pushing a non-BLE image over BLE bricks the BLE console/OTA on the device (serial or WiFi to

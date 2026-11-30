@@ -256,5 +256,26 @@ class Archive(unittest.TestCase):
         self.assertIn('WARN: ELF archive failed for fry', out.getvalue())
 
 
+class StoreImage(unittest.TestCase):
+    def test_stored(self):
+        snap = object()
+        mod = types.SimpleNamespace(store=lambda s: 'ab' * 32 if s is snap else None)
+        with patch.object(C, 'require_elf_archive', lambda: mod), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertTrue(C.store_image(snap))
+        self.assertEqual(out.getvalue(), '')
+
+    def test_failure_is_loud(self):
+        def boom(s):
+            raise OSError('disk full')
+        for mod, snap in ((types.SimpleNamespace(store=lambda s: None), object()),
+                          (types.SimpleNamespace(store=boom), object()),
+                          (types.SimpleNamespace(store=lambda s: 'x'), None)):
+            with patch.object(C, 'require_elf_archive', lambda: mod), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertFalse(C.store_image(snap))
+            self.assertIn('ERROR: the ELF of this image is not in the archive', out.getvalue())
+
+
 if __name__ == '__main__':
     unittest.main()

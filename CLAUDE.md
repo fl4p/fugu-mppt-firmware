@@ -155,8 +155,12 @@ still be symbolicated. `idf_ext.py` at the repo root is a thin shim delegating t
   Each copies the image and its ELF when it picks the image (`ota_mqtt.py` serves that copy and refuses when the ELF
   does not hash to the image's `app_elf_sha256`), so a rebuild of the build dir during the push cannot be archived
   in its place (2026-11-29: fry's 1286 row got the 1289 rebuild's sha).
-- **Serial:** `idf.py flash`/`app-flash` archive automatically — the `idf_ext.py` shim wraps the stock flash callback
-  (so `idf.py flash monitor` still works; archiving happens before monitor). The device name comes from `$FUGU_DEVICE`,
+- **Store at pick time:** the OTA tools `store()` the ELF (blob, no index row) right after the snapshot, before
+  anything is sent (not with `-n`; `ota_mqtt.py` refuses when that fails), and `etc/fleet-build.sh` stores each image
+  (exit 1 on failure), so a killed push or a hand-flashed fleet image still decodes.
+- **Serial:** `idf.py flash`/`app-flash` archive automatically — the `idf_ext.py` shim snapshots the image before
+  the stock flash callback and archives it after a successful flash (so `idf.py flash monitor` still works; archiving
+  happens before monitor; a failure only prints a WARNING). The device name comes from `$FUGU_DEVICE`,
   else the serial-port basename. `./flash.sh <device-name> [idf.py args]` is a thin wrapper that just sets
   `FUGU_DEVICE` (e.g. `./flash.sh fry -p /dev/cu.usbmodem1101 flash monitor`).
 
@@ -164,7 +168,9 @@ It stores one `zstd -19` ELF per unique build (~35 MB → ~9.7 MB) under the git
 with an `index.jsonl` flash log (time, device, method, version, sha). Nothing is stored unless the ELF hashes to the
 image's `app_elf_sha256` and the image is the version flashed. Compression runs **detached** on a private copy so it
 never blocks the flash flow; retention keeps the **30** most-recently-flashed builds (`ELF_ARCHIVE_KEEP`) plus the last **3** builds of every
-device (`ELF_ARCHIVE_KEEP_PER_DEVICE`). The archive is found from any cwd inside the repo. Decode a dump:
+device (`ELF_ARCHIVE_KEEP_PER_DEVICE`) and the **20** newest stored builds without a row
+(`ELF_ARCHIVE_KEEP_UNINDEXED`). The compressor's private copy (`blobs/*.src.tmp`, under an flock) is deleted only once
+the blob decompresses to it; a copy left by a failed/killed run is resumed by the next store/archive. The archive is found from any cwd inside the repo. Decode a dump:
 
 ```bash
 python3 etc/idf-devtools/elf_archive.py decode <core.bin>           # auto-matches the ELF by sha bytes in the dump;
@@ -172,7 +178,7 @@ python3 etc/idf-devtools/elf_archive.py decode <core.bin>           # auto-match
 python3 etc/idf-devtools/elf_archive.py decode --device flat <core.bin>  # fallback: latest build flashed to flat
 python3 etc/idf-devtools/elf_archive.py list                        # flash history
 python3 etc/idf-devtools/elf_archive.py find --device flat -o fw.elf # extract an archived ELF
-python3 etc/idf-devtools/elf_archive.py verify [--deep]              # rows whose sha holds another build (list marks them !)
+python3 etc/idf-devtools/elf_archive.py verify [--deep]              # exit 1: rows of another build (list: !), LOST, ORPHAN
 ```
 
 `find`/`decode --device` refuse such a row instead of returning the other build's ELF.

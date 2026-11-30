@@ -6,7 +6,10 @@
 #      FLEET_LOCK_WAIT  seconds to queue for lock.sh lock fleet-wt (default 1800); no lock.sh = unlocked.
 # Prints the .bin path, version and sha256; feed it to `etc/ota_mqtt.py --bin <path>`. A copy that the next
 # build does not overwrite (bin, elf, <name>.sdkconfig.json sidecar) goes to <main checkout>/build/fleet-keep/<version>-<sha8>/.
+# The ELF also goes into the ELF archive (no flash row), so a core of the image decodes however it is flashed;
+# a failed store exits 1.
 set -eu
+etc=$(cd "$(dirname "$0")" && pwd)
 main=$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)
 main=$(dirname "$main")
 wt=${FLEET_WT:-$(dirname "$main")/fugu-fleet-wt}
@@ -71,5 +74,10 @@ cp "$wt/build/fleet/fugu-firmware.elf" "$keep/fugu-firmware.elf"
 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import ota_common as o; o.write_build_config_sidecar(sys.argv[2], sys.argv[3])' \
     "$wt/etc" "$keep/fugu-firmware.bin" "$wt/build/fleet/config/sdkconfig.json"
 touch "$keep"
+if ! python3 "$etc/idf-devtools/elf_archive.py" store --bin "$keep/fugu-firmware.bin" \
+        --elf "$keep/fugu-firmware.elf" --foreground; then
+    echo "fleet-build: ERROR the ELF of $ver is not in the ELF archive, a coredump of it will not decode ($keep)" >&2
+    exit 1
+fi
 ls -1dt "$main"/build/fleet-keep/*/ | tail -n +13 | while read -r d; do rm -rf "$d"; done
 echo "keep    $keep/fugu-firmware.bin"

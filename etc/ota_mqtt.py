@@ -49,7 +49,7 @@ from ota_common import (archive_elf, bootinfo_row, build_config, build_config_hi
                         build_has_networking, build_is_plant_sim, device_driver_label,
                         gate_driver_verdict, image_is_dirty, is_current, is_pending_verify, judge,
                         parse_bootinfo, parse_device_gate_driver, print_table, read_local_app_desc,
-                        require_elf_archive)
+                        require_elf_archive, store_image)
 from ota_common import confirm as yes_no  # noqa: E402
 import migrate_side_keys as msk  # noqa: E402
 import checkout_fresh  # noqa: E402
@@ -903,6 +903,9 @@ def main():
         print(f'{args.bin}: {e}; refusing (let the build finish, or rebuild)')
         return 2
     atexit.register(args.snap.close)
+    if not args.dry_run and not store_image(args.snap):  # before anything is sent
+        print('refusing: the ELF must be archived before the push')
+        return 2
     args.img, args.bin_sha = args.snap.bin, args.snap.bin_sha256
     image = read_local_app_desc(args.img)
     if not image:
