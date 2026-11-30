@@ -71,7 +71,7 @@ static constexpr auto uartPortNum = UART_NUM_0;
 static ConsoleLine uartLine{}, usbLine{};
 
 void loopConsole(ConsoleLine &ln, int read(char *buf, size_t len), int write(const char *buf, size_t len),
-                        time_ms nowMs, const char *ro, LogCallback self) {
+                        time_ms nowMs, const char *ro, void self(const char *s, uint16_t len)) {
     constexpr uint8_t bufSiz = ConsoleLine::bufSiz;
     char *buf = ln.buf;
     uint8_t &buf_pos = ln.pos;

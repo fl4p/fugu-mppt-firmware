@@ -5,7 +5,6 @@
 #include <freertos/queue.h>   // QueueHandle_t
 
 #include "util.h"
-#include "logging.h"
 
 void uartInit(int port_num);
 
@@ -25,7 +24,7 @@ struct ConsoleLine {
 
 // ro: see handleCommand. self: the log sink that writes to this connection (skipped when mirroring the result)
 void loopConsole(ConsoleLine &ln, int read(char *buf, size_t len), int write(const char *buf, size_t len),
-                 time_ms nowMs, const char *ro, LogCallback self);
+                 time_ms nowMs, const char *ro, void self(const char *s, uint16_t len));
 
 // Installed by a transport whose output is buffered and drained asynchronously from its own loop
 // (BLE), so a long-running blocking command (e.g. an OTA download) can push pending output mid-run
