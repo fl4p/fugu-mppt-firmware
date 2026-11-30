@@ -419,10 +419,12 @@ The run:
    ramp while `Vout` rises faster than about 12 V/s. The pump needs a board-dependent minimum duty:
    the bootstrap supply that feeds it recharges only while the low side is on, and it pumps only
    while the low side is off. One board did not close the switch at a fixed 7.8 % (one 2 µs pulse
-   per period at 39 kHz), but closed it at 15 to 17 % on a ramp. Once the switch conducts, the
-   battery charges the output through the coil and the body diode, at a rate set by the switch's
-   gate ramp rather than by the duty. If `Vout` is still more than 3 V below `Vin` after 3 s, the
-   command takes the switch as not conducting and aborts, and reports the duty it reached.
+   per period at 39 kHz), but closed it at 15 to 17 % on a ramp. The same board then failed twice
+   within 3 s at 18 % and closed the switch after further switching, so the hold lasts up to 12 s.
+   Once the switch conducts, the battery charges the output through the coil and the body diode, at
+   a rate set by the switch's gate ramp rather than by the duty. The log reports the time it took.
+   If `Vout` is still more than 3 V below `Vin` after 12 s, the command takes the switch as not
+   conducting and aborts, and reports the duty it reached.
 2. It reads the `Iin` zero, then raises the duty until `Vout` is 2 V above `Vin`. Below that the
    coil current does not return to zero in each period, so no row is taken.
 3. It steps through the duty band and ends the sweep at the first row that reaches one of these:

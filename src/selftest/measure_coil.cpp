@@ -196,12 +196,14 @@ static float sweepL0(const MeasArgs &a) {
         // The switch's gate pump runs off the bootstrap (refreshed only while the LS is on) and needs a board-dependent
         // minimum duty: fry 11-26 failed 3 s at a fixed 7.8 %, its PSU cold ramps closed it at 15-17 %. Ramp like PSU,
         // from the minimum to 18 % (under boost-no-input's 22 %) in 1 s, then hold; no step while Vout climbs.
+        // fry 11-30: 3 s at 18 % failed twice, PSU closed it after more switching: hold up to kBoostPreMs.
         mppt.bflow.enable(true);
         const int hTop = converter.pwmCtrlMax / 5;
         auto up = [] { return sensors.Vout->ewm.avg.get() > sensors.Vin->ewm.avg.get() - 3.0f; };
         int hPre = 0;
         float v = INFINITY;
-        for (const time_ms dl = wallClockMs() + 3000; !up() && wallClockMs() < dl;) {
+        const time_ms t0 = wallClockMs();
+        for (const time_ms dl = t0 + coilfit::kBoostPreMs; !up() && wallClockMs() < dl;) {
             const float vo = sensors.Vout->ewm.avg.get();
             if (hPre < hTop && !(vo > v + 0.25f)) mppt.setManualTarget(hPre = min(hTop, hPre + max(1, hTop / 50)));
             v = vo;
@@ -209,11 +211,13 @@ static float sweepL0(const MeasArgs &a) {
         }
         vout0 = sensors.Vout->ewm.avg.get();
         if (!up() || s_tripped) {
-            UART_LOG("measure-coil: Vout %.2f did not follow Vin %.2f with the backflow switch on, 3 s ramping to duty "
-                     "%u (%u reached); switch not conducting?", vout0, sensors.Vin->ewm.avg.get(), (unsigned) hPre,
-                     (unsigned) converter.getCtrlOnPwmCnt());
+            UART_LOG("measure-coil: Vout %.2f did not follow Vin %.2f with the backflow switch on, %u s ramping to duty "
+                     "%u (%u reached); switch not conducting?", vout0, sensors.Vin->ewm.avg.get(),
+                     (unsigned) (coilfit::kBoostPreMs / 1000), (unsigned) hPre, (unsigned) converter.getCtrlOnPwmCnt());
             return NAN;
         }
+        UART_LOG("measure-coil: precharged to Vout %.2f in %u ms at duty %u", vout0, (unsigned) (wallClockMs() - t0),
+                 (unsigned) hPre);
     }
     const float z0 = readZero(zDwell);
     if (z0 != z0) { UART_LOG("measure-coil: converter did not stop for the current zero"); return NAN; }

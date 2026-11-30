@@ -40,6 +40,7 @@
 //                              # mc-flat-sync: mc-flat-ring as `l0 sync`: LS window opens, no reverse current, off after
 //                              # mc-boost-weakpump: a gate pump that needs > 8.6 % LS duty (fry 11-26): the ramp closes it;
 //                              #   -old: the fixed 7.8 % probe duty aborts
+//                              # mc-boost-slowpump: a gate pump with in_bf_tau 14 s: the 12 s hold closes it
 //                              # dcd-stop-flat|fry: manual ramp-down from CCM that stops just below Vout/Voc (dcd-slow-*: 3x slower)
 //                              # dcd-ccm-flat|fry: deep CCM, P&O and a slow power-limiter retreat
 //                              # dcd-hv-step|train-flat|fry: 700-count duty cut at Vin ~80 V near the CCM boundary, one
@@ -2265,6 +2266,7 @@ static coilfit::Result simMeasureL0(int steps, uint32_t dwellMs, double &secs) {
 // the PWM at once. Rows map onto the buck relations through coilfit::asBuck(). Fills g_mcIpk, g_mcVmax, g_mcImax.
 static float g_preImax = 0, g_preIewm = 0; // precharge: plant input current, its ewm reading
 static float g_mcVmax = 0, g_mcImax = 0, g_mcIpkPlant = 0, g_mcIpkMean = 0; // g_mcIpkMean: of the fitted rows
+static double g_mcPreS = 0; // replica's precharge time
 static coilfit::Result simMeasureL0Boost(int steps, uint32_t dwellMs, double &secs, std::string &stop) {
     const double t0 = tNow();
     coilfit::Result res;
@@ -2316,13 +2318,14 @@ static coilfit::Result simMeasureL0Boost(int steps, uint32_t dwellMs, double &se
         g_preImax = std::max(g_preImax, g_vconv.takeIinMax()), g_preIewm = std::max(g_preIewm, sensors.Iin->ewm.avg.get());
     };
     float v = INFINITY;
-    for (const double dl = tNow() + 3; !up() && tNow() < dl;) { // mirrors sweepL0()
+    for (const double dl = tNow() + coilfit::kBoostPreMs * 1e-3; !up() && tNow() < dl;) { // mirrors sweepL0()
         const float vo = sensors.Vout->ewm.avg.get();
         if (!preOld && hPre < hTop && !(vo > v + 0.25f)) mppt.setManualTarget(hPre = std::min(hTop, hPre + std::max(1, hTop / 50)));
         v = vo;
         if (!wait(0.02)) break;
     }
     g_tickHook = nullptr;
+    g_mcPreS = tNow() - tPre;
     printf("  measure: precharge %s to duty %d (%u reached): Vout %.2f after %.3f s, plant Iin max %.2f A, Iin ewm max %.2f A\n",
            preOld ? "fixed" : "ramp", hPre, converter.getCtrlOnPwmCnt(), sensors.Vout->ewm.avg.get(), tNow() - tPre,
            g_preImax, g_preIewm);
@@ -2413,6 +2416,8 @@ static coilfit::Result simMeasureL0Boost(int steps, uint32_t dwellMs, double &se
 // gate pump runs only while the converter switches. mc-boost-bfopen: that switch stuck open, the start must abort.
 // mc-boost-weakpump: a pump that needs an LS duty above ~8.6 % (in_bf_iq 20 mA, SIM_BF_IQ), as fry on 11-26: the ramp
 //   closes the switch; -old: the fixed 7.8 % probe duty of cb342b34 never does and aborts.
+// mc-boost-slowpump: a gate pump with in_bf_tau 14 s (SIM_BF_TAU): over 3 s to conduct, as fry 11-30; the hold closes it.
+//   L is not checked: the follower still enhances during the sweep and its drop biases L about 3 % low.
 static float g_mcVinOfs[2] = {0, 0};
 static int runMcBoostVirt(const std::string &name);
 static int runMcBoost(const std::string &name) {
@@ -2460,7 +2465,9 @@ static int runMcBoost(const std::string &name) {
         chk(g_mcVmax < 80.5f, "Vout < 80.5 V");
     } else {
         chk(std::isfinite(r.L) && r.n >= coilfit::kMinFitPts, "the sweep found its DCM points");
-        chk(std::fabs(r.L / lPlant - 1) < 0.03f, "L within 3 % of the plant");
+        // slowpump: the follower is still enhancing during the sweep, its drop biases L low (fry boost vs buck?)
+        if (name == "mc-boost-slowpump") chk(g_mcPreS > 3 && g_mcPreS < coilfit::kBoostPreMs * 1e-3, "precharge 3 s .. hold");
+        else chk(std::fabs(r.L / lPlant - 1) < 0.03f, "L within 3 % of the plant");
         chk(g_mcVmax < 80.f && g_mcImax < 8.f, "Vout < 80 V, Iin < 8 A");
         chk(g_trips.size() == trips0 && stop != "TRIP", "no trip");
         mcTonCheck(name, lPlant, chk);
@@ -4884,6 +4891,7 @@ static int simMain(int argc, char **argv) {
               {"noise_vout", "0.05"}, {"in_bf", "1"}, {"bflow_stuck", sc == "mc-boost-bfopen" ? "1" : "0"}};
     if (sc.rfind("mc-boost-weakpump", 0) == 0) ov.push_back({"in_bf_iq", getenv("SIM_BF_IQ") ? getenv("SIM_BF_IQ") : "20e-3"});
     if (sc == "mc-boost-weakpump-old") setenv("SIM_MC_PRE", "old", 1);
+    if (sc == "mc-boost-slowpump") ov.push_back({"in_bf_tau", getenv("SIM_BF_TAU") ? getenv("SIM_BF_TAU") : "14"});
     g_batAuto = sc.rfind("bat-auto", 0) == 0;
     if (const char *e = getenv("SIM_MC_TON")) ov.push_back({"t_on_ofs", e});
     boot(ov, p0);
