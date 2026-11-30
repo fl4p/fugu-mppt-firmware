@@ -60,6 +60,14 @@ Tests: `.venv/bin/python3 -m pytest etc/test_sweep_collector.py`.
 `etc/sweep_surface.py DEVICE [YYYY-MM-DD] [--png] [--open]` draws one UTC day of `sweep` (with `sweep_ascii` where
 the collector has none) as an interactive 3D surface P(Vin, time); hover shows each sweep's time.
 
+# Dashboard copy in Home Assistant
+
+HA serves a plain-`ws://` copy of the browser tools at `/local/fugu/` (files in
+`/var/lib/homeassistant/homeassistant/www/fugu/`). `etc/havan/sync-ha-dashboard.sh [-n] [REV]` copies the files the
+docs site publishes (the list in `website/scripts/copy-tools.mjs`) from REV (default origin/main) and checks that HA
+serves each one byte for byte; `-n` only compares. Run it after a dashboard change reaches main. Browsers cache
+`/local/` files, so hard-reload the page afterwards.
+
 # Near-point probe collector
 
 `near_collector.py` keeps every `scan near:` line, the log-only probes at `Vin ± scan_near_v`

@@ -631,7 +631,7 @@ test('getDevices: one silent connect per fugu device; a throwing connect leaves 
   bt.granted.push(d, ok, other);
   const { window, Dash } = await loadDash({ bluetooth: bt });
   await until(() => Dash.devices.get('fbuck') && Dash.devices.get('fbuck').ble.state === 'on', 3000, 'silent connect');
-  await settle(5);
+  await until(() => ok.writes.includes('sweep-curve'), 3000, 'enable sequence');
   Dash.flush();
   assert.equal(calls, 1, 'exactly one attempt');
   assert.equal(otherCalls, 0, 'non-fugu device without a snapshot is not connected');
