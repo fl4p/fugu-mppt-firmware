@@ -368,10 +368,11 @@ class RtcLayout(unittest.TestCase):
         import struct
         ea = M.elf_archive
         self.tmp = tempfile.mkdtemp()
-        self.saved = (ea.ARCHIVE_DIR, ea.BLOBS_DIR, ea.INDEX)
+        self.saved = (ea.ARCHIVE_DIR, ea.BLOBS_DIR, ea.INDEX, ea.PRUNED)
         ea.ARCHIVE_DIR = os.path.join(self.tmp, 'arch')
         ea.BLOBS_DIR = os.path.join(ea.ARCHIVE_DIR, 'blobs')
         ea.INDEX = os.path.join(ea.ARCHIVE_DIR, 'index.jsonl')
+        ea.PRUNED = os.path.join(ea.ARCHIVE_DIR, 'pruned.jsonl')
         os.makedirs(ea.BLOBS_DIR)
         self.bd = os.path.join(self.tmp, 'build')
         os.makedirs(self.bd)
@@ -396,7 +397,7 @@ class RtcLayout(unittest.TestCase):
     def tearDown(self):
         import shutil
         ea = M.elf_archive
-        ea.ARCHIVE_DIR, ea.BLOBS_DIR, ea.INDEX = self.saved
+        ea.ARCHIVE_DIR, ea.BLOBS_DIR, ea.INDEX, ea.PRUNED = self.saved
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def check(self, syms=None):
