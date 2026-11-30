@@ -484,6 +484,15 @@ Devices with hostnames like `fugu-esp32s3-*` are bench devices, not real power c
 Confirm the hostname in the welcome message (`Welcome to <hostname> (192.168.4.2)`), as IPs are not static.
 Confirm the device ip address with the `ip` command.
 
+# Hardware design (schematic)
+
+The board design is the KiCad 10 project `~/dev/ee/hw/Fugu2` (no remote). For connectivity read its committed
+`netlist.md` (KiCad's own netlist as a digest: nets, parts, DNP, connector pins), never parse `.kicad_sch` by hand,
+and run `check` first (`python3 ~/.claude/skills/kicad-design/scripts/kicad_netlist.py check netlist.md`: 0 fresh,
+1 stale, 2 unverified), then read its `export`/`parity`/`copper` states. fry and flat are built from an older tagged
+revision than HEAD (dcdc-tools `board_as_built` records; per-device records for fry/flat still open): for device
+questions digest that commit (`digest ... --as-built FILE.yaml`), not HEAD.
+
 # Device Data
 
 You have access to live and historic device telemetry and logs.
