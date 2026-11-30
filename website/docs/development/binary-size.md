@@ -132,7 +132,12 @@ included, and keeps the last four results in static buffers, so a log line stays
 most four codes. arduino-esp32's `log_w` warnings are compiled out; its errors stay.
 
 These files keep `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`): `main.cpp` (hosts `loopRT`), `mppt.cpp`
-(`mppt.update` per ADC sample), and `adc/adc_esp32_cont.cpp` (DMA ISR helpers).
+(`mppt.update` per ADC sample), and `adc/adc_esp32_cont.cpp` (DMA ISR helpers). The cold parts split out of
+`main.cpp` (`setup.cpp`, `lf_tasks.cpp`, `net/net_loop.cpp`, `sys/idle_profile.cpp`, `sys/boot_confirm.cpp`) compile `-Os`.
+
+Literal strings are not merged across translation units: xtensa GCC puts them in each object's plain `.rodata`, which
+also keeps the strings of an inline function whose code the linker dropped as a duplicate. Every source file that uses
+`ConfFile` (header-only) or a service header therefore carries its own copy of those strings.
 
 ### STL template removal
 

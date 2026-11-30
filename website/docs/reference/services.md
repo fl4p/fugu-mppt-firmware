@@ -129,7 +129,7 @@ pbufs.
 ## Network watchdog
 
 The network loop evaluates a watchdog once per second (`src/sys/net_guard.h`, wired in
-`src/main.cpp`). It acts only while Wi-Fi is connected and not switched off with `wifi off`; a
+`src/net/net_loop.cpp`). It acts only while Wi-Fi is connected and not switched off with `wifi off`; a
 Wi-Fi outage restarts all of its timers.
 
 - **Failed services**: every 30 s, enabled network services in state `Failed` or `Stopped` are
@@ -213,7 +213,7 @@ keeps the RT/sampling code free of any dependency on the service layer. FTP, tel
 have no such global. Their underlying objects are translation-unit statics in telemetry.cpp behind a
 free-function API that the services call.
 
-`main.cpp` includes these headers and keeps only the registration block; it holds no service class
+`setup.cpp` includes these headers and keeps only the registration block; it holds no service class
 definitions.
 
 ## Concrete services

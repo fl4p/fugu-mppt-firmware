@@ -32,6 +32,10 @@ else ()
     # cli.cpp, bsync.cpp and measure_coil.cpp extern main.cpp's globals, so they're only built
     # alongside the real main (not test mains).
     set(MAIN_SRC "../src/main.cpp" "../src/console/cli.cpp" "../src/mqtt/alert.cpp" "../src/selftest/bflow_test.cpp")
+    # main.cpp's parts. Listed last (MAIN_PARTS_SRC below): the linker keeps the first loaded copy of an inline
+    # function, and rt_iram*.lf place the copy of an earlier object (main:, sensor_setup:) in IRAM.
+    set(MAIN_PARTS_SRC "../src/setup.cpp" "../src/lf_tasks.cpp" "../src/net/net_loop.cpp"
+            "../src/sys/boot_confirm.cpp" "../src/sys/idle_profile.cpp")
     if (CONFIG_FUGU_WITH_BSYNC)
         list(APPEND MAIN_SRC "../src/sync/bsync.cpp")
     endif ()
@@ -153,6 +157,7 @@ idf_component_register(SRCS
         ${NETW_SRC}
         ${BLE_SRC}
         ${TELE_CORE_SRC}
+        ${MAIN_PARTS_SRC}
         INCLUDE_DIRS "." "../src"
         LDFRAGMENTS "linker.lf" ${RT_IRAM_LF}
         REQUIRES
@@ -210,6 +215,7 @@ endif ()
 # try/catch is included by everything; selectively dropping it would mean rewiring error paths.
 set(_size_opt_srcs
         ../src/console/cli.cpp
+        ${MAIN_PARTS_SRC}
         ../src/selftest/bflow_test.cpp
         ../src/sync/bsync.cpp
         ../src/adc/sensor_setup.cpp

@@ -52,8 +52,8 @@ sdkconfig fragment. Default builds exclude the `esp32-semihosting-profiler` comp
 (~8 KB `.bss`).
 
 The top `CMakeLists.txt` reads this symbol before `project()` to drop the component. Run `idf.py reconfigure build` after
-you toggle it. The legacy `WITH_SPROFILER` env var is rejected. `main.cpp` guards the profiler init with
-`#ifdef WITH_SPROFILER`, and `main/CMakeLists.txt` sets the matching compile def.
+you toggle it. The legacy `WITH_SPROFILER` env var is rejected. `setup.cpp` guards the profiler init with
+`#ifdef CONFIG_FUGU_WITH_SPROFILER`.
 
 At boot, `setup()` reads `sprofiler_hz` from [`pprof.conf`](../../reference/config/pprof.md) (0 = off, about 100–300).
 The profiler starts only if a debugger is attached at that moment; otherwise the boot log prints

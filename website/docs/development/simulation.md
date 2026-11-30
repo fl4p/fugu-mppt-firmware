@@ -144,7 +144,7 @@ A vconv image never switches the half-bridge, so a converter running it stops co
 - `SynchronousConverter` and the vconv ADC backend and PWM driver
 
 The simulator replicates the RT loop (`loopRT`, `loopRTNewData`, `stopAndBackoff`) and the low-frequency control work
-(`lfControl`, `lfWatchdog`, `lfStuckWatchdog`) from `main.cpp`. Stubs in `test/host-stub/esp/` stand in for ESP-IDF.
+(`lfControl`, `lfWatchdog`, `lfStuckWatchdog`) from `main.cpp` and `lf_tasks.cpp`. Stubs in `test/host-stub/esp/` stand in for ESP-IDF.
 
 ```mermaid
 flowchart LR
@@ -262,8 +262,8 @@ math libraries differ, so compare variants only with results from the same machi
 
 - Only the control path runs. Wi-Fi, services, the console tasks and core-0 load are absent, and the RT task runs
   without timing jitter.
-- The simulator carries its own copy of the RT loop and the low-frequency control work in place of `main.cpp`, which
-  it doesn't compile. That copy must follow changes to `main.cpp`.
+- The simulator carries its own copy of the RT loop and the low-frequency control work in place of `main.cpp` and
+  `lf_tasks.cpp`, which it doesn't compile. That copy must follow changes to them.
 - The sensors read switching-cycle averages of the plant. ADC conversion, front-end filtering and aliasing appear only
   through the noise models (Gaussian or replayed) and the bus ripple models.
 

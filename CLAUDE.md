@@ -115,7 +115,7 @@ without Wi-Fi, `ota-ble begin` also without a BLE client; `wifi on|off` and Impr
 boot as `ESP_OTA_IMG_PENDING_VERIFY`. The app must confirm itself or the bootloader reverts to the previous slot on the
 next reset:
 
-- `lfMarkOtaValid()` (`main.cpp`, from `loopLF`) calls `esp_ota_mark_app_valid_cancel_rollback()` **only once the RT
+- `lfMarkOtaValid()` (`src/sys/boot_confirm.cpp`, from `loopLF`) calls `esp_ota_mark_app_valid_cancel_rollback()` **only once the RT
   loop is proven healthy** (>20 s uptime + sampler producing samples). Without flash auto-suspend it then waits for
   output < 5 W, for up to 2 h (`OTA_CONFIRM_DEADLINE_MS`); a reset in that window rolls back, and `ota` is refused
   while the image is `PENDING_VERIFY` (check `bootinfo` `rollback=`). A directly-flashed image (state `UNDEFINED`, not
@@ -211,7 +211,7 @@ export ESPPORT=/dev/cu.usbmodem...
 ./provision.py fmetal       # builds image with littlefs-python, writes via parttool.py
 ```
 
-The set of conf files the firmware reads at boot (from `src/main.cpp::setup()`): `board.conf`, `sensor.conf`,
+The set of conf files the firmware reads at boot (from `src/setup.cpp::setup()`): `board.conf`, `sensor.conf`,
 `limits.conf`, `coil.conf`, `converter.conf`, `charger.conf`, `tracker.conf`, `mqtt.conf`, `tele.conf`, `pprof.conf`.
 Each `ConfFile` is a flat key=value parser (`src/conf/conf.h`). Additionally each *service* (see Service architecture below)
 reads its own conf file for `enabled` (0/1) and `log_level` (error/warn/info): `mqtt.conf`, `tele.conf` (telemetry),
@@ -287,6 +287,15 @@ helpers), `tele/` (telemetry, scope, extport), `mqtt/` (client, Home Assistant, 
 telnet, TLS console), `ble/` (BLE console, Improv), `sync/`, `usb/`, `viz/`. Includes are relative to `src/`
 (`#include "control/mppt.h"`), or bare within the same folder. New files go into the matching folder, not `src/`.
 
+### Source layout
+
+`src/main.cpp` holds the globals, `loopRT`/`loopRTNewData`, `loopNetwork_task` and `systemRestart`. Its parts, declared
+in `src/app_main.h`: `setup.cpp` (`setup()` and its helpers), `lf_tasks.cpp` (`loopLF`, watchdogs, wire guard, status
+line, LED), `net/net_loop.cpp` (MQTT guard, Wi-Fi teardown, modem sleep), `sys/idle_profile.cpp`, `sys/boot_confirm.cpp`
+(boot watchdog, OTA confirm). The parts compile `-Os` and are listed last in `main/CMakeLists.txt`: an RT inline function
+that `rt_iram*.lf` maps by object (`main:`, `sensor_setup:`) must not get its kept copy from a part. After moving code
+between these files, diff the IRAM symbol set and run `etc/rt_callgraph.py check`.
+
 ### Dual-core task layout
 
 ESP32-S3 cores are split deliberately (see `loopRT` in `src/main.cpp`):
@@ -346,7 +355,7 @@ and an optional `onTick()` driven from `loopNetwork_task` (core 0 only — RT-cr
 *not** services). `ServiceManager g_services` holds them; they're registered + started in `setup()`. Per-service
 `enabled`/`log_level` persist in the service's own conf file. Wi-Fi stays a precondition (not a service): network
 services fail-to-start until Wi-Fi is up, then self-heal on the Wi-Fi-up edge in `loopNetwork_task`. Concrete wrappers
-live in their own headers (`src/tele/*_service.h`, `src/viz/lcd_service.h`, `src/sync/bsync.h`); `main.cpp` only
+live in their own headers (`src/tele/*_service.h`, `src/viz/lcd_service.h`, `src/sync/bsync.h`); `setup.cpp` only
 registers them. `MqttService` *is* the service (`src/tele/mqtt.*`), with a
 `preStart` hook wired in `setup()` for the charger/HA coupling. Console: `svc [list]`,
 `svc on|off|restart|rs <name>`, `svc log <name> <error|warn|info>`.

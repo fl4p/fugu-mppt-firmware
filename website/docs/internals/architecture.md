@@ -80,7 +80,11 @@ The table maps source paths to their contents.
 
 | Path | Contents |
 |---|---|
-| `src/main.cpp` | `setup()`, task creation, service registration |
+| `src/main.cpp` | RT loop, network loop, restart |
+| `src/setup.cpp` | `setup()`, task creation, service registration |
+| `src/lf_tasks.cpp` | Low-frequency work: watchdogs, charger, wire guard, status line, LED |
+| `src/net/net_loop.cpp` | MQTT/network-service guard, Wi-Fi teardown, modem sleep |
+| `src/sys/idle_profile.cpp`, `src/sys/boot_confirm.cpp` | Idle power profile; boot watchdog and OTA confirm |
 | `src/console/cli.cpp` | Console command dispatcher |
 | `src/mppt.*`, `src/control/tracker.h`, `src/control/pd_control.h` | Control loop |
 | `src/converter/buck.h`, `src/pwm/` | Converter model and gate drivers |

@@ -21,7 +21,7 @@ Both run on the same sample, so `protectLf()` also runs after `protect()` has tr
 converter is off or while the sensors calibrate; calibration holds the converter off. While it is off, the
 [start conditions](#start-conditions) decide whether it may start again.
 
-Watchdogs in `src/main.cpp` sit outside these functions and cover the sampler and the loop:
+Watchdogs in `src/main.cpp` (`loopRT`) and `src/lf_tasks.cpp` sit outside these functions and cover the sampler and the loop:
 [ADC stall](#adc-and-loop-watchdogs), missing samples, loop latency and an output stuck near zero.
 
 ## Trip and backoff

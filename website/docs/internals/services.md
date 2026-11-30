@@ -61,7 +61,7 @@ connect attempt, which reads both keys, and then starts the enabled ones. Regist
 ## Service list
 
 The table lists the services in registration order. Each wrapper lives in its own header next to the module it
-wraps; `src/main.cpp` only registers them.
+wraps; `src/setup.cpp` only registers them.
 
 | Name | Subsystem | Needs Wi-Fi | Enabled by default | Build option | Conf |
 |---|---|---|---|---|---|

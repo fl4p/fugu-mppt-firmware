@@ -145,5 +145,5 @@ Rebuild time and image size depend on these points:
   `main/idf_component.yml`, or Kconfig regenerate `sdkconfig.h` and recompile almost everything.
 - Enable ccache with `IDF_CCACHE_ENABLE=1`; see [Build speed](build-speed.md) for setup and habits.
 - `main/CMakeLists.txt` compiles the real-time path (`main.cpp`, `mppt.cpp`, `adc_esp32_cont.cpp`) with the default
-  `-O2` and cold code (console, services, telemetry) with `-Os`.
+  `-O2` and cold code (console, services, telemetry, setup and the low-frequency work) with `-Os`.
 - Check the image against the OTA slot with `idf.py size`; see [Binary size](binary-size.md).

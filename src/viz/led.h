@@ -1,3 +1,5 @@
+#pragma once
+
 #if USE_FASTLED
 #include <FastLED.h>
 #else
