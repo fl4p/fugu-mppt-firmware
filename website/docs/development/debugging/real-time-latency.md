@@ -198,7 +198,9 @@ On the ESP32-S3 the firmware keeps the caches on during flash writes with two me
 - Flash auto-suspend (`CONFIG_SPI_FLASH_AUTO_SUSPEND` in `sdkconfig.defaults.esp32s3`): the flash chip suspends an
   erase or program when the cache needs to read. The chip driver in `components/fugu_flash_chip` still disables the
   caches until a boot self-test (`src/etc/flash_probe.cpp`) has verified suspend and resume on the fitted chip. A chip
-  that fails the test stays in cache-off mode.
+  that fails the test stays in cache-off mode. The test suspends an erase by command, then runs a sector erase and 16
+  page programs with the caches on while the other core reads flash, and checks the read data, the read stalls and
+  the written data.
 - RT path in IRAM: `main/rt_iram.lf` and `main/rt_iram_extra.lf` place the RT-loop functions, including the INA226
   register reads and the I2C master transaction, in IRAM. They were generated from [rtprof](profiling.md#rtprof)
   profiles. Building with the environment variable `FUGU_RT_FLASH=1` leaves the RT path in flash.
@@ -212,11 +214,18 @@ and the libm functions it calls placed in IRAM for a test, 75 writes stayed at o
 a simulated-converter build therefore does not carry over to a real converter.
 [`rtprof flash`](profiling.md#rtprof) shows which code runs during flash operations.
 
-`bootinfo` reports the state in its `flash-suspend:` line: the self-test result, `-> active` or `-> caches-off`, and
+`bootinfo` reports the state in its `flash-suspend:` line: the self-test result, `auto:` with the erase phase and
+`prog=` with the page-program phase (result, duration, worst read stall), `-> active` or `-> caches-off`, and
 `lag flash/other <a>/<b>us (<task> at <s>s[, running])`, the worst loop gap that overlapped a flash operation and the
 worst one otherwise. The bracket names the task that started the flash operation behind the first gap, the uptime
 at which it occurred, and whether that operation was still running when the loop resumed. `reset-lag` clears both
 gaps.
+
+A panic or watchdog reset while auto-suspend was active marks the result `error(crash)`. The firmware then stays in
+cache-off mode until a power-on, a USB or external reset, or a new firmware image, each of which runs the test again. The
+tag records that suspend was active at the reset, not that it caused it. `crash erase` and `crash write` (see the
+[console reference](../../reference/console.md)) panic during a flash erase or page program to check that the core
+dump is still written in that state.
 
 In this firmware, flash operations come from console `get-config` and `set-config`, coulomb-counter and statistics
 persistence (`/littlefs/stats`), configuration saves, NVS, and OTA.

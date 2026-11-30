@@ -783,7 +783,7 @@ static void cmdBootinfo(cmd *) {
 #else
              "off");
 #endif
-    char fsb[256];
+    char fsb[320];
     flashSusProbeFmt(fsb, sizeof(fsb));
     UART_LOG("%s", fsb);
     logLockPrint();
@@ -1596,16 +1596,17 @@ static void crashRecurse(volatile int x) {
 }
 static void cmdCrash(cmd *c) {
     auto t = Command(c).getArg(0).getValue();
-    if (t != "null" && t != "abort" && t != "stack" && t != "overrun"
+    if (t != "null" && t != "abort" && t != "stack" && t != "overrun" && t != "erase" && t != "write"
 #ifdef CONFIG_FUGU_WITH_NETW
         && t != "lwip" && t != "pbuf"
 #endif
     )
-        CMD_FAIL_RETURN("crash: expected null|abort|stack|overrun|lwip|pbuf (deliberate panic, writes a coredump)");
+        CMD_FAIL_RETURN("crash: expected null|abort|stack|overrun|erase|write|lwip|pbuf (deliberate panic, writes a coredump)");
     UART_LOG("crash: inducing '%s' panic NOW", t.c_str());
     delay(80); // let the line flush over UART/telnet/MQTT/BLE before we die
     if (t == "abort") abort();
     if (t == "stack") crashRecurse(1);
+    if (t == "erase" || t == "write") CMD_FAIL_RETURN("crash %s: %s", t.c_str(), flashCrashDuringOp(t == "write"));
     if (t == "overrun") { // heap poisoning catches it in free(); without poisoning this corrupts the heap
         auto *b = (volatile uint8_t *) malloc(16);
         for (int i = 0; i < 24; ++i) b[i] = 0;

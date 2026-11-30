@@ -8,7 +8,7 @@ extern uint8_t g_isrCore[2]; // etc/rt.h
 #include <sdkconfig.h>
 #include <fugu_flash_chip.h>
 
-#define FS_MAGIC 0xF5A50002u
+#define FS_MAGIC 0xF5A50003u
 
 static FlashSusProbe s_fsp;
 uint32_t g_flashLagUs[2];
@@ -213,6 +213,74 @@ static bool asVerify(const AsReader &r, uint32_t base) {
     return sum == r.sumE;
 }
 
+static uint16_t sat16(uint32_t v) { return v > 0xffff ? 0xffff : (uint16_t) v; }
+
+// Runs op with caches on and auto-suspend active while a reader on the other core reads `map` (the running
+// image at `base`). AsTask means the reader may still use the mapping.
+static bool s_readerLive; // asPhase's reader task may still read the mapping
+
+template<class Op>
+static uint8_t asPhase(const void *map, uint32_t base, uint16_t &msOut, uint16_t &stallOut, uint16_t *readsOut,
+                       Op op) {
+    static AsReader rd;
+    rd = {};
+    rd.p = (const volatile uint32_t *) map;
+    rd.run = true;
+    TaskHandle_t th = nullptr;
+    xTaskCreatePinnedToCore(asReaderTask, "fsAuto", 2048, &rd, configMAX_PRIORITIES - 1, &th, !xPortGetCoreID());
+    if (!th) return AsTask;
+    s_readerLive = true;
+    vTaskDelay(pdMS_TO_TICKS(20));
+    rd.maxCyc = 0;
+    rd.maxRdCyc = 0;
+
+    fugu_flash_sus_set(true);
+    rd.erasing = true;
+    const uint32_t n0 = rd.n;
+    // the op busy-polls WIP; at idle priority it shares this core with idle, which feeds the task WDT
+    const UBaseType_t prio = uxTaskPriorityGet(nullptr);
+    vTaskPrioritySet(nullptr, tskIDLE_PRIORITY);
+    const int64_t t0 = esp_timer_get_time();
+    esp_err_t err = op();
+    const int64_t t1 = esp_timer_get_time();
+    vTaskPrioritySet(nullptr, prio);
+    const uint32_t n1 = rd.n;
+    rd.erasing = false;
+    fugu_flash_sus_set(false);
+
+    rd.run = false;
+    for (int i = 0; i < 50 && !rd.done; ++i) vTaskDelay(1);
+    if (!rd.done) return AsTask;
+    s_readerLive = false;
+
+    const uint32_t tpu = esp_rom_get_cpu_ticks_per_us();
+    const uint32_t ms = (uint32_t) ((t1 - t0) / 1000), stall = rd.maxCyc / (tpu ? tpu : 1), n = n1 - n0;
+    msOut = sat16(ms);
+    stallOut = sat16(stall);
+    if (readsOut) *readsOut = sat16(n);
+
+    if (err != ESP_OK) return AsErase;
+    if (ms > AS_SLOW_MS) return AsSlow;
+    if (n < 10 || rd.nE < 10 * AS_BURST) return AsNoOverlap;
+    if (!asVerify(rd, base)) return AsData;
+    // the reader forces AS_BURST misses back to back; the RT path is in IRAM (rt_iram.lf) and takes single
+    // ones, so each one counts: 600 us leaves the ADC DMA (1.9 ms) three of them
+    if (stall > AS_BURST * 400 || rd.maxRdCyc / (tpu ? tpu : 1) > 600) return AsStall;
+    return AsPass;
+}
+
+static uint8_t fsPattern(uint32_t o) { return (uint8_t) (o * 7 + (o >> 8) * 13 + 0x5a); }
+
+// 16 page programs of a known pattern into the erased scratch sector
+static esp_err_t fsProgram(uint32_t sector) {
+    uint8_t b[256];
+    for (uint32_t o = 0; o < 0x1000; o += sizeof(b)) {
+        for (uint32_t i = 0; i < sizeof(b); ++i) b[i] = fsPattern(o + i);
+        if (esp_err_t e = esp_flash_write(nullptr, b, sector + o, sizeof(b)); e != ESP_OK) return e;
+    }
+    return ESP_OK;
+}
+
 static uint8_t asRun(FlashSusProbe &r, uint32_t sector) {
     if (!fugu_flash_sus_built()) return AsNotBuilt;
     if (r.outcome != FsSupported) return AsProbeFailed;
@@ -225,63 +293,33 @@ static uint8_t asRun(FlashSusProbe &r, uint32_t sector) {
         esp_partition_munmap(mh);
         return AsTask;
     }
-
-    static AsReader rd;
-    rd = {};
-    rd.p = (const volatile uint32_t *) map;
-    rd.run = true;
-    TaskHandle_t th = nullptr;
-    xTaskCreatePinnedToCore(asReaderTask, "fsAuto", 2048, &rd, configMAX_PRIORITIES - 1, &th, !xPortGetCoreID());
-    if (!th) {
-        esp_partition_munmap(mh);
-        return AsTask;
-    }
-    vTaskDelay(pdMS_TO_TICKS(20));
-    rd.maxCyc = 0;
-    rd.maxRdCyc = 0;
-
-    fugu_flash_sus_set(true);
-    rd.erasing = true;
-    const uint32_t n0 = rd.n;
-    // the erase busy-polls WIP; at idle priority it shares this core with idle, which feeds the task WDT
-    const UBaseType_t prio = uxTaskPriorityGet(nullptr);
-    vTaskPrioritySet(nullptr, tskIDLE_PRIORITY);
-    const int64_t t0 = esp_timer_get_time();
-    esp_err_t err = esp_flash_erase_region(nullptr, sector, 0x1000);
-    const int64_t t1 = esp_timer_get_time();
-    vTaskPrioritySet(nullptr, prio);
-    const uint32_t n1 = rd.n;
-    rd.erasing = false;
-    fugu_flash_sus_set(false);
-
-    rd.run = false;
-    for (int i = 0; i < 50 && !rd.done; ++i) vTaskDelay(1);
-    if (!rd.done) return AsTask; // keep the mapping: the reader may still use it
-    esp_partition_munmap(mh);
-
-    const uint32_t tpu = esp_rom_get_cpu_ticks_per_us();
-    const uint32_t ms = (uint32_t) ((t1 - t0) / 1000), stall = rd.maxCyc / (tpu ? tpu : 1), n = n1 - n0;
-    r.autoEraseMs = ms > 0xffff ? 0xffff : ms;
-    r.autoStallUs = stall > 0xffff ? 0xffff : stall;
-    r.autoReads = n > 0xffff ? 0xffff : n;
-
-    if (err != ESP_OK) return AsErase;
-    if (ms > AS_SLOW_MS) return AsSlow;
-    if (n < 10 || rd.nE < 10 * AS_BURST) return AsNoOverlap;
-    if (!asVerify(rd, run->address)) return AsData;
-    // the reader forces AS_BURST misses back to back; the RT path is in IRAM (rt_iram.lf) and takes single
-    // ones, so each one counts: 600 us leaves the ADC DMA (1.9 ms) three of them
-    if (stall > AS_BURST * 400 || rd.maxRdCyc / (tpu ? tpu : 1) > 600) return AsStall;
+    uint8_t o = asPhase(map, run->address, r.autoEraseMs, r.autoStallUs, &r.autoReads,
+                        [sector] { return esp_flash_erase_region(nullptr, sector, 0x1000); });
+    if (o == AsTask && s_readerLive) return o; // keep the mapping: the reader may still use it
     uint32_t b[64];
-    for (uint32_t o = 0; o < 0x1000; o += sizeof(b)) {
-        if (esp_flash_read(nullptr, b, sector + o, sizeof(b)) != ESP_OK) return AsNotErased;
+    for (uint32_t a = 0; o == AsPass && a < 0x1000; a += sizeof(b)) {
+        if (esp_flash_read(nullptr, b, sector + a, sizeof(b)) != ESP_OK) o = AsNotErased;
         for (uint32_t w : b)
-            if (w != 0xFFFFFFFFu) return AsNotErased;
+            if (w != 0xFFFFFFFFu) o = AsNotErased;
     }
-    return AsPass;
+    if (o == AsPass) { // page program, which every littlefs write uses
+        r.progOut = asPhase(map, run->address, r.autoProgMs, r.autoProgStallUs, nullptr,
+                            [sector] { return fsProgram(sector); });
+        if (r.progOut == AsTask && s_readerLive) return AsTask;
+        auto *pb = (uint8_t *) b;
+        for (uint32_t a = 0; r.progOut == AsPass && a < 0x1000; a += sizeof(b)) {
+            if (esp_flash_read(nullptr, pb, sector + a, sizeof(b)) != ESP_OK) r.progOut = AsData;
+            for (uint32_t i = 0; i < sizeof(b); ++i)
+                if (pb[i] != fsPattern(a + i)) r.progOut = AsData;
+        }
+        if (r.progOut != AsPass) o = AsProgram;
+    }
+    esp_partition_munmap(mh);
+    return o;
 }
 
-static uint8_t fsRun(FlashSusProbe &r, uint32_t &sector) {
+// Last sector of the passive OTA slot, if no image reaches it.
+static uint8_t fsScratch(uint32_t &sector) {
     const esp_partition_t *run = esp_ota_get_running_partition();
     const esp_partition_t *p = esp_ota_get_next_update_partition(nullptr);
     if (!run || !p || p == run || p->size < 0x10000 || (p->address & 0xFFF) || (p->size & 0xFFF))
@@ -297,6 +335,12 @@ static uint8_t fsRun(FlashSusProbe &r, uint32_t &sector) {
         uint32_t end = (md.start_addr + md.image_len + 0xFFF) & ~0xFFFu;
         if (end + 0x1000 > sector) return FsImage; // + room for a signature block
     }
+    return FsSupported;
+}
+
+static uint8_t fsRun(FlashSusProbe &r, uint32_t &sector) {
+    if (uint8_t e = fsScratch(sector); e != FsSupported) return e;
+    const esp_partition_t *run = esp_ota_get_running_partition();
 
     // a blank sector erases in a few ms on some chips, too fast to tell from an aborted erase
     if (!fsFill(sector)) return FsPrep;
@@ -343,12 +387,44 @@ void flashSuspendProbe() {
         fsSave();
     }
     fugu_flash_sus_set(s_fsp.autoOut == AsPass);
-    char buf[256];
+    char buf[320];
     flashSusProbeFmt(buf, sizeof(buf));
     ESP_LOGI("flash", "%s", buf);
 }
 
+static volatile bool s_crashArm;
+
+static void crashCb(void *) {
+    if (s_crashArm) abort();
+}
+
+const char *flashCrashDuringOp(bool write) {
+    if (!fugu_flash_sus_on()) return "auto-suspend not active";
+    uint32_t sector;
+    if (fsScratch(sector) != FsSupported) return "no scratch sector";
+    // a programmed sector takes the full erase time; a blank one erases in a few ms on some chips
+    if (write ? esp_flash_erase_region(nullptr, sector, 0x1000) != ESP_OK : !fsFill(sector)) return "prep failed";
+    esp_timer_create_args_t a = {};
+    a.callback = crashCb;
+    a.name = "crash-op";
+    esp_timer_handle_t t;
+    if (esp_timer_create(&a, &t) != ESP_OK) return "no timer";
+    s_crashArm = true;
+    if (esp_timer_start_once(t, write ? 2000 : 20000) != ESP_OK) { // erase ~60 ms, 16 page programs ~10 ms
+        s_crashArm = false;
+        esp_timer_delete(t);
+        return "timer start failed";
+    }
+    const esp_err_t e = write ? fsProgram(sector) : esp_flash_erase_region(nullptr, sector, 0x1000);
+    s_crashArm = false;
+    esp_timer_stop(t);
+    esp_timer_delete(t);
+    return e != ESP_OK ? "op failed" : "op finished before the timer";
+}
+
 #else
+
+const char *flashCrashDuringOp(bool) { return "S3 only"; }
 
 void flashSuspendProbe() {
     s_fsp = {};
@@ -365,18 +441,20 @@ int flashSusProbeFmt(char *buf, size_t n) {
     };
     static const char *const autoNames[AsAutoCount] = {
         "untested", "pass", "not-built", "probe-failed", "error(erase)", "fail(slow)", "fail(stall)",
-        "fail(data)", "fail(no-overlap)", "fail(not-erased)", "error(crash)", "error(task)",
+        "fail(data)", "fail(no-overlap)", "fail(not-erased)", "error(crash)", "error(task)", "fail(program)",
     };
     const auto &r = s_fsp;
     const char *nm = r.outcome < FsOutcomeCount ? names[r.outcome] : "unprobed";
     if (r.outcome == FsNA || r.outcome == FsUnprobed)
         return snprintf(buf, n, "flash-suspend: %s", nm);
     return snprintf(buf, n, "flash-suspend: %s tsus=%uus erase=%luus sr1=%02x/%02x sr2=%02x/%02x; auto: %s "
-                            "erase=%ums stall=%uus reads=%u -> %s%s; lag flash/other %lu/%luus (%.15s at %lus%s); isr core adc/alert %u/%u", nm,
+                            "erase=%ums stall=%uus reads=%u prog=%s %ums stall=%uus -> %s%s; lag flash/other %lu/%luus (%.15s at %lus%s); isr core adc/alert %u/%u", nm,
                     (unsigned) r.susUs, (unsigned long) r.eraseUs, (unsigned) r.sr1Busy, (unsigned) r.sr1Sus,
                     (unsigned) r.sr2Sus, (unsigned) r.sr2End,
                     r.autoOut < AsAutoCount ? autoNames[r.autoOut] : "?", (unsigned) r.autoEraseMs,
                     (unsigned) r.autoStallUs, (unsigned) r.autoReads,
+                    r.progOut < AsAutoCount ? autoNames[r.progOut] : "?", (unsigned) r.autoProgMs,
+                    (unsigned) r.autoProgStallUs,
                     fugu_flash_sus_on() ? "active" : "caches-off", r.cached ? " (cached)" : "",
                     (unsigned long) g_flashLagUs[0], (unsigned long) g_flashLagUs[1],
                     g_flashLagPeak.task[0] ? g_flashLagPeak.task : "-", (unsigned long) g_flashLagPeak.atS,

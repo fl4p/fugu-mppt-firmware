@@ -25,7 +25,8 @@ enum FlashSusOutcome : uint8_t {
     FsOutcomeCount,
 };
 
-// Hardware auto-suspend test: a sector erase with caches on while the other core reads flash.
+// Hardware auto-suspend test: a sector erase, then 16 page programs, with caches on while the other core
+// reads flash.
 enum FlashAutoOutcome : uint8_t {
     AsUntested = 0,
     AsPass,
@@ -39,6 +40,7 @@ enum FlashAutoOutcome : uint8_t {
     AsNotErased,    // sector not blank afterwards
     AsCrashed,      // reset during the test
     AsTask,
+    AsProgram,      // the page-program phase failed (progOut says how)
     AsAutoCount,
 };
 
@@ -51,6 +53,9 @@ struct FlashSusProbe {
     uint8_t cached;     // result kept from before a soft reset
     uint8_t autoOut;
     uint16_t autoEraseMs, autoStallUs, autoReads; // read bursts completed during the erase (saturating)
+    uint16_t autoProgMs, autoProgStallUs;
+    uint8_t progOut;    // FlashAutoOutcome of the page-program phase
+    uint8_t pad;
     uint32_t fwTag;     // firmware the result belongs to
     uint32_t testedS;   // RTC time of the test
 };
@@ -66,4 +71,7 @@ struct FlashLagPeak {
 extern FlashLagPeak g_flashLagPeak;
 
 void flashSuspendProbe();
+// Bench: abort() from an esp_timer while a scratch-sector erase (or page programs) runs under
+// auto-suspend. Returns only on failure, with the reason.
+const char *flashCrashDuringOp(bool write);
 int flashSusProbeFmt(char *buf, size_t n);

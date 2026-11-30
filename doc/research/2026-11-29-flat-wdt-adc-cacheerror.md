@@ -210,3 +210,25 @@ restart clears both.
   10 KiB (8 KiB task stack at `:186` plus buffers). With `CONFIG_FUGU_WITH_HTTPS`, `_ca` is freed at `:249` while the
   leaked client still points at it (`:201`); the fleet build has HTTPS off. Fix: keep and reap retired clients, or
   refuse the service restart and request a whole-device restart.
+
+## 2026-11-30: bench test of hypothesis 1, page-program self-test, R2-F1/F2
+
+Bench: bench139c (S3 rev 0.2, flash JEDEC `464016`), vconv build of branch `fix-flash-mqtt-ab`, auto-suspend active.
+
+- The bootloader already sends resume (7Ah) and waits for idle on every boot (`bootloader_spi_flash_resume()`,
+  `bootloader_flash_config_esp32s3.c`, in v5.5.1, which flat runs, and in v6.0.3). An operation left suspended
+  cannot reach the next app boot, so an SR1/SR2 read at the top of `setup()` would always read clean. Not
+  implemented.
+- `crash erase` (abort from an esp_timer 20 ms into a sector erase): PANIC, core dump `check=ok`. Decode: loopTask in
+  `esp_flash_erase_region` → `spi_flash_chip_generic_erase_sector` → `wait_idle`, the erase was running.
+- `crash write` (abort 2 ms into 16 page programs), 3 runs: PANIC and a complete core dump each time. loopTask in
+  `spi_flash_chip_generic_write`, between two pages, and in `set_write_protect` → `wait_idle`.
+- So on this chip a panic during an erase or a program under auto-suspend still writes the core dump; the panic
+  handler does not hang. fry and flat carry a different flash (JEDEC `5e4016`), so this does not clear their chip.
+  The same two commands on fry or flat would settle it; each panic leaves auto-suspend off until a power-on or a new
+  image (the `error(crash)` rule).
+- Self-test page-program phase: `prog=pass 22ms stall=290us` on two power cycles (16 pages, readback verified).
+- R2-F1/R2-F2: fixed on the branch. A running event handler counts as in flight; a client that cannot be quiesced is
+  retired (no unregister, stop or destroy), its late events are ignored, and the next start reaps it or fails until it
+  can. Host test `mqtt-service-test`: new `close_with_stuck_handler`, and `close_bounded_with_stuck_publish` now
+  checks the refused restart and the reap. Both fail on origin/main (second live client; deadlock in `stop()`).
