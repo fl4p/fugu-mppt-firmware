@@ -5,6 +5,7 @@
 // enumerates; host edits are validated and written back when the host ejects the drive.
 
 #include <cstddef>
+#include <cstdint>
 
 enum class UsbEvent { None, ConfCommitted, EnterDownload };
 
@@ -20,3 +21,4 @@ bool usbDriveMounted(); // drive offered to the host and not ejected
 bool usbCdcConnected();
 int usbCdcRead(char *buf, size_t len);
 int usbCdcWrite(const char *buf, size_t len);
+void usbCdcLogSink(const char *s, uint16_t len);

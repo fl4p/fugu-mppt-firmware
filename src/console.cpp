@@ -71,7 +71,7 @@ static constexpr auto uartPortNum = UART_NUM_0;
 static ConsoleLine uartLine{}, usbLine{};
 
 void loopConsole(ConsoleLine &ln, int read(char *buf, size_t len), int write(const char *buf, size_t len),
-                        time_ms nowMs, const char *ro) {
+                        time_ms nowMs, const char *ro, LogCallback self) {
     constexpr uint8_t bufSiz = ConsoleLine::bufSiz;
     char *buf = ln.buf;
     uint8_t &buf_pos = ln.pos;
@@ -119,7 +119,12 @@ void loopConsole(ConsoleLine &ln, int read(char *buf, size_t len), int write(con
                 char marker[160];
                 const int m = secretCut(inp.c_str());
                 int n = snprintf(marker, sizeof(marker), "%s: %.*s%s\r\n", ok ? "OK" : "ERR", CG_MASKED(inp.c_str(), m));
-                if (n > 0) write(marker, n < (int) sizeof(marker) ? n : (int) sizeof(marker) - 1);
+                if (n > 0) {
+                    if (n >= (int) sizeof(marker)) n = sizeof(marker) - 1;
+                    write(marker, n);
+                    if (n >= 2 && marker[n - 2] == '\r') marker[n-- - 2] = '\n'; // mirror sinks take \n lines
+                    logMirror(marker, n, self); // the log (MQTT) sees these results too
+                }
             }
             buf_pos = 0;
             continue;
@@ -173,11 +178,15 @@ int console_write_usb(const char *buf, size_t len) {
 void loopUart(time_ms nowMs) {
     // for some reason Serial.available() doesn't work under platformio
     // so access the uart port directly
-    loopConsole(uartLine, uartRead, uartWrite, nowMs, nullptr);
+    loopConsole(uartLine, uartRead, uartWrite, nowMs, nullptr, nullptr);
 
     if (g_app.usbConnected) {
         //loopConsole(esp_usb_console_read_buf, esp_usb_console_write_buf, nowMs);
-        loopConsole(usbLine, console_read_usb, console_write_usb, nowMs, nullptr);
+        #ifdef CONFIG_FUGU_WITH_USB_MSC
+        loopConsole(usbLine, console_read_usb, console_write_usb, nowMs, nullptr, usbCdcLogSink);
+#else
+        loopConsole(usbLine, console_read_usb, console_write_usb, nowMs, nullptr, nullptr);
+#endif
     }
 }
 

@@ -86,7 +86,8 @@ The optional network scan is supported. Identify and hostname commands are not.
 | MQTT | `mqtt.conf::broker_uri` set; `cmd_input=1` to accept commands | `--mqtt BROKER`, `--mqtt-port`, `--mqtt-user`, `--mqtt-pass`, `--mqtt-readonly`, `--name` |
 
 On every transport, the device follows each command's output with `OK: <cmd>` or `ERR: <cmd>`, with secret values
-masked as `***` (see [Secrets](../reference/console.md#secrets)).
+masked as `***` (see [Secrets](../reference/console.md#secrets)). The log topic and telnet log also carry the markers of
+serial and BLE commands, so a log reader sees the result of a command from any transport.
 
 ### Serial
 

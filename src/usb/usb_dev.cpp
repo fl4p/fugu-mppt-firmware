@@ -355,7 +355,7 @@ int usbCdcWrite(const char *buf, size_t len) {
     return (int) n;
 }
 
-static void cdcLogSink(const char *s, uint16_t len) { usbCdcWrite(s, len); }
+void usbCdcLogSink(const char *s, uint16_t len) { usbCdcWrite(s, len); }
 
 // --- device ---
 
@@ -395,7 +395,7 @@ void usbDevBegin() {
         ESP_LOGE(TAG, "usb task not created");
         return;
     }
-    addLogCallback(cdcLogSink, false);
+    addLogCallback(usbCdcLogSink, false);
 }
 
 UsbEvent usbDevPoll() { return s_event.exchange(UsbEvent::None); }

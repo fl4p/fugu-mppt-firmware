@@ -73,3 +73,6 @@ void logLockPrint();
 
 // Console completion marker "OK: <cmd>" / "ERR: <cmd>"; retained when the command ran longer than 5 s.
 void logCmdResult(bool ok, const char *cmd, int64_t startUs);
+
+// Write a line to the mirror sinks (telnet, log callbacks) except `skip`, not to the UART/JTAG console.
+void logMirror(const char *s, int len, LogCallback skip);

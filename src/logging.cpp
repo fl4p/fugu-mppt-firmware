@@ -525,6 +525,16 @@ static IRAM_ATTR int vprintf_(const char *fmt, va_list argptr) {
     return vprintf_mux(fmt, argptr);
 }
 
+void logMirror(const char *s, int len, LogCallback skip) {
+#if CONFIG_FUGU_WITH_TELNET
+    if (log_telnet) log_telnet->write((uint8_t *) s, len);
+#endif
+    LogCallback cbs[kMaxLogCallbacks];
+    int n = snapshotLogCallbacks(cbs);
+    for (int i = 0; i < n; ++i)
+        if (cbs[i] != skip) cbs[i](s, len);
+}
+
 void logCmdResult(bool ok, const char *cmd, int64_t startUs) {
     const int m = secretCut(cmd);
     if (esp_timer_get_time() - startUs > 5000000) logRetained("%s: %.*s%s", ok ? "OK" : "ERR", CG_MASKED(cmd, m));
