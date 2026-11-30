@@ -516,8 +516,13 @@ Every global sweep curve (since 2026-11-27) is in measurement `sweep` of the sam
 sweep end + `i` ms. Lossless copy with the raw `sc:` lines: havan `~/pv/sweeps/<UTC date>.jsonl`. Latest fry sweep:
 `SELECT * FROM sweep WHERE device='fry' AND time > now() - 1h` (group by the second: `n` is on point 0).
 
+Charging watch without touching the converters: `.venv/bin/python3 etc/charge_watch.py [--since 30m] [--follow S]
+[--hold <balance_hold_s>]` prints the charger fields above per device and flags a cell above `--vmax` (3.55), stale BMS,
+silent telemetry and `ota_mqtt` fault lines in the havan console log; a failed read flags too, exit 1 on any flag.
+
 Find battery data in InfluxDB with `batmon()` in
 `/Users/fab/dev/pv/bat-impedance/datasets.py` (db `open_pe` on influx.fabi.me:8086, creds in its `influxdb_server.json`), use device="bat_caravan"
+(run with cwd = bat-impedance, e.g. this repo's `.venv/bin/python3 -c 'import datasets; datasets.batmon(("2026-11-29 12:00", "2026-11-29 13:00"), num_cells=4)'`)
 
 # Important
 
