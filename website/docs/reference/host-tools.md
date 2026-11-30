@@ -267,7 +267,7 @@ etc/idf-devtools/flash-diff.sh -p $ESPPORT
 
 `elf_archive.py` keeps one zstd-compressed ELF per unique build, deduplicated by the app ELF SHA-256, plus an
 `index.jsonl` flash log, so a later coredump can be decoded against the exact build. `idf.py flash`/`app-flash`,
-`ota.py` and `ota_mqtt.py` archive automatically; `ota_mqtt.py` also archives a failed push (method `ota-mqtt-failed`,
+`ota.py`, `ota_mqtt.py` and `ota_ble.py` archive automatically; `ota_mqtt.py` also archives a failed push (method `ota-mqtt-failed`,
 skipped by the `--device` fallback), since a rolled-back image may have crashed first. The archive lives in
 `$ELF_ARCHIVE_DIR` or `./elf-archive`.
 
@@ -293,7 +293,7 @@ Each subcommand accepts the following flags.
 | `archive`  | `<device>`, `--method ota\|serial`, `--at ISO`, `--build-dir`, `--elf`, `--bin`, `--version`, `--foreground` |
 | `store`    | `--build-dir`, `--elf`, `--bin`, `--foreground` (exit 1 when not stored)            |
 | `list`     | `--device`                                                                          |
-| `verify`   | `--device`, `--deep` (exit 1 on rows of another build, `LOST` ELFs, `ORPHAN` copies) |
+| `verify`   | `--device`, `--deep` (exit 1 on rows of another build, `LOST` ELFs, `ORPHAN` copies; `--deep` also on a blob that does not decompress to its sha) |
 | `find`     | `--device`, `--at`, `--sha`, `-o`/`--out`                                           |
 | `decode`   | `<core>`, `--device`, `--at`, `--sha`, `--search DIR`, `--core-format` (default `raw`) |
 

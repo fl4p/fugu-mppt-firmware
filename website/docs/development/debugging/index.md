@@ -49,7 +49,7 @@ keeps those ELFs:
   push that dies midway still leaves a decodable build. `etc/fleet-build.sh` stores every production image the same way.
 - The archive keeps the 30 most recently flashed builds (`ELF_ARCHIVE_KEEP`), the last 3 builds of every device
   (`ELF_ARCHIVE_KEEP_PER_DEVICE`) and the 20 newest stored builds without a log row (`ELF_ARCHIVE_KEEP_UNINDEXED`,
-  about 10 MB each).
+  about 10 MB each), plus any build whose compression has not finished.
 - The device name comes from `$FUGU_DEVICE`, else the serial port name. `./flash.sh <name>` sets it.
 - An ELF is stored only when it hashes to the image's `app_elf_sha256`. The OTA tools copy the image and its ELF
   when they pick the image, so a rebuild during the push does not change what is archived; `idf.py flash` copies
@@ -71,8 +71,8 @@ python3 etc/idf-devtools/elf_archive.py verify                             # row
 `list` marks such rows with `!`. `verify` exits 1 on any of these:
 
 - a flash log row whose archived ELF is another build
-- `LOST`: a build that retention keeps has no ELF, although it was never pruned (pruning is logged in
-  `pruned.jsonl`)
+- `LOST`: a build that retention keeps has no ELF, although it was not pruned since its last flash (pruning
+  is logged in `pruned.jsonl`)
 - `ORPHAN`: a private copy that no run is compressing
 
 It also lists stored builds without a log row as `UNINDEXED`, and counts missing ELFs of rows older than the prune

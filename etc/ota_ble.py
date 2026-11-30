@@ -646,7 +646,7 @@ def main():
         ap.error(str(exc))
     ok = asyncio.run(push(args.bin, link, force=args.force, assume_yes=args.yes,
                           xform=args.xform, base_dirs=base_dirs,
-                          archive_as=(args.name or "").removeprefix("fugu-") or None,
+                          archive_as=(args.name or "").removeprefix("fugu-") or args.address or "ble",
                           allow_driver_change=args.allow_driver_change))
     print("OTA over BLE:", "✅ success (device rebooting)" if ok else "❌ failed")
     return 0 if ok else 1
