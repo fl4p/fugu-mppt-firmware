@@ -974,5 +974,19 @@ to the first binary's in all 280 runs). `python3 agg5.py <file>`.
 
 ### Unverified
 
-* Hardware: the rule fires only after a learned `kVmp` and >4 % heating without a new sweep; not seen in the field yet.
+* Hardware: the rule fires only after a learned `kVmp` and >4 % heating without a new sweep; seen in the field from 11-29 (below).
 * The cutoff (0.96 vs 0.93) makes no difference in these cells; nothing between was run.
+
+## Field check 2026-11-29/30 (fry, flat on 1278-1309, `heat` tag from 46488beb)
+
+The heating rule fired in the field: 14 scans carried `, heat` (fry 6, flat 8) out of 186 scans on both devices.
+
+* Moves from heat scans: 2. fry 11-30 14:49, upward 54.2 -> 66.0 V (x1.071), is the case the rule targets: the four
+  5-minute scans after it read the lower peak at x0.85-0.88, so the move held, and power stayed level (163.0 ->
+  163.6 W) under falling light. flat 11-30 16:33 moved downward (53.9 -> 35.9 V, x1.116); the rule changes only the
+  upward probes, so that move does not involve it.
+* No heat scan moved to a lower peak. 12 found no better candidate (best x0.36-0.99).
+* fry 11-30 had 107 scans, 10 moves and 10 near misses: two peaks near 55 V and 68 V traded the lead (08:57-09:17 the
+  far one read x1.01-1.03 every minute, then moves 44 -> 68 -> 56 -> 68 V). Power before and after each move was about
+  equal, so the churn cost nothing visible; the near-miss retry (one scan a minute) explains the count.
+* Not enough heat moves to put a number on the gain. Log source: havan console log, scan-field-report 3f8972bd.
