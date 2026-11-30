@@ -28,6 +28,7 @@ public:
 private:
     std::unordered_map<std::string, MqttMsgCallback> mqttMsgHandlers{};
     std::atomic<bool> mqttConnected{false};
+    esp_mqtt_client_handle_t _retired{nullptr}; // closed while a publish was stuck in it, freed by reapRetired()
     bool _configured = false;
 #if CONFIG_FUGU_WITH_HTTPS
     std::string _ca; // mqtt.conf ca_file PEM, referenced by the client until close()
@@ -53,6 +54,7 @@ public:
     // Creates and starts the client; false if that fails (nothing left allocated). True without a broker.
     bool init(const ConfFile &conf);
     void close();
+    bool reapRetired();
 
     bool onStart() override;
     void onStop() override;

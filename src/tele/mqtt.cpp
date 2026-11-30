@@ -68,8 +68,10 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
 
 void MqttService::_handleEvent(esp_event_base_t base, int32_t event_id, void *event_data) {
     ESP_LOGD(TAG, "Event dispatched from event loop base=%s, event_id=%" PRIi32, base, event_id);
+    PubRef ref; // a running handler holds the event loop: close() must not unregister under it
     auto event = (esp_mqtt_event_handle_t) event_data;
     auto client = event->client;
+    if (client != this->client) return; // a retired or destroyed client
     int msg_id;
 
     switch ((esp_mqtt_event_id_t) event_id) {
@@ -82,11 +84,16 @@ void MqttService::_handleEvent(esp_event_base_t base, int32_t event_id, void *ev
                 msg_id = esp_mqtt_client_subscribe(client, topic.first.c_str(), 0);
                 ESP_LOGI(TAG, "sent subscribe successful, msg_id=%d topic=%s", msg_id, topic.first.c_str());
             }
+            if (client != this->client) break; // retired during a blocking subscribe
             mqttConnected = true;
             esp_mqtt_client_publish(client, presenceTopic().c_str(), "online", 0, 1, 1);
 
             addLogCallback(mqttLogCallback);
             if (onConnected) onConnected();
+            if (client != this->client) { // close() ran meanwhile; it clears client before the sink
+                mqttConnected = false;
+                removeLogCallback(mqttLogCallback);
+            }
         }
         break;
 
@@ -227,7 +234,24 @@ bool MqttService::init(const ConfFile &conf) {
     return true;
 }
 
+// Stops and frees a client retired by close() once its stuck publish has returned.
+bool MqttService::reapRetired() {
+    if (!_retired) return true;
+    if (s_inPub.load() > 0) return false; // no other client exists while one is retired
+    esp_mqtt_client_stop(_retired);
+    esp_mqtt_client_unregister_event(_retired, MQTT_EVENT_ANY, mqtt_event_handler);
+    esp_mqtt_client_destroy(_retired);
+    _retired = nullptr;
+    mqttMsgHandlers.clear(); // its handler may have used them until now
+    ESP_LOGI(TAG, "retired client freed");
+#if CONFIG_FUGU_WITH_HTTPS
+    std::string().swap(_ca);
+#endif
+    return true;
+}
+
 void MqttService::close() {
+    reapRetired();
     if (client) {
         const bool wasConnected = mqttConnected;
         bool idle = quiescePublish(mqttConnected);
@@ -238,23 +262,34 @@ void MqttService::close() {
             }
             // stop() waits for an in-flight connect, whose CONNECTED event still sets the flag and the log sink
             esp_mqtt_client_stop(client);
+            idle = quiescePublish(mqttConnected);
         }
-        esp_mqtt_client_unregister_event(client, MQTT_EVENT_ANY, mqtt_event_handler);
-        idle = quiescePublish(mqttConnected, idle ? 100 : 0) && idle;
-        if (idle) esp_mqtt_client_destroy(client);
-        else ESP_LOGE(TAG, "publish still in flight, client leaked"); // stop() would wait on its API lock
+        if (idle) {
+            esp_mqtt_client_unregister_event(client, MQTT_EVENT_ANY, mqtt_event_handler);
+            esp_mqtt_client_destroy(client);
+        } else {
+            // a stuck publish or handler holds the API lock or the event loop: any client call would wait on it
+            ESP_LOGE(TAG, "publish still in flight, client retired");
+            _retired = client;
+        }
         client = nullptr; // else a restart with empty broker_uri (init() early-returns) leaves it dangling
     }
 #if CONFIG_FUGU_WITH_HTTPS
-    std::string().swap(_ca);
+    if (!_retired) std::string().swap(_ca);
 #endif
     mqttConnected = false;
     removeLogCallback(mqttLogCallback); // drop the sink; stop may not fire MQTT_EVENT_DISCONNECTED
-    mqttMsgHandlers.clear(); // onStart/preStart rebuilds subscriptions, so a restart honors conf (e.g. cmd_input)
+    // onStart/preStart rebuilds subscriptions, so a restart honors conf (e.g. cmd_input); a retired client's
+    // handler may still iterate them or run a callback
+    if (!_retired) mqttMsgHandlers.clear();
 }
 
 bool MqttService::onStart() {
     close(); // a Failed service is started again without onStop()
+    if (_retired) { // a second client with the same client ID would fight it; the 30 s retry comes back
+        ESP_LOGW(TAG, "retired client still publishing");
+        return false;
+    }
     ConfFile conf{_confPath, /*no_warn_if_not_open*/ true};
     _configured = conf && !conf.getString("broker_uri", "").empty(); // set before a throw below
     if (!conf) {

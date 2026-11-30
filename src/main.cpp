@@ -1574,6 +1574,7 @@ static void netGuardTick(bool wifiUp) {
         MQTT.restart();
     }
     if (a & NG_RETRY_FAILED) g_services.startEnabledNetworkServices();
+    MQTT.reapRetired(); // also when the service stays stopped
 }
 #endif
 
