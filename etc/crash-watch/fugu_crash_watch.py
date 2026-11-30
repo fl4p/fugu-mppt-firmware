@@ -4,6 +4,7 @@
 Runs on the host that writes the log (mqtt_console.py). A reboot shows as the esp_log ms counter going back; the
 watcher then asks `bootinfo` (read-only) for the reset reason, since the firmware prints it only there. On a new core
 dump it pulls it (`coredump get`) so a later crash cannot overwrite it. Events also go to a JSONL file.
+A panic the `crash <type>` console command induced (its command or `crash: inducing` line, no OK/ERR reply) is recorded at level info in the JSONL only, never sent to GlitchTip.
 Env: FCW_LOG, FCW_DEVICES, FCW_DSN, FCW_DIR, FCW_SILENCE_S, FCW_CONSOLE (fugu_console.py path).
 """
 import collections, datetime, json, os, re, subprocess, sys, threading, time, urllib.request, uuid
@@ -16,11 +17,19 @@ SILENCE_S = float(os.environ.get("FCW_SILENCE_S", "300"))
 CONSOLE = os.environ.get("FCW_CONSOLE", os.path.join(DIR, "etc", "fugu_console.py"))
 DEDUP_S = 600
 BOOT_DELAY_S = float(os.environ.get("FCW_BOOT_DELAY_S", "30"))
+INDUCED_S = 90  # `crash: inducing` line to the reboot it causes
+CMD_S = 20  # `crash` command line alone (inducing line lost) to the reboot
+DUMP_SLACK_S = 8  # `crash` line to the start of the boot it causes (dump write + boot ROM)
+INDUCED_ABORT_S = 5  # `crash` line to its abort line
+INDUCED_DUMP_S = 60  # reboot to the boot's `coredump: new dump` line
 
 LINE = re.compile(r"^(\d{4}-\d\d-\d\d \S+)\s+([\w-]+): (.*)$")
 TICK = re.compile(r"^[IWEDV] \((\d+)\) ")
 RESET = re.compile(r"reset reason: (\S+)")
 VERSION = re.compile(r"app fugu-firmware v\S+ (\S+)")
+INDUCED = re.compile(r"^crash: inducing '(\w+)' panic NOW$|^I \(\d+\) main: received serial command: 'crash (\w+)'$")
+CRASH_DONE = re.compile(r"^(OK|ERR): crash\b|^W \(\d+\) main: (crash[ :]|refused: )")  # it returned, no panic
+UPTIME = re.compile(r"uptime: (\d+) s")
 BENIGN_RESET = {"SW"}
 SIGS = [  # (signature, level, regex)
     ("coredump", "error", re.compile(r"coredump: new dump")),
@@ -43,24 +52,39 @@ class Watch:
         self.last_line = {d: time.time() for d in DEVICES}
         self.silent = {d: False for d in DEVICES}
         self.tick = {d: None for d in DEVICES}
+        self.induced = {d: None for d in DEVICES}  # (wall time, type, confirmed) of the last `crash` line
+        self.deliberate = {d: None for d in DEVICES}  # (wall time, type) of the reboot after an induced panic
         self.cur = None  # device of the last prefixed line: bare lines continue its MQTT payload
         self.sent = {}
         self.lock = threading.Lock()
         os.makedirs(os.path.join(DIR, "coredumps"), exist_ok=True)
 
-    def emit(self, dev, sig, level, msg, extra=None, dedup=True):
+    @staticmethod
+    def recent(mark, age_s):
+        """Type of a (wall time, type, ...) mark younger than age_s, else None."""
+        return mark[1] if mark and time.time() - mark[0] < age_s else None
+
+    def induced_mark(self, dev, confirmed_s):
+        """Pending `crash` mark: confirmed_s for an inducing line, CMD_S for the command line alone."""
+        i = self.induced[dev]
+        return self.recent(i, confirmed_s if i and i[2] else min(CMD_S, confirmed_s))
+
+    def emit(self, dev, sig, level, msg, extra=None, dedup=True, induced=None):
+        if induced:  # JSONL only: no GlitchTip issue, no dedup slot a real crash would then miss
+            level, msg, dedup, extra = "info", f"induced by `crash {induced}`: {msg}", False, {**(extra or {}), "induced": induced}
         key = (dev, sig)
         t = time.time()
-        with self.lock:
-            if dedup and t - self.sent.get(key, 0) < DEDUP_S:
-                return
-            self.sent[key] = t
+        if dedup:
+            with self.lock:
+                if t - self.sent.get(key, 0) < DEDUP_S:
+                    return
+                self.sent[key] = t
         ev = {"time": now().isoformat(), "device": dev, "sig": sig, "level": level, "msg": msg,
               "version": self.version.get(dev, "?"), **(extra or {})}
         with open(os.path.join(DIR, "events.jsonl"), "a") as f:
             f.write(json.dumps(ev) + "\n")
         print(f"{ev['time']} {level} {dev} {sig}: {msg}", flush=True)
-        if DSN:
+        if DSN and not induced:
             glitchtip(ev, list(self.ctx.get(dev, ())))
 
     def line(self, raw):
@@ -81,24 +105,40 @@ class Watch:
         v = VERSION.search(msg)
         if v:
             self.version[dev] = v.group(1)
+        c = INDUCED.search(msg)
+        if c:
+            self.induced[dev] = (time.time(), c.group(1) or c.group(2), bool(c.group(1)))
+        elif CRASH_DONE.match(msg):
+            self.induced[dev] = None
         k = TICK.match(msg)
         if k:
             t, prev = int(k.group(1)), self.tick[dev]
             self.tick[dev] = t
-            if prev is not None and t + 60000 < prev:
-                threading.Thread(target=self.check_boot, args=(dev, prev), daemon=True).start()
+            if prev is not None and t + 5000 < prev:  # a new boot ends the previous one's induced marks
+                ind = self.induced_mark(dev, INDUCED_S)
+                t_crash = self.induced[dev][0] if ind else 0
+                self.induced[dev] = None
+                self.deliberate[dev] = (time.time(), ind) if ind else None
+                if t + 60000 < prev:
+                    threading.Thread(target=self.check_boot, args=(dev, prev, t_crash, ind), daemon=True).start()
         for sig, level, rx in SIGS:
             if rx.search(msg):
-                self.emit(dev, sig, level, msg)
+                ind = None
+                if sig == "abort":
+                    ind = self.induced_mark(dev, INDUCED_ABORT_S)
+                elif sig == "coredump":
+                    ind = self.recent(self.deliberate[dev], INDUCED_DUMP_S)
+                    self.deliberate[dev] = None  # one dump per induced panic
+                self.emit(dev, sig, level, msg, induced=ind)
                 if sig == "coredump":
-                    threading.Thread(target=self.pull, args=(dev,), daemon=True).start()
+                    threading.Thread(target=self.pull, args=(dev, ind), daemon=True).start()
 
     def console(self, dev, args, cwd=None, timeout=120):
         p = subprocess.run([sys.executable, CONSOLE, "--mqtt", "--name", dev, *args],
                            cwd=cwd, capture_output=True, text=True, timeout=timeout)
         return p.stdout + p.stderr
 
-    def check_boot(self, dev, prev_ms):
+    def check_boot(self, dev, prev_ms, t_crash=0, induced=None):
         time.sleep(BOOT_DELAY_S)
         reason, out = None, ""
         for _ in range(3):
@@ -115,13 +155,17 @@ class Watch:
         if v:
             self.version[dev] = v.group(1)
         up = f"reboot after {prev_ms / 1000:.0f} s uptime"
+        u = UPTIME.search(out)
+        if induced and not (u and int(u.group(1)) >= time.time() - t_crash - DUMP_SLACK_S):
+            induced = None  # bootinfo describes a later boot
         if reason is None:
             self.emit(dev, "reset-unknown", "error", f"{up}, bootinfo failed: {out[-300:]}", dedup=False)
         elif reason not in BENIGN_RESET:
             lvl = "warning" if reason in ("POWERON", "EXT") else "error"
-            self.emit(dev, f"reset-{reason}", lvl, f"{up}, reset reason: {reason}", dedup=False)
+            self.emit(dev, f"reset-{reason}", lvl, f"{up}, reset reason: {reason}", dedup=False,
+                      induced=induced if reason == "PANIC" else None)
 
-    def pull(self, dev):
+    def pull(self, dev, induced=None):
         time.sleep(60)
         out = os.path.join(DIR, "coredumps", f"{dev}-{now():%Y%m%dT%H%M%SZ}")
         try:
@@ -134,7 +178,8 @@ class Watch:
         with open(os.path.join(out, "pull.log"), "w") as f:
             f.write(tail)
         self.emit(dev, "coredump-pull", "info" if ok else "error",
-                  f"coredump {'saved' if ok else 'pull FAILED'}: {out}", {"pull_log": tail[-600:]}, dedup=False)
+                  f"coredump {'saved' if ok else 'pull FAILED'}: {out}", {"pull_log": tail[-600:]}, dedup=False,
+                  induced=induced)
 
     def silence_loop(self):
         while True:

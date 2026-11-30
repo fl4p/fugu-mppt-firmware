@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Replay console-log lines through fugu_crash_watch.Watch: induced vs real panics. Run: python3 test_crash_watch.py"""
+import importlib, json, os, sys, tempfile, threading, time
+
+os.environ["FCW_DIR"] = tempfile.mkdtemp()
+os.environ["FCW_DEVICES"] = "flat"
+os.environ["FCW_DSN"] = "https://k@example.invalid/1"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+fcw = importlib.import_module("fugu_crash_watch")
+
+fcw.time.sleep = lambda s: None
+sent = []
+fcw.glitchtip = lambda ev, ctx: sent.append(ev)
+EVENTS = os.path.join(os.environ["FCW_DIR"], "events.jsonl")
+
+
+class W(fcw.Watch):
+    reason = "PANIC"
+    pull_ok = True
+    uptime = None  # bootinfo uptime; None = plausible for the detected boot
+
+    def console(self, dev, args, cwd=None, timeout=120):
+        if "--coredump" in args:
+            if self.pull_ok:
+                open(os.path.join(cwd, "coredump.bin"), "w").close()
+            return "ok"
+        up = 9 if self.uptime is None else self.uptime
+        return f"reset reason: {self.reason}\nuptime: {up} s, app fugu-firmware v2.1.0 test-1"
+
+
+def run(lines, reason="PANIC", pull_ok=True, w=None):
+    sent.clear()
+    open(EVENTS, "w").close()
+    w = w or W()
+    w.reason, w.pull_ok = reason, pull_ok
+    for ln in lines:
+        w.line(ln)
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and t.daemon:
+            t.join(5)
+    evs = [json.loads(l) for l in open(EVENTS)]
+    return w, {(e["sig"], e["level"]) for e in evs}, {e["sig"] for e in sent}
+
+
+def L(s):
+    return f"2026-11-30 18:05:15,000     flat: {s}\n"
+
+
+UP = [L("I (167000) main: received serial command: 'hn'")]
+BOOT = [L("I (9268) main: setup() done."), L("W (9341) main: coredump: new dump, stamped crash ~1")]
+CRASH = [L("I (167404) main: received serial command: 'crash write'"), L("crash: inducing 'write' panic NOW")]
+fails = 0
+
+
+def check(name, cond):
+    global fails
+    print(("ok   " if cond else "FAIL ") + name)
+    fails += not cond
+
+
+# induced panic: info only, nothing to GlitchTip
+_, ev, gt = run(UP + CRASH + BOOT)
+check("induced: coredump/reset/pull info", ev == {("coredump", "info"), ("reset-PANIC", "info"), ("coredump-pull", "info")})
+check("induced: nothing sent", gt == set())
+_, ev, gt = run(UP + CRASH + BOOT, pull_ok=False)
+check("induced: failed pull info, not sent", ("coredump-pull", "info") in ev and gt == set())
+_, ev, gt = run(UP + [L("crash: inducing 'abort' panic NOW"), L("abort() was called at PC 0x4200 on core 0")] + BOOT)
+check("induced abort line info", ("abort", "info") in ev and "abort" not in gt)
+
+# real panic: errors to GlitchTip
+_, ev, gt = run(UP + BOOT)
+check("real: coredump + reset-PANIC errors", {("coredump", "error"), ("reset-PANIC", "error")} <= ev)
+check("real: sent", {"coredump", "reset-PANIC"} <= gt)
+
+# induced but the reboot is a watchdog: still an error
+_, ev, gt = run(UP + CRASH + BOOT, reason="OTHER_WDT")
+check("induced + OTHER_WDT reset stays error", ("reset-OTHER_WDT", "error") in ev and "reset-OTHER_WDT" in gt)
+
+# induced crash, then a real one in the next boot: errors, not muted by the boot flag or a dedup slot
+w, _, _ = run(UP + CRASH + BOOT)
+_, ev, gt = run([L("I (170000) main: tick")] + BOOT, w=w)
+check("real crash after induced one: errors", {("coredump", "error"), ("reset-PANIC", "error")} <= ev
+      and {"coredump", "reset-PANIC"} <= gt)
+
+# ADC error in the boot after an induced panic: error
+_, ev, gt = run(UP + CRASH + BOOT + [L("ADC stall 120 ms, shutdown")])
+check("ADC stall after induced boot stays error", ("adc-stall", "error") in ev and "adc-stall" in gt)
+
+# stale crash line (> INDUCED_S before the reboot): error
+w = W()
+run(UP + CRASH, w=w)
+w.induced["flat"] = (time.time() - fcw.INDUCED_S - 1, "write", True)
+_, ev, gt = run(BOOT, w=w)
+check("stale crash line: errors", {("coredump", "error"), ("reset-PANIC", "error")} <= ev)
+
+# a failed `crash` (unknown type) prints no inducing line: real panic stays error
+_, ev, _ = run(UP + [L("crash: expected null|abort|stack (deliberate panic, writes a coredump)")] + BOOT)
+check("crash usage error does not mark induced", ("reset-PANIC", "error") in ev)
+
+# induced boot A really panics at 40 s uptime (reboot not detected: < 60 s); boot B's dump is real
+w, _, _ = run(UP + CRASH + BOOT)
+_, ev, gt = run([L("I (40000) main: tick"), L("I (9000) main: setup() done."),
+                 L("W (9341) main: coredump: new dump, stamped crash ~2")], w=w)
+check("short-uptime real crash after induced boot: coredump error", ("coredump", "error") in ev and "coredump" in gt)
+
+# induced boot's flag expires: a dump line long after the reboot is real
+w, _, _ = run(UP + CRASH + [L("I (9268) main: setup() done.")])
+w.deliberate["flat"] = (time.time() - fcw.INDUCED_DUMP_S - 1, "write")
+_, ev, _ = run([L("W (9341) main: coredump: new dump, stamped crash ~1")], w=w)
+check("late dump line after induced reboot: error", ("coredump", "error") in ev)
+
+# `crash` line, no reboot, then a real ADC stall / abort: errors
+_, ev, gt = run(UP + CRASH + [L("ADC stall 120 ms, shutdown")])
+check("ADC stall after crash line without reboot: error", ("adc-stall", "error") in ev and "adc-stall" in gt)
+w = W()
+run(UP + CRASH, w=w)
+w.induced["flat"] = (time.time() - fcw.INDUCED_ABORT_S - 1, "write", True)
+_, ev, _ = run([L("abort() was called at PC 0x4200 on core 0")], w=w)
+check("abort long after crash line: error", ("abort", "error") in ev)
+
+# bootinfo describes a later boot (crash 40 s ago, bootinfo says 5 s): the PANIC is real
+w = W()
+w.uptime = 5
+run(UP + CRASH, w=w)
+w.induced["flat"] = (time.time() - 40, "write", True)
+_, ev, gt = run(BOOT, w=w)
+check("bootinfo of a later boot: reset-PANIC error", ("reset-PANIC", "error") in ev and "reset-PANIC" in gt)
+
+# induced crash at < 60 s uptime: its dump still induced
+_, ev, gt = run([L("I (30000) main: tick")] + CRASH + BOOT)
+check("induced crash at short uptime: dump info", ("coredump", "info") in ev and gt == set())
+
+# `crash erase` whose inducing line was lost (flat 17:58): the command line alone marks it
+_, ev, gt = run(UP + [L("I (167400) main: received serial command: 'crash erase'")] + BOOT)
+check("command line alone marks induced", ("reset-PANIC", "info") in ev and gt == set())
+
+# rejected / returning `crash` command: its ERR/OK reply clears the mark
+_, ev, _ = run(UP + [L("I (167400) main: received serial command: 'crash bogus'"),
+                     L("W (167401) main: crash: expected null|abort|stack"), L("ERR: crash bogus")] + BOOT)
+check("ERR reply clears the mark", ("reset-PANIC", "error") in ev)
+_, ev, _ = run(UP + [L("I (167400) main: received serial command: 'crash lwip'"), L("OK: crash lwip")] + BOOT)
+check("OK reply clears the mark", ("reset-PANIC", "error") in ev)
+
+# command line alone, no OK/ERR in the log (per-connection console, `run` script): mark expires after CMD_S
+w = W()
+run(UP + [L("I (167400) main: received serial command: 'crash bogus'")], w=w)
+w.induced["flat"] = (time.time() - fcw.CMD_S - 1, "bogus", False)
+_, ev, gt = run(BOOT, w=w)
+check("unconfirmed command mark expires", ("reset-PANIC", "error") in ev and "reset-PANIC" in gt)
+_, ev, _ = run(UP + [L("I (167400) main: received serial command: 'crash null'"),
+                     L("W (167401) main: refused: read-only console (mqtt)")] + BOOT)
+check("read-only refusal clears the mark", ("reset-PANIC", "error") in ev)
+_, ev, _ = run(UP + [L("I (167400) main: received serial command: 'crash lwip'"),
+                     L("W (167401) main: crash lwip: no abort (CONFIG_LWIP_CHECK_THREAD_SAFETY off)")] + BOOT)
+check("no-abort warning clears the mark", ("reset-PANIC", "error") in ev)
+
+# a mark on flat leaves fry alerting
+os.environ["FCW_DEVICES"] = "flat,fry"
+importlib.reload(fcw)
+fcw.time.sleep = lambda s: None
+fcw.glitchtip = lambda ev, ctx: sent.append(ev)
+class W2(W, fcw.Watch):
+    pass
+F = lambda s: f"2026-11-30 18:05:15,000      fry: {s}\n"
+_, ev, gt = run(UP + [F("I (167000) main: x")] + CRASH + [F("I (9268) main: setup() done."),
+                F("W (9341) main: coredump: new dump, stamped crash ~3")], w=W2())
+check("induced mark is per device", ("coredump", "error") in ev and "coredump" in gt)
+
+# echoed text is not the firmware's line
+_, ev, _ = run(UP + [L("echo: crash: inducing 'write' panic NOW")] + BOOT)
+check("unanchored mention does not mark induced", ("reset-PANIC", "error") in ev)
+
+sys.exit(1 if fails else 0)

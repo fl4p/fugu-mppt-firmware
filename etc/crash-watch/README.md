@@ -11,6 +11,14 @@ previous line's MQTT payload) and reports per device:
 - ADC stall, `Never got a sample`, `ina22x: N timeout!`, `Loop latency high`, abort/assert/pbuf lines
 - no log line for `FCW_SILENCE_S` (default 300 s), and when lines come back
 
+A panic induced with the `crash <type>` console command is recorded at level info in `events.jsonl` only, never sent
+to GlitchTip: the abort line (within 5 s), the `reset-PANIC` (when `bootinfo`'s uptime fits the induced boot), that
+boot's `coredump: new dump` (within 60 s of the reboot, once) and its pull, also a failed one. The mark is the
+`crash: inducing '<type>' panic NOW` line with a reboot within 90 s, or, since a quick panic can lose that line, the
+`received serial command: 'crash <type>'` line with a reboot within 20 s. An `OK:`/`ERR:` reply, a `crash ...` warning
+or a read-only refusal clears it, and so does a new boot. Any other reset reason after it (e.g. OTHER_WDT, a hang while
+saving the dump), `reset-unknown`, and every other signature stay errors.
+
 Events go to `events.jsonl` and, with `FCW_DSN` set, to GlitchTip (one issue per device + signature, 10 min dedup). GlitchTip
 emails alerts only for projects on a team with members (the alerting projects use `mail-alerts`).
 Decode a pulled dump on a machine with the ELF archive: `python3 etc/idf-devtools/elf_archive.py decode <coredump.bin>`.
@@ -20,4 +28,4 @@ Install (user unit, needs linger): copy `fugu_crash_watch.py`, `fugu_console.py`
 `<dir>/src/etc/` (without it the console's lock guard treats `bootinfo` as state-changing and refuses it), put `FCW_DSN=...` in `<dir>/env`, then a
 `systemd --user` service running `python3 -u <dir>/etc/fugu_crash_watch.py` with `EnvironmentFile=<dir>/env`,
 `Restart=always`.
-Test the matcher: `FCW_DIR=/tmp/x FCW_CONSOLE=<stub> FCW_BOOT_DELAY_S=0.1 FCW_TEST_WAIT=2 python3 fugu_crash_watch.py --test < sample.log`.
+Tests: `python3 test_crash_watch.py` (induced vs real panics, no network). Test the matcher by hand: `FCW_DIR=/tmp/x FCW_CONSOLE=<stub> FCW_BOOT_DELAY_S=0.1 FCW_TEST_WAIT=2 python3 fugu_crash_watch.py --test < sample.log`.
