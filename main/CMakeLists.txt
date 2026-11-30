@@ -284,7 +284,7 @@ endif ()
 if (NOT CONFIG_ESP_ERR_TO_NAME_LOOKUP)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_err_to_name") # src/util.cpp
 endif ()
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_log_impl_lock_timeout") # src/logging.cpp
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_log_impl_lock_timeout" "-Wl,--wrap=xQueueSemaphoreTake") # src/logging.cpp
 if (CONFIG_FUGU_PBUF_PROBE)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=pbuf_free")
 endif ()

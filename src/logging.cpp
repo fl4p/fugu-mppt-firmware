@@ -627,23 +627,33 @@ void process_queued_tasks() {
     tq.work();
 }
 
-// RT-core waits on IDF's tag-level mutex: every ESP_LOGx takes it (10 ms timeout), even when filtered
+// IDF's tag-level mutex: every ESP_LOGx takes it, even when filtered, waiting up to 10 ms. On the RT core
+// it is only tried: a line is dropped while core 0 holds it.
 static DRAM_ATTR struct {
-    uint32_t waits, waitsFlash, timeouts, maxUs, maxAtS;
+    uint32_t waits, waitsFlash, dropped, maxUs, maxAtS;
     bool maxFlash;
 } s_logLock;
+static DRAM_ATTR TaskHandle_t volatile s_rtLogTry; // task inside the RT-core log lock
 
 extern "C" bool __real_esp_log_impl_lock_timeout(void);
+extern "C" BaseType_t __real_xQueueSemaphoreTake(QueueHandle_t q, TickType_t t);
+
+extern "C" IRAM_ATTR BaseType_t __wrap_xQueueSemaphoreTake(QueueHandle_t q, TickType_t t) {
+    if (unlikely(s_rtLogTry != nullptr) && s_rtLogTry == xTaskGetCurrentTaskHandle()) t = 0;
+    return __real_xQueueSemaphoreTake(q, t);
+}
 
 extern "C" IRAM_ATTR bool __wrap_esp_log_impl_lock_timeout(void) {
     if (xPortGetCoreID() != RT_CORE) return __real_esp_log_impl_lock_timeout();
     const bool fl0 = flashOpActive();
     const int64_t t0 = esp_timer_get_time();
+    s_rtLogTry = xTaskGetCurrentTaskHandle();
     const bool ok = __real_esp_log_impl_lock_timeout();
+    s_rtLogTry = nullptr;
     const uint32_t dt = (uint32_t) (esp_timer_get_time() - t0);
     const bool fl = fl0 || flashOpActive();
     auto &s = s_logLock;
-    if (!ok) ++s.timeouts;
+    if (!ok) ++s.dropped;
     if (dt >= 50) {
         ++s.waits;
         if (fl) ++s.waitsFlash;
@@ -654,7 +664,7 @@ extern "C" IRAM_ATTR bool __wrap_esp_log_impl_lock_timeout(void) {
 
 void logLockPrint() {
     const auto &s = s_logLock;
-    UART_LOG("log-lock rt: waits=%lu (flash %lu) timeouts=%lu max=%luus at %lus%s", (unsigned long) s.waits,
-             (unsigned long) s.waitsFlash, (unsigned long) s.timeouts, (unsigned long) s.maxUs,
+    UART_LOG("log-lock rt: waits=%lu (flash %lu) dropped=%lu max=%luus at %lus%s", (unsigned long) s.waits,
+             (unsigned long) s.waitsFlash, (unsigned long) s.dropped, (unsigned long) s.maxUs,
              (unsigned long) s.maxAtS, s.maxFlash ? " flash" : "");
 }

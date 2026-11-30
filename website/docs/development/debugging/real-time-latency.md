@@ -290,18 +290,23 @@ Avoid logging from the RT loop in steady state, and avoid polling a converter's 
 With per-tag log levels (`CONFIG_LOG_TAG_LEVEL_IMPL_CACHE_AND_LINKED_LIST`, log version 1), every `ESP_LOGx` call that
 passes the compile-time level looks up its tag's runtime level under one mutex shared by all tasks
 (`esp_log_level_get_timeout()`). It does so before the level filter, so a call whose line is then dropped also takes
-the mutex. If a core-0 task holds it, an `ESP_LOGx` on core 1 waits for up to 10 ms
-(`MAX_MUTEX_WAIT_MS` in ESP-IDF's `log_lock.c`) and then drops the line.
+the mutex. A caller waits for up to 10 ms (`MAX_MUTEX_WAIT_MS` in ESP-IDF's `log_lock.c`) and then drops the line.
 
-`bootinfo` prints the RT-core waits on this mutex since boot:
+On the RT core the firmware only tries the mutex: if a core-0 task holds it, the line is dropped at once instead of
+stalling the loop. Link-time wrappers of `esp_log_impl_lock_timeout()` and `xQueueSemaphoreTake()`
+(`src/logging.cpp`) set the timeout to zero for that call on core 1. `test/main_log_lock.cpp` checks this under QEMU
+with `test/rt_task_qemu.py`: with core 0 holding the mutex, the core-1 call returns in about 0.2 ms, against 10.8 ms
+without the wrappers.
+
+`bootinfo` prints the RT-core takes of this mutex since boot:
 
 ```
-log-lock rt: waits=<n> (flash <m>) timeouts=<t> max=<us>us at <s>s[ flash]
+log-lock rt: waits=<n> (flash <m>) dropped=<d> max=<us>us at <s>s[ flash]
 ```
 
-`waits` counts takes of 50 µs or more, `flash <m>` those that overlapped a flash operation, `timeouts` the takes that
-gave up. `max` is the longest take, with the uptime and whether a flash operation overlapped it. A link-time wrapper of
-`esp_log_impl_lock_timeout()` (`src/logging.cpp`) records them.
+`waits` counts takes of 50 µs or more, `flash <m>` those that overlapped a flash operation, `dropped` the lines lost
+because core 0 held the mutex. `max` is the longest take, with the uptime and whether a flash operation overlapped
+it.
 
 `etc/rt_callgraph.py rt <elf> --iram-only --sites` lists the `ESP_LOGx` call sites the RT loop can reach (see
 [Static call graph](profiling.md#static-call-graph)).
@@ -523,6 +528,7 @@ Check every change that touches the RT core against these rules:
 - Keep flash writes rare and short. Do not poll `get-config` on a converter under load.
 - Keep new RT-path code in IRAM on the ESP32-S3 (`main/rt_iram.lf`, regenerated with `etc/rtprof_map.py`). Check a
   change with `etc/rtprof_map.py --edges - <elf>`: a per-iteration function in that list runs from flash.
+  CI checks the fleet build with the [RT path guard](profiling.md#rt-path-guard).
 - Put a liveness watchdog after the operation that proves liveness, never in front of it.
 - Keep heavy log formatting off small-stack system tasks.
 - Check a change with `rtcount` maxima and `lag=`, not with means.
