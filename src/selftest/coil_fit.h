@@ -32,7 +32,7 @@ constexpr float kSlopeTol = 0.005f;  // coil L(Ipk) slope tolerance of the on-ti
 constexpr float kDlMax = 400e-9f;    // plausible on-time offset (s): beyond it the DCM model does not fit
 constexpr float kLMin = 1e-6f, kLMax = 2e-3f; // plausible coil L (H) to persist
 constexpr float kLErrMax = 0.03f;              // max stated L error (relative 1 sigma) to persist
-constexpr uint32_t kBoostPreMs = 12000;        // boost precharge: max wait for the backflow switch (fry: > 3 s)
+constexpr uint32_t kBoostPreMs = 12000;        // boost precharge: max wait for the backflow switch
 constexpr float kDlTol = 80e-9f;     // on-time offset error (s, noise and systematic) up to which it is applied
 
 // A boost (vin the LV input, vout the HV output, its input current the coil current) is the buck with input vout and

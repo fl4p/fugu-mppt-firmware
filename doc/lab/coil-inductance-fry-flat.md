@@ -123,6 +123,7 @@ Data, plot script and plots: `doc/research/coil-dcbias/` (`mc-log-2026-11-24-28.
 | 11-28 09:43 | flat | buck default | 39 kHz | 50.06 µH | +13 ns | passes |
 | 11-28 09:44 | flat | buck sync | 39 / 21.5 kHz | 48.85 / 47.99 µH | +178 / +176 ns | refused (2σ shift) |
 | 11-30 18:08 | fry | boost (1322, `psu 28` precharge) | 39 / 21.5 kHz | 74.69 / 73.90 µH | −204 / −310 ns FAIL | refused (2σ shift / on-time FAIL) |
+| 11-30 18:19 | flat | boost (1329, firmware precharge) | 39 / 21.5 kHz | 48.75 / 48.55 µH | −336 / −334 ns FAIL | refused (on-time FAIL) |
 
 `flat`'s sync runs are distorted (slope +1 to +2.3 %/A); the 11-27 default run at 21.5 kHz shows the
 same pattern (+203 ns, +1.16 %/A), so it is not specific to sync. Its `Vout` reads 0.3–0.9 V low while
@@ -142,3 +143,14 @@ Procedure as on 11-26: `dc 0`, `set-config converter.conf topo boost`, `set-conf
   (sync rect / BF timing). Cause open.
 - L(Ipk) bins, 21.5 kHz: 75.09 / 74.32 / 73.90 / 73.39 / 72.97 µH over 3.5–8.2 A, slope −0.68 ±0.12 %/A.
   39 kHz: 75.67 / 74.61 / 73.80 µH over 2.2–5.5 A, slope −1.07 ±0.32 %/A. Both reproduce 11-26 within 0.3 %.
+
+### 11-30 precharge follow-up
+
+- flat (1329): the firmware ramp closed its backflow switch at once; 48.75 / 48.55 µH reproduce 11-26 (48.89 / 48.65).
+- fry on 1336 (00341e3a, hold up to 12 s): the ramp failed three more times (uptime 20, 103 and 331 s), each the full
+  12 s at duty 738 with Vout sagging 6.83 -> 6.22 V. `psu 28` right after closed the switch in 0.35 s at pwm 621
+  (third time today, always first arm after ramp failures). So neither hold time, duty, nor uptime explains it;
+  the PSU arm path (RT `psuArm()`, active-mode `update()`) differs from the manual-mode ramp in a way not yet found.
+- Sim `mc-boost-slowpump` (in_bf_tau 14 s) shows a follower still enhancing during the sweep biases boost L about
+  3 % low. Hypothesis for fry's boost-below-buck gap: an under-enhanced backflow follower drops voltage between the
+  battery-side Vin sense and the coil. Untested.

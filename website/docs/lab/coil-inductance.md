@@ -419,8 +419,10 @@ The run:
    ramp while `Vout` rises faster than about 12 V/s. The pump needs a board-dependent minimum duty:
    the bootstrap supply that feeds it recharges only while the low side is on, and it pumps only
    while the low side is off. One board did not close the switch at a fixed 7.8 % (one 2 µs pulse
-   per period at 39 kHz), but closed it at 15 to 17 % on a ramp. The same board then failed twice
-   within 3 s at 18 % and closed the switch after further switching, so the hold lasts up to 12 s.
+   per period at 39 kHz), but closed it at 15 to 17 % on a PSU-mode ramp. The same board later did
+   not close it within 12 s at 18 % on this ramp either, while `psu` closed it in 0.35 s at 15 %;
+   the cause is open. On that board `psu <V>` with `V` about 1.5 V above the battery, followed by
+   `dc 0` and the command, precharges the output in its place.
    Once the switch conducts, the battery charges the output through the coil and the body diode, at
    a rate set by the switch's gate ramp rather than by the duty. The log reports the time it took.
    If `Vout` is still more than 3 V below `Vin` after 12 s, the command takes the switch as not

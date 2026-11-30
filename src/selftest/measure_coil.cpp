@@ -196,7 +196,7 @@ static float sweepL0(const MeasArgs &a) {
         // The switch's gate pump runs off the bootstrap (refreshed only while the LS is on) and needs a board-dependent
         // minimum duty: fry 11-26 failed 3 s at a fixed 7.8 %, its PSU cold ramps closed it at 15-17 %. Ramp like PSU,
         // from the minimum to 18 % (under boost-no-input's 22 %) in 1 s, then hold; no step while Vout climbs.
-        // fry 11-30: 3 s at 18 % failed twice, PSU closed it after more switching: hold up to kBoostPreMs.
+        // fry 11-30: 3 s and 12 s at 18 % never closed it, `psu 28` closed it in 0.35 s at 15 % (cause open).
         mppt.bflow.enable(true);
         const int hTop = converter.pwmCtrlMax / 5;
         auto up = [] { return sensors.Vout->ewm.avg.get() > sensors.Vin->ewm.avg.get() - 3.0f; };
