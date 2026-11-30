@@ -160,6 +160,7 @@ static void loopNetwork_task(void *arg);
 static void loopRT(void *arg); // this is the critical one
 
 static void loopRTNewData(time_ms nowMs);
+static std::atomic<bool> s_idleZero{false}; // the running calibration is an idle re-zero
 #if CONFIG_FUGU_WITH_RTPROF
 volatile uint8_t g_rtLogTest = 0;
 #endif
@@ -867,8 +868,11 @@ static void loopRT(void *arg) {
         if (wasHalted && timeLastSampler) timeLastSampler = nowUs; // grace for the stall watchdog
         wasHalted = false;
 
-        if (samplerRet == ADC_Sampler::UpdateRet::CalibFailure)
-            stopAndBackoff(4, "calib-fail");
+        if (samplerRet == ADC_Sampler::UpdateRet::CalibFailure) {
+            // a failed idle re-zero keeps the old zeros; the next sweep still calibrates
+            if (s_idleZero.load(std::memory_order_relaxed)) adcSampler.takeCalibFailure();
+            else stopAndBackoff(4, "calib-fail");
+        }
 
         // ADC stall watchdog (AdcStallGuard). Switching stops before the reset and the logs, which can block
         // (INA226 reset, log mutex). A transient wedge (e.g. a console uxTaskGetSystemState() briefly starving
@@ -878,6 +882,7 @@ static void loopRT(void *arg) {
         static bool wasCalibrating = false;
         // calibration withholds NewData; give the first post-calibration sample the usual window
         if (wasCalibrating && !calibrating && timeLastSampler) timeLastSampler = nowUs;
+        if (wasCalibrating && !calibrating) s_idleZero.store(false, std::memory_order_relaxed);
         wasCalibrating = calibrating;
 
         const uint8_t adcAct = adcGuard.step({nowMs, adcSampler.calibrationStuckRt(nowUs),
@@ -1822,7 +1827,7 @@ const char *idleCpuState() {
 // what keeps the profile off; nullptr = idle
 static const char *idleBlocker() {
     // a sweep armed for the next start keeps mppt.active() true all night
-    if (!converter.disabled() || adcSampler.isCalibrating()) return "(converter)";
+    if (!converter.disabled() || (adcSampler.isCalibrating() && !s_idleZero.load())) return "(converter)";
     if (g_app.psuMode()) return "(psu)";
     if (g_app.manualPwm() && mppt.getManualTarget()) return "(manual duty)";
     if (mppt.rectCal.cal.running()) return "(rect-cal)";
@@ -1855,6 +1860,24 @@ static bool selftestMaintenance() {
     if (usbDriveMounted()) return true;
 #endif
     return false;
+}
+
+// The current zeros come from the last sweep start, taken in daylight. Re-take them once the converter has sat
+// at Vin < Vout for 10 min with the backflow switch open, then every 3 h while that holds.
+static void idleZeroTick(time_ms nowMs) {
+    static time_ms since = 0;
+    const char *r = g_app.manualPwm() || idleBlocker() || mppt.bflow.state() ? nullptr : mppt.startBlockReason();
+    if (!r || strcmp(r, "Vin-Vout") != 0) {
+        since = 0;
+        return;
+    }
+    if (!since) since = nowMs;
+    const time_us calUs = adcSampler.getCalibrationStartUs();
+    if (nowMs - since < 10 * 60000 || (calUs > since * 1000 && wallClockUs() - calUs < 3 * 3600 * 1000000ULL))
+        return;
+    ESP_LOGI("main", "idle re-zero (Vin=%.1f Vout=%.1f)", sensors.Vin->ewm.avg.get(), sensors.Vout->ewm.avg.get());
+    adcSampler.startCalibration();
+    s_idleZero.store(true);
 }
 
 static void idleProfileTick(time_ms nowMs) {
@@ -1977,7 +2000,7 @@ static void loopNetwork_task(void *arg) {
     idleProfileTick(nowMs); // first: a converter start leaves the profile before any long job below
 
     loopUart(nowMs);
-    if (mppt.sensorPhysicalI) selftestUrgent(nowMs), bfTestTick((uint32_t) nowMs);
+    if (mppt.sensorPhysicalI) selftestUrgent(nowMs), bfTestTick((uint32_t) nowMs), idleZeroTick(nowMs);
 #ifdef CONFIG_FUGU_WITH_USB_MSC
     switch (usbDevPoll()) {
         case UsbEvent::ConfCommitted:

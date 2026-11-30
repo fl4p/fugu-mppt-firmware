@@ -76,6 +76,11 @@ A sweep (`startSweep()` in `src/mppt.h`) runs these steps:
 2. It starts a sensor calibration. The periodic re-sweep doubles as periodic calibration. After a failed
    calibration the next sweep skips it and runs on the old zero offsets, so a persistent failure does not block
    every start.
+
+   The current zeros then hold until the next calibration. At night a sweep never starts, so the converter
+   re-takes them on its own once it has been off for 10 min with Vin below Vout and the backflow switch open, and
+   again every 3 h while that holds. A failed idle re-zero keeps the old zeros without a backoff, and the next
+   sweep still calibrates.
 3. Once calibration is done, it raises the duty each tick. `sweep_speed` caps the step, and the distance to the
    nearest limit scales it, so the ramp slows down when approaching a Vout, current or power limit. At the default
    `sweep_speed` 4 the plain ramp covers the whole duty range in 10 s. The Vin floor does not slow it: the sweep ends
