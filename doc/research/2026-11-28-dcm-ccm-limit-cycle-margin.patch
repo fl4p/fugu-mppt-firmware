@@ -1,0 +1,43 @@
+diff --git a/src/buck.h b/src/buck.h
+index 4bdc9864..d15de210 100644
+--- a/src/buck.h
++++ b/src/buck.h
+@@ -1405,8 +1405,10 @@ public:
+             if (advanceDither) rectDitherErr = v - (float) ls;
+             pwmRectMax = (uint16_t) std::max<long>(0, ls);
+         } else {
+-            // CCM
+-            pwmRectMax = driverPwmMax - pwmCtrl - 1;   // -1: keep cmpLS < period (timer-wrap)
++            // CCM: end the LS T/128 (~200 ns) before the wrap. A gate driver's own LS->HS dead time (UCC21330B 185 ns)
++            // otherwise delays the HS by what the gap lacks, so the fade into that band lowers the duty and its reset
++            // raises it again: a current step near the CCM/DCM boundary
++            pwmRectMax = (uint16_t) std::max<int>(0, driverPwmMax - pwmCtrl - 1 - (driverPwmMax >> 7));
+         }
+         pwmRectMax = std::min<uint16_t>(std::max(pwmRectMin, pwmRectMax), driverPwmMax - pwmCtrl - 1);
+     }
+diff --git a/test/host-stub/mppt-sim.cpp b/test/host-stub/mppt-sim.cpp
+index 5d016eb2..bb2301a8 100644
+--- a/test/host-stub/mppt-sim.cpp
++++ b/test/host-stub/mppt-sim.cpp
+@@ -3003,7 +3003,7 @@ static int runDcdHv(const std::string &sc) {
+     for (double dl = tNow() + 3; tNow() < dl && converter.getRectOnPwmCnt() + 2 < converter.getRectOnPwmMax();) run(0.01, 0);
+     run(0.5, 0);
+     chk(!converter.inDCM() && !converter.disabled() && g_vconv.getIoutAvg() < 1.6f * iBnd &&
+-        converter.getRectOnPwmCnt() + 2 >= pwmMax - converter.getCtrlOnPwmCnt() - 1,
++        converter.getRectOnPwmCnt() + 2 >= converter.getRectOnPwmMax(),
+         "manual duty in CCM near the boundary, LS at the CCM window");
+     const auto d1 = (uint16_t) (converter.getCtrlOnPwmCnt() - 700);
+     const size_t trips0 = g_trips.size();
+diff --git a/website/docs/internals/diode-emulation.md b/website/docs/internals/diode-emulation.md
+index 1cfb7561..459b658f 100644
+--- a/website/docs/internals/diode-emulation.md
++++ b/website/docs/internals/diode-emulation.md
+@@ -359,7 +359,7 @@ top of that value:
+ | M bias | Assumes a ±1 % error on each voltage and divides `M` by `0.99/1.01`, i.e. biases it ≈ 2 % toward the early-turn-off side, then clamps it off unity (`≤ 0.99` buck, `≥ 1.01` boost). On a buck the full bias applies up to `M ≈ 0.97`; between 0.97 and 0.99 the clamp eats into it; above 0.99 the clamped `M` is *below* the true one and the LS window comes out longer than ideal (at `M = 0.995` the ratio is 0.0101 against an ideal 0.0050, ≈ 2×). A buck without a valid reading (`V_i ≤ V_o` or `V_i ≤ 0.1 V`) uses the clamp value 0.99, the shortest window. |
+ | low-current cut-off | In DCM the LS ratio is set to 0 when `I_o ≤ 0.01 A` or the low-side voltage is `< 1 V`; it stays at 0 until `I_o ≥ 0.04 A` and the voltage is back at `≥ 1 V`. The offset is not applied (a positive one needs a ratio of at least 0.25, a negative one is clamped up), so the target is `pwmRectMin`. |
+ | DCM LS limit (`pwmRectMax`) | `pwmCtrl·ratio + rect_offset` counts, at most `pwmMax − pwmCtrl − 1 − late/ratio`, `late` the larger of `LateDrainBudget·pwmMax` (≈ 0.0198, from `VoltageMaxErr`) and `LateDrainMinNs` = 700 ns (the drain limit near `D = M`), with first-order error-feedback dither of the rounding remainder (so the limit's time-average tracks the unrounded target). A positive `rect_offset` is dropped at a ratio below 0.25 and otherwise capped at `pwmMax − pwmCtrl − 1 − pwmMax/32 − offset/ratio`, but not below `pwmCtrl·ratio`. |
+-| CCM LS limit | `pwmMax − pwmCtrl − 1` (complementary). |
++| CCM LS limit | `pwmMax − pwmCtrl − 1 − pwmMax/128`: the LS ends 1/128 of the period (≈ 200 ns at 39 kHz) before the HS turn-on. A gate driver with its own LS→HS dead time (UCC21330B: 185 ns at RDT 20 kΩ) delays the HS by whatever part of that dead time the gap does not cover. Without the margin, the fade into the last counts of the window would lower the effective duty, and the next LS drop would raise it again: a current step at the CCM/DCM boundary. |
+ | final clamp | The limit is clamped to `[pwmRectMin, pwmMax − pwmCtrl − 1]`. On a buck `pwmRectMin` = `boot_refresh_ns` in ticks + the HS→LS dead time, for bootstrap refresh. |
+ | commanded LS count (`pwmRect`) | Fades in toward the limit (+1 count per update at first, then 1 + 1/64 of the remaining gap), follows it down immediately, and stays at `pwmRectMin` while sync rect is off. While the gap is larger than `pwmMax/64` (in forced PWM at any gap), the fade also advances on control updates that leave the duty unchanged. Duty decreases and a manual LS count override it (below the table). |
+ 

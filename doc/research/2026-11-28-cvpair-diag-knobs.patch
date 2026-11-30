@@ -1,0 +1,52 @@
+diff --git a/test/host-stub/lfp_pack.h b/test/host-stub/lfp_pack.h
+index fabbed56..4bf5e0b3 100644
+--- a/test/host-stub/lfp_pack.h
++++ b/test/host-stub/lfp_pack.h
+@@ -115,13 +115,17 @@ struct BmsFeed {
+     int nCyc2 = 0;
+     double tC2 = 0;
+ 
++    bool avgI = false; // sim: ibat frame = mean over the frame period, not a sample
+     void poll(double t, float iNow, float vNow) {
+         if (nextI < 0) nextI = phaseI + periodI, nextC = phaseC + periodC;
+         dueI = dueC = false;
++        sI += iNow, nS++;
+         if (t >= nextI) {
+             nextI += periodI;
+             dueI = ibatOn;
+-            ibat = q((lagI ? iPrev : iNow) + ((nI++ & 1) ? -noiseI : noiseI), qI);
++            const float im = avgI && nS ? (float) (sI / nS) : iNow;
++            sI = 0, nS = 0;
++            ibat = q((lagI ? iPrev : im) + ((nI++ & 1) ? -noiseI : noiseI), qI);
+             iPrev = iNow;
+         }
+         if (t >= nextC) {
+@@ -142,5 +146,7 @@ private:
+     int kC = 0, kC2 = 0;
+     unsigned nI = 0;
+     float iPrev = 0.f;
++    double sI = 0;
++    unsigned nS = 0;
+     static float q(float v, float step) { return step > 0 ? std::round(v / step) * step : v; }
+ };
+diff --git a/test/host-stub/mppt-sim.cpp b/test/host-stub/mppt-sim.cpp
+index 31b9acb9..b5b4fcf7 100644
+--- a/test/host-stub/mppt-sim.cpp
++++ b/test/host-stub/mppt-sim.cpp
+@@ -205,6 +205,7 @@
+ //     SIM_TR  SIM_PACK_RP=x (scales the pack's polarization, lfp_pack.h topOfCharge())
+ //     SIM_CLOUD=t,len,light,ramp_s  (cv-hold-* but -day: one cloud on both units, light 0..1, linear edges)
+ //     SIM_IBAT_NOISE=A (alternating +-A on the BMS ibat frames)  SIM_CELL_DT=s[,s..][@t] (cell frame intervals from t)
++//     SIM_BMS_PI=s (ibat frame period, 4; field 4.045)  SIM_BMS_IAVG=1 (ibat frame = mean over its period, not a sample)
+ //
+ #include <algorithm>
+ #include <cmath>
+@@ -4208,6 +4209,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
+     if (const char *e = getenv("SIM_BMS_GAP")) sscanf(e, "%lf,%lf,%lf,%lf", T.gap, T.gap + 1, T.gap + 2, T.gap + 3);
+     if (const char *e = getenv("SIM_REBOOT_AT")) rebootAt = atof(e);
+     if (const char *e = getenv("SIM_IBAT_NOISE")) T.bms.noiseI = atof(e);
++    T.bms.avgI = getenv("SIM_BMS_IAVG") != nullptr;
++    if (const char *e = getenv("SIM_BMS_PI")) T.bms.periodI = atof(e);
+     static float cellDt[8];
+     if (const char *e = getenv("SIM_CELL_DT")) { // s[,s..][@t]: cell frame intervals (cycled) from t (default 0)
+         int n = 0;
