@@ -18,6 +18,7 @@ time_us loopWallClockUs_ = 0;
 volatile uint32_t loopWallTicks_ = 0;
 void systemRestart() { esp_restart(); }
 void consoleFlush() {}
+bool bleConsoleRelease() { return false; }
 
 static constexpr uint32_t BL_SRC = 0x3F8000;
 static bool convOff = true;
