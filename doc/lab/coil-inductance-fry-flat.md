@@ -122,8 +122,23 @@ Data, plot script and plots: `doc/research/coil-dcbias/` (`mc-log-2026-11-24-28.
 | 11-28 09:40 | fry | buck sync | 39 / 21.5 kHz | 76.17 / 76.95 µH | +114 / −5 ns | refused / passes |
 | 11-28 09:43 | flat | buck default | 39 kHz | 50.06 µH | +13 ns | passes |
 | 11-28 09:44 | flat | buck sync | 39 / 21.5 kHz | 48.85 / 47.99 µH | +178 / +176 ns | refused (2σ shift) |
+| 11-30 18:08 | fry | boost (1322, `psu 28` precharge) | 39 / 21.5 kHz | 74.69 / 73.90 µH | −204 / −310 ns FAIL | refused (2σ shift / on-time FAIL) |
 
 `flat`'s sync runs are distorted (slope +1 to +2.3 %/A); the 11-27 default run at 21.5 kHz shows the
 same pattern (+203 ns, +1.16 %/A), so it is not specific to sync. Its `Vout` reads 0.3–0.9 V low while
 converting, outside the 1 % turn-off margin, but a late turn-off alone would make `L` read high, so
 the cause is open. Use `fry`'s sync runs and `flat`'s default runs.
+
+### 11-30 boost run on fry (1322)
+
+Procedure as on 11-26: `dc 0`, `set-config converter.conf topo boost`, `set-config tracker.conf target_duty_cycle 0`,
+`restart`; afterwards `topo buck`, `del-config tracker.conf target_duty_cycle`, `restart`. A havan deadman
+(`doc/research/coil-dcbias/mc_deadman.py`) held the restore sequence for 30 min.
+
+- The firmware precharge ramp (7f427acb) failed twice: `Vout 7.27 did not follow Vin 26.55 with the backflow switch on,
+  3 s ramping to duty 738 (738 reached)`. The 11-26 fixed-duty precharge (320) failed the same way.
+- `psu 28` in boost conducted at once (`Current above threshold 0.05 (pwm=604)`, then sync rect on), one Vout-OV
+  fast retry, panel side held at ~28 V. So duty is not what the measure-coil precharge lacks; the PSU path differs
+  (sync rect / BF timing). Cause open.
+- L(Ipk) bins, 21.5 kHz: 75.09 / 74.32 / 73.90 / 73.39 / 72.97 µH over 3.5–8.2 A, slope −0.68 ±0.12 %/A.
+  39 kHz: 75.67 / 74.61 / 73.80 µH over 2.2–5.5 A, slope −1.07 ±0.32 %/A. Both reproduce 11-26 within 0.3 %.
