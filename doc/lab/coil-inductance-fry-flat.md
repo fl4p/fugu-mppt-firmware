@@ -151,6 +151,10 @@ Procedure as on 11-26: `dc 0`, `set-config converter.conf topo boost`, `set-conf
   12 s at duty 738 with Vout sagging 6.83 -> 6.22 V. `psu 28` right after closed the switch in 0.35 s at pwm 621
   (third time today, always first arm after ramp failures). So neither hold time, duty, nor uptime explains it;
   the PSU arm path (RT `psuArm()`, active-mode `update()`) differs from the manual-mode ramp in a way not yet found.
-- Sim `mc-boost-slowpump` (in_bf_tau 14 s) shows a follower still enhancing during the sweep biases boost L about
-  3 % low. Hypothesis for fry's boost-below-buck gap: an under-enhanced backflow follower drops voltage between the
-  battery-side Vin sense and the coil. Untested.
+- Backflow-drop hypothesis for fry's boost-below-buck gap: rejected (12-01). The battery-side voltage is sensed at
+  `BT+` (INA226 Vbus divider R28), before fuse F1 and Q5-Q7; the coil sits at `BflowS`. An unsensed drop there makes
+  the coil see less than the sense, which biases boost L high, not low: sim `mc-boost-dark` with `SIM_MC_VINOFS`
+  (sensed = true - a - b*Iin) gives -0.3,0: +1.2 %; 0,-0.05: +0.44 %; 0,-0.1: +1.37 %; +0.3,0: -2.2 %. A drop does not
+  change the L(Ipk) slope either. The -3 % of `mc-boost-slowpump` comes from the sim's Vin sense reporting the source
+  while the gate is below it, not from a drop. Low boost L needs a sense reading below the coil-side voltage
+  (~1.3 % gain error), the earlier candidate.
