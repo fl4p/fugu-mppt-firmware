@@ -394,6 +394,8 @@ void flashSuspendProbe() {
 
 static volatile bool s_crashArm;
 
+void flashSusProbeForget() { s_rtc[0] = 0; }
+
 static void crashCb(void *) {
     if (s_crashArm) abort();
 }
@@ -425,6 +427,8 @@ const char *flashCrashDuringOp(bool write) {
 #else
 
 const char *flashCrashDuringOp(bool) { return "S3 only"; }
+
+void flashSusProbeForget() {}
 
 void flashSuspendProbe() {
     s_fsp = {};

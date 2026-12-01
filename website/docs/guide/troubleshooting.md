@@ -17,7 +17,8 @@ python3 etc/fugu_console.py -p $ESPPORT -c bootinfo -c status -c sensor -c "svc 
 ```
 
 `bootinfo` shows the last reset reason (`PANIC`, `TASK_WDT`, `BROWNOUT`, …), whether setup failed and why
-(`setup: FAILED: <reason>`, see [Setup failure](../reference/console.md#setup-failure)) and the OTA slot state.
+(`setup: FAILED: <reason>`, see [Setup failure](../reference/console.md#setup-failure)) and the OTA slot state. `prev fault:` names the last panic since power-on (uptime, PC, tasks, reason), also when no
+core dump was written.
 `coredump info` shows whether a crash dump is waiting.
 
 ## ADC and control loop

@@ -222,7 +222,8 @@ at which it occurred, and whether that operation was still running when the loop
 gaps.
 
 A panic or watchdog reset while auto-suspend was active marks the result `error(crash)`. The firmware then stays in
-cache-off mode until a power-on, a USB or external reset, or a new firmware image, each of which runs the test again. The
+cache-off mode until a power-on, a USB or external reset, a new firmware image or the console command `flash-retest`,
+each of which runs the test again. The
 tag records that suspend was active at the reset, not that it caused it. `crash erase` and `crash write` (see the
 [console reference](../../reference/console.md)) panic during a flash erase or page program to check that the core
 dump is still written in that state.

@@ -76,6 +76,7 @@
 
 #include "rt/rt_task.h"
 #include "sys/flash_probe.h"
+#include "sys/boot_diag.h"
 #include "sys/heap_diag.h"
 #if CONFIG_FUGU_WITH_RTPROF
 #include "rt/rtprof.h"
@@ -391,6 +392,7 @@ __attribute__((cold)) void wireGuardConf(const ConfFile &c) {
 #endif
 
 __attribute__((cold)) void setup() {
+    bootDiagBegin();
 #ifdef CONFIG_FUGU_WITH_NETW
     bootLogBegin();
 #endif
@@ -399,7 +401,9 @@ __attribute__((cold)) void setup() {
     ESP_LOGI("main", "*** %s", format_version());
     bootWatchdogArm();
     heapDiagBegin();
+    bootMark("init");
     flashSuspendProbe();
+    bootMark("flash");
 
     rtcount_test_cycle_counter();
 
@@ -414,6 +418,7 @@ __attribute__((cold)) void setup() {
     // Fingerprint the config as loaded at boot (conf-hash compares it with the current files to
     // reveal set-config writes not yet applied by a restart). Read-only, before any conf is parsed.
     confHashCaptureBoot();
+    bootMark("fs");
 
 #ifdef CONFIG_FUGU_WITH_USB_MSC
     usbDevBegin();
@@ -455,8 +460,10 @@ __attribute__((cold)) void setup() {
         g_app.setupFail("board.conf mcu '%s' != " CONFIG_IDF_TARGET, mcuStr.c_str());
     }
 
+    bootMark("board");
     bool noI2C = true;
     setupI2C(boardConf, noI2C);
+    bootMark("i2c");
     idleProfileSetup(boardConf.getLong("idle_cpu_mhz", 80),
                      loadConfSafe("/littlefs/conf/ble.conf", false, true).getLong("idle_adv_ms", 1000),
                      loadConfSafe("/littlefs/conf/tele.conf", false, true).getLong("idle_interval_ms", 900000));
@@ -465,6 +472,7 @@ __attribute__((cold)) void setup() {
     noTlsRegister();
 #endif
     TeleConf teleConf = setupNetworkAtBoot();
+    bootMark("net");
 
     Limits lim{};
     try {
@@ -503,8 +511,10 @@ __attribute__((cold)) void setup() {
     nvs.close();
 #endif
 
+    bootMark("limits");
     setupConverterAndMppt(boardConf, lim, teleConf, noI2C);
     if (mppt.sensorPhysicalI) selftestLoad();
+    bootMark("conv");
 
     if (!g_app.setupErr) {
         // ~2 KB used (log formatting runs on core 0). Heap is the scarcer resource on the S3.
@@ -517,6 +527,7 @@ __attribute__((cold)) void setup() {
     }
 
     registerServices();
+    bootMark("svc");
 
     // esp_log -> vprintf_mux (telnet/MQTT/boot-log sinks). Kept LATE on purpose: hooking it before
     // WiFi connects routes the wifi task's connect-time logging burst through vprintf_mux's 300B
@@ -531,7 +542,9 @@ __attribute__((cold)) void setup() {
 #endif
 
     bootWatchdogDisarm();
+    bootMark("log");
     ESP_LOGI("main", "setup() done.");
+    bootDiagPrint();
 
     /*g_app.manualPwm = true;
     adcSampler.cancelCalibration();

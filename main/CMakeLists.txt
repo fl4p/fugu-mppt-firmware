@@ -151,6 +151,7 @@ idf_component_register(SRCS
         "../src/conf/conf_hash.cpp"
         "../src/rt/rt.cpp"
         "../src/sys/flash_probe.cpp"
+        "../src/sys/boot_diag.cpp"
         "../src/sys/heap_diag.cpp"
         "../src/sys/no_tls.cpp"
         ${RTPROF_SRC}
@@ -228,6 +229,7 @@ set(_size_opt_srcs
         ../src/conf/conf_hash.cpp
         ../src/mqtt/alert.cpp
         ../src/sys/heap_diag.cpp
+        ../src/sys/boot_diag.cpp
         ../src/sys/no_tls.cpp
         ../src/rt/rt.cpp
         ../src/math/float16.cpp
@@ -279,6 +281,8 @@ endif ()
 if (NOT CONFIG_ESP_ERR_TO_NAME_LOOKUP)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_err_to_name") # src/util.cpp
 endif ()
+# arduino-esp32 defines __wrap_esp_panic_handler (set_arduino_panic_handler hook) but never wraps it: src/sys/boot_diag.cpp
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_log_impl_lock_timeout" "-Wl,--wrap=xQueueSemaphoreTake") # src/console/logging.cpp
 if (CONFIG_FUGU_PBUF_PROBE)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=pbuf_free")

@@ -27,6 +27,7 @@
 #include <esp_ota_ops.h>
 #include <esp_flash.h>
 #include <esp_chip_info.h>
+#include "sys/boot_diag.h"
 #include "sys/flash_probe.h"
 #if CONFIG_FUGU_WITH_RTPROF
 #include "rt/rtprof.h"
@@ -241,6 +242,13 @@ static void cmdBflow(cmd *c) {
 }
 
 static void cmdRestart(cmd *) { systemRestart(); }
+
+// the self-test parks the RT core with interrupts off, so it only runs at boot
+static void cmdFlashRetest(cmd *) {
+    flashSusProbeForget();
+    UART_LOG("flash-retest: self-test result cleared, restarting");
+    systemRestart();
+}
 
 static void cmdMppt(cmd *c) {
     if (measBusy(c)) return;
@@ -748,6 +756,7 @@ static void cmdBootinfo(cmd *) {
     }
     UART_LOG("reset reason: %s", rs);
     UART_LOG("setup: %s%s", g_app.setupErr ? "FAILED: " : "ok", g_app.setupErrMsg);
+    bootDiagPrint();
     const esp_partition_t *run = esp_ota_get_running_partition();
     if (run) {
         const char *ss = "n/a";
@@ -2809,6 +2818,7 @@ void setupCli() {
     cli.addCommand("rt-stats", cmdRtStats);
     cli.addCommand("tasks", cmdTasks);
     cli.addCommand("bootinfo", cmdBootinfo);
+    cli.addCommand("flash-retest", cmdFlashRetest);
 #if CONFIG_IDF_TARGET_ESP32S3
     cli.addCommand("adc-cal", bfGuarded<cmdAdcCal>);
 #endif

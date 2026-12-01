@@ -71,6 +71,8 @@ struct FlashLagPeak {
 extern FlashLagPeak g_flashLagPeak;
 
 void flashSuspendProbe();
+// Drops the stored self-test result, so the next boot runs the test again.
+void flashSusProbeForget();
 // Bench: abort() from an esp_timer while a scratch-sector erase (or page programs) runs under
 // auto-suspend. Returns only on failure, with the reason.
 const char *flashCrashDuringOp(bool write);
