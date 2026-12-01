@@ -205,6 +205,8 @@
 //     cv-hold-recloud-early  the cloud at 300 s, the fit's tauP, while the cell still comes down from the entry peak
 //                      (3.505 V), same checks. Entry peaks not checked (see runCvHold).
 //                      SIM_RECLOUD=low_s,back_s,light  SIM_RE_AT=t  SIM_PACK_A0=ah
+//     cv-hold-ripple   cv-hold-pair with a sawtooth on unit 1's Vout reading (SIM_RIPPLE p-p, 0.8 V; SIM_RIPPLE_P period,
+//                      1.3 s): the pair checks, unit 1 >= 25 % of the hold current; -solo: unit 2 down, the pair checks
 //     all: no ceiling latch, the plant's highest cell stays below cv_ceiling. Unit 2's output current follows
 //     min(its PV current, Iout_max(), the current that puts its sensed Vout at Vout_max()) with a 0.3 s lag: no
 //     tracking loss, PD loop or diode emulation. Its charger updates every 3 s with main.cpp's authority (running and
@@ -4142,6 +4144,7 @@ static struct TopBus {
     float i2 = 0, iload = 0, err1 = 0, vcell = 0, ibat = 0, base = 2; // base: house load [A]
     double ah = 0, wh = 0, tTop = 0; // charge and energy into the pack, time with the cell at the top
     float load[4] = {0, 30, 30, 0}; // W, on s, off s, from t
+    float rip = 0, ripP = 1.3f; // unit 1's Vout reading: sawtooth p-p [V], period [s]
     float loadW = -1; // >= 0: load [W] set per step instead of load[]
     bool bal = true; // balance run from the start
     double gap[4] = {-1, 0, -1, 0}; // t, len (x2)
@@ -4228,7 +4231,7 @@ static void topTick() {
             c2->batSt.coulombCounter.setBmsCharge(240.f + (float) T.ah, wallClockTicks(), (uint64_t) ((t + T.rtcOff) * 1e6), 1.f);
         T.bms.deliver(*c2);
     }
-    T.err1 = T.err[0].at(i1, T.i2);
+    T.err1 = T.err[0].at(i1, T.i2) + (T.rip > 0 ? T.rip * (float) (std::fmod(t / T.ripP, 1.0) - 0.5) : 0.f);
     const float v2 = vbus + T.err[1].at(T.i2, i1);
     if (T.st2 == TopBus::WAIT) {
         const bool fresh = c2->batSt.haveValidCellVoltage(), full = bool(c2->termCond) && fresh;
@@ -4265,7 +4268,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         sc != "cv-hold-gap" &&
         sc != "cv-hold-load" && sc != "cv-hold-reboot" && sc != "cv-hold-mask" && sc != "cv-hold-day" &&
         sc != "cv-hold-regap" && sc != "cv-hold-recloud" && sc != "cv-hold-recloud-early" && sc != "cv-hold-reboot-full" &&
-        sc != "cv-hold-reboot-late" && sc != "cv-hold-restore-late" && sc != "cv-hold-restore-race") {
+        sc != "cv-hold-reboot-late" && sc != "cv-hold-restore-late" && sc != "cv-hold-restore-race" &&
+        sc != "cv-hold-ripple" && sc != "cv-hold-ripple-solo") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4279,6 +4283,11 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     // cv-hold-pair-lag: the same pair fixture, cell phase 4 s, the BMS ibat frame one frame (4 s) late
     if (sc == "cv-hold-pair-lag") T.bms.phaseC = 4.f, T.bms.lagI = true;
     if (sc == "cv-hold-pair-phase0") T.bms.phaseC = 0.f;
+    const bool rip = sc == "cv-hold-ripple" || sc == "cv-hold-ripple-solo", solo = sc == "cv-hold-ripple-solo";
+    if (rip) T.rip = 0.8f;
+    if (solo) T.boot2 = 1e9;
+    if (const char *e = getenv("SIM_RIPPLE")) T.rip = atof(e);
+    if (const char *e = getenv("SIM_RIPPLE_P")) T.ripP = atof(e);
     double tEnd = 3600, rebootAt = -1;
     if (sc == "cv-hold-offset") tEnd = 5400, T.err[1] = {0, -0.15f, -0.9f};
     if (sc == "cv-hold-gap") T.gap[0] = 1800, T.gap[1] = 200;
@@ -4395,6 +4404,12 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     bool wasTerm[2] = {}, paused[2] = {};
     std::vector<std::string> latches;
     unsigned nCeil = 0;
+    double peakAt = -1, overS = 0; // run peak time, time with the cell at or above the ceiling [s]
+    unsigned nSweep = 0;
+    double lowS = 0;
+    bool wasSweep = false;
+    float win[50], peak1 = 0;
+    unsigned nWin = 0;
     // cv-hold-day: the day's clouds (start, s, light) and loads (start, s, W) until the cell reaches the band
     struct Ev { double t, len; float v; };
     static constexpr Ev clouds[] = {{500, 120, .15f}, {1300, 300, .10f}, {2100, 60, .20f}, {2900, 180, .12f},
@@ -4407,6 +4422,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     double restAt = -1, onS = 0, restSum = 0, restN = 0;
     float restPeak = -99;
     float peakHold = 0;
+    double i1Sum = 0, i2Sum = 0, iN = 0; // unit 1 / 2 output current in the hold from hold + 300 s
     std::vector<std::string> holds;
     float cl[4] = {-1, 0, 1, 15}; // SIM_CLOUD=t,len,light,ramp s: one cloud on both units' PV
     if (const char *e = getenv("SIM_CLOUD")) sscanf(e, "%f,%f,%f,%f", cl, cl + 1, cl + 2, cl + 3);
@@ -4508,12 +4524,19 @@ static int runCvHold(const std::string &name, const std::string &sc) {
                 restSum += T.ibat, ++restN, restPeak = std::max(restPeak, T.ibat);
             }
         }
-        if (holdAt < 0 && u[1] && u[0]->termCond.cvHold() && u[1]->termCond.cvHold()) holdAt = tb;
+        if (holdAt < 0 && (solo || u[1]) && u[0]->termCond.cvHold() && (solo || u[1]->termCond.cvHold())) holdAt = tb;
+        if (holdAt >= 0 && tb >= holdAt + 300) i1Sum += g_vconv.getIoutAvg(), i2Sum += T.i2, ++iN;
         if (firstHold >= 0) peakHold = std::max(peakHold, T.vcell);
         if (day && endAt < 0 && u[1] && (bool) u[0]->termCond && (bool) u[1]->termCond) endAt = tb + 300;
         if (gapEnd >= 0 && resumeAt < 0 && tb >= gapEnd && u[1] && u[0]->balanceRunning() && u[1]->balanceRunning())
             resumeAt = tb;
+        if (T.vcell > peak) peakAt = tb;
         peak = std::max(peak, T.vcell);
+        if (T.vcell >= ceil) overS += 0.02;
+        nSweep += mppt.isSweeping() && !wasSweep, wasSweep = mppt.isSweeping();
+        if (holdAt >= 0 && tb >= holdAt + 300 && T.vcell < eoc - 0.005f) lowS += 0.02;
+        win[nWin++ % 50] = T.vcell; // 1 s of 20 ms steps: the peak held for 1 s
+        if (nWin >= 50) peak1 = std::max(peak1, *std::min_element(win, win + 50));
         if (holdAt < 0 || tb < holdAt + 300) entry = peak;
         else lo = std::min(lo, T.vcell), hi = std::max(hi, T.vcell);
         if (tb >= nextTr) {
@@ -4530,12 +4553,22 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     printf("\n== CVHOLD %s: both in the hold at %.0f s, cell peak %.3f to hold + 300 s, then %.3f..%.3f, run peak %.3f"
            " (cv_eoc %.3f, ceiling %.3f); %zu latches, %u at the ceiling [%s]\n", name.c_str(), holdAt, entry, lo, hi,
            peak, eoc, ceil, latches.size(), nCeil, ls.c_str());
+    printf("== CVHOLD %s: run peak at %.2f s, %.2f s at or above the ceiling, peak held 1 s %.4f, %.2f Ah in\n",
+           name.c_str(), peakAt, overS, peak1, T.ah);
+    printf("== CVHOLD %s: %u sweeps, %.2f s with the cell below cv_eoc - 5 mV after the hold + 300 s\n", name.c_str(),
+           nSweep, lowS);
     bool ok = true;
     std::string why;
     auto need = [&](bool c, const char *w) { if (!c) ok = false, why += why.empty() ? w : std::string(", ") + w; };
     need(nCeil == 0, "ceiling latch");
     need(peak < ceil, "cell at the ceiling");
-    const bool pair = sc == "cv-hold-pair" || sc == "cv-hold-pair-lag" || sc == "cv-hold-pair-phase0";
+    const bool pair = sc == "cv-hold-pair" || sc == "cv-hold-pair-lag" || sc == "cv-hold-pair-phase0" || rip;
+    if (rip) {
+        const double i1 = iN ? i1Sum / iN : NAN, i2 = iN ? i2Sum / iN : NAN;
+        printf("== CVHOLD %s: ripple %.2f V p-p / %.1f s on unit 1's Vout, hold current unit 1 %.2f A, unit 2 %.2f A\n",
+               name.c_str(), T.rip, T.ripP, i1, i2);
+        if (!solo) need(i1 >= 0.25 * (i1 + i2), "unit 1 < 25 % of the hold current");
+    }
     if (pair) {
         need(holdAt >= 0, "no hold");
         need(entry <= eoc + 0.015f, "entry peak > cv_eoc + 15 mV");

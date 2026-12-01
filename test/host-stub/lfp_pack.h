@@ -89,11 +89,13 @@ struct LfpPack {
 // At the field's hold entries the model is -36..+27 mV off (mean -2 mV), low after a discharge or rest. SIM_PACK_RP
 // scales rp: 1.25 puts the worst entry (11:45, -36 mV) at -9 mV, every other one 6-66 mV high (a pessimistic plant).
 // SIM_PACK_TAU scales tauP. After a 4-5 min rest the field cell rebuilt ~1.2 mV/s at 15-20 A (11-25), the model 2-3x
-// slower; tauP x0.35 matches the rebuild, at the cost of the 11-23 replay.
+// slower; tauP x0.35 matches the rebuild, at the cost of the 11-23 replay. SIM_PACK_R0 scales r0: the cell's step
+// within 1-5 s of a >= 10 A ibat step was 0.8-2.3 mOhm in the field (median 1.37, 18 steps 11-20..11-29), x0.65.
 inline void topOfCharge(LfpPack &p, float a = 0.f) {
     p.r0 = 0.0021f, p.rp = 0.0194f, p.rpd = 0.0039f, p.tauP = 410.f, p.qR = 17.7f, p.iRef = 10.f, p.n = 1.19f;
     if (const char *e = getenv("SIM_PACK_RP")) p.rp *= strtof(e, nullptr);
     if (const char *e = getenv("SIM_PACK_TAU")) p.tauP *= strtof(e, nullptr);
+    if (const char *e = getenv("SIM_PACK_R0")) p.r0 *= strtof(e, nullptr);
     p.dvdah = 0.0003f, p.knee = 0.02f, p.kneeAh = 10.f, p.kneeW = 5.f;
     p.place(3.348f, a, 17.4f);
 }
