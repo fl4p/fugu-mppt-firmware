@@ -267,25 +267,10 @@ component_compile_options(
 
 #component_compile_options(-fexceptions) # enable exceptions in menuconfig (CONFIG_COMPILER_CXX_EXCEPTIONS)!
 
-# Keep this component's string literals OUT of the linker's global merged string pool.
-# GCC emits string literals into SHF_MERGE|SHF_STRINGS sections (.rodata.<fn>.str1.4); ld
-# coalesces every such section in .flash.rodata into ONE blob (187 KB here) placed at its
-# first contributor -- near the START of rodata, and unaffected by EXCLUDE_FILE, so the
-# linker.lf placement cannot reach it. Adding one string literal to this component then
-# grew that early blob and shifted ~70% of .flash.rodata, which is what forces a full-image
-# OTA rewrite. -fno-merge-constants leaves the literals in ordinary per-function .rodata.*
-# sections, which linker.lf can and does place last.
-#
-# Cost: +14,352 B, ALL of it in .flash.rodata. The DROM length pins the IROM file offset to a
-# 64 KB MMU page; crossing a page edge either way churns nearly every IROM sector.
-# etc/idf-devtools/image_layout.py <build dir> prints both margins (CI checks the fleet build);
-# see doc/2026-09-08-image-layout-stability-for-ota.md.
-#
-# The flag is broader than its name: GCC's -fmerge-constants covers identical string AND
-# floating-point constants across translation units, so this also disables pooling within
-# this component's own 26 TUs. It is NOT applied to libesp-ota-ble.a, whose merge sections
-# still join the early pool.
-target_compile_options(${COMPONENT_LIB} PRIVATE -fno-merge-constants)
+# No -fno-merge-constants (fd2210a7 until 2026-12-01): it kept each TU's string literals out of the
+# linker's merged pool, so a new string shifted fewer sectors for a sector-skipping delta OTA, but every
+# TU then carried its own copy of shared strings. Dropping it saves 12.6 KB on the fleet build; a one-string
+# edit now changes 119 instead of 51 of 417 sectors. See doc/2026-09-08-image-layout-stability-for-ota.md.
 if (CONFIG_HEAP_TASK_TRACKING)
     foreach (_f alloc free realloc)
         target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=heap_caps_update_per_task_info_${_f}")

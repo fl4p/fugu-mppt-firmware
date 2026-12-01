@@ -218,6 +218,12 @@ rewrites the full image regardless.
 
 ## Status
 
+**2026-12-01: `-fno-merge-constants` dropped** (`main/CMakeLists.txt`). On the fleet build it cost 12.6 KB, while a
+one-string edit changed 51/420 sectors with it against 119/417 without; the DROM growth margin went from 19.3 KB to
+36.0 KB. The fleet updates over HTTP `ota <url>`, which writes the whole image, and the sector-skipping BLE receiver
+has still not run on hardware. `linker.lf` stays.
+
+
 Build-level prototype only. **Not flashed, not run on hardware.** Builds are
 byte-reproducible (rebuilding `lf1` from the same source produced a byte-identical image).
 Reviewed adversarially by codex 2026-09-08; the DROM-margin and erase-cost corrections

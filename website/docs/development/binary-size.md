@@ -135,11 +135,15 @@ These files keep `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`): `main.cpp` (hosts 
 (`mppt.update` per ADC sample), and `adc/adc_esp32_cont.cpp` (DMA ISR helpers). The cold parts split out of
 `main.cpp` (`setup.cpp`, `lf_tasks.cpp`, `net/net_loop.cpp`, `sys/idle_profile.cpp`, `sys/boot_confirm.cpp`) compile `-Os`.
 
-Literal strings are not merged across translation units: xtensa GCC puts them in each object's plain `.rodata`, which
-also keeps the strings of an inline function whose code the linker dropped as a duplicate. Every source file that uses
-a service header therefore carries its own copy of those strings. For that reason `ConfFile` keeps only small
-accessors inline; its file I/O, parsing and warnings live in `conf/conf.cpp` (moving them there saved 15 KB on the
-fleet build, 6 KB of it strings).
+Identical string literals are merged across translation units: GCC emits them into mergeable sections and the linker
+keeps one copy. Until 2026-12-01, `main/CMakeLists.txt` compiled the app with `-fno-merge-constants`, which put each
+object's literals in its plain `.rodata`. Every source file using an inline function then carried its own copy of
+that function's strings, even when the linker dropped the duplicate code. Dropping the flag saved 12.6 KB on the
+fleet build (see [string merging and layout](#string-merging-and-layout)).
+
+`ConfFile` keeps only small accessors inline; its file I/O, parsing and warnings live in `conf/conf.cpp`. That move
+saved 15 KB on the fleet build while the flag was still set, 6 KB of it strings. With merging on, moving code out of a
+header only saves duplicated inlined code.
 
 ### STL template removal
 
@@ -292,6 +296,23 @@ build/fleet/fugu-firmware.bin: 1802032 B (0x1b7f30), 69840 B free of 0x1c9000
 The firmware-build CI runs it on every build, warns when DROM is within 4 KB of either edge, and fails the production
 build when IROM leaves its pinned offset or less than 32 KB of the partition is free. When a change moves IROM on
 purpose, update `--expect-irom` in `.github/workflows/firmware-build.yml`. `etc/fleet-build.sh` prints the same lines.
+
+### String merging and layout
+
+The linker gathers all mergeable string literals into one pool near the start of DROM. A new or changed string
+resizes that pool and shifts the rodata behind it, so more 4 KB sectors differ from the previous build. That churn
+only costs time for an updater that skips unchanged sectors, such as the BLE delta-OTA receiver or incremental serial
+flashing; an HTTP `ota <url>` writes the whole image anyway.
+
+The app was built with `-fno-merge-constants` to avoid that churn, at the cost of duplicated strings. Measured on
+the fleet build of 2026-12-01:
+
+| | Image | One-string edit: sectors changed | DROM growth margin |
+|---|---|---|---|
+| `-fno-merge-constants` | 1,717,568 B | 51 / 420 | 19.3 KB |
+| merging on (current) | 1,704,960 B | 119 / 417 | 36.0 KB |
+
+Merging is on because image size is the tighter limit.
 
 ## Finding STL template bloat
 
