@@ -70,7 +70,7 @@ stateDiagram-v2
 
 ## Global sweep
 
-A sweep (`startSweep()` in `src/control/mppt.h`) runs these steps:
+A sweep (`startSweep()` in `src/control/mppt.cpp`) runs these steps:
 
 1. It disables the converter, clears the fade target, and resets the PD controllers.
 2. It starts a sensor calibration. The periodic re-sweep doubles as periodic calibration. After a failed

@@ -70,15 +70,21 @@ archive: libstdc++.a
 entries:
     new_opnt (noflash)
 
-# shutdown path: a protection trip must not wait for flash
+# protection and shutdown path: a protection trip must not wait for flash
 [mapping:rt_extra_shutdown]
 archive: libmain.a
 entries:
-    main:_ZN14MpptController12shutdownDcdcEPKcm (noflash)
+    mppt:_ZN14MpptController12shutdownDcdcEPKcm (noflash)
     main:_ZN20SynchronousConverter7disableEv (noflash)
     main:_ZN14BackflowDriver6enableEb (noflash)
     main:_Z14stopAndBackoffm (noflash)
-    main:_ZN14MpptController10_stopSweepE15MpptControlModeiPNS_3CVPE (noflash)
+    mppt:_ZN14MpptController10_stopSweepE15MpptControlModeiPNS_3CVPE (noflash)
+    mppt:_ZN14MpptController7protectEb (noflash)
+    mppt:_ZN14MpptController10startSweepEv (noflash)
+    mppt:_ZNK14MpptController18computeOvThresholdEv (noflash)
+    mppt:_ZNK14MpptController21currentPsuFeasibilityEv (noflash)
+    mppt:_ZN20SynchronousConverter20computeSyncRectRatioEfff (noflash)
+    mppt:_ZN20SynchronousConverter19updateForcedPwmGateEffb (noflash)
 
 [mapping:rt_extra_mcpwm]
 archive: libesp_driver_mcpwm.a
