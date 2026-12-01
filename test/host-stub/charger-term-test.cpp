@@ -505,6 +505,181 @@ static BatChargerParams balParams(uint32_t holdS = 1800, uint32_t maxS = 0) {
     return p;
 }
 
+// load off in the hold with PV to spare (two units, balance run): the pack current steps by the load between two
+// cell frames. The ohmic step until the next ibat frame cannot be avoided; from that frame on, the prediction cuts it
+// (origin/main: the hold loop sheds G of it per frame, cell 3.543 V after the first frame, ibat 21.6 A)
+static void test_hold_load_drop_capped() {
+    BatteryCharger a, b; a.params = balParams(7200); b.params = balParams(7200); setWallClockUs(1'000'000ULL);
+    a.termCond.reset(); b.termCond.reset();
+    a.balanceNow(); b.balanceNow();
+    Plant pl;
+    topOfCharge(pl.pack);
+    pl.ipv[0] = pl.ipv[1] = 30.f;
+    BatteryCharger *u[2] = {&a, &b};
+    for (int k = 0; k < 3600 && !(a.termCond.cvHold() && b.termCond.cvHold()); ++k) pl.run(u, 2, 1);
+    pl.run(u, 2, 300);
+    pl.iload = 30.f;
+    pl.run(u, 2, 600); // the limits follow the load
+    const float i0 = pl.ibat, v0 = pl.vcell();
+    const uint32_t f0 = a.batSt.ibat_t;
+    pl.iload = 0.f;
+    float vmax = 0, vAfter = 0, iAfter = 0;
+    bool seen = false;
+    for (int s = 0; s < 30; ++s) {
+        pl.run(u, 2, 1);
+        vmax = std::max(vmax, pl.vcell());
+        if (seen) vAfter = std::max(vAfter, pl.vcell()), iAfter = std::max(iAfter, pl.ibat);
+        seen |= a.batSt.ibat_t != f0; // the units act on it in this step, the plant follows in the next
+    }
+    printf("  load drop 30 A: ibat %.1f A, cell %.3f -> max %.3f; from the next ibat frame cell <= %.3f, ibat <= %.1f A\n",
+           i0, v0, vmax, vAfter, iAfter);
+    CHECK(v0 > 3.49f && a.termCond.cvHold() && b.termCond.cvHold() && vAfter < 3.53f && iAfter < 15.f,
+          "load drop: cell %.3f, from the next ibat frame %.3f V (< 3.53), %.1f A (< 15)", v0, vAfter, iAfter);
+}
+
+// Manual BMS frames, 1 s ticks: an ibat frame (i >= 0) and/or a cell frame (v > 0), the unit at its limit or at iout
+struct Frames {
+    BatteryCharger &c;
+    float bus, iout = INFINITY; // INFINITY: the unit at its own limit
+    bool sweep = false, psu = false;
+    void tick(float i, float v, bool iFirst = false) { // iFirst: the ibat frame 1 ms before the cell frame
+        setWallClockUs(loopWallClockUs_ + 1'000'000ULL);
+        if (i >= 0) c.batSt.updateBatCurrent(i);
+        if (iFirst) setWallClockUs(loopWallClockUs_ + 1000ULL);
+        if (v > 0) c.batSt.setVcellHigh(v);
+        c.update(bus, std::isinf(iout) ? c.Iout_max() : iout, true, psu, sweep);
+    }
+};
+
+// in the hold at 5 A / 3.500 V, ibat steps by di. The cell frame between the ibat frames before and after the step
+// shows vStep (same 1: the cell frame and the step arrive in one tick, 2: the ibat frame 1 ms before the cell frame).
+// Limit change after the first ibat frame after the step, after the third (same ibat), and after the next cell frame
+// at vNext (psu: a PSU-mode tick and a normal one before that cell frame; fixIout: iout stays at the limit before)
+struct StepRes { float first, second, next; };
+static StepRes stepAtCellFrame(float di, float vStep, int same = 0, float vNext = 0.f, bool psu = false,
+                               bool fixIout = false) {
+    BatteryCharger c; c.params = holdParams(); setWallClockUs(1'000'000ULL);
+    c.termCond.reset();
+    Plant pl;
+    pl.ipv[0] = 25.f;
+    CHECK(pl.untilHold(c) >= 0, "hold");
+    pl.run(c, 300);
+    Frames f{c, pl.vbus};
+    for (int k = 0; k < 24; ++k) f.tick(k % 4 ? -1.f : 5.f, k % 12 ? 0.f : 3.500f); // steady at 5 A, 3.500 V
+    const float lim0 = c.Iout_max();
+    if (fixIout) f.iout = lim0;
+    StepRes r{};
+    if (same) {
+        f.tick(5.f, 0.f), f.tick(-1.f, 0.f), f.tick(-1.f, 0.f), f.tick(5.f + di, 3.500f + vStep, same == 2);
+    } else
+        f.tick(5.f, 0.f), f.tick(-1.f, 3.500f + vStep), f.tick(-1.f, 0.f), f.tick(5.f + di, 0.f);
+    r.first = c.Iout_max() - lim0;
+    for (int k = 0; k < 8; ++k) f.tick(k % 4 == 3 ? 5.f + di : -1.f, 0.f);
+    r.second = c.Iout_max() - lim0;
+    if (psu) f.psu = true, f.tick(-1.f, 0.f), f.psu = false, f.tick(-1.f, 0.f);
+    if (vNext > 0) f.tick(-1.f, vNext), f.tick(5.f + di, 0.f);
+    r.next = c.Iout_max() - lim0;
+    printf("  +%.0f A step, cell frame %s it +%.0f mV: limit %.1f A, %+.1f / %+.1f A after the 1st / 3rd ibat frame, "
+           "%+.1f A after a cell frame at %.3f\n", di, same == 2 ? "after" : same ? "with" : "next to", vStep * 1e3f,
+           lim0, r.first, r.second, r.next, vNext);
+    return r;
+}
+
+// a pack-current step between the ibat frames around a cell frame: counted once if the cell shows it, else predicted
+// from the first ibat frame after it. The cap relaxes on the next cell frame by its room below cv_eoc + 10 mV
+// and is cut once per cell frame, however many ibat frames repeat the step
+static void test_hold_step_in_cell_frame() {
+    const StepRes in = stepAtCellFrame(10.f, 0.008f), in2 = stepAtCellFrame(15.f, 0.012f);
+    const StepRes out = stepAtCellFrame(15.f, 0.f, 0, 3.490f), same = stepAtCellFrame(15.f, 0.f, 1);
+    const StepRes high = stepAtCellFrame(0.f, 0.030f), near = stepAtCellFrame(15.f, 0.f, 1, 3.505f, false, true);
+    const StepRes hiStep = stepAtCellFrame(15.f, 0.030f, 2); // the cell shows the step, 20 mV over cv_eoc + 10 mV
+    const StepRes hiIn = stepAtCellFrame(15.f, 0.030f), lowR = stepAtCellFrame(15.f, 0.017f, 2); // 1.13 mOhm
+    const StepRes psu = stepAtCellFrame(15.f, 0.f, 1, 0.f, true);
+    CHECK(in.second > -10.f, "step in the cell frame counted twice: limit %+.1f A", in.second);
+    CHECK(out.first < in2.first - 3.f, "step after the cell frame missed on the first ibat frame: %+.1f A (%+.1f A)",
+          out.first, in2.first);
+    CHECK(same.first < in2.first - 3.f, "step with the cell frame missed: %+.1f A (%+.1f A)", same.first, in2.first);
+    CHECK(out.next > in2.second - 1.f, "cap not relaxed by the next cell frame: %+.1f A (%+.1f A)", out.next, in2.second);
+    CHECK(near.next > near.second + 1.5f && near.next < near.second + 5.f,
+          "cell frame 5 mV below cv_eoc + 10 mV: cap %+.1f A -> %+.1f A (+3.3 A)", near.second, near.next);
+    CHECK(std::fabs(hiStep.first - hiIn.first) < 1.f && hiStep.first < -3.f,
+          "step in a cell frame after it in one tick: %+.1f A (%+.1f A with the frame between)", hiStep.first, hiIn.first);
+    CHECK(lowR.first > -6.f && lowR.first < -2.f, "cell rose 1.13 mOhm x step: cut %+.1f A at R_OHM (-4.0 A)", lowR.first);
+    CHECK(psu.next > psu.second + 1.f, "cap kept after a PSU-mode tick: %+.1f A -> %+.1f A", psu.second, psu.next);
+    CHECK(high.second > -6.f, "cell above cv_eoc + 10 mV without a step: cut %+.1f A (the hold loop's job)", high.second);
+    CHECK(hiStep.first < -8.f, "cell frame 20 mV over cv_eoc + 10 mV after a 15 A step: cut %+.1f A", hiStep.first);
+}
+
+// bulk, cell 3.465 V (below the approach band), ibat 10 -> 50 A, this unit carries iout of it: 40 A at R_OHM is 60 mV,
+// 10 A above cv_eoc + 10 mV, cut by its share, once per cell frame. A discharging or unknown own output never caps
+static void test_bulk_ibat_step_share() {
+    for (float io : {25.f, 50.f, 60.f, -5.f, NAN, -25.f}) { // -25: 25 A during a sweep
+        BatteryCharger c; c.params = holdParams(); setWallClockUs(1'000'000ULL);
+        c.termCond.reset();
+        Frames f{c, 27.8f, 10.f};
+        for (int k = 0; k < 400; ++k) f.tick(k % 4 ? -1.f : 10.f, k % 12 ? 0.f : 3.40f + 0.065f * k / 400);
+        f.tick(10.f, 3.465f), f.tick(-1.f, 0.f);
+        const float lim0 = c.Iout_max();
+        f.iout = io < -10.f ? -io : io, f.sweep = io < -10.f;
+        f.tick(-1.f, 0.f), f.tick(50.f, 0.f);
+        const float want = std::isfinite(io) && io > 0 ? std::fmin(lim0, io) - 10.f * std::fmin(io / 50.f, 1.f) : lim0;
+        const float lim1 = c.Iout_max();
+        for (int k = 0; k < 8; ++k) f.tick(k % 4 == 3 ? 50.f : -1.f, 0.f); // the same step on two more ibat frames
+        printf("  bulk +40 A, iout %.0f A: limit %.1f -> %.1f A (expected %.1f), %.1f A after 3 ibat frames\n", io, lim0,
+               lim1, want, c.Iout_max());
+        CHECK(!c.termCond.cvHold() && std::fabs(lim1 - want) < 1.f, "bulk step, iout %.0f A: limit %.1f A (%.1f A)", io,
+              lim1, want);
+        CHECK(std::fabs(c.Iout_max() - lim1) < 0.1f, "bulk step, iout %.0f A: cut again on repeated ibat frames: %.1f A",
+              io, c.Iout_max());
+        f.iout = 5.f, f.sweep = false, f.tick(-1.f, 0.f), f.iout = INFINITY, f.tick(-1.f, 0.f); // PV-limited: the cap ends
+        CHECK(c.Iout_max() > lim0 - 1.f, "bulk step, iout %.0f A: cap kept below a PV-limited output: %.1f A", io,
+              c.Iout_max());
+    }
+}
+
+// before the second cell frame there is no previous pairing to bound the step by: no cut
+static void test_bulk_step_first_cell_frame() {
+    BatteryCharger c; c.params = holdParams(); setWallClockUs(1'000'000ULL);
+    c.termCond.reset();
+    Frames f{c, 27.8f, 25.f};
+    for (int k = 0; k < 40; ++k) f.tick(k % 4 ? -1.f : 10.f, k == 38 ? 3.465f : 0.f);
+    const float lim0 = c.Iout_max();
+    f.tick(50.f, 0.f);
+    printf("  bulk +40 A after the first cell frame: limit %.1f -> %.1f A\n", lim0, c.Iout_max());
+    CHECK(c.Iout_max() == lim0, "step before the second cell frame cut: %.1f -> %.1f A", lim0, c.Iout_max());
+}
+
+// two units, field-like r0 (x0.7), 60 A load off in bulk at 3.45 V: the cap must not take the approach cut's place
+// (a cut that set a loose 31 A approach limit disarmed the band cut: cell 3.557 V, 3.531 V without the prediction)
+static void test_bulk_step_keeps_band_cut() {
+    BatteryCharger a, b; a.params = holdParams(); b.params = holdParams(); setWallClockUs(1'000'000ULL);
+    a.termCond.reset(); b.termCond.reset();
+    Plant pl; topOfCharge(pl.pack); pl.pack.r0 *= 0.7f; pl.pack.place(3.30f, 0.f, 17.4f);
+    pl.ipv[0] = pl.ipv[1] = 40.f; pl.iload = 60.f;
+    BatteryCharger *u[2] = {&a, &b};
+    for (int k = 0; k < 30000 && pl.vcell() < 3.45f; ++k) pl.run(u, 2, 1);
+    pl.run(u, 2, 3);
+    pl.iload = 0;
+    float vmax = 0;
+    for (int s = 0; s < 60; ++s) pl.run(u, 2, 1), vmax = std::max(vmax, pl.vcell());
+    printf("  bulk load off 60 A, r0 x0.7: cell peak %.4f\n", vmax);
+    CHECK(vmax < 3.535f, "bulk load off: cell peak %.4f V (< 3.535)", vmax);
+}
+
+// cell r0 4 mOhm (above R_OHM), 100 Ah, 34 A load off in bulk at 3.475 V: the cell frame shows the step, the cut uses
+// the measured rise per ampere and the hold starts as without it (fixed R_OHM, cut kept as the approach limit: cell
+// 3.45-3.47 V, hold after 927 s)
+static void test_bulk_step_high_r() {
+    BatteryCharger c; c.params = holdParams(); c.params.Cbat = 100; setWallClockUs(1'000'000ULL); c.termCond.reset();
+    Plant pl; pl.ipv[0] = 40.f; pl.iload = 34.f;
+    for (int k = 0; k < 20000 && pl.vcell() < 3.475f && !c.termCond.cvHold(); ++k) pl.run(c, 1);
+    pl.iload = 0;
+    int holdAt = -1;
+    for (int s = 0; s < 1200 && holdAt < 0; ++s) if (pl.run(c, 1), c.termCond.cvHold()) holdAt = s;
+    printf("  bulk load off 34 A, r0 4 mOhm: hold after %d s\n", holdAt);
+    CHECK(holdAt >= 0 && holdAt < 60, "bulk load off, r0 4 mOhm: hold after %d s (< 60)", holdAt);
+}
+
 static void test_hold_entry_40a_two_units() {
     BatteryCharger a, b; a.params = balParams(7200); b.params = balParams(7200); setWallClockUs(1'000'000ULL);
     a.termCond.reset(); b.termCond.reset();
@@ -2083,6 +2258,12 @@ int main() {
     test_hold_off_latches_on_second_frame();
     test_hold_converges_and_tail_latches();
     test_hold_load_step_no_latch();
+    test_hold_load_drop_capped();
+    test_hold_step_in_cell_frame();
+    test_bulk_ibat_step_share();
+    test_bulk_step_first_cell_frame();
+    test_bulk_step_keeps_band_cut();
+    test_bulk_step_high_r();
     test_hold_timeout();
     test_hold_stale_latches();
     test_hold_ceiling_latches();

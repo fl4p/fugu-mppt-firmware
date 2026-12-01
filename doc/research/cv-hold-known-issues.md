@@ -43,7 +43,11 @@ which is known to overstate the build-up from bulk.
 
 ## 2. Cycling load: ceiling exceeded between cell frames
 
-Status: open, existing on origin/main, not seen in field data so far.
+Status: open, existing on origin/main, not seen in field data so far. 2026-11-30: not specific to cycling (any load
+switching off after the hold followed it). Prototyped: an ibat-frame prediction cuts a separate output-current cap on the
+first BMS current frame after a step (revision 3; a Vout-based limit and a cut through the approach limits were dropped
+after review). It cuts latches but does not lower the peak before that frame, see
+`2026-11-30-cycling-load-ceiling.md`.
 
 A load cycling faster than the cell-frame interval near the top pushes the cell above the ceiling between two
 frames. Reproduction (Codex review, rerun 2026-11-27 on origin/main firmware):

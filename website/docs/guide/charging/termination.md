@@ -437,6 +437,66 @@ floor is safe however many chargers share the pack, and it matches where the
 limit, so the current ramps back up at the upward step limit instead of
 stepping. The 180 s expiry and its exits do not change.
 
+### Load steps between cell frames
+
+When a load that the converters cover switches off, its current moves into
+the pack at once, between two cell frames. With a 30 A load the cell's ohmic
+step alone is 40–65 mV. The BMS current frames arrive every few seconds, more
+often than the cell frames, so on each current frame the charger predicts the
+highest cell from the last cell frame:
+
+$$v_{pred} = vcell\_high + R \cdot (ibat - ibat_{cell})$$
+
+- $R$ is 1.5 mΩ per cell: in field data the cell moved by 0.8–2.3 mΩ times
+  a pack-current step of 10 A or more within 1–5 s (median 1.37 mΩ).
+- $ibat_{cell}$ is the current frame just before the cell frame. The two
+  topics arrive independently, so a step between that frame and the next one
+  may already be in the cell value. If the cell rose by at least half of
+  $R$ times that step since the previous cell frame, $ibat_{cell}$ is the
+  frame after the cell frame instead. The step counts once.
+- If $ibat_{cell}$ is 4 A or more above the current paired with the previous
+  cell frame, the cell's rise per ampere between the two cell frames
+  (limited to 1.5–4.5 mΩ) replaces $R$ until the next cell frame.
+- If $v_{pred}$ is above `cv_eoc` + 10 mV, a cap on the output current drops
+  at once by this converter's share (its output current over the pack
+  current, at most 1) of the current above that level. The cut is at most
+  the rise in pack current since the previous cell frame: a cell that is
+  high without a step is left to the hold and approach loops.
+- The cap takes each excess once per cell frame. Later current frames
+  before the next cell frame cut only by what the excess has grown since.
+  Before the second cell frame after a start there is no earlier pairing
+  to bound the cut, and the cap does not cut.
+
+The cap is separate from the [approach](#approach) and hold limits: the
+output current is the lowest of them, and the cap never arms, disarms or
+replaces the approach cut. Each later cell frame raises the cap by its room
+below `cv_eoc` + 10 mV (converted with $R$), and the cap ends once it is
+more than 2 A above the converter's output current.
+
+The prediction runs while the hold runs, and in bulk whenever the approach
+could start (hold or balance run enabled, fresh BMS cell and current data,
+not terminated, not in a partial or cold hold, not discharging). It does not
+run during an MPP sweep or in PSU mode, and not while this converter's
+output current is zero, negative or unknown. It uses no Vout reading.
+
+The cap can hold the cell below `cv_eoc`. With a true cell resistance below
+$R$, or when a step that is already in the cell value rose by less than half
+of $R$ per ampere, the prediction overestimates the cell and the cap cuts
+more than needed. Each cell frame then raises the cap by its room: a cell
+10 mV below `cv_eoc` frees about 13 A per cell frame. In bulk the cap keeps
+the current below what the approach would allow until then. While the cap
+limits the output, the hold and approach loops see a lower output current
+and their limit follows it down, so after the cap ends the current comes
+back at their rate.
+
+In simulation with a cell resistance of 0.8–1.2 mΩ, 8 of 32 load-off runs
+spent up to about 2 minutes longer below `cv_eoc` − 5 mV than without the
+prediction.
+
+The share assumes the pack current is the converters' output. With a load
+still on the bus the pack current is lower, so each converter's share is
+overstated: two converters can together cut up to twice the excess.
+
 The hold has two known overshoot limits:
 
 - Re-entry: a BMS data gap or a cloud dip lets the highest cell fall below
@@ -444,11 +504,12 @@ The hold has two known overshoot limits:
   comes back, the polarization rebuilds faster than the cell loop lowers the
   current, and the cell overshoots `cv_eoc` by about 20 mV (measured). The
   peak stays below the ceiling cutoff (3.55 V with `cv_eoc` at 3.50 V).
-- Cycling load: a load that switches on and off faster than the cell frames
-  arrive can push the highest cell above `cv_ceiling` between two frames,
-  where the ceiling check does not see it. In simulation, a 900 W load
-  cycling 30 s on and 30 s off took the cell to 3.557 V with no frame above
-  the ceiling. Field data has not shown this so far.
+- Load steps: the [prediction](#load-steps-between-cell-frames) acts on the
+  first current frame after a step, so the ohmic step lasts until then (up
+  to one current-frame interval plus one charger period). In simulation, a
+  30 A load step in the hold took the cell to 3.571 V; from the next current
+  frame on it stayed at or below 3.525 V (3.543 V without the prediction).
+  The peak itself does not change.
 
 When the hold ends in termination, the output voltage limit glides from the
 bus voltage as the converter reads it to the float voltage, so the output does

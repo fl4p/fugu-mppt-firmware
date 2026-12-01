@@ -532,6 +532,11 @@ class BatteryCharger {
     bool _wasCvHold = false, _apArm = false; // hold entered without an approach limit: cut pending
     float _cvIlim = NAN, _cvIbat = NAN; // [A] CV hold: output-current limit (NAN = none), pack-current target
     float _cvVprev = NAN, _cvIprev = NAN, _cvRise = NAN; // CV hold, previous cell frame: cell [V], ibat [A], rise [V/s]
+    // ibat-frame prediction: ibat paired with the previous and the last cell frame [A], the last cell frame and its
+    // rise over the previous one [V], the last ibat frame [A], output-current cap [A], excess cut since that cell
+    // frame [A]
+    float _pI0 = NAN, _pI = NAN, _pV = NAN, _pdV = NAN, _pIl = NAN, _pLim = INFINITY, _pX = 0;
+    uint32_t _pT = 0, _pIbT = 0; // the last cell frame, the last ibat frame
 
     // Integrator step gate: advance vpack_pin only on a fresh BMS frame so the
     // step rate matches the cell-voltage update rate (otherwise loopLF at 1 Hz
@@ -581,6 +586,10 @@ class BatteryCharger {
     static constexpr time_us IBAT_EXPIRE_US = 180ULL * 1000000ULL; // like VCELL_EXPIRATION_TIME_SEC
     static constexpr float IOUT_LIM_FLOOR = 0.25f; // the CC limiter normalizes by its setpoint; never 0
     static constexpr float APPROACH_V = 0.03f; // [V] CV hold approach band below cv_eoc (> one cell frame's rise)
+    static constexpr float R_OHM = 0.0015f; // [Ohm] cell step 1-5 s after a pack-current step (field 0.8-2.3)
+    static constexpr float PRED_V = 0.010f; // [V] ibat-frame prediction: room above cv_eoc
+    static constexpr float HEADROOM_A = 2.f; // [A] a current limit stays at most this above the own iout
+    static constexpr float STEP_A = 4.f; // [A] ibat-frame prediction: smallest step to measure the cell's rise per A
     static constexpr time_us BOOT_IDLE_US = 120ULL * 1000000ULL;
     static constexpr time_us HOLIDAY_DAY_US = 86400ULL * 1000000ULL;
     static constexpr time_us HOLIDAY_GAP_US = 60ULL * 1000000ULL; // longer tick or ibat-frame gap: not covered
@@ -1045,8 +1054,8 @@ public:
     // (tau BLIND_TAU_S), as the expiry latch would end it; the floor holds for any number of units on the bus.
     void _cvHoldStep(bool step, float iout, float ibatCap) {
         // The per-frame correction damps the two-unit hold with a one-frame-late BMS current sample.
-        constexpr float K_UP = 0.5f, K_DOWN = 1.5f, G = 0.25f, STEP_UP_A = 2.f, HEADROOM_A = 2.f, BLIND_TAU_S = 20.f;
-        constexpr float RISE_VS = 0.00025f, AHEAD_S = 36.f, R_OHM = 0.0015f; // [V/s] (3 mV per 12 s frame), [s], [Ohm]
+        constexpr float K_UP = 0.5f, K_DOWN = 1.5f, G = 0.25f, STEP_UP_A = 2.f, BLIND_TAU_S = 20.f;
+        constexpr float RISE_VS = 0.00025f, AHEAD_S = 36.f; // [V/s] (3 mV per 12 s frame), [s]
         constexpr uint32_t RISE_DT_MIN_US = 3000000, RISE_DT_MAX_US = 30000000; // frame spacing for a rise (4 s BMS: jitter)
         constexpr uint32_t BLIND_S = 20; // 5 ibat frames
         const uint32_t age = std::max(ibatAgeS(), coarseTicksToSec(batSt.cellAgeTicks()));
@@ -1150,6 +1159,36 @@ public:
         const bool apOk = !psu && !nowTerm && (params.cv_hold_max_s || termCond.balance) && batDataOk && ibatFresh()
                           && !_partialHold && !_coldBlocked && !(ibat < 0.f);
         const bool ap = !cvHold && apOk;
+        // A pack-current step between cell frames (a load switching off) moves the cell by about R_OHM per ampere at
+        // once. On each ibat frame the cell is predicted from the change since the last cell frame, and the own output
+        // current capped by its share of the current above cv_eoc + PRED_V (_pLim, apart from the approach and hold
+        // limits), at most the change since the previous cell frame and once per cell frame (_pX). A cell frame pairs
+        // with the ibat frame before it, or with the first one after it if the cell rose by over half of what R_OHM
+        // gives for that one (counted once). A step of STEP_A or more between two frames gives the cell's rise per
+        // ampere (R_OHM..3 R_OHM). A later cell frame relaxes the cap by its room below cv_eoc + PRED_V; a cap above
+        // iout + HEADROOM_A ends.
+        const bool newI = batSt.ibat_t != _pIbT, iAfter = (int32_t) (batSt.ibat_t - batSt.vcell_high_t) >= 0;
+        const bool pair = newI && iAfter && (batSt.vcell_high_t != _pT || (int32_t) (_pIbT - _pT) < 0);
+        if (batSt.vcell_high_t != _pT) {
+            _pLim += fmaxf(params.cv_eoc + PRED_V - batSt.vcell_high, 0.f) / R_OHM;
+            _pT = batSt.vcell_high_t, _pI0 = _pI, _pI = newI && iAfter ? _pIl : ibatNow;
+            _pdV = batSt.vcell_high - _pV, _pV = batSt.vcell_high, _pX = 0;
+        }
+        if (newI) {
+            if (pair && ibatNow > _pI && _pdV >= R_OHM * (0.5f * (_pI + ibatNow) - _pI0)) _pI = ibatNow;
+            const float r = _pI - _pI0 >= STEP_A ? fminf(fmaxf(_pdV / (_pI - _pI0), R_OHM), 3.f * R_OHM) : R_OHM;
+            const float a = ibatNow - _pI - (params.cv_eoc + PRED_V - batSt.vcell_high) / r, b = ibatNow - _pI0;
+            const float x = (a <= b ? a : b < a ? b : NAN) - _pX; // NaN: unevaluable
+            if (x > 0.f && ioutNow > 0.f && !sweep && !psu && (cvHold || apOk)) {
+                const float lim = fmaxf(fminf(Iout_max(), ioutNow) - x * fminf(ioutNow / ibatNow, 1.f), IOUT_LIM_FLOOR);
+                if (!(_pLim < INFINITY))
+                    ESP_LOGW("charger", "ibat step: vcHigh %.3f @ iBat %.2f, now %.2f A, ilim %.2f A", batSt.vcell_high,
+                             _pI, ibatNow, lim);
+                _pLim = lim, _pX += x; // lim <= _pLim: Iout_max() includes it
+            }
+            _pIbT = batSt.ibat_t, _pIl = ibatNow;
+        }
+        if (psu || !(cvHold || apOk) || _pLim > ioutNow + HEADROOM_A) _pLim = INFINITY;
         if (cvHold && !_wasCvHold) _apArm = !std::isfinite(_cvIlim);
         const bool cut = apOk && (cvHold ? _apArm : !std::isfinite(_cvIlim)) && batSt.vcell_high >= band
                          && ibatNow > iTail;
@@ -1547,6 +1586,7 @@ public:
 
         if (std::isfinite(ioutLim)) lim = min(lim, ioutLim);
         if (std::isfinite(_cvIlim)) lim = min(lim, _cvIlim);
+        lim = fminf(lim, _pLim);
 #if CONFIG_FUGU_WITH_WIRE_GUARD
         const float wireCap = wireGuard.ioutCap();
         if (std::isfinite(wireCap)) lim = min(lim, wireCap);
