@@ -473,10 +473,10 @@ void TelemetryService::flushQueue(const IPAddress &addr) {
 extern VIinVout<const Sensor *> sensors;
 
 void dcdcDataChanged(const ADC_Sampler &dcdc, const Sensor &sensor) {
-    if (timeSynced && sensor.params.rawTelemetry && !sensor.params.teleName.empty() && WiFi.isConnected()) {
+    if (timeSynced && sensor.params.rawTelemetry && *sensor.params.teleName && WiFi.isConnected()) {
         auto point = makeTelePoint("mppt");
         point.addTag("device", getHostname().c_str());
-        point.addField(sensor.params.teleName.c_str(), sensor.last, 3);
+        point.addField(sensor.params.teleName, sensor.last, 3);
         point.setTimeMs();
         telemetryAddPoint(point, 600);
     }

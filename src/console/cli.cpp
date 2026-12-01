@@ -1783,14 +1783,14 @@ static void cmdSensor(cmd *c) {
         int n = 0;
         for (auto s: adcSampler.sensors) {
             if (n < 0 || n >= (int) sizeof(line)) break;
-            n += snprintf(line + n, sizeof(line) - n, "%s=%.4f ", s->params.teleName.c_str(), s->ewm.avg.get());
+            n += snprintf(line + n, sizeof(line) - n, "%s=%.4f ", s->params.teleName, s->ewm.avg.get());
         }
         UART_LOG("sens: %s", line);
         return;
     }
     for (auto s: adcSampler.sensors) {
         auto u = s->params.unit;
-        UART_LOG("\nSensor `%s` (ch%d, %s):", s->params.teleName.c_str(), s->params.adcCh,
+        UART_LOG("\nSensor `%s` (ch%d, %s):", s->params.teleName, s->params.adcCh,
                  s->isVirtual ? "virtual" : "physical");
         UART_LOG("  num=%6lu  last=%7.3f %c   prev=%7.3f %c  raw=%8.4f", s->numSamples, s->last, u, s->previous, u,
                  s->lastRaw);

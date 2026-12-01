@@ -51,7 +51,7 @@ struct SensorParams {
     const LinearTransform transform;
     //uint16_t ewmaSpan;
     CalibrationConstraints calibrationConstraints;
-    const std::string teleName;
+    const char *teleName; // a literal: flash pointers survive RT-core logs during flash ops
     char unit;
     /**
      * Whether to capture each ADC conversion. Can produce a lot of networking data
@@ -114,7 +114,7 @@ struct Sensor {
         if (resetCalibration) {
             // an offset sensor keeps its zero (not applied until calibrated) as the fallback
             if (calibrationAvg != 0 && !params.calibrationConstraints.calibrateOffset) {
-                ESP_LOGI("sensor", "%s reset calibration", params.teleName.c_str());
+                ESP_LOGI("sensor", "%s reset calibration", params.teleName);
                 calibrationAvg = 0;
             }
             calibBuffer.clear();
@@ -130,11 +130,11 @@ struct Sensor {
         auto v = params.transform.apply(x);
 
         //if( !isfinite(v)) {
-        //    ESP_LOGW("s", "not-finite sensor val %f (name=%s, x=%f) ", v, params.teleName.c_str(), x);
+        //    ESP_LOGW("s", "not-finite sensor val %f (name=%s, x=%f) ", v, params.teleName, x);
         //}
 
         if (params.calibrationConstraints.calibrateOffset && calibrationComplete) {
-            //ESP_LOGI("sensor", "%s %.4f offset=%.4f std=%.4f n=%u", params.teleName.c_str(), v, calibrationAvg,
+            //ESP_LOGI("sensor", "%s %.4f offset=%.4f std=%.4f n=%u", params.teleName, v, calibrationAvg,
             //         ewm.std.get(), numSamples);
             v -= calibrationAvg;
         }
@@ -175,7 +175,7 @@ struct Sensor {
 
         ++numSamples;
 
-        //ESP_LOGD("s", "Sensor %s: add sample %.5f #%d (ewm avg %.5f)", teleName.c_str(), last, numSamples, ewm.avg.get());
+        //ESP_LOGD("s", "Sensor %s: add sample %.5f #%d (ewm avg %.5f)", teleName, last, numSamples, ewm.avg.get());
     }
 
 protected:
@@ -219,7 +219,7 @@ struct PhysicalSensor : public Sensor {
         if (!c) delete comb, comb = nullptr; // one free in begin() (RT task startup, fs known only here), never in the loop
         notchOn = (mode & 1) || !c;
         retuneNotch(f0Hz, Q, amp);
-        ESP_LOGI("sampling", "%s %s%s fs=%.1fHz f0=%.1fHz Q=%.0f", params.teleName.c_str(), notchOn ? "notch" : "",
+        ESP_LOGI("sampling", "%s %s%s fs=%.1fHz f0=%.1fHz Q=%.0f", params.teleName, notchOn ? "notch" : "",
                  c ? "comb" : "", fs, f0Hz, Q);
     }
 };
@@ -419,7 +419,7 @@ public:
         }
         if (total * 200 > despikeWinN_)
             ESP_LOGW("sampling", "despike clipped %u of %u sample(s) (k=%.1f, mostly %s)",
-                     total, despikeWinN_, Sensor::despikeK, worstS ? worstS->params.teleName.c_str() : "?");
+                     total, despikeWinN_, Sensor::despikeK, worstS ? worstS->params.teleName : "?");
         despikeWinN_ = 0;
     }
 
@@ -445,7 +445,7 @@ public:
     const Sensor *addSensor(AsyncADC<float> *adc, SensorParams params, float maxY, uint32_t ewmSpan) {
         assert(adc != nullptr);
         auto maxX = params.transform.apply_inverse(params.transform.factor < 0 ? -maxY : maxY);
-        ESP_LOGI("sampler", "%s ADC ch %u maxY=%.4f, maxX=%.4f", params.teleName.c_str(), params.adcCh, maxY, maxX);
+        ESP_LOGI("sampler", "%s ADC ch %u maxY=%.4f, maxX=%.4f", params.teleName, params.adcCh, maxY, maxX);
         adc->setMaxExpectedVoltage(params.adcCh, maxX);
 
         auto &sensorByCh(getAdcState(adc).sensorByCh);
@@ -457,7 +457,7 @@ public:
 
         // todo scope:  adc->getSamplingRate() needs to be called after adc->setMaxExpectedVoltage()
         if (scope)
-            scope->addChannel(adc, sensorPtr->params.adcCh, 'u', 12, sensorPtr->params.teleName.c_str());
+            scope->addChannel(adc, sensorPtr->params.adcCh, 'u', 12, sensorPtr->params.teleName);
 
         sensors.push_back(sensorPtr);
         realSensors.push_back(sensorPtr);
@@ -555,7 +555,7 @@ public:
             uint16_t blockN = (uint16_t) std::min(std::max(fs * 0.75f, 128.f), 1500.f);
             rippleDet.configure(fs, RIPPLE_F_LO, RIPPLE_F_HI, blockN);
             ESP_LOGI("sampling", "ripple notch auto-tune on %s fs=%.0fHz block=%u",
-                     rippleSrc->params.teleName.c_str(), fs, blockN);
+                     rippleSrc->params.teleName, fs, blockN);
         }
     }
 
@@ -592,7 +592,7 @@ public:
     // one call site for the log macro (it expands per level); f: 1 taken, 2 mean, 4 noise, 8 ratio failed, 16 kept
     __attribute__((noinline)) static void logZeroRt(const Sensor &s, unsigned f, const float *v) {
         ESP_LOGW("sampler", "Sensor %s zero %s #%u:%s%s%s dm=%.4f tol=%.4f sd=%.4f/%.4f max=%.4f step=%.4f, %s %.4f",
-                 s.params.teleName.c_str(), f & 1 ? "taken w/o noise check" : "not settled", s.zeroMiss,
+                 s.params.teleName, f & 1 ? "taken w/o noise check" : "not settled", s.zeroMiss,
                  f & 2 ? " mean" : "", f & 4 ? " noise" : "", f & 8 ? " ratio" : "", v[0], v[1], v[2], v[3], v[4],
                  v[5], f & 16 ? "keeping" : "taking", v[6]);
     }
@@ -669,14 +669,14 @@ public:
                 auto std = sensor.ewm.std.get();
 
                 if (!keep && forceCalibFail_.exchange(false, std::memory_order_relaxed)) {
-                    ESP_LOGE("sampler", "Calibration failed, %s forced (test)", sensor.params.teleName.c_str());
+                    ESP_LOGE("sampler", "Calibration failed, %s forced (test)", sensor.params.teleName);
                     failCalibrationRt();
                     return UpdateRet::CalibFailure;
                 }
 
                 if (!keep && !ignoreCalibrationConstraints && (!std::isfinite(avg) or std::fabs(avg) > constrains.maxAbsValue)) {
                     ESP_LOGE("sampler", "Calibration failed, %s abs value %.6f > %.6f (last=%.6f, stdn=%.6f)",
-                             sensor.params.teleName.c_str(), std::fabs(avg), constrains.maxAbsValue, sensor.last, std);
+                             sensor.params.teleName, std::fabs(avg), constrains.maxAbsValue, sensor.last, std);
                     failCalibrationRt();
                     //startCalibration();
                     return UpdateRet::CalibFailure;
@@ -685,8 +685,8 @@ public:
                 const float sd = calibNoiseSd(sensor.calibD2, sensor.calibN);
                 if (!keep && !waived && !ignoreCalibrationConstraints && !calibNoiseOk(sd, constrains.maxStddev)) {
                     ESP_LOGE("sampler", "Calibration failed, %s stddev %.6f > %.6f (last=%.6f, avg=%.6f)",
-                             sensor.params.teleName.c_str(), sd, constrains.maxStddev, sensor.last, avg);
-                    ESP_LOGW("sampler", "%s last=%.6f med3=%.6f avg=%.6f num=%lu", sensor.params.teleName.c_str(),
+                             sensor.params.teleName, sd, constrains.maxStddev, sensor.last, avg);
+                    ESP_LOGW("sampler", "%s last=%.6f med3=%.6f avg=%.6f num=%lu", sensor.params.teleName,
                              sensor.last,
                              sensor.med3.get(), sensor.ewm.avg.get(), sensor.numSamples);
                     failCalibrationRt();
@@ -700,11 +700,11 @@ public:
                 sensor.reset(false);
                 sensor.calibrationComplete = true;
 
-                ESP_LOGI("sampler", "Sensor %s calibration: avg=%.4f std=%.6f", sensor.params.teleName.c_str(), avg,
+                ESP_LOGI("sampler", "Sensor %s calibration: avg=%.4f std=%.6f", sensor.params.teleName, avg,
                          sd);
 
                 if (constrains.calibrateOffset && !keep)
-                    ESP_LOGI("sampler", "Sensor %s offset-calibrated: %.6f", sensor.params.teleName.c_str(), avg);
+                    ESP_LOGI("sampler", "Sensor %s offset-calibrated: %.6f", sensor.params.teleName, avg);
 
                 --calibrating_;
 

@@ -265,7 +265,7 @@ void setupSensors(const ConfFile &boardConf, const Limits &lim) {
                                .adcCh = chNum,
                                .transform = lt,
                                .calibrationConstraints = {},
-                               .teleName = chn,
+                               .teleName = chn_,
                                .unit = ' ',
                                .rawTelemetry = false,
                            },
@@ -313,7 +313,7 @@ void setupSensors(const ConfFile &boardConf, const Limits &lim) {
                     return sensors.Iout->last * sensors.Vout->last / sensors.Vin->last / VIRTUAL_SENSOR_EFF;
                 },
                 iin.filtLen,
-                iin.params.teleName.c_str(),
+                iin.params.teleName,
                 iin.params.unit);
         }
     }
@@ -342,7 +342,7 @@ void setupSensors(const ConfFile &boardConf, const Limits &lim) {
                     return sensors.Iin->last * sensors.Vin->last / sensors.Vout->last * VIRTUAL_SENSOR_EFF;
                 },
                 iout.filtLen,
-                iout.params.teleName.c_str(),
+                iout.params.teleName,
                 iout.params.unit
             );
         }

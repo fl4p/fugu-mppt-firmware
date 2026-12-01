@@ -1564,7 +1564,7 @@ bool MpptController::protect(bool ignoreUV) {
             if (converter.getRectOnPwmCnt() > converter.getRectOnPwmMax() / 2 &&
                 converter.getRectOnPwmCnt() > (converter.pwmRectMin + converter.pwmCtrlMax / 20)) {
                 ESP_LOGW("MPPT", "Low I, set LS min duty (ewm(%s)=%.2f, max=%.2f)",
-                         sensorPhysicalI->params.teleName.c_str(),
+                         sensorPhysicalI->params.teleName,
                          sensorPhysicalI->ewm.avg.get(),
                          std::max(sensorPhysicalI->last, sensorPhysicalI->previous));
             }
