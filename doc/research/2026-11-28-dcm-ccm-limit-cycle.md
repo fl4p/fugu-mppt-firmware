@@ -145,3 +145,15 @@ The ESP-IDF target build was not run.
 - No ADC/INA/latency errors; the only `backoff` lines are boot-time `sweep-no-mpp` after OTA reboots
   10:25-10:50.
 - Verdict: no residual limit cycle seen; the margin patch stays parked until a 3-5 A hold near Voc is logged.
+
+## Field check 2026-12-01 (image 1357, main without the margin patch)
+
+- CV hold 11:12:43-12:00:21 UTC on both units; BMS cell median 3.501 V, steady 3.502-3.505 V.
+- fry sat in the target condition for 14 min (11:39-11:54): hold current 2.5-5.5 A, Vin 74.7-76.0 V (near Voc),
+  CCM/DCM transitions logged at I ~3.1 A = dI/2. In that window: 1 cut of >= 25 counts, per-minute I sd median
+  0.075 A (max 0.173), no Vin step > 0.4 V at constant duty. Whole hold: 3 cuts per unit (0.06/min), per-minute
+  I sd median 0.09 A.
+- BMS ibat frame-to-frame sd 0.30 A; cell frames median 4.1 s.
+- No ADC/INA/latency errors.
+- Verdict: the residual limit cycle does not appear in the boundary condition either. The margin patch is not
+  needed; closed.
