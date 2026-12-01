@@ -5,9 +5,10 @@ Runs on the host that writes the log (mqtt_console.py). A reboot shows as the es
 watcher then asks `bootinfo` (read-only) for the reset reason, since the firmware prints it only there. On a new core
 dump it pulls it (`coredump get`) so a later crash cannot overwrite it. Events also go to a JSONL file.
 A panic the `crash <type>` console command induced (its command or `crash: inducing` line, no OK/ERR reply) is recorded at level info in the JSONL only, never sent to GlitchTip.
-Env: FCW_LOG, FCW_DEVICES, FCW_DSN, FCW_DIR, FCW_SILENCE_S, FCW_CONSOLE (fugu_console.py path).
+Env: FCW_LOG, FCW_DEVICES, FCW_DSN, FCW_DIR, FCW_SILENCE_S, FCW_CONSOLE (fugu_console.py path), FCW_PULL_TRIES,
+FCW_PULL_RETRY_S.
 """
-import collections, datetime, json, os, re, subprocess, sys, threading, time, urllib.request, uuid
+import collections, datetime, json, os, random, re, subprocess, sys, threading, time, urllib.request, uuid
 
 LOG = os.environ.get("FCW_LOG", os.path.expanduser("~/pv/fugu_console.log"))
 DEVICES = os.environ.get("FCW_DEVICES", "fry,flat").split(",")
@@ -17,6 +18,8 @@ SILENCE_S = float(os.environ.get("FCW_SILENCE_S", "300"))
 CONSOLE = os.environ.get("FCW_CONSOLE", os.path.join(DIR, "etc", "fugu_console.py"))
 DEDUP_S = 600
 BOOT_DELAY_S = float(os.environ.get("FCW_BOOT_DELAY_S", "30"))
+PULL_TRIES = max(1, int(os.environ.get("FCW_PULL_TRIES", "3")))
+PULL_RETRY_S = float(os.environ.get("FCW_PULL_RETRY_S", "120"))
 INDUCED_S = 90  # `crash: inducing` line to the reboot it causes
 CMD_S = 20  # `crash` command line alone (inducing line lost) to the reboot
 DUMP_SLACK_S = 8  # `crash` line to the start of the boot it causes (dump write + boot ROM)
@@ -57,6 +60,8 @@ class Watch:
         self.cur = None  # device of the last prefixed line: bare lines continue its MQTT payload
         self.sent = {}
         self.lock = threading.Lock()
+        self.dumps = {d: 0 for d in DEVICES}  # dumps seen; a pull of an older one stops retrying
+        self.pull_lock = {d: threading.Lock() for d in DEVICES}  # one `coredump get` per device at a time
         os.makedirs(os.path.join(DIR, "coredumps"), exist_ok=True)
 
     @staticmethod
@@ -131,7 +136,8 @@ class Watch:
                     self.deliberate[dev] = None  # one dump per induced panic
                 self.emit(dev, sig, level, msg, induced=ind)
                 if sig == "coredump":
-                    threading.Thread(target=self.pull, args=(dev, ind), daemon=True).start()
+                    self.dumps[dev] += 1
+                    threading.Thread(target=self.pull, args=(dev, ind, self.dumps[dev]), daemon=True).start()
 
     def console(self, dev, args, cwd=None, timeout=120):
         p = subprocess.run([sys.executable, CONSOLE, "--mqtt", "--name", dev, *args],
@@ -165,21 +171,36 @@ class Watch:
             self.emit(dev, f"reset-{reason}", lvl, f"{up}, reset reason: {reason}", dedup=False,
                       induced=induced if reason == "PANIC" else None)
 
-    def pull(self, dev, induced=None):
+    def pull(self, dev, induced=None, gen=None):
         time.sleep(60)
         out = os.path.join(DIR, "coredumps", f"{dev}-{now():%Y%m%dT%H%M%SZ}")
-        try:
-            os.makedirs(out, exist_ok=True)
-            o = self.console(dev, ["--coredump", "get"], cwd=out, timeout=600)
-            ok = os.path.exists(os.path.join(out, "coredump.bin")) and "WARNING decoded" not in o
-            tail = o[-1500:]
-        except Exception as e:  # noqa: BLE001
-            ok, tail = False, repr(e)
-        with open(os.path.join(out, "pull.log"), "w") as f:
-            f.write(tail)
+        core = os.path.join(out, "coredump.bin")
+        ok, tail, k, why = False, "", 0, "pull FAILED"
+        for k in range(1, PULL_TRIES + 1):  # another client streaming the same dump garbles both
+            if k > 1:
+                time.sleep(PULL_RETRY_S * random.uniform(1, 1.25))
+            with self.pull_lock[dev]:
+                if gen is not None and gen != self.dumps[dev]:  # the device's one slot now holds a newer dump
+                    why, k = "pull superseded by a newer dump", k - 1
+                    break
+                try:
+                    os.makedirs(out, exist_ok=True)
+                    if os.path.exists(core):  # left by a failed attempt
+                        os.remove(core)
+                    o = self.console(dev, ["--coredump", "get"], cwd=out, timeout=600)
+                    ok = os.path.exists(core) and "WARNING decoded" not in o
+                    tail = o[-1500:]
+                    with open(os.path.join(out, "pull.log"), "a") as f:
+                        f.write(f"--- attempt {k}\n{tail}\n")
+                except Exception as e:  # noqa: BLE001
+                    ok, tail = False, repr(e)
+            if ok:
+                break
+        if not ok and os.path.exists(core):
+            os.replace(core, os.path.join(out, "coredump.bad.bin"))
         self.emit(dev, "coredump-pull", "info" if ok else "error",
-                  f"coredump {'saved' if ok else 'pull FAILED'}: {out}", {"pull_log": tail[-600:]}, dedup=False,
-                  induced=induced)
+                  f"{'coredump saved' if ok else why} ({k} attempt{'' if k == 1 else 's'}): {out}",
+                  {"pull_log": tail[-600:]}, dedup=False, induced=induced)
 
     def silence_loop(self):
         while True:

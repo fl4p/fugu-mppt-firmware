@@ -154,6 +154,54 @@ _, ev, _ = run(UP + [L("I (167400) main: received serial command: 'crash lwip'")
                      L("W (167401) main: crash lwip: no abort (CONFIG_LWIP_CHECK_THREAD_SAFETY off)")] + BOOT)
 check("no-abort warning clears the mark", ("reset-PANIC", "error") in ev)
 
+# a pull garbled by another client streaming the same dump (flat 11-30 18:06) is retried
+class Flaky(W):
+    fails = 1
+
+    def console(self, dev, args, cwd=None, timeout=120):
+        if "--coredump" in args and self.fails > 0:
+            self.fails -= 1
+            return "coredump: no complete dump received"
+        return super().console(dev, args, cwd, timeout)
+
+
+def pull_msgs():
+    return [e["msg"] for e in map(json.loads, open(EVENTS)) if e["sig"] == "coredump-pull"] or [""]
+
+
+_, ev, gt = run(UP + BOOT, w=Flaky())
+check("pull retried after a failed attempt", ("coredump-pull", "info") in ev
+      and "2 attempts" in pull_msgs()[0])
+w = Flaky()
+w.fails = 99
+_, ev, gt = run(UP + BOOT, w=w)
+check("pull fails after all attempts", ("coredump-pull", "error") in ev and "coredump-pull" in gt
+      and f"{fcw.PULL_TRIES} attempts" in pull_msgs()[0])
+
+# a garbled attempt leaves a coredump.bin and "WARNING decoded": the next attempt must not count it
+class Garbled(W):
+    def console(self, dev, args, cwd=None, timeout=120):
+        if "--coredump" in args:
+            open(os.path.join(cwd, "coredump.bin"), "w").close()
+            return "WARNING decoded 12 of 26 KB"
+        return super().console(dev, args, cwd, timeout)
+
+
+_, ev, _ = run(UP + BOOT, w=Garbled())
+check("garbled dump never counts as saved", ("coredump-pull", "error") in ev and "pull FAILED" in pull_msgs()[0])
+
+# a newer dump while an older pull would retry: the older pull stops instead of fetching it
+class Newer(W):
+    def console(self, dev, args, cwd=None, timeout=120):
+        if "--coredump" in args:
+            self.dumps[dev] += 1  # the device panicked again meanwhile
+            return "coredump: no complete dump received"
+        return super().console(dev, args, cwd, timeout)
+
+
+_, ev, _ = run(UP + BOOT, w=Newer())
+check("older pull superseded by a newer dump", "superseded" in pull_msgs()[0] and "(1 attempt)" in pull_msgs()[0])
+
 # a mark on flat leaves fry alerting
 os.environ["FCW_DEVICES"] = "flat,fry"
 importlib.reload(fcw)

@@ -7,7 +7,10 @@ previous line's MQTT payload) and reports per device:
 
 - reboots (the esp_log ms counter in `I (N)` lines goes back by > 60 s): it then runs `bootinfo` (read-only) and
   reports a reset reason other than SW (POWERON/EXT as warning), or `reset-unknown` when bootinfo fails 3×
-- `coredump: new dump` (then pulls it with `fugu_console.py --coredump get` after 60 s into `coredumps/<dev>-<UTC>/`)
+- `coredump: new dump` (then pulls it with `fugu_console.py --coredump get` after 60 s into `coredumps/<dev>-<UTC>/`;
+  a failed pull, e.g. while another client streams the same dump, gets up to `FCW_PULL_TRIES` (3) attempts
+  `FCW_PULL_RETRY_S` (120 s, +0-25 % jitter) apart, each appended to `pull.log`; pulls of one device never overlap,
+  a newer dump stops the retries of an older one, and a dump from a failed pull is kept as `coredump.bad.bin`)
 - ADC stall, `Never got a sample`, `ina22x: N timeout!`, `Loop latency high`, abort/assert/pbuf lines
 - no log line for `FCW_SILENCE_S` (default 300 s), and when lines come back
 
