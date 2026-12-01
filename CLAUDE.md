@@ -506,13 +506,22 @@ Confirm the device ip address with the `ip` command.
 
 # Hardware design (schematic)
 
-The board design is the KiCad 10 project `~/dev/ee/hw/Fugu2` (no remote). For connectivity read its committed
-`netlist.md` (KiCad's own netlist as a digest: nets, parts, DNP, connector pins), never parse `.kicad_sch` by hand,
-and run `check` first (`python3 ~/.claude/skills/kicad-design/scripts/kicad_netlist.py check netlist.md`: 0 fresh,
-1 stale, 2 unverified; it reads the working tree, so uncommitted edits there count as stale), then read its
-`export`/`parity`/`copper` states. fry and flat are not HEAD: they are Fugu2 tag `12vPSUoff-ina226-to220` (5a4b582),
-recorded in `~/dev/pv/ee/dcdc-tools/boards/<device>.yaml`; for device questions read
-`~/dev/pv/ee/dcdc-tools/boards/<device>.netlist.md` (digest of that commit, `check` it the same way).
+The board design is the KiCad 10 project `~/dev/ee/hw/Fugu2` (GitHub `fl4p/Fugu2`, remote `github`). For connectivity
+read its committed `netlist.md` (KiCad's own netlist as a digest: nets, parts, DNP, connector pins), never parse
+`.kicad_sch` by hand, and run `check` first (`python3 ~/.claude/skills/kicad-design/scripts/kicad_netlist.py check
+netlist.md`: 0 fresh, 1 stale, 2 unverified; it reads the working tree, so uncommitted edits there count as stale),
+then read its `export`/`parity`/`copper` states.
+
+**fry and flat are not HEAD.** Each has a `board_as_built` record (PCB revision, deviations from the schematic,
+attested parts) and a digest of that revision; read both before reasoning about a device's hardware:
+
+| Device | `board_as_built` record                     | Netlist digest of its revision                     |
+|--------|---------------------------------------------|----------------------------------------------------|
+| fry    | `~/dev/pv/ee/dcdc-tools/boards/fry.yaml`    | `~/dev/pv/ee/dcdc-tools/boards/fry.netlist.md`     |
+| flat   | `~/dev/pv/ee/dcdc-tools/boards/flat.yaml`   | `~/dev/pv/ee/dcdc-tools/boards/flat.netlist.md`    |
+
+Both are Fugu2 tag `12vPSUoff-ina226-to220` (5a4b582). Recorded deviations include flat's shunt R26: effective
+~1 mOhm (BMS cross-check) vs 0.5 mOhm in the schematic, matching flat's `ina226_resistor=1.0e-3`.
 
 # Device Data
 

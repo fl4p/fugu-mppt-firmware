@@ -103,3 +103,10 @@ print("post-OTA checks passed")
 
 ---
 
+
+## Hardware as built (`board_as_built`)
+
+fry and flat are Fugu2 tag `12vPSUoff-ina226-to220` (5a4b582), not the design repo's HEAD. Per-device records:
+`~/dev/pv/ee/dcdc-tools/boards/fry.yaml` and `flat.yaml` (`board_as_built`: PCB revision, deviations such as flat's
+~1 mOhm shunt, attested parts), with netlist digests of that revision next to them (`fry.netlist.md`,
+`flat.netlist.md`; `check` them with the kicad-design skill's `kicad_netlist.py check`).
