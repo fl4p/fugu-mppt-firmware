@@ -37,7 +37,7 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
       await window.wizConnect('ble', { device: F.bleDevice(window, { fw: F.setupFirmware('fugu-bench', conf) }) });
     }, CONF);
     await page.click('#next');
-    await page.fill('#b-n', '8'); await page.check('#b-n-ok'); await page.fill('#b-c', '280');
+    await page.fill('#b-n', '8'); await page.fill('#b-c', '280');
     await page.click('#next');
     await expect(page.locator('#steps li.on')).toContainText('Wi-Fi');
     await page.fill('#n-ssid', 'van'); await page.click('#n-go');

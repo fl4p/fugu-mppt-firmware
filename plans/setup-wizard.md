@@ -91,7 +91,8 @@ Steps:
 1. **Connect:** USB, or BLE using the first bond or the setup code.
 2. **Device:** read hostname, version, `topo`, `limits.conf`, `status`. Buck only.
 3. **Battery (LFP):**
-   - Cell count is a required explicit choice, confirmed against the pack label or BMS cell count. Measured
+   - Cell count is a required field, pre-filled from the measured voltage (the confirmation checkbox was dropped
+     at Fab's request, 12-02; the hint names other counts that fit and the label hint points to the pack label). Measured
      Vout is only a plausibility check; reject it when it is missing, unsettled or inconsistent with N.
    - Capacity in Ah.
    - Charge current: `min(lv_i_max, value the installer confirms for cable/fuse/battery/aggregate chargers)`,

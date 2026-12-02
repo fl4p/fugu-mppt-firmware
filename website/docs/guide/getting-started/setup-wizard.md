@@ -51,9 +51,9 @@ Choose the cell chemistry; LFP is the only one offered so far. Its per-cell char
 fixed preset.
 
 The cell count in series (4 for a 12 V pack, 8 for 24 V, 16 for 48 V) is pre-filled with an estimate from the
-measured battery voltage. The estimate prefers 4, 8 or 16 cells and names other counts that also fit. Confirm the
-count against the pack label or the cell count the BMS shows; the confirmation is never pre-ticked. The measured
-voltage is only a plausibility check; the page shows next to the field whether it fits. The wizard refuses to continue when no voltage is measured, when the voltage
+measured battery voltage. The estimate prefers 4, 8 or 16 cells and names other counts that also fit; check it
+against the pack label or the cell count the BMS shows. The measured voltage is only a plausibility check; the page
+shows next to the field whether it fits. The wizard refuses to continue when no voltage is measured, when the voltage
 is still changing, or when it lies outside N × 2.5 V to N × 3.65 V.
 
 If the capacity is not known, tick **I don't know the capacity**. The controller then takes it from the BMS:

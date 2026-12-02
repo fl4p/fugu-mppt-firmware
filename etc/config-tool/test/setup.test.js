@@ -30,7 +30,7 @@ const idle = async w => { while (w.wizState.busy) await new Promise(r => setTime
 // a.cell / a.ibatTopic: typed over the picker's choice; a.auto: capacity from the BMS.
 async function fill({ w }, a = ANS) {
   await w.wizNext();
-  set(w, 'b-n', a.n); check(w, '#b-n-ok');
+  set(w, 'b-n', a.n);
   if (a.auto) check(w, '#b-ca'); else set(w, 'b-c', a.cap);
   set(w, 'b-i', a.ibat);
   await w.wizNext(); if (step(w) !== 3) return;
@@ -49,6 +49,19 @@ async function fill({ w }, a = ANS) {
   await w.wizNext();
 }
 
+test('the device step shows a progress spinner until the controller is read', async () => {
+  const fw = setupFirmware('fugu-bench', CONF, {});
+  const dom = await loadSetup({ beforeParse: w => { w.WIZ_T = FAST; } });
+  const w = dom.window, b = w.document.getElementById('d-busy');
+  const p = w.wizConnect('ble', { device: bleDevice(w, { fw }) });
+  let seen = false;
+  while (w.wizState.busy && !seen) { seen = w.wizState.step === 1 && !b.hidden && b.textContent.length > 0; await new Promise(r => setTimeout(r, 1)); }
+  await p;
+  assert.ok(seen, 'spinner shown while reading');
+  assert.ok(b.hidden, 'spinner hidden once read');
+  assert.match(w.document.getElementById('dev-info').textContent, /fugu-bench/);
+});
+
 test('chemistry drop-down offers LFP only and drives the preset', async () => {
   const t = await start();
   const opts = [...t.$('b-chem').options].map(o => o.value);
@@ -57,12 +70,11 @@ test('chemistry drop-down offers LFP only and drives the preset', async () => {
   assert.equal(t.w.document.querySelector('.chem').textContent, 'LFP');
 });
 
-test('cell count is pre-filled from the pack voltage, never pre-confirmed', async () => {
+test('cell count is pre-filled from the pack voltage', async () => {
   const t = await start();
   await t.w.wizNext();
   assert.equal(t.$('b-n').value, '8');
-  assert.equal(t.$('b-n-ok').checked, false);
-  assert.match(t.$('b-v').textContent, /8 is an estimate.*pack label/);
+  assert.equal(t.$('b-v').textContent, '26.40 V measured, estimated 8 cells.');
   const c = t.w.eval('CHEMS.lfp'), est = v => JSON.parse(JSON.stringify(t.w.eval('estCells')(v, c)));
   assert.deepEqual(est(13.3), {n:4, alt:[]});
   assert.deepEqual(est(26.4), {n:8, alt:[]});

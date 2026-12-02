@@ -162,6 +162,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
 <section data-step="device" aria-labelledby="h-device" hidden>
   <h2 id="h-device" tabindex="-1">Charge controller</h2>
   <p class="lead">Check that this is the controller you want to set up.</p>
+  <p id="d-busy" class="busy" role="status" hidden></p>
   <p class="vbig" id="d-v" aria-describedby="d-vl"></p><p class="note" id="d-vl"></p>
   <table id="dev-info"></table>
 </section>
@@ -172,10 +173,9 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <label class="f" for="b-chem">Battery type</label>
   <select id="b-chem"></select>
   <fieldset class="grp"><legend class="sr">Cell count</legend>
-    <label class="f" for="b-n">Cells in series<small>4 for a 12 V LFP pack, 8 for 24 V, 16 for 48 V</small></label>
+    <label class="f" for="b-n">Cells in series<small>See the pack label: 4 for a 12 V LFP pack, 8 for 24 V, 16 for 48 V</small></label>
     <input type="number" id="b-n" min="1" max="24" step="1" inputmode="numeric" aria-describedby="b-v">
     <p id="b-v" class="hint" aria-live="polite"></p>
-    <label class="att"><input type="checkbox" id="b-n-ok"> <span><b>I checked the cell count</b>It matches the pack label or the cell count shown by the BMS.</span></label>
   </fieldset>
   <fieldset class="grp"><legend>Capacity and current</legend>
     <label class="f" for="b-c">Battery capacity<small>Rated capacity of the whole pack</small></label>
@@ -348,6 +348,7 @@ function renderSteps(){
   $("next").textContent = st === "review" ? "Write to controller" : "Next";
   $("next").disabled = W.busy || (st === "device" && !W.dev);
   $("a-busy").hidden = !(st === "apply" && W.busy);
+  $("d-busy").hidden = !(st === "device" && W.busy && !W.dev);
   document.querySelectorAll(".conn button").forEach(b => { b.disabled = W.busy; });
 }
 function go(i){
@@ -365,7 +366,7 @@ async function wizConnect(kind, opts = {}){
     if (kind === "ble" && !opts.device && !("bluetooth" in navigator)) throw new Error("This browser cannot open Bluetooth connections. Open this page in Chrome or Edge, with Bluetooth switched on.");
     const h = await link.connect(kind, Object.assign({onRetry:(i, n) => say(`Bluetooth attempt ${i}/${n} failed, retrying …`)}, opts));
     W.conn = {kind, handle:h};
-    W.dev = null;
+    W.dev = null; $("dev-info").innerHTML = $("d-v").innerHTML = $("d-vl").textContent = "";
     go(1);
     W.dev = await readDevice();
     showDevice(W.dev);
@@ -375,13 +376,16 @@ async function wizConnect(kind, opts = {}){
 }
 
 async function readDevice(){
-  const d = {};
+  const d = {}, prog = t => { $("d-busy").textContent = t; };
+  prog("Reading the controller …");
   d.host = await link.hostname({timeout:T.cmd, onPending:on => say(on ? "Accept the Bluetooth pairing request." : "")});
   if (!d.host) throw new Error("No answer from the controller. Check that it is powered and the firmware runs, then connect again.");
   const up = await link.command("uptime", {timeout:T.cmd});
   const v = up.lines.join("\n").match(/App:\s*(.+)/);
   d.version = v ? v[1].trim() : "?";
+  prog("Reading the settings …");
   for (const f of ["converter.conf", "limits.conf", "charger.conf", "mqtt.conf"]) d[f] = await link.getConfig(f, {timeout:T.cfg});
+  prog("Measuring the battery voltage …");
   const s1 = await link.command("status", {timeout:T.cmd});
   await sleep(T.settle);
   const s2 = await link.command("status", {timeout:T.cmd});
@@ -390,6 +394,7 @@ async function readDevice(){
   d.vout = d.status.vout;
   d.unsettled = isFinite(v1) && isFinite(d.vout) && Math.abs(v1 - d.vout) > Math.max(0.2, 0.01*d.vout);
   // mqtt-scan: ERR without the "not connected" line = firmware without it
+  prog("Checking MQTT …");
   const r = await link.command("mqtt-scan 1", {timeout:T.cmd + 1000});
   d.scan = r.ok || r.lines.some(l => /mqtt-scan: mqtt not connected/.test(l));
   d.mq = r.ok; d.topics = topics(r.lines);
@@ -450,7 +455,7 @@ function prefillCells(){
   W.nEst = est ? est.n : null;
   W.nAlt = est ? est.alt : [];
   const val = est ? String(est.n) : "";
-  if (e.value !== val){ e.value = val; $("b-n-ok").checked = false; }
+  if (e.value !== val) e.value = val;
 }
 function prefillCurrent(){
   const e = $("b-i"), cap = $("b-ca").checked ? capNow() : num("b-c"), L = W.dev ? W.dev.lvIMax : NaN;
@@ -465,13 +470,14 @@ function bHints(){
   const d = W.dev, n = num("b-n"), c = chem(), [lo, hi] = c.vcell, v = d && d.vout, h = $("b-v");
   let t = "", k = "hint";
   if (d && isFinite(v)){
-    t = `Measured ${v.toFixed(2)} V.`;
+    t = `${v.toFixed(2)} V measured`;
     if (okN(n)){
       const fit = v >= n*lo && v <= n*hi;
-      t += ` ${n} ${c.short} cells: ${(n*lo).toFixed(1)} to ${(n*hi).toFixed(1)} V, ${fit ? "fits" : "does not fit"}.`;
       k += fit ? " ok" : " bad";
-      if (n === W.nEst) t += ` ${n} is an estimate from this voltage${W.nAlt.length ? ` (${W.nAlt.join(" or ")} also ${W.nAlt.length > 1 ? "fit" : "fits"})` : ""}: check it against the pack label.`;
+      t += !fit ? `, does not fit ${n} cells (${(n*lo).toFixed(1)} to ${(n*hi).toFixed(1)} V)`
+        : n === W.nEst ? `, estimated ${n} cells${W.nAlt.length ? ` (or ${W.nAlt.join(" or ")})` : ""}` : `, fits ${n} cells`;
     }
+    t += ".";
   }
   h.textContent = t; h.className = k;
   const L = d ? d.lvIMax : NaN;
@@ -488,7 +494,6 @@ const CHECK = {
   battery(){
     const d = W.dev, a = W.a, n = num("b-n");
     if (!Number.isInteger(n) || n < 1 || n > 24) return bad("b-n", "Enter the number of cells in series (1 to 24).");
-    if (!$("b-n-ok").checked) return bad("b-n-ok", "Confirm the cell count against the pack label or the BMS.");
     const v = d.vout;
     if (!isFinite(v)) return "No battery voltage measured. Connect the battery, then reconnect.";
     if (d.unsettled) return "The battery voltage is not settled. Wait until it is steady, then reconnect.";
