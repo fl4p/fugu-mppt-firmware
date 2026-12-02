@@ -39,8 +39,8 @@ The device applies the changes only if all of them pass the following checks. Ot
   files are only checked for syntax, so a wrong value there shows up at the next boot. The drive and the console come
   up before the configuration is loaded, so a file that stops the firmware from starting can usually be fixed
   over USB.
-- The files the firmware needs at boot (`board`, `sensor`, `limits`, `coil`, `converter`, `charger`,
-  `tracker`.conf) can be edited but not deleted.
+- The files the firmware needs at boot (`board`, `sensor`, `limits`, `coil`, `converter`,
+  `charger`.conf) can be edited but not deleted.
 - The drive must be readable as a whole. A damaged directory entry, a broken long file name, or a cluster chain
   shared by two files blocks the commit.
 

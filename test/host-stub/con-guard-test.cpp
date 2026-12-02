@@ -77,7 +77,8 @@ int main() {
         {"wifi-add", 1, "a:b", false}, {"wifi", 1, "off", false}, {"mppt", 0, "", false}, {"sweep", 0, "", false},
         {"bf,panel", 1, "0", false}, {"fan", 1, "1", false}, {"psu", 1, "off", false}, {"peek", 1, "0x0", false},
         {"run", 1, "s", false}, {"log", 2, "*", false}, {"ble", 1, "pair", false}, {"ble", 2, "unpair", false}, {"ble", 1, "bonds", true}, {"status2", 0, "", false},
-        {"statu", 0, "", false}, {"hostname", 0, "", false},
+        {"statu", 0, "", false}, {"hostname", 0, "", false}, {"conf-staged", 0, "", true},
+        {"conf-stage", 3, "mqtt.conf", false}, {"conf-commit", 0, "", false}, {"conf-abort", 0, "", false},
     };
     for (auto &t: ro)
         if (roCmdAllowed(kRoCmds, std::size(kRoCmds), t.name, t.n, t.a0) != t.ok) {

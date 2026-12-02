@@ -83,7 +83,8 @@ inline constexpr const char *kRoCmds[] = {
     "help,?", "status", "sensor|*", "bootinfo", "uptime", "mem", "heap|,check,tasks", "tasks", "rt-stats", "intr",
     "hostname,hn", "ip", "netstat,ifconfig", "service,svc|,list", "coredump|,info", "selftest", "wire", "holiday",
     "balance", "sweep-curve", "rect-cal|status", "dt,deadtime", "pwm-freq,fsw", "pwm-dump", "rtprof",
-    "get-config,getc|*", "conf-hash,confhash", "conf-check,confcheck", "ls|*", "cat|*", "scripts", "ble|,bonds",
+    "get-config,getc|*", "conf-hash,confhash", "conf-check,confcheck", "conf-staged", "ls|*", "cat|*", "scripts",
+    "ble|,bonds",
 };
 
 // printf args for "%.*s%s": s up to `cut` (secretCut), then "***"

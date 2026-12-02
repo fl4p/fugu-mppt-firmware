@@ -67,6 +67,7 @@ extern volatile uint8_t g_rtLogTest;
 #include "viz/led.h"
 #include "conf/key-value.h"
 #include "conf/conf_hash.h"
+#include "usb/conf_drive.h"
 #include "con_guard.h"
 #include "sys/ota.h"            // doOta, otaPendingVerify
 #ifdef CONFIG_FUGU_WITH_NETW
@@ -1959,7 +1960,12 @@ bool confCheck(const char *chargerPath, const char *limitsPath) {
     bool ok = true;
     auto check = [&](const char *path, auto &&load) {
         struct stat st;
-        if (!path || stat(path, &st) != 0) return;
+        if (!path) return;
+        if (stat(path, &st) != 0) {
+            ok = false;
+            UART_LOG("%s: missing", path);
+            return;
+        }
         ConfFile cf{path, true}; // an empty file still goes through the loader (missing keys throw)
         try { load(cf); }
         catch (const std::exception &e) { ok = false; UART_LOG("%s: %s", path, e.what()); }
@@ -1976,9 +1982,116 @@ bool confCheck(const char *chargerPath, const char *limitsPath) {
 }
 
 static void cmdConfCheck(cmd *) {
-    if (!confCheck("/littlefs/conf/charger.conf", "/littlefs/conf/limits.conf"))
-        CMD_FAIL_RETURN("conf-check failed");
+    bool ok = confCheck("/littlefs/conf/charger.conf", "/littlefs/conf/limits.conf");
+    struct stat st;
+    for (auto *r: CONF_REQUIRED) {
+        auto p = std::string(CONF_DIR) + r;
+        if (strcmp(r, "charger.conf") && strcmp(r, "limits.conf") && stat(p.c_str(), &st) != 0) {
+            UART_LOG("%s: missing", p.c_str());
+            ok = false;
+        }
+    }
+    if (!ok) CMD_FAIL_RETURN("conf-check failed");
     UART_LOG("conf-check done");
+}
+
+// conf-stage <file> <key> <value...> / conf-stage-del <file> <key>: edit <file>.stage, a copy of the live file
+// taken on the first touch; conf-commit validates all staged files and renames them over the live ones.
+static std::string stageName(cmd *c, int nargs, const char *usage) {
+    Command cc(c);
+    std::string n = cc.countArgs() >= nargs ? cc.getArg(0).getValue().c_str() : "";
+    if (!n.empty() && !n.ends_with(".conf")) n += ".conf";
+    if (!confdrive::validName(n)) {
+        ESP_LOGW("main", "%s", usage);
+        s_cmdFailed = true;
+        return {};
+    }
+    return n;
+}
+
+// the stage copy of conf file n (created from the live file, or empty), "" on an I/O error
+static std::string stagePath(const std::string &n) {
+    std::string live = CONF_DIR + n, st = live + CONSOLE_STAGE_SUFFIX, data;
+    struct stat sb;
+    if (stat(st.c_str(), &sb) == 0) return st;
+    errno = 0;
+    if (!confReadFile(live, data, 16384) && errno != ENOENT) return {};
+    return confWriteFile(st, data) ? st : std::string{};
+}
+
+static void cmdConfStage(cmd *c) {
+    auto n = stageName(c, 3, "conf-stage: expected <file> <key> <value>");
+    if (n.empty()) return;
+    Command cc(c);
+    auto key = cc.getArg(1).getValue();
+    String val = cc.getArg(2).getValue();
+    for (int i = 3; i < cc.countArgs(); ++i) val += " " + cc.getArg(i).getValue();
+    ConfWriteLock lock;
+    auto p = stagePath(n);
+    if (p.empty()) CMD_FAIL_RETURN("conf-stage: cannot stage %s", n.c_str());
+    ConfFile conf{p.c_str()};
+    auto oldVal = conf.getString(key.c_str(), "");
+    if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
+        CMD_FAIL_RETURN("conf-stage: cannot write %s, '%s' unchanged", p.c_str(), key.c_str());
+    UART_LOG("Staged '%s:%s' = '%s' (was %s)", n.c_str(), key.c_str(), secretVal(key.c_str(), val.c_str()),
+             secretVal(key.c_str(), oldVal.c_str()));
+}
+
+static void cmdConfStageDel(cmd *c) {
+    auto n = stageName(c, 2, "conf-stage-del: expected <file> <key>");
+    if (n.empty()) return;
+    auto key = Command(c).getArg(1).getValue();
+    ConfWriteLock lock;
+    auto p = stagePath(n);
+    if (p.empty()) CMD_FAIL_RETURN("conf-stage-del: cannot stage %s", n.c_str());
+    ConfFile conf{p.c_str()};
+    if (conf.has(key.c_str()) && !conf.remove(key.c_str()))
+        CMD_FAIL_RETURN("conf-stage-del: cannot write %s, '%s' kept", p.c_str(), key.c_str());
+    UART_LOG("Staged delete '%s:%s'", n.c_str(), key.c_str());
+}
+
+// names of the staged conf files
+static std::vector<std::string> stagedNames() {
+    std::vector<std::string> v;
+    DIR *d = opendir(CONF_DIR);
+    if (!d) return v;
+    const size_t sl = strlen(CONSOLE_STAGE_SUFFIX);
+    for (dirent *e; (e = readdir(d));) {
+        std::string n = e->d_name;
+        if (n.size() > sl && n.ends_with(CONSOLE_STAGE_SUFFIX)) {
+            n.resize(n.size() - sl);
+            if (confdrive::validName(n)) v.push_back(std::move(n));
+        }
+    }
+    closedir(d);
+    return v;
+}
+
+static void cmdConfStaged(cmd *) {
+    auto v = stagedNames();
+    for (auto &n: v) UART_LOG("staged %s", n.c_str());
+    UART_LOG("conf-staged: %u file(s)", (unsigned) v.size());
+}
+
+static void cmdConfCommit(cmd *) {
+    ConfWriteLock lock;
+    auto v = stagedNames();
+    if (v.empty()) {
+        UART_LOG("conf-commit: nothing staged");
+        return;
+    }
+    if (!confStageValidate("conf-commit", v, CONSOLE_STAGE_SUFFIX, true))
+        CMD_FAIL_RETURN("conf-commit: rejected, staged files kept");
+    if (!confStageApply("conf-commit", v, CONSOLE_STAGE_SUFFIX, {}))
+        CMD_FAIL_RETURN("conf-commit: failed");
+    UART_LOG("conf-commit: %u file(s) applied, restart to apply", (unsigned) v.size());
+}
+
+static void cmdConfAbort(cmd *) {
+    ConfWriteLock lock;
+    auto v = stagedNames();
+    for (auto &n: v) unlink((CONF_DIR + n + CONSOLE_STAGE_SUFFIX).c_str());
+    UART_LOG("conf-abort: %u file(s) dropped", (unsigned) v.size());
 }
 
 static void cmdVset(cmd *c) {
@@ -2276,9 +2389,9 @@ static void cmdStatus(cmd *) {
                           (unsigned long) (mppt.modeTimeMs()[i] / 1000));
         UART_LOG("%s s", b);
     }
-    UART_LOG("  Vbat_max=%.2fV%s Vout_max=%.2fV  Ibat_lim=%.1fA Iout_max=%.1fA", p.Vbat_max,
+    UART_LOG("  Vbat_max=%.2fV%s Vout_max=%.2fV  Ibat_lim=%.1fA Iout_max=%.1fA  n_cells=%u", p.Vbat_max,
              p.awaitingDetect() ? " (auto, no pack yet)" : p.vbatAuto ? " (auto)" : "", chg.Vout_max(), p.Ibat_lim,
-             chg.Iout_max());
+             chg.Iout_max(), (unsigned) p.n_cells);
     const float ovLimit = mppt.getExplicitOvLimit();
     if (std::isfinite(ovLimit) && ovLimit > 0)
         UART_LOG("  OV limit=%.2fV (explicit ovset%s)", ovLimit,
@@ -2289,9 +2402,15 @@ static void cmdStatus(cmd *) {
         UART_LOG("  OV limit=derived from Vbat_max%s", p.vbatMaxExplicit ? " (vset locked)" : "");
     UART_LOG("  v_term=%.3fV cv_float=%.3f cv_eoc=%.3f  Cbat=%.1fAh recharge_dod=%.2f",
              chg.termCond.v_term(), p.cv_min, p.cv_eoc, p.Cbat, p.recharge_dod);
-    UART_LOG("  BMS vcell_high=%.3fV (%s, %lus ago)  ibat=%.2fA (%s, %lus ago)  ahSinceFull=%.2fAh (%s)  vout_avg=%.2fV",
-             bs.vcell_high, vcOk ? "ok" : "stale/na", ageS,
-             bs.ibatSmoothed(), chg.ibatFresh() ? "ok" : "stale/na", (unsigned long) chg.ibatAgeS(),
+    char cAge[16] = "never", iAge[16] = "never", iSt[16];
+    if (bs.vcell_high > 0) snprintf(cAge, sizeof cAge, "%lus ago", (unsigned long) ageS);
+    if (bs.ibat_t) snprintf(iAge, sizeof iAge, "%lus ago", (unsigned long) chg.ibatAgeS());
+    if (bs.ibatSamples() < BatteryState::IBAT_MIN_SAMPLES)
+        snprintf(iSt, sizeof iSt, "warmup %u/%u", (unsigned) bs.ibatSamples(), (unsigned) BatteryState::IBAT_MIN_SAMPLES);
+    else
+        strcpy(iSt, chg.ibatFresh() ? "ok" : "stale/na");
+    UART_LOG("  BMS vcell_high=%.3fV (%s, %s)  ibat=%.2fA (%s, %s)  ahSinceFull=%.2fAh (%s)  vout_avg=%.2fV",
+             bs.vcell_high, vcOk ? "ok" : "stale/na", cAge, bs.ibatSmoothed(), iSt, iAge,
              bs.coulombCounter.deficit(), bs.coulombCounter.bmsSource() ? "bms" : "ibat", bs.vout_avg.get());
     if ((bool) chg.termCond && std::isfinite(p.Cbat) && p.Cbat > 0.f && p.recharge_dod > 0.f)
         UART_LOG("  DoD since full: %.0f%% / %.0f%% to recharge", bs.coulombCounter.depth() / p.Cbat * 100.f,
@@ -2950,6 +3069,11 @@ void setupCli() {
     cli.addBoundlessCmd("get-config,getc", cmdGetConfig);
     cli.addCommand("conf-hash,confhash", cmdConfHash);
     cli.addBoundlessCmd("conf-check,confcheck", cmdConfCheck);
+    cli.addBoundlessCmd("conf-stage", cmdConfStage);
+    cli.addBoundlessCmd("conf-stage-del", cmdConfStageDel);
+    cli.addCommand("conf-staged", cmdConfStaged);
+    cli.addCommand("conf-commit", cmdConfCommit);
+    cli.addCommand("conf-abort", cmdConfAbort);
     cli.addBoundlessCmd("service,svc", cmdService);
 #ifdef CONFIG_FUGU_WITH_SCRIPTS
     cli.addSingleArgCmd("sleep", bfGuarded<cmdSleep>);

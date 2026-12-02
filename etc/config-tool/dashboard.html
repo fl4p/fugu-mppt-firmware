@@ -616,7 +616,7 @@ const CHG_STATES = ["terminated", "charging", "blocked", "hold", "cvhold"];
 const CHG_RE = {
   state:   /Charger: (TERMINATED|charging|BLOCKED|PARTIAL HOLD|CV HOLD)\b(?: \(([^)]*)\))?/,
   limits:  /Vbat_max=(\S+?)V Vout_max=(\S+?)V\s+Ibat_lim=(\S+?)A Iout_max=(\S+?)A/,
-  bms:     /BMS vcell_high=(\S+?)V \(([^,]+), (\d+)s ago\)\s+ibat=(\S+?)A \(([^,]+), (\d+)s ago\)/,
+  bms:     /BMS vcell_high=(\S+?)V \(([^,]+), (?:(\d+)s ago|never)\)\s+ibat=(\S+?)A \(([^,]+), (?:(\d+)s ago|never)\)/,
   dod:     /DoD since full: (\S+?)% \/ (\S+?)% to recharge/,
   ceiling: /ceiling=(\S+?)%\s+last full (?:(\S+?)h ago \(full charge every (\S+?) d\)|unknown)/,
   holiday: /(?:^|\s)holiday (ON|off) \((auto|on|off)\)\s+quiet days (\d+)\/(\d+)/,

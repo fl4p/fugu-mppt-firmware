@@ -149,6 +149,7 @@ idf_component_register(SRCS
         "../src/console/console.cpp"
         "../src/conf/conf.cpp"
         "../src/conf/conf_hash.cpp"
+        "../src/conf/conf_stage.cpp"
         "../src/rt/rt.cpp"
         "../src/sys/flash_probe.cpp"
         "../src/sys/boot_diag.cpp"
@@ -227,6 +228,7 @@ set(_size_opt_srcs
         ../src/console/console.cpp
         ../src/conf/conf.cpp
         ../src/conf/conf_hash.cpp
+        ../src/conf/conf_stage.cpp
         ../src/mqtt/alert.cpp
         ../src/sys/heap_diag.cpp
         ../src/sys/boot_diag.cpp

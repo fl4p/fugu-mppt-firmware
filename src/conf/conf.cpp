@@ -273,7 +273,7 @@ bool confDropStaging(const char *dir) {
     std::vector<std::string> stale;
     for (dirent *e; (e = readdir(d));) {
         const size_t n = strlen(e->d_name);
-        for (const char *sfx: {CONF_FILE_STAGE_SUFFIX, USB_DRIVE_STAGE_SUFFIX}) {
+        for (const char *sfx: {CONF_FILE_STAGE_SUFFIX, USB_DRIVE_STAGE_SUFFIX, CONSOLE_STAGE_SUFFIX}) {
             const size_t sl = strlen(sfx);
             if (n > sl && !strcmp(e->d_name + n - sl, sfx)) stale.push_back(std::string(dir) + "/" + e->d_name);
         }

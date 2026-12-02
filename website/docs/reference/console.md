@@ -77,7 +77,7 @@ on the list, so they are refused until added. The `+N`/`-N` PWM steps are refuse
 
 | Command | Allowed arguments |
 | --- | --- |
-| `help`, `status`, `bootinfo`, `uptime`, `mem`, `tasks`, `rt-stats`, `intr`, `ip`, `netstat`, `wire`, `selftest`, `holiday`, `balance`, `sweep-curve`, `dt`, `pwm-freq`, `pwm-dump`, `rtprof`, `conf-hash`, `conf-check`, `scripts`, `hostname` | None |
+| `help`, `status`, `bootinfo`, `uptime`, `mem`, `tasks`, `rt-stats`, `intr`, `ip`, `netstat`, `wire`, `selftest`, `holiday`, `balance`, `sweep-curve`, `dt`, `pwm-freq`, `pwm-dump`, `rtprof`, `conf-hash`, `conf-check`, `conf-staged`, `scripts`, `hostname` | None |
 | `sensor`, `get-config`, `ls`, `cat` | Any |
 | `heap` | None, `check` or `tasks` |
 | `svc` | None or `list` |
@@ -149,7 +149,12 @@ Hardware and runtime parameters live in `.conf` files on the device's littlefs p
 | `del-config <file> <key>` (alias `delc`) | Remove a key; the whole line, including any inline comment, is deleted. |
 | `get-config <file> [<key>]` (alias `getc`) | Print a single key, or dump every key if `<key>` is omitted. |
 | `conf-hash` (alias `confhash`) | Read-only fingerprint of the configuration: SHA-256 over the `*.conf` files in `/littlefs/conf` (now and as loaded at boot), one hash per file, with secret values redacted. See [Config fingerprint](#config-fingerprint). |
-| `conf-check` (alias `confcheck`) | Re-read `charger.conf`/`limits.conf` and warn about keys no loader reads (typos / obsolete, e.g. `cv_min` where the firmware reads `cv_float`), and print why a `limits.conf` does not load (e.g. a leftover role key, with its side replacement). Same check runs at boot for the parameter confs. Ends with `conf-check failed` (an error reply) when a file does not load; unknown keys alone are warnings. |
+| `conf-check` (alias `confcheck`) | Re-read `charger.conf`/`limits.conf` and warn about keys no loader reads (typos / obsolete, e.g. `cv_min` where the firmware reads `cv_float`), and print why a `limits.conf` does not load (e.g. a leftover role key, with its side replacement). Same check runs at boot for the parameter confs. Also checks that every conf file setup needs (`board.conf`, `sensor.conf`, `limits.conf`, `coil.conf`, `converter.conf`, `charger.conf`) exists and prints `<path>: missing` for each absent one. Ends with `conf-check failed` (an error reply) when a file is missing or does not load; unknown keys alone are warnings. |
+| `conf-stage <file> <key> <value>` | Stage a key edit without touching the live file. The first stage of a file copies it to `<file>.stage` (an empty stage when the file does not exist); every edit then goes to that copy. Prints `Staged '<file>:<key>' = '<value>' (was <old>)`, secret values as `***`. |
+| `conf-stage-del <file> <key>` | Stage the removal of a key, as `del-config` on the staged copy. A key that is not in the copy is not an error. Prints `Staged delete '<file>:<key>'`. |
+| `conf-staged` | List the staged files, one `staged <file>` line each, then `conf-staged: <n> file(s)`. |
+| `conf-commit` | Apply all staged files together. See [Staged config changes](#staged-config-changes). |
+| `conf-abort` | Delete all staged files. Prints `conf-abort: <n> file(s) dropped`. |
 
 The following examples set, delete, read, and check keys:
 
@@ -172,6 +177,41 @@ conf-check
 `sensor.conf` and `limits.conf` name their voltage and current keys by board side (`lv_i_max`,
 `lv_v_filt_len`); `converter.conf::topo` maps the sides to roles. A config from older firmware with role keys fails
 setup at boot until it is migrated; see [Migrating from role keys](config/sensor.md#migrating-from-role-keys).
+
+### Staged config changes
+
+`conf-stage` and `conf-stage-del` collect edits to several conf files, and `conf-commit` applies them
+in one step, so a client never leaves a half-written configuration behind. A file name may omit `.conf`; it must
+match `[A-Za-z0-9_-]+.conf`, as on the [USB config drive](../guide/usb-drive.md).
+
+`conf-commit` first checks every staged file, the same checks as the USB drive's commit:
+
+- each line is printable-ASCII `key=value` (`conf-commit: <file> line <n>: <reason>, nothing applied`);
+- the charger and limits loaders accept the staged `charger.conf` and `limits.conf`, or the live ones where
+  none is staged (`conf-commit: conf rejected, nothing applied` after the loader's own error lines, or
+  `<path>: missing`).
+
+A rejected commit changes no live file, keeps the staged files for a fix and ends with `ERR:`. Otherwise it renames
+each staged file over its live file, printing `conf-commit: updated <path>` per file, and ends with
+`conf-commit: <n> file(s) applied, restart to apply` and `OK:`. A rename is atomic per file. When one fails, the
+reply lists `conf-commit: FAILED to update <path>` and `conf-commit: PARTIALLY applied (<done> of <total>), check
+the conf files`, drops the staged files not yet applied and ends with `ERR:`. With nothing staged it prints
+`conf-commit: nothing staged`. The new values take effect after `restart`.
+
+A staged file is a copy taken at its first `conf-stage`. A later `set-config` or firmware write to the same live
+file (e.g. a rect-cal save of `converter.conf`) is overwritten by the commit; `conf-abort` and stage again to
+keep it.
+
+The staged files survive until `conf-commit`, `conf-abort` or the next boot, which deletes them.
+
+```
+conf-stage charger.conf vout_max 28.4
+conf-stage charger.conf cv_eoc 3.50
+conf-stage limits.conf lv_i_max 30
+conf-staged
+conf-commit
+restart
+```
 
 ### Config fingerprint
 
@@ -217,7 +257,7 @@ These commands report the charger state and set battery limits, PSU mode, and PV
 
 | Command | Description |
 | --- | --- |
-| `status` | Print a charger/battery snapshot, preceded by `setup: FAILED: <reason>` when setup failed: charger state (`TERMINATED (float)`, `BLOCKED (pack cold)`, `PARTIAL HOLD (load-following)`, `CV HOLD (<s>s, ilim <A>A)`, `CV HOLD paused, BMS stale (<s>s, ilim <A>A)`, `CV HOLD balance (<in band>/<hold>s, ilim <A>A)` or `charging`), the time spent in each control mode during the current solar day (`Mode time: off=… sweep=… mppt=… low=… ilim=… derate=… cv=… float=… s`, see [Dashboard](dashboard.md#mode-time)), effective limits (`Vbat_max`/`Vout_max`, `Ibat_lim`/`Iout_max`), the OV limit (explicit `ovset` or derived), the termination line (`v_term`/`cv_float`/`cv_eoc`/`Cbat`/`recharge_dod`) and the BMS feed (`vcell_high` with staleness, `ibat`, `ahSinceFull` with its source, `vout_avg`). When configured, also the depth of discharge since full, the charge ceiling, the holiday and balance state and the pack temperature; then the high-side short and backflow switch state (as in `selftest`). In PSU mode also prints the setpoint, trip count and escalation state, and in PV emulator mode the curve. |
+| `status` | Print a charger/battery snapshot, preceded by `setup: FAILED: <reason>` when setup failed: charger state (`TERMINATED (float)`, `BLOCKED (pack cold)`, `PARTIAL HOLD (load-following)`, `CV HOLD (<s>s, ilim <A>A)`, `CV HOLD paused, BMS stale (<s>s, ilim <A>A)`, `CV HOLD balance (<in band>/<hold>s, ilim <A>A)` or `charging`), the time spent in each control mode during the current solar day (`Mode time: off=… sweep=… mppt=… low=… ilim=… derate=… cv=… float=… s`, see [Dashboard](dashboard.md#mode-time)), effective limits (`Vbat_max`/`Vout_max`, `Ibat_lim`/`Iout_max`) and the series cell count `n_cells` (0 while `vout_max=auto` has not detected the pack), the OV limit (explicit `ovset` or derived), the termination line (`v_term`/`cv_float`/`cv_eoc`/`Cbat`/`recharge_dod`) and the BMS feed: `vcell_high` and `ibat`, each with a state and its age (`(ok, 3s ago)`; the age reads `never` before the first frame), `ahSinceFull` with its source, `vout_avg`. The `ibat` state is `warmup <n>/8` until 8 frames have filled its smoothing, then `ok` or `stale/na`. When configured, also the depth of discharge since full, the charge ceiling, the holiday and balance state and the pack temperature; then the high-side short and backflow switch state (as in `selftest`). In PSU mode also prints the setpoint, trip count and escalation state, and in PV emulator mode the curve. |
 | `holiday [auto\|on\|off]` | Holiday ceiling (`charger.conf:holiday_charge`): `on` applies it now, `off` disables it, `auto` (default) follows the detection. Without an argument, prints the state, the mode and the ceiling in effect. Setting a mode fails when `holiday_charge` is 0. The mode survives a software reset, not a power loss. See [Holiday auto mode](../guide/charging/termination.md#holiday-auto-mode-holiday_charge). |
 | `balance [now\|skip]` | Top-balancing run (`charger.conf:balance_interval`): without an argument prints `balance off`, the days to the next run, or `due` with `running`, the deferral reason or `next charge` and the in-band time. `now` makes a run due, `skip` marks it done; both fail when `balance_interval` is 0. See [Top balancing](../guide/charging/termination.md#top-balancing). |
 | `wire` | Print the output wire-fault protection state: mode, level and effective level, trip latch, `wf`, excess power, current cap, the learned baseline (days, learning, `Rc`, offset, `Rb`, `Ro`), each estimate's ΔR and excess power with its freshness, the offset and slope of the offset regression against the baseline, the day warning, the reference current, today's sample counts, the spread of today's output current and whether today counts toward learning. See [limits.conf](config/limits.md#baseline-and-learning). Needs `CONFIG_FUGU_WITH_WIRE_GUARD` (on by default), as does `wire-reset`. |

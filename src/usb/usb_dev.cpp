@@ -31,13 +31,9 @@
 #endif
 
 static const char *TAG = "usb";
-static constexpr char CONF_DIR[] = "/littlefs/conf/";
 static constexpr size_t SNAPSHOT_MAX = 32 * 1024;
 static constexpr uint16_t OVERLAY_MAX = 96;
 
-// files the firmware needs at boot; the drive may edit but not delete them
-static const char *const REQUIRED[] = {"board.conf", "sensor.conf", "limits.conf", "coil.conf",
-                                       "converter.conf", "charger.conf", "tracker.conf"};
 
 enum ITF { ITF_CDC = 0, ITF_CDC_DATA, ITF_MSC, ITF_COUNT };
 
@@ -97,34 +93,9 @@ extern "C" uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t) {
 
 // --- drive ---
 
-struct FileCloser {
-    void operator()(FILE *f) const { fclose(f); }
-};
-
 struct DirCloser {
     void operator()(DIR *d) const { closedir(d); }
 };
-
-// appends at most `budget` bytes; false on error or if the file is larger
-static bool readFile(const std::string &path, std::string &out, size_t budget) {
-    std::unique_ptr<FILE, FileCloser> f(fopen(path.c_str(), "rb"));
-    if (!f) return false;
-    char buf[256];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f.get())) > 0) {
-        if (n > budget) return false;
-        budget -= n;
-        out.append(buf, n);
-    }
-    return !ferror(f.get());
-}
-
-static bool writeFile(const std::string &path, const std::string &data) {
-    FILE *f = fopen(path.c_str(), "wb");
-    if (!f) return false;
-    bool ok = fwrite(data.data(), 1, data.size(), f) == data.size() && fflush(f) == 0 && fsync(fileno(f)) == 0;
-    return fclose(f) == 0 && ok;
-}
 
 static void dropVolume() {
     delete s_vol;
@@ -149,7 +120,7 @@ static void buildVolume() {
                 continue;
             }
             vfat::File f{de->d_name, {}};
-            if (!readFile(CONF_DIR + f.name, f.data, budget)) {
+            if (!confReadFile(CONF_DIR + f.name, f.data, budget)) {
                 ESP_LOGE(TAG, "drive: cannot snapshot %s", f.name.c_str());
                 return;
             }
@@ -172,17 +143,13 @@ static void buildVolume() {
     }
 }
 
-static bool isRequired(const std::string &name) {
-    for (auto *r: REQUIRED) if (name == r) return true;
-    return false;
-}
-
 enum class Commit { Rejected, Unchanged, Applied, Partial };
 
 // Validates the host's edits, stages them as <name>.new and only then renames/unlinks. The apply
 // phase stops at the first failure and does not allocate.
 static Commit commit() {
-    std::vector<std::string> staged, targets, removed;
+    std::vector<std::string> names, removed;
+    bool ok = false;
     try {
         std::vector<vfat::File> host;
         std::string err;
@@ -200,41 +167,27 @@ static Commit commit() {
             }
         }
         for (auto &r: d.removed) {
-            if (isRequired(r)) {
+            if (confRequired(r)) {
                 UART_LOG("usb drive: %s is required and can't be deleted, nothing applied", r.c_str());
                 return Commit::Rejected;
             }
-            removed.push_back(CONF_DIR + r);
+            removed.push_back(r);
         }
-        staged.reserve(d.upsert.size());
-        const char *charger = nullptr, *limits = nullptr;
+        names.reserve(d.upsert.size());
         for (auto &u: d.upsert) {
-            targets.push_back(CONF_DIR + u.name);
-            staged.push_back(targets.back() + USB_DRIVE_STAGE_SUFFIX);
-            if (!writeFile(staged.back(), u.data)) throw std::runtime_error("write " + staged.back() + " failed");
-            if (u.name == "charger.conf") charger = staged.back().c_str();
-            if (u.name == "limits.conf") limits = staged.back().c_str();
+            names.push_back(u.name);
+            std::string p = CONF_DIR + u.name + USB_DRIVE_STAGE_SUFFIX;
+            if (!confWriteFile(p, u.data)) throw std::runtime_error("write " + p + " failed");
         }
-        if (!confCheck(charger, limits)) throw std::runtime_error("conf rejected");
+        ok = confStageValidate("usb drive", names, USB_DRIVE_STAGE_SUFFIX, false);
     } catch (const std::exception &e) {
-        for (auto &p: staged) unlink(p.c_str());
         UART_LOG("usb drive: %s, nothing applied", e.what());
+    }
+    if (!ok) {
+        for (auto &n: names) unlink((CONF_DIR + n + USB_DRIVE_STAGE_SUFFIX).c_str());
         return Commit::Rejected;
     }
-
-    size_t done = 0, total = staged.size() + removed.size();
-    for (size_t i = 0; i < staged.size() && done == i; ++i) {
-        if (rename(staged[i].c_str(), targets[i].c_str()) == 0) ++done;
-        UART_LOG("usb drive: %s %s", done > i ? "updated" : "FAILED to update", targets[i].c_str());
-    }
-    for (size_t i = done; i < staged.size(); ++i) unlink(staged[i].c_str());
-    for (size_t i = 0; i < removed.size() && done == staged.size() + i; ++i) {
-        if (unlink(removed[i].c_str()) == 0 || errno == ENOENT) ++done; // ENOENT: retry after a partial commit
-        UART_LOG("usb drive: %s %s", done > staged.size() + i ? "deleted" : "FAILED to delete", removed[i].c_str());
-    }
-    if (done == total) return Commit::Applied;
-    UART_LOG("usb drive: PARTIALLY applied (%u of %u), check the conf files", (unsigned) done, (unsigned) total);
-    return Commit::Partial;
+    return confStageApply("usb drive", names, USB_DRIVE_STAGE_SUFFIX, removed) ? Commit::Applied : Commit::Partial;
 }
 
 extern "C" void tud_mount_cb() { buildVolume(); }

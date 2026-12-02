@@ -104,7 +104,8 @@ static bool exists(const std::string &p) { return access(p.c_str(), F_OK) == 0; 
 int main() {
     char tmpl[] = "/tmp/conf-write-test-XXXXXX";
     const std::string dir = mkdtemp(tmpl);
-    const std::string path = dir + "/coil.conf", staged = path + ".cft", usbStage = path + ".new";
+    const std::string path = dir + "/coil.conf", staged = path + ".cft", usbStage = path + ".new",
+                      conStage = path + ".stage";
 
     for (int r = 0; r < 2; ++r)
         for (int fi = None; fi < NFaults; ++fi) {
@@ -153,7 +154,8 @@ int main() {
         g_fault = None;
         CHECK(c.update({{"a", "1"}}) && slurp(usbStage) == "usb=1\n", "write touched the USB stage");
     }
-    CHECK(confDropStaging(dir.c_str()) && !exists(usbStage), "boot cleanup kept the USB stage");
+    put(conStage, "con=1\n");
+    CHECK(confDropStaging(dir.c_str()) && !exists(usbStage) && !exists(conStage), "boot cleanup kept a stage");
 
     // a CR-only last line without LF, CRLF and a last line without LF
     for (const char *in: {"a=1\n\r", "a=1\r\n\r\r", "a=1\r\nb=2"}) {

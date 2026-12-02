@@ -66,6 +66,13 @@ test('parser: charging without DoD/ceiling/holiday/temp, stale BMS, interleaved 
   assert.equal(Dash.parseChargerStatus(['\x1b[0;33mCharger: PARTIAL HOLD (load-following)\x1b[0m']).state, 'hold');
   assert.equal(Dash.parseChargerStatus(['Charger: BLOCKED (pack cold)']).detail, 'pack cold');
   assert.equal(Dash.parseChargerStatus(['  Vbat_max=nanV Vout_max=26.80V  Ibat_lim=infA Iout_max=1.0A']).vbatMax, undefined);
+  const never = Dash.parseChargerStatus(['Charger: charging',
+    '  Vbat_max=29.00V Vout_max=28.40V  Ibat_lim=39.0A Iout_max=20.0A  n_cells=8',
+    '  BMS vcell_high=0.000V (stale/na, never)  ibat=nanA (warmup 3/8, 12s ago)  ahSinceFull=0.00Ah (ibat)  vout_avg=27.10V']);
+  assert.equal(never.vcellAgeS, undefined);
+  assert.equal(never.ibatOk, false);
+  assert.equal(never.ibatAgeS, 12);
+  assert.equal(never.ioutMax, 20);
   for (const odd of [[], [''], [null], [undefined, 42], ['Charger: weird'], ['BMS vcell_high=']])
     assert.equal(Dash.parseChargerStatus(odd).state, undefined);
 });

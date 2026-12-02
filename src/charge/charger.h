@@ -295,6 +295,7 @@ struct BatteryState {
 
     // consumer (loop task): NAN until smoothing is warm
     [[nodiscard]] float ibatSmoothed() const { return _ibatSmoothed.load(std::memory_order_relaxed); }
+    [[nodiscard]] uint16_t ibatSamples() const { return _ibatSamples; } // warm at IBAT_MIN_SAMPLES
 
     void update(float vout, float /*iout*/) {
         vout_avg.add(vout);

@@ -204,5 +204,5 @@ extern template float ConfFile::getX<float>(const std::string &, float, const st
 #undef TAG
 
 // Boot, before anything reads or hashes dir: removes the stages a reset left during a ConfFile write
-// or a USB-drive commit. False if one cannot be removed.
+// or a USB-drive commit, and an uncommitted console transaction (conf-stage). False if one cannot be removed.
 bool confDropStaging(const char *dir);
