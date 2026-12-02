@@ -58,7 +58,9 @@ Tests: `.venv/bin/python3 -m pytest etc/test_sweep_collector.py`.
 ## Plotting
 
 `etc/sweep_surface.py DEVICE [YYYY-MM-DD] [--png] [--open]` draws one UTC day of `sweep` (with `sweep_ascii` where
-the collector has none) as an interactive 3D surface P(Vin, time); hover shows each sweep's time.
+the collector has none) as an interactive 3D surface P(Vin, time); hover shows each sweep's time. On top: the operating
+point (`mppt`, 10 s means), the peak-scan probes from the console log's `scan: P` lines and the near probes from
+`~/pv/near/` (both read over ssh from `--log-host`, default `havan-ts`; `--no-log` skips them).
 
 # Dashboard copy in Home Assistant
 

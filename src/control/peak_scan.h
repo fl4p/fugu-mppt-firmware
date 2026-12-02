@@ -351,15 +351,18 @@ struct PeakScan {
             if (++k == nc) phase = Back;
         } else if (phase == Back) {
             // the start point measured before and after: the larger one, so a light change cannot fake a gain
-            int best = 0;
+            int best = 0, o = 0;
             float g = 0;
+            char l[6 * 14 + 1];
+            l[0] = 0;
             for (int i = 0; i < nc; ++i) {
                 const float r = pc[i] / std::max(p0, p);
                 if (r > g) g = r, best = i;
+                if (o < (int) sizeof l) o += snprintf(l + o, sizeof l - o, " %.1fVx%.3f", vc[i], r);
             }
             const bool steady = std::fabs(p - p0) < 0.15f * p0, move = steady && g > 1 + margin;
-            ESP_LOGI("mppt", "scan: P %.1f->%.1f W at %.1fV, %u probes, best x%.3f at %.1fV%s%s", p0, p, v0, (unsigned) nc, g,
-                     vc[best], !steady ? " (light changed)" : move ? ", moving" : "", heat ? ", heat" : "");
+            ESP_LOGI("mppt", "scan: P %.1f->%.1f W at %.1fV, %u probes, best x%.3f at %.1fV%s%s, all%s", p0, p, v0,
+                     (unsigned) nc, g, vc[best], !steady ? " (light changed)" : move ? ", moving" : "", heat ? ", heat" : "", l);
             if (move) {
                 k = (uint8_t) best, phase = Go, pRef = pc[best], vRef = vc[best], pLo = std::max(pLo, pRef), rb = 0;
             } else if (rb && steady) {

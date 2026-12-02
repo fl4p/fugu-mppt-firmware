@@ -6,8 +6,14 @@ usage: etc/sweep_surface.py DEVICE [YYYY-MM-DD] [-o OUT.html] [--png] [--open]
 Reads InfluxDB (v1, db ha_van): measurement `sweep` (full resolution, sweep collector) and `sweep_ascii` (log ASCII
 charts, used where the collector has no sweep within +-1 min). Sweeps with a maximum <= 2 W or <= 5 points are left
 out. The surface holds one row per sweep, interpolated on a common Vin grid and linear in time between sweeps; Vin
-outside a sweep's range is empty. White lines are the measured sweeps, orange dots their MPP; hover shows the sweep's
-UTC time. Day: UTC, default today. OUT default /tmp/sweep-DEVICE-DAY.html; --png writes OUT with .png beside it.
+outside a sweep's range is empty. White lines are the measured sweeps, orange dots their MPP, the orange line the surface's maximum over Vin at
+each time (the optimal MPP as far as the sweeps tell); hover shows the sweep's
+UTC time. Also drawn: the operating point (measurement `mppt`, 10 s means above 2 W, red line), the peak-scan probes from the
+`scan: P` lines of the console log on LOG_HOST (one marker per probe at P_ref x ratio; lines without an `all` list
+give the best probe only; green = moved there, grey = stayed, yellow = light changed) and the near probes
+(~/pv/near/DAY.jsonl on LOG_HOST, magenta, at v0 -+ scan_near_v). --no-log skips both. A strip beside the P colour
+bar shows the operating mode (mppt_state, most frequent per 10 s; the surface is 85 % opaque so the operating point
+stays visible below it). Day: UTC, default today. OUT default /tmp/sweep-DEVICE-DAY.html; --png writes OUT with .png beside it.
 Credentials: $INFLUX_HA_VAN_USER / $INFLUX_HA_VAN_PASS, or --env-file (default: the main checkout's
 .claude/memory/secrets.env). Needs numpy and plotly (matplotlib for --png).
 """
@@ -70,6 +76,64 @@ def sweeps(url, db, dev, day):
     return [s for _, s in sorted(sw.items()) if s['P'].max() > 2 and len(s['V']) > 5]
 
 
+def hours(dt):
+    return dt.hour + dt.minute / 60 + dt.second / 3600
+
+
+MODES = [('None', '#6b7280'), ('CV', '#2563eb'), ('CC', '#f59e0b'), ('CP', '#a855f7'), ('MPPT', '#22c55e'),
+         ('Sweep', '#e11d48')]  # mppt_state = MpptControlMode
+
+
+def ops(url, db, dev, day):
+    """operating point [(h, V, P)] above 2 W and mode [(h, mppt_state)], 10 s bins"""
+    res = query(url, db, f"SELECT mean(Ui), mean(P), mode(mppt_state) FROM mppt WHERE device='{dev}' AND time >= '{day}T00:00:00Z' "
+                         f"AND time < '{day + timedelta(days=1)}T00:00:00Z' GROUP BY time(10s) fill(none)")
+    s = (res.get('series') or [None])[0]
+    rows = [(hours(datetime.fromtimestamp(t / 1000, timezone.utc)), v, p, m) for t, v, p, m in (s['values'] if s else [])]
+    op = np.array([r[:3] for r in rows if r[1] is not None and r[2] is not None and r[2] > 2], float).reshape(-1, 3)
+    md = np.array([(r[0], r[3]) for r in rows if r[3] is not None and 0 <= r[3] < len(MODES)], float).reshape(-1, 2)
+    return op, md
+
+
+SCAN = re.compile(r'^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d)\S*\s+(\S+): .*mppt: scan: P ([\d.]+)->([\d.]+) W at ([\d.]+)V, '
+                  r'\d+ probes, best x([\d.]+) at ([\d.]+)V(, moving)?( \(light changed\))?(?:, heat)?(?:, all((?: [\d.]+Vx[\d.]+)+))?')
+
+
+def probes(host, dev, day):
+    """peak-scan probes [(h, V, P, kind, text)] and near probes [(h, V, P, text)] from LOG_HOST"""
+    d = str(day)
+    cmd = (f"cd pv; for f in fugu_console.log fugu_console.log.[0-9]*; do case $f in *.br) brotli -dc $f;; *) cat $f;; "
+           f"esac 2>/dev/null | grep -a '^{d} .*{dev}: .*mppt: scan: P'; done; cat near/{d}.jsonl 2>/dev/null; true")
+    r = subprocess.run(['ssh', '-o', 'ConnectTimeout=10', host, cmd], capture_output=True, text=True, timeout=300)
+    if r.returncode:
+        raise SystemExit(f'ssh {host} failed ({r.returncode}): {r.stderr.strip()} (--no-log skips the probes)')
+    scans, near, seen = [], [], set()
+    for line in r.stdout.splitlines():
+        if line.startswith('{'):
+            j = json.loads(line)
+            if j.get('device') != dev:
+                continue
+            t = datetime.strptime(j['recv_ts'], '%Y-%m-%dT%H:%M:%SZ')
+            dv = float(m.group(1)) if (m := re.search(r'-([\d.]+)V x', j.get('raw', ''))) else 2.0
+            for sgn, k in ((-1, 'minus'), (1, 'plus')):
+                if j.get(k) is not None:
+                    near.append((hours(t), j['v0'] + sgn * dv, j['ref_before'] * j[k],
+                                 f"near {t:%H:%M:%S} {j['v0'] + sgn * dv:.1f} V x{j[k]:.3f}"))
+            continue
+        m = SCAN.match(line)
+        if not m or m.group(5) != dev or line in seen:
+            continue
+        seen.add(line)
+        h = int(m.group(2)) + int(m.group(3)) / 60 + int(m.group(4)) / 3600
+        ref, vb = max(float(m.group(6)), float(m.group(7))), float(m.group(10))
+        pr = [(float(v), float(g)) for v, g in re.findall(r'([\d.]+)Vx([\d.]+)', m.group(13) or '')] \
+            or [(vb, float(m.group(9)))]
+        for v, g in pr:
+            kind = 'light' if m.group(12) else 'moved' if m.group(11) and v == vb else 'stay'
+            scans.append((h, v, ref * g, kind, f"scan {m.group(2)}:{m.group(3)}:{m.group(4)} from {m.group(8)} V: "
+                                                f"{v:.1f} V x{g:.3f}{' moved' if kind == 'moved' else ''}"))
+    return scans, near
+
 def grid(sw):
     vg = np.linspace(min(s['V'].min() for s in sw), max(s['V'].max() for s in sw), 160)
     Z = np.full((len(sw), len(vg)), np.nan)
@@ -79,12 +143,30 @@ def grid(sw):
     return vg, np.array([s['th'] for s in sw]), Z
 
 
-def html(sw, vg, T, Z, dev, day, out):
+def gmpp(vg, T, Z, n=1500):
+    """maximum of the surface over Vin on a fine time grid: [(h, V, P)]"""
+    out = []
+    for t in np.linspace(T.min(), T.max(), n):
+        k = min(int(np.searchsorted(T, t, 'right')) - 1, len(T) - 2)
+        w = (t - T[k]) / (T[k + 1] - T[k]) if len(T) > 1 and T[k + 1] > T[k] else 0
+        z = Z[k] if len(T) == 1 else (1 - w) * Z[k] + w * Z[k + 1]
+        if np.isfinite(z).any():
+            j = int(np.nanargmax(z))
+            out.append((t, vg[j], z[j]))
+    return np.array(out, float).reshape(-1, 3)
+
+
+PCOL = {'moved': '#16a34a', 'stay': '#9ca3af', 'light': '#eab308'}
+
+
+def html(sw, vg, T, Z, dev, day, out, op, scans, near, md):
     import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
     tl = [s['dt'].strftime('%H:%M:%S') for s in sw]
-    f = go.Figure()
-    f.add_surface(x=vg, y=T, z=Z, colorscale='Viridis', cmin=0, cmax=float(np.nanmax(Z)),
-                  colorbar=dict(title='P (W)'), connectgaps=False,
+    f = make_subplots(rows=1, cols=2, column_widths=[0.96, 0.04], horizontal_spacing=0.06,
+                      specs=[[{'type': 'scene'}, {'type': 'xy'}]])
+    f.add_surface(x=vg, y=T, z=Z, colorscale='Viridis', cmin=0, cmax=float(np.nanmax(Z)), opacity=0.85,
+                  colorbar=dict(title='P (W)', x=0.9), connectgaps=False,
                   customdata=[list(tl) for _ in vg],  # plotly.js indexes surface customdata [x][y]
                   hovertemplate='sweep %{customdata} UTC<br>Vin %{x:.1f} V<br>P %{z:.0f} W<extra></extra>')
     for s, t in zip(sw, tl):
@@ -97,7 +179,41 @@ def html(sw, vg, T, Z, dev, day, out):
                         marker=dict(size=4, color='#c2410c'), name='sweep MPP', text=[m[3] for m in mp],
                         customdata=[m[2] for m in mp],
                         hovertemplate='MPP of sweep %{text} UTC<br>%{x:.1f} V<br>%{customdata:.0f} W<extra></extra>')
-    ticks = np.arange(np.floor(T.min()), np.ceil(T.max()) + 1)
+    g = gmpp(vg, T, Z)
+    if len(g):
+        f.add_scatter3d(x=g[:, 1], y=g[:, 0], z=g[:, 2] + 4, mode='lines', line=dict(color='#f97316', width=5),
+                        name='optimal MPP (surface max)',
+                        hovertemplate='optimal %{y:.3f} h<br>%{x:.1f} V<br>%{z:.0f} W<extra></extra>')
+    if len(op):
+        f.add_scatter3d(x=op[:, 1], y=op[:, 0], z=op[:, 2] + 3, mode='lines', line=dict(color='#dc2626', width=3),
+                        name='operating point (10 s)', hovertemplate='op %{y:.3f} h<br>%{x:.1f} V<br>%{z:.0f} W<extra></extra>')
+    for kind in PCOL:
+        q = [x for x in scans if x[3] == kind]
+        if q:
+            f.add_scatter3d(x=[x[1] for x in q], y=[x[0] for x in q], z=[x[2] + 5 for x in q], mode='markers',
+                            marker=dict(size=3.5, color=PCOL[kind], symbol='diamond', line=dict(color='#111', width=1)), name=f'scan probe ({kind})',
+                            text=[x[4] for x in q], hovertemplate='%{text}<br>%{z:.0f} W<extra></extra>')
+    if near:
+        f.add_scatter3d(x=[x[1] for x in near], y=[x[0] for x in near], z=[x[2] + 5 for x in near], mode='markers',
+                        marker=dict(size=3, color='#ff1fd2', line=dict(color='#111', width=1)), name='near probe',
+                        text=[x[3] for x in near], hovertemplate='%{text}<br>%{z:.0f} W<extra></extra>')
+    y0 = min([T.min()] + ([op[:, 0].min()] if len(op) else []))
+    y1 = max([T.max()] + ([op[:, 0].max()] if len(op) else []))
+    ticks = np.arange(np.floor(y0), np.ceil(y1) + 1)
+    md = md[(md[:, 0] >= y0) & (md[:, 0] <= y1)]
+    if len(md):
+        n = len(MODES)
+        cs = [x for i, (_, c) in enumerate(MODES) for x in ((i / n, c), ((i + 1) / n, c))]
+        f.add_heatmap(x=[0], y=md[:, 0], z=(md[:, 1:] + 0.5), zmin=0, zmax=n, colorscale=cs, showscale=False,
+                      text=[[MODES[int(m)][0]] for m in md[:, 1]], row=1, col=2,
+                      hovertemplate='%{y:.3f} h<br>%{text}<extra></extra>')
+        for name, c in MODES:
+            if name in {MODES[int(m)][0] for m in md[:, 1]}:
+                f.add_scatter(x=[None], y=[None], mode='markers', marker=dict(symbol='square', size=10, color=c),
+                              name=f'mode {name}', row=1, col=2)
+        f.update_xaxes(showticklabels=False, title='mode', row=1, col=2)
+        f.update_yaxes(range=[y0, y1], tickvals=ticks, ticktext=['%02d:00' % t for t in ticks], side='right',
+                       row=1, col=2)
     f.update_layout(title=f'{dev} {day}: sweep P(Vin), {len(sw)} sweeps (white = measured, surface linear between)',
                     scene=dict(xaxis_title='Vin (V)', yaxis_title='time (UTC)', zaxis_title='P (W)',
                                yaxis=dict(tickvals=ticks, ticktext=['%02d:00' % t for t in ticks]),
@@ -106,7 +222,7 @@ def html(sw, vg, T, Z, dev, day, out):
     f.write_html(out, include_plotlyjs=True)
 
 
-def png(sw, vg, T, Z, dev, day, out):
+def png(sw, vg, T, Z, dev, day, out, op, scans, near, md):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -125,12 +241,41 @@ def png(sw, vg, T, Z, dev, day, out):
     mp = np.array([(s['mpp'][0], s['th']) for s in sw if s['mpp'][0]], float)
     if len(mp):
         ax2.plot(mp[:, 0], mp[:, 1], 'o', color='#c2410c', ms=4, label='sweep MPP')
-        ax2.legend(loc='upper left', frameon=False, labelcolor='w')
+    g = gmpp(vg, T, Z)
+    if len(g):
+        ax2.plot(g[:, 1], g[:, 0], '-', color='#f97316', lw=1.6, label='optimal MPP (surface max)')
+    if len(op):
+        ax2.plot(op[:, 1], op[:, 0], '-', color='#dc2626', lw=0.8, label='operating point')
+    for kind in PCOL:
+        q = np.array([(x[1], x[0]) for x in scans if x[3] == kind]).reshape(-1, 2)
+        if len(q):
+            ax2.plot(q[:, 0], q[:, 1], 'D', color=PCOL[kind], ms=3.5, mec='#111', mew=0.5, label=f'scan probe ({kind})')
+    if near:
+        q = np.array([(x[1], x[0]) for x in near])
+        ax2.plot(q[:, 0], q[:, 1], 'o', color='#ff1fd2', ms=2.5, mec='#111', mew=0.4, label='near probe')
+    from matplotlib.colors import ListedColormap
+    from matplotlib.patches import Patch
+    from mpl_toolkits.axes_grid1 import make_axes_locatable
+    dv = make_axes_locatable(ax2)
+    axm = dv.append_axes('right', size='3%', pad=0.05, sharey=ax2)
+    cax = dv.append_axes('right', size='3%', pad=0.6)
+    h = []
+    lo, hi = ax2.get_ylim()
+    m = md[(md[:, 0] >= lo) & (md[:, 0] <= hi)] if len(md) else md
+    if len(m):
+        e = np.r_[m[:, 0], m[-1, 0] + 10 / 3600]
+        axm.pcolormesh([0, 1], e, m[:, 1:], cmap=ListedColormap([c for _, c in MODES]), vmin=-0.5,
+                       vmax=len(MODES) - 0.5, shading='flat')
+        h = [Patch(color=c, label=f'mode {n}') for i, (n, c) in enumerate(MODES) if (m[:, 1] == i).any()]
+    axm.set_xticks([]); axm.set_xlabel('mode'); axm.tick_params(labelleft=False)
+    ax2.set_ylim(lo, hi)
+    hs, ls = ax2.get_legend_handles_labels()
+    ax2.legend(hs + h, ls + [x.get_label() for x in h], loc='lower left', fontsize=8)
     for t in T:
         ax2.axhline(t, color='w', lw=0.3, alpha=0.4)
     ax2.yaxis.set_major_formatter(hhmm)
     ax2.set_xlabel('Vin (V)'); ax2.set_ylabel('time (UTC), white lines = sweeps')
-    fig.colorbar(im, ax=ax2, pad=0.02).set_label('P (W)')
+    fig.colorbar(im, cax=cax).set_label('P (W)')
     fig.suptitle(f'{dev} {day}: sweep P(Vin), {len(sw)} sweeps, linear between sweeps', fontsize=11)
     plt.tight_layout(); plt.savefig(out)
 
@@ -147,6 +292,8 @@ def main():
     ap.add_argument('--open', action='store_true', help='open the HTML in the browser')
     ap.add_argument('--url', default='http://tm.fabi.me:8086')
     ap.add_argument('--db', default='ha_van')
+    ap.add_argument('--log-host', default='havan-ts', help='ssh host with pv/fugu_console.log and pv/near/')
+    ap.add_argument('--no-log', action='store_true', help='no scan or near probes')
     ap.add_argument('--env-file', default=os.path.join(main_checkout, '.claude/memory/secrets.env'))
     a = ap.parse_args()
     load_env(a.env_file)
@@ -157,11 +304,14 @@ def main():
         raise SystemExit(f'no sweeps for {a.device} on {a.day}')
     print(f'{len(sw)} sweeps:', ' '.join(s['dt'].strftime('%H:%M') for s in sw))
     vg, T, Z = grid(sw)
+    op, md = ops(a.url, a.db, a.device, a.day)
+    scans, near = ([], []) if a.no_log else probes(a.log_host, a.device, a.day)
+    print(f'{len(op)} operating points, {len(scans)} scan probes, {len(near)} near probes')
     out = a.out or f'/tmp/sweep-{a.device}-{a.day}.html'
-    html(sw, vg, T, Z, a.device, a.day, out)
+    html(sw, vg, T, Z, a.device, a.day, out, op, scans, near, md)
     print(out)
     if a.png:
-        png(sw, vg, T, Z, a.device, a.day, out.rsplit('.', 1)[0] + '.png')
+        png(sw, vg, T, Z, a.device, a.day, out.rsplit('.', 1)[0] + '.png', op, scans, near, md)
         print(out.rsplit('.', 1)[0] + '.png')
     if a.open:
         subprocess.run(['open', out])
