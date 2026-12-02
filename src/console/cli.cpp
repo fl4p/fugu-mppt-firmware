@@ -2464,7 +2464,7 @@ static void cmdStatus(cmd *) {
                      cl <= chg.Iout_max() + 0.01f ? "limiting" : "engaged", cl);
         else
             UART_LOG("  Ibat_pack_max=%.1fA (%s)", p.Ibat_pack_max, chg.ibatFresh() ? "not limiting" : "off, no fresh ibat");
-    }
+    } else UART_LOG("  Ibat_pack_max=off");
     const float ovLimit = mppt.getExplicitOvLimit();
     if (std::isfinite(ovLimit) && ovLimit > 0)
         UART_LOG("  OV limit=%.2fV (explicit ovset%s)", ovLimit,
