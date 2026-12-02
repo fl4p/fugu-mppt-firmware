@@ -36,7 +36,7 @@ VECTORS = [
     ("wifi scan", "wifi scan"),
     ("wifi address:x", "wifi address:x"),
 ]
-# `wifi add`: masked by the firmware and fugu-link.js; etc/fugu (fl4p/fugu-py) does not mask it yet
+# `wifi add`, the subcommand form of `wifi-add`
 WIFI_ADD = [
     ("wifi add home:hunter2", "wifi add home:***"),
     ("wifi add my home:hunter2 x", "wifi add my home:***"),
@@ -51,7 +51,6 @@ class MaskSecrets(unittest.TestCase):
         for line, want in VECTORS:
             self.assertEqual(mask_secrets(line), want, line)
 
-    @unittest.expectedFailure  # drop the marker once etc/fugu masks `wifi add`
     def test_python_wifi_add(self):
         for line, want in WIFI_ADD:
             self.assertEqual(mask_secrets(line), want, line)
