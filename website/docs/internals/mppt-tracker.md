@@ -84,7 +84,10 @@ A sweep (`startSweep()` in `src/control/mppt.cpp`) runs these steps:
 3. Once calibration is done, it raises the duty each tick. `sweep_speed` caps the step, and the distance to the
    nearest limit scales it, so the ramp slows down when approaching a Vout, current or power limit. At the default
    `sweep_speed` 4 the plain ramp covers the whole duty range in 10 s. The Vin floor does not slow it: the sweep ends
-   when Vin crosses the floor.
+   when Vin crosses the floor. The power limit's slow-down scales with $1 - P/P_{max}$, so at 70 % of `p_max` the ramp
+   runs at 30 % speed. Past the MPP the power falls as the duty rises and cannot reach the limit. There the slow-down
+   is off (the speed-up below still fades with the power) while the power is below 90 % of the captured MPP and that MPP is below 90 % of the power limit. A second
+   peak that climbs back towards the MPP brings it back.
 4. Over every 1/128 of the duty range, or each move of Vin by $V_{oc}/256$, the sweep measures how far Vin moved.
    Where Vin moved less than Voc over the whole duty range would, the step grows by up to `sweep_pace` (default 4,
    1 = off, at most 8), so the ramp runs at a more even pace in Vin: fast near Voc, where the converter barely draws

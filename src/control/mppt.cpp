@@ -271,10 +271,14 @@ void MpptController::update() {
             // so it actually controls speed near P/I/V limits, not just far from them.
             // The Vin floor does not slow it: crossing the floor ends the sweep. The pace speed-up leaves the
             // limit-tracking terms as they are, except the power limiter's (slow everywhere), up to half its limit.
-            const float k = sweepSpeed * (0.25f / 5.0f), pp = powerCv;
+            // past the MPP the power falls as the duty rises: the power limiter's approach brake is off there
+            // (as at 0 W, the pace speed-up aside) while P < 0.9 P_mpp and P_mpp < 0.9 of the limit; a rising
+            // second peak re-arms it
+            const bool descending = power_smooth < .9f * maxPowerPoint.power && maxPowerPoint.power < .9f * powerLimit;
+            const float k = sweepSpeed * (0.25f / 5.0f), pp = powerCv, ppd = descending ? std::max(pp, 20.f) : pp;
             const float pace = 1 + (_pace - 1) * std::clamp(pp * (2 * 0.25f / 5.0f) - 1, 0.f, 1.f);
-            controlValue = std::min(std::min(sweepSpeed, pp * k) * pace, outerCv * k);
-            capCv = std::min(outerCv, pp * pace);
+            controlValue = std::min(std::min(sweepSpeed, ppd * k) * pace, outerCv * k);
+            capCv = std::min(outerCv, ppd * pace);
             sweepPaceUpdate(power_smooth);
 
             // capture MPP during sweep, this will be our target afterward, without the input caps' discharge (the
