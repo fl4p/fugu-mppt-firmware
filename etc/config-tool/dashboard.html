@@ -1722,16 +1722,18 @@ function renderVin(dev){
     const m = (hi - lo) * 0.25 + (sp - (hi - lo)) / 2;
     yd = dev.vinAx = niceTicks(lo - m, hi + m, 3);
   }
-  // P axis from 0 (or the lowest P), same hysteresis
+  // P axis fitted like Vin's, not below 0 W unless P is
   let pd = null;
   if (showP){
-    let plo = 0, phi = -Infinity;
+    let plo = Infinity, phi = -Infinity;
     for (const p of pts) if (Number.isFinite(p.P)){ plo = Math.min(plo, p.P); phi = Math.max(phi, p.P); }
     if (phi > -Infinity){
       pd = dev.pAx;
       const psp = Math.max(phi - plo, VIN.minP);
-      if (!pd || plo < pd.lo || phi > pd.hi || pd.hi - pd.lo > 4 * psp)
-        pd = dev.pAx = niceTicks(plo, plo + Math.max((phi - plo) * 1.25, VIN.minP), 3);
+      if (!pd || plo < pd.lo || phi > pd.hi || pd.hi - pd.lo > 4 * psp){
+        const m = (phi - plo) * 0.25 + (psp - (phi - plo)) / 2;
+        pd = dev.pAx = niceTicks(plo >= 0 ? Math.max(0, plo - m) : plo - m, phi + m, 3);
+      }
     }
   }
   const X = (ts) => VIN.l + (ts - t0) / VIN.span * (VIN.w - VIN.l - VIN.r);

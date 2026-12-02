@@ -341,8 +341,9 @@ test('vin chart: P on the right axis, toggled off and on by the P button, rememb
   const pw = c.querySelector('svg.vinchart path.pw');
   assert.ok(pw && pw.getAttribute('d').length > 100, 'P path drawn');
   assert.match(pl().at(-1), / W$/);
-  assert.equal(parseFloat(pl()[0]), 0);
-  assert.ok(parseFloat(pl().at(-1)) >= 299, pl().join());
+  // fitted to 200..299 W, not anchored at 0
+  assert.ok(parseFloat(pl()[0]) <= 200 && parseFloat(pl()[0]) >= 100, pl().join());
+  assert.ok(parseFloat(pl().at(-1)) >= 299 && parseFloat(pl().at(-1)) <= 400, pl().join());
   // P rises left to right: the newest vertex sits higher (smaller y) than the first
   const ys = [...pw.getAttribute('d').matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => +m[1]);
   assert.ok(ys.at(-1) < ys[0], ys[0] + ' ' + ys.at(-1));
@@ -356,6 +357,20 @@ test('vin chart: P on the right axis, toggled off and on by the P button, rememb
   btn.click(); Dash.flush();
   assert.ok(c.querySelector('svg.vinchart path.pw'), 'P back');
   assert.equal(window.localStorage.getItem('vin-p'), '1');
+});
+
+test('vin chart: a few watts of P ripple at 118 W fill the P axis instead of a flat line', async () => {
+  const { window, Dash, client } = await withBroker();
+  let t = 1_763_400_000_000;
+  window.Date.now = () => t;
+  const st = { syms: new Map() };
+  for (let i = 0; i < 300; i++){ t += 100; client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 116.5 + (i % 9) * 0.5, Ui: 31 }, ts: t }], st)); }
+  Dash.flush();
+  const c = card(window, 'fry');
+  const pl = [...c.querySelectorAll('svg.vinchart g.plab text')].map(e => parseFloat(e.textContent));
+  assert.ok(pl.at(-1) - pl[0] <= 20 && pl[0] > 90, pl.join());
+  const ys = [...c.querySelector('svg.vinchart path.pw').getAttribute('d').matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => +m[1]);
+  assert.ok(Math.max(...ys) - Math.min(...ys) > 0.2 * (60 - 5 - 14), 'ripple uses >20 % of the height: ' + (Math.max(...ys) - Math.min(...ys)));
 });
 
 test('vin chart: the y axis holds while Vin wobbles inside it and moves once Vin leaves it', async () => {
