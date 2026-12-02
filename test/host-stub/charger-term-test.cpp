@@ -777,6 +777,44 @@ static void test_bulk_step_high_r() {
     CHECK(holdAt >= 0 && holdAt < 60, "bulk load off, r0 4 mOhm: hold after %d s (< 60)", holdAt);
 }
 
+// bulk, iout 30 A, cell frames 12 s apart below the approach band: ibat i0 -> i1 between two cell frames rising by
+// dv (to 3.465 V), then ibat i2 on the second ibat frame after the second one. The output-current limit after it.
+static float riseStepLimit(float i0, float i1, float dv, float i2) {
+    BatteryCharger c; c.params = holdParams(); setWallClockUs(1'000'000ULL);
+    c.termCond.reset();
+    const float v1 = 3.465f, v0 = v1 - dv;
+    Frames f{c, 27.8f, 30.f};
+    for (int k = 0; k < 120; ++k) f.tick(k % 4 ? -1.f : i0, k % 12 ? 0.f : v0);
+    f.tick(-1.f, v0), f.tick(i0, 0.f), f.tick(-1.f, 0.f), f.tick(-1.f, 0.f), f.tick(-1.f, 0.f);
+    f.tick(i1, 0.f), f.tick(-1.f, 0.f), f.tick(-1.f, 0.f), f.tick(-1.f, 0.f);
+    f.tick(-1.f, v1), f.tick(i1, 0.f), f.tick(-1.f, 0.f), f.tick(-1.f, 0.f), f.tick(-1.f, 0.f);
+    const float lim0 = c.Iout_max();
+    f.tick(i2, 0.f);
+    printf("  ibat %.0f -> %.0f A, cell +%.1f mV (%.2f mOhm/A), then %.0f A: limit %.1f -> %.1f A\n", i0, i1, dv * 1e3f,
+           dv / (i1 - i0) * 1e3f, i2, lim0, c.Iout_max());
+    CHECK(!c.termCond.cvHold(), "rise %.0f -> %.0f A: no hold", i0, i1);
+    return c.Iout_max();
+}
+
+// the cell's rise per ampere between two cell frames replaces R_OHM when the current step is at least STEP_A (4 A),
+// clamped to R_OHM..3 R_OHM. Cut = (i2 - i1 - (cv_eoc + 10 mV - 3.465) / r) x min(30 / i2, 1) below 30 A
+static void test_bulk_step_rise_estimate() {
+    auto want = [](float i1, float i2, float r) {
+        return 30.f - std::fmax(i2 - i1 - (3.51f - 3.465f) / r, 0.f) * std::fmin(30.f / i2, 1.f);
+    };
+    float l = riseStepLimit(10.f, 15.f, 0.015f, 35.f); // 3 mOhm: in range
+    CHECK(std::fabs(l - want(15.f, 35.f, 0.003f)) < 0.3f, "rise 3 mOhm/A: limit %.2f A (%.2f)", l, want(15.f, 35.f, 0.003f));
+    l = riseStepLimit(10.f, 15.f, 0.045f, 30.f); // 9 mOhm: clamped to 4.5
+    CHECK(std::fabs(l - want(15.f, 30.f, 0.0045f)) < 0.3f, "rise 9 mOhm/A: clamped to 4.5 mOhm, limit %.2f A (%.2f; "
+          "9 mOhm: %.2f)", l, want(15.f, 30.f, 0.0045f), want(15.f, 30.f, 0.009f));
+    l = riseStepLimit(10.f, 14.f, 0.018f, 29.f); // 4 A step: measured
+    CHECK(std::fabs(l - want(14.f, 29.f, 0.0045f)) < 0.3f, "4 A step: rise measured, limit %.2f A (%.2f)", l,
+          want(14.f, 29.f, 0.0045f));
+    l = riseStepLimit(10.f, 13.f, 0.0135f, 48.f); // 3 A step: R_OHM
+    CHECK(std::fabs(l - want(13.f, 48.f, 0.0015f)) < 0.3f, "3 A step: R_OHM, limit %.2f A (%.2f; measured: %.2f)", l,
+          want(13.f, 48.f, 0.0015f), want(13.f, 48.f, 0.0045f));
+}
+
 static void test_hold_entry_40a_two_units() {
     BatteryCharger a, b; a.params = balParams(7200); b.params = balParams(7200); setWallClockUs(1'000'000ULL);
     a.termCond.reset(); b.termCond.reset();
@@ -2363,6 +2401,7 @@ int main() {
     test_bulk_step_first_cell_frame();
     test_bulk_step_keeps_band_cut();
     test_bulk_step_high_r();
+    test_bulk_step_rise_estimate();
     test_hold_timeout();
     test_hold_stale_latches();
     test_hold_ceiling_latches();
