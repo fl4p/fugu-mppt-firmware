@@ -177,13 +177,25 @@ struct PeakScan {
         return true;
     }
 
-    void abort() { phase = Idle, ret = false; }
+    // a running scan ended before its verdict: log it with its start Vin (a return pass: the probe it was on)
+    __attribute__((noinline)) void logQuit(const char *why) const {
+        static constexpr char kPh[][6] = {"idle", "ref", "probe", "back", "go", "near"};
+        ESP_LOGI("mppt", "scan: %s at %.1fV in %s%s", why, ret ? rv[k] : v0, kPh[phase], ret ? " (return pass)" : "");
+    }
+
+    void abort() {
+        if (phase != Idle) logQuit("aborted");
+        phase = Idle, ret = false;
+    }
 
     // a limiter touched the duty: travel and measure the current point again
     void pause(uint32_t now) { settled = false, tPhase = now, acc.clear(); }
 
     // mode change: drop a running scan and the reference, re-reference 5 s into tracking, next scan after the period
-    void reset(uint32_t now) { phase = Idle, ended = 0, pRef = -1, tLast = tOff = now, ret = false; }
+    void reset(uint32_t now) {
+        if (phase != Idle) logQuit("reset");
+        phase = Idle, ended = 0, pRef = -1, tLast = tOff = now, ret = false;
+    }
 
     // RT, at the bottom of a sweep: the way back up probes the recorded maxima and the MPP (vm, pm), lowest Vin first,
     // each against its down-pass power, then goes to the best. All are sweep points, so the sweep proved them
@@ -240,7 +252,7 @@ struct PeakScan {
             if (dt > ts) acc.add(pw);
             if (dt > ts + kMeasMs) step(now, vin);
         }
-        if (phase != Idle && now - t0 > 30000) phase = Idle, pRef = -1, ended = 4, ret = false;
+        if (phase != Idle && now - t0 > 30000) logQuit("timed out"), phase = Idle, pRef = -1, ended = 4, ret = false;
         return phase == Idle ? NAN : (float) d * std::sqrt(vinFast / vt);
     }
 

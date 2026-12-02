@@ -468,7 +468,7 @@ static void logHook(char lvl, const char *tag, const char *msg) {
         g_scanBestV = b ? (float) atof(b + 4) : 0;
         g_scanEnd = strstr(msg, "moving") ? 'm' : strstr(msg, "light changed") ? 'l' : '-';
     }
-    if (!strncmp(msg, "scan:", 5))
+    if (!strncmp(msg, "scan:", 5) && !strstr(msg, "V in ")) // not an early end (aborted/reset/timed out)
         g_scanT.emplace_back(tNow(), strstr(msg, "moving") ? 'm' : strstr(msg, "light changed") ? 'l' : '-');
     char line[640];
     snprintf(line, sizeof line, "%9.4f %c %-8s %s", tNow(), lvl, tag, msg);
