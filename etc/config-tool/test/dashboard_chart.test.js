@@ -327,6 +327,23 @@ test('vin chart: last 30 s of Vin, <= 301 vertices, hidden without telemetry', a
   assert.ok(Math.max(...ys) - Math.min(...ys) < 0.15 * (60 - 5 - 14), ys.join());
 });
 
+test('vin chart: the y axis holds while Vin wobbles inside it and moves once Vin leaves it', async () => {
+  const { window, Dash, client } = await withBroker();
+  let t = 1_763_400_000_000;
+  window.Date.now = () => t;
+  const st = { syms: new Map() };
+  const c = () => card(window, 'fry');
+  const ylab = () => [...c().querySelectorAll('svg.vinchart g.ylab text')].map(e => parseFloat(e.textContent));
+  const push = (v) => { t += 100; client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 100, Ui: v }, ts: t }], st)); Dash.flush(); };
+  for (let i = 0; i < 100; i++) push(40 + (i % 2) * 2);   // 40..42 V
+  const ax0 = ylab();
+  for (let i = 0; i < 300; i++) push(40.3 + (i % 7) * 0.2); // new min/max every few samples, inside the axis
+  assert.deepEqual(ylab(), ax0, 'axis unchanged by a wobble inside it');
+  for (let i = 0; i < 20; i++) push(50);                  // leaves the axis
+  const ax1 = ylab();
+  assert.ok(ax1.at(-1) >= 50 && ax1.at(-1) > ax0.at(-1), ax1.join());
+});
+
 test('chart: a flagged sweep draws the curve dimmed and says so; the verdict line refetches', async () => {
   const { window, Dash, client } = await withBroker();
   log(client, 'fry', ['x']);

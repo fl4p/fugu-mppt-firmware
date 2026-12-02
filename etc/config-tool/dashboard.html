@@ -1695,8 +1695,13 @@ function renderVin(dev){
   pts.reverse();
   let lo = Infinity, hi = -Infinity;
   for (const p of pts){ lo = Math.min(lo, p.V); hi = Math.max(hi, p.V); }
-  { const m = Math.max((hi - lo) * 0.05, (VIN.minV - (hi - lo)) / 2); lo -= m; hi += m; }
-  const yd = niceTicks(lo, hi, 3);
+  // hysteresis: keep the axis while the trace fits and fills >= 1/4 of it; a refit adds 25 % headroom per side
+  let yd = dev.vinAx;
+  const sp = Math.max(hi - lo, VIN.minV);
+  if (!yd || lo < yd.lo || hi > yd.hi || yd.hi - yd.lo > 4 * sp){
+    const m = (hi - lo) * 0.25 + (sp - (hi - lo)) / 2;
+    yd = dev.vinAx = niceTicks(lo - m, hi + m, 3);
+  }
   const X = (ts) => VIN.l + (ts - t0) / VIN.span * (VIN.w - VIN.l - VIN.r);
   const Y = (v) => VIN.h - VIN.b - (v - yd.lo) / (yd.hi - yd.lo) * (VIN.h - VIN.t - VIN.b);
   const key = yd.lo + "," + yd.hi;
