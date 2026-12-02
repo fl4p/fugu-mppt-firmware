@@ -7,6 +7,10 @@
 #include "../util.h"
 #include "console/console.h"
 
+#include <memory>
+#include <mutex>
+#include <new>
+
 #include "HAMqttDevice.h"
 #include "console/logging.h"
 #include "tele/telemetry.h"
@@ -49,6 +53,151 @@ static bool quiescePublish(std::atomic<bool> &connected, int tries) {
 }
 
 static std::string presenceTopic() { return "pv/dev/" + getHostname(true); }
+
+// mqtt-scan: collected on the client task, started and finished on loopNetwork_task (the only writer of s_scan)
+namespace {
+constexpr uint8_t kScanMax = 48, kScanTopic = 96, kScanPay = 24;
+
+struct MqttScan {
+    std::string filter, line;
+    int64_t t0Us = 0, endUs = 0;
+    bool own = false; // the filter is one of our subscriptions: never unsubscribed
+    bool full = false;
+    uint8_t n = 0;
+    char *e[kScanMax]{}; // payload[kScanPay + 1], then the topic
+
+    void add(const char *t, int tl, const char *d, int dl);
+};
+}
+static std::mutex s_scanMux;
+static MqttScan *s_scan = nullptr;
+static uint32_t s_dupHash = 0; // last DATA on a scanned topic with a handler, 0 = other
+static int64_t s_dupUs = 0;
+
+static uint32_t scanHash(const char *t, int tl, const char *d, int dl) {
+    uint32_t h = 0x811c9dc5;
+    for (int i = 0; i < tl; ++i) h = (h ^ (uint8_t) t[i]) * 16777619u;
+    for (int i = 0; i < dl; ++i) h = (h ^ (uint8_t) d[i]) * 16777619u;
+    return h | 1;
+}
+
+// printable ASCII only, at most max chars
+static void scanCopy(char *d, const char *s, int n, int max) {
+    if (n > max) n = max;
+    for (int i = 0; i < n; ++i) d[i] = (unsigned char) s[i] >= 0x20 && (unsigned char) s[i] < 0x7f ? s[i] : '?';
+    d[n] = 0;
+}
+
+void MqttScan::add(const char *t, int tl, const char *d, int dl) {
+    char tb[kScanTopic + 1];
+    scanCopy(tb, t, tl, kScanTopic);
+    char *x = nullptr;
+    for (uint8_t i = 0; i < n && !x; ++i)
+        if (!strcmp(e[i] + kScanPay + 1, tb)) x = e[i];
+    if (!x) {
+        if (n == kScanMax || !(x = (char *) malloc(kScanPay + 2 + strlen(tb)))) {
+            full = true;
+            return;
+        }
+        strcpy(x + kScanPay + 1, tb);
+        e[n++] = x;
+    }
+    scanCopy(x, d, dl, kScanPay);
+}
+
+// MQTT topic filter match ('+' one level, '#' the rest and its parent; wildcards skip '$' topics)
+static bool topicMatch(const char *f, const char *t, const char *te) {
+    if (t < te && *t == '$' && (*f == '#' || *f == '+')) return false;
+    for (;;) {
+        if (*f == '#') return true;
+        if (*f == '+') {
+            ++f;
+            while (t < te && *t != '/') ++t;
+        } else {
+            while (*f && *f != '/' && t < te && *f == *t) ++f, ++t;
+            if ((*f && *f != '/') || (t < te && *t != '/')) return false;
+        }
+        if (!*f) return t == te;
+        if (t == te) return f[1] == '#' && !f[2];
+        ++f, ++t;
+    }
+}
+
+static bool validFilter(const char *f) {
+    const size_t n = strlen(f);
+    if (!n || n > kScanTopic) return false;
+    for (size_t i = 0; i < n; ++i) {
+        const bool start = !i || f[i - 1] == '/', end = i + 1 == n || f[i + 1] == '/';
+        if ((f[i] == '#' && !(start && i + 1 == n)) || (f[i] == '+' && !(start && end))) return false;
+    }
+    return true;
+}
+
+static MqttScan *scanDetach() {
+    std::lock_guard<std::mutex> lk(s_scanMux);
+    auto *sc = s_scan;
+    s_scan = nullptr;
+    return sc;
+}
+
+static void scanFree(MqttScan *sc) {
+    for (uint8_t i = 0; i < sc->n; ++i) free(sc->e[i]);
+    delete sc;
+}
+
+static void scanUnsubscribe(const MqttScan *sc, const std::atomic<bool> &connected) {
+    PubRef ref;
+    auto c = s_open.load();
+    if (!sc->own && c && connected) esp_mqtt_client_unsubscribe(c, sc->filter.c_str());
+}
+
+// prints the result, or why: ERR
+static void scanFinish(MqttScan *sc, const char *why) {
+    if (why) UART_LOG("mqtt-scan: %s", why);
+    else {
+        for (uint8_t i = 0; i < sc->n; ++i) {
+            UART_LOG("mqtt-scan: %s = %s", sc->e[i] + kScanPay + 1, sc->e[i]);
+            if (i % 8 == 7) consoleFlush();
+        }
+        UART_LOG("mqtt-scan: %u topics", (unsigned) sc->n);
+        if (sc->full) UART_LOG("mqtt-scan: truncated at %u", (unsigned) sc->n);
+    }
+    consoleFlush();
+    logCmdResult(!why, sc->line.c_str(), sc->t0Us);
+    scanFree(sc);
+}
+
+const char *MqttService::scanStart(uint8_t seconds, const char *filter, const char *line) {
+    if (!isConnected()) return "mqtt not connected";
+    if (s_scan) return "busy";
+    if (!validFilter(filter)) return "invalid topic filter";
+    std::unique_ptr<MqttScan> sc{new(std::nothrow) MqttScan{}};
+    if (!sc) return "out of memory";
+    sc->filter = filter;
+    sc->line = line;
+    sc->own = mqttMsgHandlers.count(sc->filter);
+    sc->t0Us = esp_timer_get_time();
+    sc->endUs = sc->t0Us + seconds * 1000000LL;
+    {
+        std::lock_guard<std::mutex> lk(s_scanMux);
+        s_dupHash = 0;
+        s_scan = sc.release(); // before the subscribe: retained messages arrive at once
+    }
+    PubRef ref;
+    auto c = s_open.load();
+    if (!c || esp_mqtt_client_subscribe(c, filter, 0) < 0) {
+        scanFree(scanDetach());
+        return "subscribe failed";
+    }
+    return nullptr;
+}
+
+void MqttService::scanCancel() {
+    if (auto *sc = scanDetach()) {
+        scanUnsubscribe(sc, mqttConnected);
+        scanFree(sc);
+    }
+}
 
 static void log_error_if_nonzero(const char *message, int error_code) {
     if (error_code != 0) {
@@ -133,9 +282,31 @@ void MqttService::_handleEvent(esp_event_base_t base, int32_t event_id, void *ev
             //printf("DATA=%.*s\r\n", event->data_len, event->data);
             {
                 auto handler = mqttMsgHandlers.find(std::string{event->topic, event->topic + event->topic_len});
-                if (handler != mqttMsgHandlers.end()) {
-                    handler->second(event->data, event->data_len);
-                } else {
+                const bool own = handler != mqttMsgHandlers.end();
+                bool scanning, skip = false;
+                {
+                    std::lock_guard<std::mutex> lk(s_scanMux);
+                    scanning = s_scan;
+                    if (scanning) {
+                        const char *te = event->topic + event->topic_len;
+                        const bool hit = event->topic_len && topicMatch(s_scan->filter.c_str(), event->topic, te);
+                        if (hit && !event->current_data_offset)
+                            s_scan->add(event->topic, event->topic_len, event->data, event->data_len);
+                        uint32_t h = 0;
+                        if (hit && own) {
+                            // our handler already had these: a retained replay for the scan's subscribe, or the
+                            // copy an overlapping subscription delivers right after the first
+                            h = scanHash(event->topic, event->topic_len, event->data, event->data_len);
+                            const int64_t now = esp_timer_get_time();
+                            skip = event->retain || (h == s_dupHash && now - s_dupUs < 200000);
+                            s_dupUs = now;
+                        }
+                        s_dupHash = h;
+                    }
+                }
+                if (own) {
+                    if (!skip) handler->second(event->data, event->data_len);
+                } else if (!scanning) {
                     ESP_LOGW(TAG, "no handler for topic %s", event->topic);
                 }
             }
@@ -284,6 +455,7 @@ void MqttService::reapRetired(bool restartOk) {
 }
 
 void MqttService::close() {
+    if (auto *sc = scanDetach()) scanFinish(sc, "mqtt stopped");
     reap();
     if (client) {
         if (quiescePublish(mqttConnected, 100)) destroyIdle(client, mqttConnected);
@@ -340,6 +512,10 @@ void MqttService::onStop() {
 }
 
 void MqttService::onTick() {
+    if (s_scan && esp_timer_get_time() >= s_scan->endUs) {
+        scanUnsubscribe(s_scan, mqttConnected);
+        scanFinish(scanDetach(), nullptr);
+    }
     // Throttled periodic publish (HA power, etc.). The body is wired by main.cpp via tickHook to
     // keep mppt/home-assistant deps out of this TU; haMqttUpdate() itself no-ops until connected.
     if (!tickHook) return;

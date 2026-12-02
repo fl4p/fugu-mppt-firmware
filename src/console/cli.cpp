@@ -134,6 +134,8 @@ static SimpleCLI cli;
 // SimpleCLI's dispatch API has no return value
 
 static bool s_cmdFailed = false;
+static bool s_cmdDeferred = false; // the handler prints the line's OK/ERR marker later
+static const String *s_cmdLine = nullptr; // the line handleCommand() runs
 #define CMD_FAIL_RETURN(...) do { ESP_LOGW("main", __VA_ARGS__); s_cmdFailed = true; return; } while (0)
 
 // a running measure-coil owns the converter: refuse commands that change its mode or drive
@@ -1150,6 +1152,20 @@ static void cmdTeleMqtt(cmd *c) {
                  (unsigned) teleMqttDropped());
     else
         UART_LOG("tele-mqtt: off");
+}
+#endif
+
+#ifdef CONFIG_FUGU_WITH_NETW
+// mqtt-scan [seconds 1..15] [filter]: topics seen on a temporary subscription, printed by the MQTT service
+static void cmdMqttScan(cmd *c) {
+    Command cc(c);
+    int sec = 5;
+    if (cc.countArgs() > 2 || (cc.countArgs() && (!argInt(cc, 0, sec) || sec < 1 || sec > 15)))
+        CMD_FAIL_RETURN("mqtt-scan: expected [seconds 1..15] [filter]");
+    const String f = cc.countArgs() > 1 ? cc.getArg(1).getValue() : String("#");
+    if (const char *err = MQTT.scanStart((uint8_t) sec, f.c_str(), s_cmdLine ? s_cmdLine->c_str() : "mqtt-scan"))
+        CMD_FAIL_RETURN("mqtt-scan: %s", err);
+    s_cmdDeferred = true;
 }
 #endif
 
@@ -2802,6 +2818,7 @@ static void cmdRun(cmd *c) {
             const int m = secretCut(p);
             UART_LOG("=== %.*s%s ===", CG_MASKED(p, m));
             bool ok = handleCommand(inp);
+            s_cmdDeferred = false; // its own marker follows later
             consoleFlush();
             if (!ok) {
                 s_scriptDepth--;
@@ -3054,6 +3071,7 @@ void setupCli() {
     cli.addBoundlessCmd("wifi", cmdWifi); // wifi on | off [minutes]
     cli.addSingleArgCmd("wifi-add", cmdWifiAdd);
     cli.addSingleArgCmd("ota", bfGuarded<cmdOta>);
+    cli.addBoundlessCmd("mqtt-scan", cmdMqttScan); // mqtt-scan [seconds] [filter]
 #endif
 #ifdef CONFIG_FUGU_WITH_NETTOOLS
     cli.addBoundlessCmd("curl", cmdCurl);   // curl [-X M] [-H k:v] [-d data] <url>
@@ -3148,7 +3166,10 @@ static bool roLine(const String &inp) {
     return ok;
 }
 
+bool cmdDeferred() { return s_cmdDeferred; }
+
 bool handleCommand(const String &inp, const char *ro) {
+    s_cmdDeferred = false;
     const int m = secretCut(inp.c_str());
     ESP_LOGI("main", "received serial command: '%.*s%s'", CG_MASKED(inp.c_str(), m));
 
@@ -3190,21 +3211,33 @@ bool handleCommand(const String &inp, const char *ro) {
     }
 
     s_cmdFailed = false; // a handler may set this via CMD_FAIL() to report ERR despite a clean parse
+    struct LineScope { // a `run` script nests a line
+        const String *prev = s_cmdLine;
+        explicit LineScope(const String &l) { s_cmdLine = &l; }
+        ~LineScope() { s_cmdLine = prev; }
+    } lineScope{inp};
+    bool ok = true;
     try {
         cli.parse(inp); // runs the matched command callback inline
     } catch (const std::exception &e) {
         // a throwing command must not take down the console/network task
         ESP_LOGE("main", "command '%.*s%s' failed: %s", CG_MASKED(inp.c_str(), m), e.what());
-        return false;
+        ok = false;
     } catch (...) {
         ESP_LOGE("main", "command '%.*s%s' failed: unknown exception", CG_MASKED(inp.c_str(), m));
-        return false;
+        ok = false;
     }
-    if (cli.errored()) {
+    if (ok && cli.errored()) {
         ESP_LOGE("main", "%s", cli.getError().toString().c_str()); // unknown command / parse error
+        ok = false;
+    }
+    if (!ok || s_cmdFailed) { // s_cmdFailed: a handler rejected its input (CMD_FAIL)
+#ifdef CONFIG_FUGU_WITH_NETW
+        if (s_cmdDeferred) MQTT.scanCancel(); // this ERR is the line's only marker
+#endif
+        s_cmdDeferred = false;
         return false;
     }
-    if (s_cmdFailed) return false; // handler rejected its input (CMD_FAIL)
 
     loopLF(wallClockUs(), true); // interim status snapshot; must not disturb the sps window
     return true;

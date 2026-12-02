@@ -24,6 +24,7 @@ public:
 bool handleCommand(const String &, const char *) { return true; }
 void consoleDispatchAsync(const char *, size_t, const char *) {}
 void logCmdResult(bool, const char *, int64_t) {}
+void consoleFlush() {}
 void systemRestart() {}
 const std::string &getHostname(bool) { static std::string h{"test"}; return h; }
 
@@ -65,6 +66,7 @@ static std::vector<std::pair<std::string, std::string>> g_pubs;
 const char *esp_err_to_name(esp_err_t) { return "ERR"; }
 uint32_t esp_get_free_heap_size() { return 8000; }
 int64_t esp_timer_get_time() { return 0; }
+int esp_mqtt_client_unsubscribe(esp_mqtt_client_handle_t, const char *) { return 0; }
 TaskHandle_t xTaskGetCurrentTaskHandle() { return nullptr; }
 void delay(uint32_t) {}
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *) { ++g_live; return new esp_mqtt_client; }

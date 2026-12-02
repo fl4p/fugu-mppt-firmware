@@ -55,6 +55,8 @@ struct esp_mqtt_event_t {
     int topic_len;
     int msg_id;
     esp_mqtt_error_codes_t *error_handle;
+    int current_data_offset;
+    bool retain;
 };
 typedef esp_mqtt_event_t *esp_mqtt_event_handle_t;
 
@@ -73,4 +75,5 @@ esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t);
 esp_err_t esp_mqtt_client_disconnect(esp_mqtt_client_handle_t);
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t);
 int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t, const char *topic, int qos);
+int esp_mqtt_client_unsubscribe(esp_mqtt_client_handle_t, const char *topic);
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t, const char *topic, const char *data, int len, int qos, int retain);

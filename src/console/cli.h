@@ -10,6 +10,8 @@ class String; // Arduino String (handleCommand); forward-declared to avoid pulli
 // See website/docs/reference/console.md.
 void setupCli();
 bool handleCommand(const String &inp, const char *ro = nullptr);
+// The last handleCommand() line ends later: its handler prints the OK/ERR marker itself (logCmdResult).
+bool cmdDeferred();
 
 // Runs the charger/limits loaders on the given files (nullptr or absent file = skip; an empty file
 // is checked), logs loader errors and unknown keys. false if a loader rejected its file.

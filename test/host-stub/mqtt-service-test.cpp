@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 class String {
     std::string s;
@@ -28,7 +29,10 @@ public:
 };
 bool handleCommand(const String &, const char *) { return true; }
 void consoleDispatchAsync(const char *, size_t, const char *) {}
-void logCmdResult(bool, const char *, int64_t) {}
+static int g_markOk = 0, g_markErr = 0;
+static std::string g_markCmd;
+void logCmdResult(bool ok, const char *c, int64_t) { ++(ok ? g_markOk : g_markErr), g_markCmd = c; }
+void consoleFlush() {}
 const std::string &getHostname(bool) { static std::string h{"test"}; return h; }
 static int g_restarts = 0;
 void systemRestart() { ++g_restarts; }
@@ -50,7 +54,8 @@ static bool g_connectInFlight = false; // stop() waits for this connect, which t
 
 const char *esp_err_to_name(esp_err_t) { return "ERR"; }
 uint32_t esp_get_free_heap_size() { return 8000; }
-int64_t esp_timer_get_time() { return 0; }
+static int64_t g_nowUs = 0;
+int64_t esp_timer_get_time() { return g_nowUs; }
 TaskHandle_t xTaskGetCurrentTaskHandle() { thread_local char self; return &self; }
 void delay(uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
@@ -128,6 +133,11 @@ int esp_mqtt_client_subscribe(esp_mqtt_client_handle_t, const char *, int) {
         g_subInFlight = false;
     }
     return ++g_subs;
+}
+static std::vector<std::string> g_unsubs;
+int esp_mqtt_client_unsubscribe(esp_mqtt_client_handle_t, const char *t) {
+    g_unsubs.emplace_back(t);
+    return 1;
 }
 static std::string g_pubData; // last published payload, as esp-mqtt sends it (len 0 = strlen)
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t, const char *topic, const char *d, int len, int, int) {
@@ -467,6 +477,87 @@ void test_retire_during_subscribe() {
     assert(MQTT.start() && g_live == 1);
 }
 
+void data(const char *topic, const char *payload, bool retain = false, int offset = 0) {
+    std::lock_guard<std::recursive_mutex> lk(g_loopLock);
+    esp_mqtt_event_t ev{};
+    ev.event_id = MQTT_EVENT_DATA;
+    ev.client = MQTT.client;
+    ev.topic = (char *) topic;
+    ev.topic_len = (int) std::strlen(topic);
+    ev.data = (char *) payload;
+    ev.data_len = (int) std::strlen(payload);
+    ev.retain = retain;
+    ev.current_data_offset = offset;
+    MQTT.client->h(MQTT.client->arg, "MQTT_EVENTS", MQTT_EVENT_DATA, &ev);
+}
+
+int g_cellCalls = 0;
+
+bool match(const char *f, const char *t) { return topicMatch(f, t, t + std::strlen(t)); }
+
+// mqtt-scan: own handlers keep working (no retained replays, no overlapping duplicates), own filters stay
+void test_scan() {
+    assert(match("#", "a/b") && match("a/#", "a") && match("a/#", "a/b/c") && match("a/+/c", "a/b/c"));
+    assert(match("+/+", "a/b") && match("a/+", "a/") && match("+", ""));
+    assert(!match("a/+", "a/b/c") && !match("a/b", "a/bc") && !match("a/bc", "a/b") && !match("#", "$SYS/x"));
+    assert(!match("+/x", "$SYS/x") && match("$SYS/#", "$SYS/x") && !match("a/+/c", "a/b"));
+    for (const char *bad: {"", "a/#/b", "a#", "a+", "+a/b", "a/b+"}) assert(!validFilter(bad));
+    for (const char *ok: {"#", "+", "a/+/c", "/a", "a//b", "+/#"}) assert(validFilter(ok));
+
+    MQTT.stop();
+    assert(!std::strcmp(MQTT.scanStart(5, "#", "mqtt-scan"), "mqtt not connected"));
+    fresh();
+    MQTT.subscribeTopic("bms/cell_max", [](const char *, int) { ++g_cellCalls; });
+    assert(!std::strcmp(MQTT.scanStart(5, "a/#/b", "mqtt-scan 5 a/#/b"), "invalid topic filter"));
+    g_unsubs.clear();
+    g_markOk = g_markErr = 0;
+    g_nowUs = 1000000;
+    assert(!MQTT.scanStart(5, "#", "mqtt-scan 5"));
+    assert(!std::strcmp(MQTT.scanStart(5, "#", "mqtt-scan"), "busy"));
+    int calls = g_cellCalls;
+    data("bms/cell_max", "3.401", true); // the scan's retained replay
+    assert(g_cellCalls == calls);
+    data("bms/cell_max", "3.402");
+    data("bms/cell_max", "3.402"); // the overlapping subscription's copy
+    assert(g_cellCalls == calls + 1);
+    data("bms/cell_max", "3.403");
+    assert(g_cellCalls == calls + 2);
+    g_nowUs += 300000;
+    data("bms/cell_max", "3.403"); // a later frame with the same value
+    assert(g_cellCalls == calls + 3);
+    data("$SYS/broker/uptime", "1");
+    data("big/payload", "\001abcdefghijklmnopqrstuvwxyz0123456789");
+    data("big/payload", "tail", false, 1024); // a continuation chunk
+    assert(s_scan && s_scan->n == 2 && !std::strcmp(s_scan->e[1], "?abcdefghijklmnopqrstuvw"));
+    for (int i = 0; i < 60; ++i) data(("t/" + std::to_string(i)).c_str(), "x");
+    assert(s_scan->n == 48 && s_scan->full);
+    MQTT.onTick();
+    assert(s_scan && !g_markOk); // still running
+    g_nowUs += 5000000;
+    MQTT.onTick();
+    assert(!s_scan && g_markOk == 1 && g_markCmd == "mqtt-scan 5");
+    assert(g_unsubs.size() == 1 && g_unsubs[0] == "#");
+    data("bms/cell_max", "3.404", true); // a reconnect's replay reaches the handler again
+    assert(g_cellCalls == calls + 4);
+
+    // the filter is our own topic: stays subscribed
+    assert(!MQTT.scanStart(1, "bms/cell_max", "mqtt-scan 1 bms/cell_max"));
+    g_nowUs += 1000000;
+    MQTT.onTick();
+    assert(g_markOk == 2 && g_unsubs.size() == 1);
+
+    // the service stops first: ERR
+    assert(!MQTT.scanStart(5, "bms/#", "mqtt-scan 5 bms/#"));
+    MQTT.stop();
+    assert(!s_scan && g_markErr == 1 && g_markCmd == "mqtt-scan 5 bms/#");
+
+    // cancelled (another command on the line failed): no marker, unsubscribed
+    fresh();
+    assert(!MQTT.scanStart(5, "x/#", "mqtt-scan 5 x/#;bad"));
+    MQTT.scanCancel();
+    assert(!s_scan && g_markOk == 2 && g_markErr == 1 && g_unsubs.back() == "x/#");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -487,6 +578,7 @@ int main(int argc, char **argv) {
             {"close_with_stuck_event_handler", test_close_with_stuck_event_handler},
             {"restart_after_retire", test_restart_after_retire},
             {"retire_during_subscribe", test_retire_during_subscribe},
+            {"scan", test_scan},
     };
     for (auto &t: tests)
         if (argc < 2 || std::strstr(t.name, argv[1])) {

@@ -66,6 +66,12 @@ public:
 
     void _handleEvent(esp_event_base_t base, int32_t event_id, void *event_data);
 
+    // Collects the topics matching `filter` and their last payload on a temporary subscription for `seconds`,
+    // then prints them and the OK marker of `line` (onTick, or ERR when the service stops first). The reason
+    // when it cannot start (not connected, busy, invalid filter, out of heap), else nullptr.
+    const char *scanStart(uint8_t seconds, const char *filter, const char *line);
+    void scanCancel(); // drops a running scan silently
+
     // Test-only: deliver a synthetic message to the registered handler for `topic`,
     // bypassing the esp_mqtt event loop. Used by test/test_charger.cpp. Asserts the
     // topic has been subscribed.

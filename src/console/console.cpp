@@ -59,7 +59,8 @@ void consoleDispatchAsync(const char *line, size_t len, const char *ro) {
             inp.trim();
             if (!inp.length()) return;
             const auto t0 = esp_timer_get_time();
-            logCmdResult(handleCommand(inp, ro), inp.c_str(), t0);
+            const bool ok = handleCommand(inp, ro);
+            if (!cmdDeferred()) logCmdResult(ok, inp.c_str(), t0);
         });
     } catch (const std::bad_alloc &) {
         ESP_LOGW("console", "cmd dropped (OOM)");
@@ -120,7 +121,7 @@ void loopConsole(ConsoleLine &ln, int read(char *buf, size_t len), int write(con
                 char marker[160];
                 const int m = secretCut(inp.c_str());
                 int n = snprintf(marker, sizeof(marker), "%s: %.*s%s\r\n", ok ? "OK" : "ERR", CG_MASKED(inp.c_str(), m));
-                if (n > 0) {
+                if (n > 0 && !cmdDeferred()) {
                     if (n >= (int) sizeof(marker)) n = sizeof(marker) - 1;
                     write(marker, n);
                     if (n >= 2 && marker[n - 2] == '\r') marker[n-- - 2] = '\n'; // mirror sinks take \n lines
