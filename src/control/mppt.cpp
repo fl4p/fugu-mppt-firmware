@@ -555,6 +555,12 @@ void MpptController::updateManual() {
     if (hold) return;
 
     if (bfTest.mode.load(std::memory_order_relaxed)) bfTestRt();
+    // measure-coil boost precharge: off at once when Vout reaches the battery (the ramp-down is slower than Vout rises)
+    if (mcZ == -INFINITY && !converter.disabled() && sensors.Vout->med3.get() > sensors.Vin->ewm.avg.get() - 3.f) {
+        manualTarget.store(0, std::memory_order_relaxed);
+        converter.disable();
+        return;
+    }
     const uint16_t target = mcZ == INFINITY ? 0 : manualTarget.load(std::memory_order_relaxed);
     if (target == 0) {
         if (!converter.disabled()) {

@@ -38,9 +38,9 @@
 //                              # mc-flat-trip-late: a shutdown after 20 DCM rows: fitted, nothing for coil.conf
 //                              # mc-flat-ring: mc-flat with flat's switch-node ring on: the clean run writes L
 //                              # mc-flat-sync: mc-flat-ring as `l0 sync`: LS window opens, no reverse current, off after
-//                              # mc-boost-weakpump: a gate pump that needs > 8.6 % LS duty (fry 11-26): the ramp closes it;
+//                              # mc-boost-weakpump: a gate pump that needs > 8.6 % LS duty (fry 11-26): the step closes it;
 //                              #   -old: the fixed 7.8 % probe duty aborts
-//                              # mc-boost-slowpump: a gate pump with in_bf_tau 14 s: the 12 s hold closes it
+//                              # mc-boost-slowpump: a gate pump with in_bf_tau 14 s: the 3 retried steps close it
 //                              # dcd-stop-flat|fry: manual ramp-down from CCM that stops just below Vout/Voc (dcd-slow-*: 3x slower)
 //                              # dcd-ccm-flat|fry: deep CCM, P&O and a slow power-limiter retreat
 //                              # dcd-hv-step|train-flat|fry: 700-count duty cut at Vin ~80 V near the CCM boundary, one
@@ -2338,29 +2338,39 @@ static coilfit::Result simMeasureL0Boost(int steps, uint32_t dwellMs, double &se
     printf("  measure: boost fsw %.0f Hz pwmMax %u band %d..%d step %d Vin %.2f Vout %.2f\n", fsw, pwmMax, lo, hi, step,
            vin0, vout0);
     mppt.bflow.enable(true);
-    // SIM_MC_PRE=old: the fixed probe duty of cb342b34 (one 2 us LS pulse per period) in place of the ramp
+    // SIM_MC_PRE=old: the fixed probe duty of cb342b34 (one 2 us LS pulse per period) in place of the steps
     const bool preOld = getenv("SIM_MC_PRE") && !strcmp(getenv("SIM_MC_PRE"), "old");
-    const int hTop = converter.pwmCtrlMax / 5;
+    const int hKick = converter.pwmCtrlMax / 8;
     auto up = [] { return sensors.Vout->ewm.avg.get() > sensors.Vin->ewm.avg.get() - 3; };
-    int hPre = 0;
-    if (preOld && !up()) mppt.setManualTarget(hPre = std::max(2, std::min((int) ceilf(2e-6f * fsw * pwmMax), converter.pwmCtrlMax / 8)));
+    int hPre = 0, kicks = 0;
     const double tPre = tNow();
     g_vconv.takeIinMax(), g_preImax = g_preIewm = 0, g_tickHook = [] {
         g_preImax = std::max(g_preImax, g_vconv.takeIinMax()), g_preIewm = std::max(g_preIewm, sensors.Iin->ewm.avg.get());
     };
-    float v = INFINITY;
-    for (const double dl = tNow() + coilfit::kBoostPreMs * 1e-3; !up() && tNow() < dl;) { // mirrors sweepL0()
-        const float vo = sensors.Vout->ewm.avg.get();
-        if (!preOld && hPre < hTop && !(vo > v + 0.25f)) mppt.setManualTarget(hPre = std::min(hTop, hPre + std::max(1, hTop / 50)));
-        v = vo;
-        if (!wait(0.02)) break;
+    if (preOld) {
+        if (!up()) mppt.setManualTarget(hPre = std::max(2, std::min((int) ceilf(2e-6f * fsw * pwmMax), converter.pwmCtrlMax / 8)));
+        for (const double dl = tNow() + coilfit::kBoostPreMs * 1e-3; !up() && tNow() < dl && wait(0.02);) {}
+    } else { // mirrors sweepL0()
+        mppt.mcBfZero.store(-INFINITY);
+        for (const double dl = tNow() + coilfit::kBoostPreMs * 1e-3; !up() && !tripped && mppt.bflow.state() && kicks < 3 &&
+                                                                     tNow() < dl; ++kicks) {
+            mppt.setManualTarget(hPre = hKick);
+            for (const double kd = tNow() + 2; !up() && tNow() < kd && wait(0.02);) {}
+            if (!up()) {
+                mppt.setManualTarget(0);
+                for (const double kd = tNow() + 1; !converter.disabled() && tNow() < kd && wait(0.02);) {}
+            }
+        }
+        mppt.setManualTarget(0);
+        for (const double kd = tNow() + 1; !up() && tNow() < kd && wait(0.02);) {}
+        mppt.mcBfZero.store(NAN);
     }
     g_tickHook = nullptr;
     g_mcPreS = tNow() - tPre;
-    printf("  measure: precharge %s to duty %d (%u reached): Vout %.2f after %.3f s, plant Iin max %.2f A, Iin ewm max %.2f A\n",
-           preOld ? "fixed" : "ramp", hPre, converter.getCtrlOnPwmCnt(), sensors.Vout->ewm.avg.get(), tNow() - tPre,
+    printf("  measure: precharge %s to duty %d (%d steps, %u now): Vout %.2f after %.3f s, plant Iin max %.2f A, Iin ewm max %.2f A\n",
+           preOld ? "fixed" : "steps", hPre, kicks, converter.getCtrlOnPwmCnt(), sensors.Vout->ewm.avg.get(), tNow() - tPre,
            g_preImax, g_preIewm);
-    if (!up() || tripped) {
+    if (!up() || tripped || !mppt.bflow.state()) {
         printf("  measure: Vout %.2f did not follow Vin %.2f\n", sensors.Vout->ewm.avg.get(), sensors.Vin->ewm.avg.get());
         stop = "Vout did not follow";
         mppt.setManualTarget(0);
@@ -2445,9 +2455,10 @@ static coilfit::Result simMeasureL0Boost(int steps, uint32_t dwellMs, double &se
 // mc-boost-virt: the firmware task (not the replica above) with a physical HV shunt and Iin computed from it: refused.
 // All start from the night state: C_in and the string at 6.85 V, the battery behind its open backflow switch (in_bf), whose
 // gate pump runs only while the converter switches. mc-boost-bfopen: that switch stuck open, the start must abort.
-// mc-boost-weakpump: a pump that needs an LS duty above ~8.6 % (in_bf_iq 20 mA, SIM_BF_IQ), as fry on 11-26: the ramp
+// mc-boost-weakpump: a pump that needs an LS duty above ~8.6 % (in_bf_iq 20 mA, SIM_BF_IQ), as fry on 11-26: the step
 //   closes the switch; -old: the fixed 7.8 % probe duty of cb342b34 never does and aborts.
-// mc-boost-slowpump: a gate pump with in_bf_tau 14 s (SIM_BF_TAU): over 3 s to conduct, as fry 11-30; the hold closes it.
+// mc-boost-slowpump: a gate pump with in_bf_tau 14 s (SIM_BF_TAU): over 3 s to conduct; the retried steps close it.
+//   The plant has no model of fry's real failure (12-02: a slow ramp leaves the switch barely on, a fast step closes it).
 //   L is not checked: the follower still enhances during the sweep and its drop biases L about 3 % low.
 static float g_mcVinOfs[2] = {0, 0};
 static int runMcBoostVirt(const std::string &name);

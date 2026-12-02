@@ -413,20 +413,18 @@ The run:
 
 1. The high-side MOSFET stays off for the whole sweep (no synchronous rectification); its body
    diode carries the coil current to the output. The battery reaches the coil only through the
-   backflow switch, whose gate pump runs off the bootstrap supply, so the switch conducts only once
-   the converter switches. The command turns the switch on. While `Vout` is more than 3 V below
-   `Vin`, it ramps the duty from the minimum to 18 % over 1 s and then holds it, and it pauses the
-   ramp while `Vout` rises faster than about 12 V/s. The pump needs a board-dependent minimum duty:
-   the bootstrap supply that feeds it recharges only while the low side is on, and it pumps only
-   while the low side is off. One board did not close the switch at a fixed 7.8 % (one 2 µs pulse
-   per period at 39 kHz), but closed it at 15 to 17 % on a PSU-mode ramp. The same board later did
-   not close it within 12 s at 18 % on this ramp either, while `psu` closed it in 0.35 s at 15 %;
-   the cause is open. On that board `psu <V>` with `V` about 1.5 V above the battery, followed by
-   `dc 0` and the command, precharges the output in its place.
-   Once the switch conducts, the battery charges the output through the coil and the body diode, at
-   a rate set by the switch's gate ramp rather than by the duty. The log reports the time it took.
-   If `Vout` is still more than 3 V below `Vin` after 12 s, the command takes the switch as not
-   conducting and aborts, and reports the duty it reached.
+   backflow switch. Its gate is charged from the high-side gate output, which reaches only about
+   `Vout` while the output sits below the battery, so the switch does not close by itself.
+   The command turns the switch on, and while `Vout` is more than 3 V below `Vin` it steps the duty to
+   1/8 of the maximum at the normal manual ramp rate (about 0.1 s). The step matters. On one board a slow
+   ramp in 1.5 s steps up to 17 % settled with the switch barely on, and even a 12 s hold at 18 % never
+   closed it. A step to 7, 12 or 17 % closed it within 0.3 s every time. Once the switch conducts, `Vout`
+   rises in about 0.1 s, faster than the duty ramps down. Left switching, it overshoots past the
+   over-voltage trip that the battery limit sets for this side (about 30 V for an 8-cell LFP pack). The real-time loop therefore stops the
+   converter as soon as `Vout` reaches `Vin` − 3 V. A step that does not get there within 2 s is ramped
+   down and retried, up to 3 times. After that, or when a protection shutdown opens the switch, the
+   command takes the switch as not conducting and aborts. The log reports the number of steps and the
+   time.
 2. It reads the `Iin` zero, then raises the duty until `Vout` is 2 V above `Vin`. Below that the
    coil current does not return to zero in each period, so no row is taken.
 3. It steps through the duty band and ends the sweep at the first row that reaches one of these:

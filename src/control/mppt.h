@@ -1035,7 +1035,7 @@ public:
     } bfTest;
     // measure-coil: Iout zero (set only with sensorPhysicalI == Iout), NAN: off, INFINITY: cancelled by a shutdown
     // (manual duty 0 until the task ends); the RT closes BF on forward current (with sync rect if mcSyncRect),
-    // opens it with the converter off
+    // opens it with the converter off; -INFINITY: boost precharge, the RT stops the converter at Vout > Vin - 3
     std::atomic<float> mcBfZero{NAN};
     std::atomic<bool> mcSyncRect{false};
 

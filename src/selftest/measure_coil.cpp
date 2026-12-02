@@ -193,31 +193,38 @@ static float sweepL0(const MeasArgs &a) {
              a.sync || !mppt.limits.reverse_current_paranoia ? "sync" : "LSmin+diode");
     const uint32_t zDwell = max<uint32_t>(a.dwellMs, 2000);
     if (boost) { // the battery feeds the coil through the backflow switch; the output charges to it through the HS diode
-        // The switch's gate pump runs off the bootstrap (refreshed only while the LS is on) and needs a board-dependent
-        // minimum duty: fry 11-26 failed 3 s at a fixed 7.8 %, its PSU cold ramps closed it at 15-17 %. Ramp like PSU,
-        // from the minimum to 18 % (under boost-no-input's 22 %) in 1 s, then hold; no step while Vout climbs.
-        // fry 11-30: 3 s and 12 s at 18 % never closed it, `psu 28` closed it in 0.35 s at 15 % (cause open).
+        // The switch's gate is pumped from the HS gate output, which reaches only about Vout while the output is below
+        // the battery: a slow duty ramp settles with the switch barely on (fry 11-30 and 12-02: 12 s at 18 % never closed
+        // it), a fast step to 7-17 % closed it every time (12-02). So: steps to 1/8 of the max, up to 3 tries. The RT
+        // stops the converter once Vout reaches Vin - 3 (mcBfZero -INFINITY): Vout then rises in ~0.1 s, faster than the
+        // ramp-down, and at a held duty overshoots the Vout-OV threshold (~30 V on fry).
         mppt.bflow.enable(true);
-        const int hTop = converter.pwmCtrlMax / 5;
+        const int hKick = converter.pwmCtrlMax / 8;
         auto up = [] { return sensors.Vout->ewm.avg.get() > sensors.Vin->ewm.avg.get() - 3.0f; };
-        int hPre = 0;
-        float v = INFINITY;
+        int kicks = 0;
         const time_ms t0 = wallClockMs();
-        for (const time_ms dl = t0 + coilfit::kBoostPreMs; !up() && wallClockMs() < dl;) {
-            const float vo = sensors.Vout->ewm.avg.get();
-            if (hPre < hTop && !(vo > v + 0.25f)) mppt.setManualTarget(hPre = min(hTop, hPre + max(1, hTop / 50)));
-            v = vo;
-            if (!waitMs(20)) break;
+        mppt.mcBfZero.store(-INFINITY);
+        for (const time_ms dl = t0 + coilfit::kBoostPreMs; !up() && !s_tripped && mppt.bflow.state() && kicks < 3 &&
+                                                          wallClockMs() < dl; ++kicks) {
+            mppt.setManualTarget(hKick);
+            for (const time_ms kd = wallClockMs() + 2000; !up() && wallClockMs() < kd && waitMs(20);) {}
+            if (!up()) {
+                mppt.setManualTarget(0);
+                for (const time_ms kd = wallClockMs() + 1000; !converter.disabled() && wallClockMs() < kd && waitMs(20);) {}
+            }
         }
+        mppt.setManualTarget(0);
+        for (const time_ms kd = wallClockMs() + 1000; !up() && wallClockMs() < kd && waitMs(20);) {} // ewm catches up
+        mppt.mcBfZero.store(NAN);
         vout0 = sensors.Vout->ewm.avg.get();
-        if (!up() || s_tripped) {
-            UART_LOG("measure-coil: Vout %.2f did not follow Vin %.2f with the backflow switch on, %u s ramping to duty "
-                     "%u (%u reached); switch not conducting?", vout0, sensors.Vin->ewm.avg.get(),
-                     (unsigned) (coilfit::kBoostPreMs / 1000), (unsigned) hPre, (unsigned) converter.getCtrlOnPwmCnt());
+        if (!up() || s_tripped || !mppt.bflow.state()) {
+            UART_LOG("measure-coil: Vout %.2f did not follow Vin %.2f with the backflow switch %s, %d steps to duty %d; "
+                     "switch not conducting?", vout0, sensors.Vin->ewm.avg.get(), mppt.bflow.state() ? "on" : "opened",
+                     kicks, hKick);
             return NAN;
         }
-        UART_LOG("measure-coil: precharged to Vout %.2f in %u ms at duty %u", vout0, (unsigned) (wallClockMs() - t0),
-                 (unsigned) hPre);
+        UART_LOG("measure-coil: precharged to Vout %.2f in %u ms, %d steps to duty %d", vout0,
+                 (unsigned) (wallClockMs() - t0), kicks, hKick);
     }
     const float z0 = readZero(zDwell);
     if (z0 != z0) { UART_LOG("measure-coil: converter did not stop for the current zero"); return NAN; }
