@@ -12,6 +12,8 @@ export const REPO = resolve(TOOL, '..', '..');
 
 // Device captures under config/dl/ are not shipped presets.
 const SKIP = ['dl'];
+// Credentials (Wi-Fi PSKs, broker logins) never go to the published site.
+export const SKIP_FILES = ['wifi.conf', 'mqtt.conf'];
 
 export function findPresets(configDir = join(REPO, 'config')){
   const found = [];
@@ -20,7 +22,7 @@ export function findPresets(configDir = join(REPO, 'config')){
       if (!e.isDirectory()) continue;
       const p = join(dir, e.name);
       if (e.name === 'conf'){
-        const files = readdirSync(p).filter(f => f.endsWith('.conf')).sort();
+        const files = readdirSync(p).filter(f => f.endsWith('.conf') && !SKIP_FILES.includes(f)).sort();
         const id = relative(configDir, dir).split(sep).join('/');
         if (files.length && !SKIP.includes(id.split('/')[0])) found.push({ id, dir, files });
         continue;   // nothing but *.conf lives in a conf/ dir

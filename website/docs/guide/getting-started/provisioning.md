@@ -56,6 +56,7 @@ Besides provisioning, you can change the configuration in these ways:
 | Method | Use when |
 |---|---|
 | `set-config <file>.conf <key> <value>` on the [console](../../reference/console.md) | Changing single values on a running device; most files are read at boot, so `restart` afterwards ([when changes take effect](../../reference/config/index.md#when-changes-take-effect)) |
+| [Setup wizard](setup-wizard.md) | Setting up LFP battery charging, the BMS link and the temperature source on a buck converter, step by step |
 | [Config editor](pathname:///tools/conf-editor.html) ([docs](../../reference/config-editor.md)) | Editing all files in a browser over USB serial, BLE or MQTT |
 | FTP (Wi-Fi up; 2 sessions, passive or active mode) | Copying whole files |
 | [USB config drive](../usb-drive.md) (`CONFIG_FUGU_WITH_USB_MSC` builds, ESP32-S3) | Editing the files from a computer over USB |

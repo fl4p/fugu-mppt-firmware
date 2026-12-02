@@ -21,7 +21,7 @@ python3 etc/fugu_console.py --ip <device-ip> -c status   # one command over teln
 
 ## Wi-Fi setup
 
-A device joins the networks listed in [`wifi.conf`](../reference/config/wifi.md). There are two ways to add one.
+A device joins the networks listed in [`wifi.conf`](../reference/config/wifi.md). There are two ways to add one. The [setup wizard](getting-started/setup-wizard.md) also adds one in its Network step, over USB or BLE.
 
 ### Console
 

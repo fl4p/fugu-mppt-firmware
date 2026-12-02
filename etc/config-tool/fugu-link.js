@@ -68,8 +68,8 @@ function markerRe(cmd){
 }
 
 // Send cmd; resolve {ok, err, lines, timeout, error} at its OK/ERR marker. lines: every line seen meanwhile.
-// err: on ERR the last non-status line before the marker (the firmware logs the reason first), else the
-// marker; "timeout" after timeout ms; the write error's message. onRx(line) === true completes with ok.
+// err: on ERR the warning/error log lines before the marker (the firmware logs the reason first), else the last
+// other line, else the marker; "timeout" after timeout ms; the write error's message. onRx(line) === true completes with ok.
 function command(io, cmd, {timeout = 4000, onRx} = {}){
   const mark = markerRe(cmd), lines = [];
   return new Promise(resolve => {
@@ -79,8 +79,8 @@ function command(io, cmd, {timeout = 4000, onRx} = {}){
       const m = stripAnsi(ln).match(mark);
       if (!m){ lines.push(ln); return; }
       if (m[1] === "OK"){ fin({ok:true, err:null}); return; }
-      const why = lines.filter(l => !/^V=|\bst=/.test(l)).pop();
-      fin({ok:false, err:why || stripAnsi(ln).trim()});
+      const ls = lines.map(stripAnsi).filter(l => !/^V=|\bst=/.test(l)), ew = ls.filter(l => /^[EW] \(\d+\)/.test(l));
+      fin({ok:false, err:(ew.length ? ew.map(l => l.replace(/^[EW] \(\d+\) [^:]*:\s*/, "")).join("; ") : ls.pop()) || stripAnsi(ln).trim()});
     };
     const timer = setTimeout(() => fin({ok:false, err:"timeout", timeout:true}), timeout);
     io.listeners.add(onLine);

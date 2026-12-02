@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fugu setup</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1d1f; --mute:#6b6b70; --line:#dcdcda; --acc:#1f6feb; --bad:#c62828; --ok:#2e7d32; --field:#f4f4f3;
+          color-scheme:light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1c1f; --fg:#e8e8ea; --mute:#9a9aa2; --line:#34363c; --field:#26282c; } }
+  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:640px; margin:0 auto; padding:16px; }
+  h1 { font-size:1.3em; margin:0 0 4px; }
+  h2 { font-size:1.1em; margin:16px 0 8px; }
+  ol#steps { display:flex; flex-wrap:wrap; gap:4px 12px; padding:0; margin:0 0 8px; list-style:none; font-size:.85em; color:var(--mute); }
+  ol#steps li.on { color:var(--fg); font-weight:600; }
+  label { display:block; margin:8px 0; }
+  label.c { display:flex; gap:8px; align-items:flex-start; }
+  input[type=text], input[type=number], input[type=password] { display:block; width:100%; box-sizing:border-box; padding:6px 8px;
+          font:inherit; background:var(--field); color:inherit; border:1px solid var(--line); border-radius:6px; }
+  button { font:inherit; padding:8px 16px; border-radius:6px; border:1px solid var(--line); background:var(--field); color:inherit; cursor:pointer; }
+  button.p { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  nav { display:flex; justify-content:space-between; margin-top:16px; }
+  .note { color:var(--mute); font-size:.9em; }
+  .bad { color:var(--bad); } .good { color:var(--ok); }
+  #msg { white-space:pre-line; min-height:1.5em; }
+  table { border-collapse:collapse; width:100%; font-size:.9em; }
+  td, th { text-align:left; border-bottom:1px solid var(--line); padding:3px 6px; vertical-align:top; }
+  code, td.k { font-family:ui-monospace,monospace; }
+  fieldset { border:1px solid var(--line); border-radius:6px; margin:8px 0; }
+  #log { font:12px/1.4 ui-monospace,monospace; white-space:pre-wrap; max-height:240px; overflow:auto; background:var(--field); padding:8px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Fugu setup</h1>
+<ol id="steps"></ol>
+
+<section data-step="connect">
+  <h2>Connect</h2>
+  <p>Connect the converter with a USB cable, or over Bluetooth.</p>
+  <p><button class="p" id="c-usb">USB</button> <button class="p" id="c-ble">Bluetooth</button></p>
+  <p class="note">Bluetooth: the first pairing with a device needs no code. Later pairings ask for the 6-digit setup code;
+    read it with the <code>setup-code</code> command on the USB console. Needs Chrome or Edge.</p>
+</section>
+
+<section data-step="device" hidden>
+  <h2>Device</h2>
+  <table id="dev-info"></table>
+</section>
+
+<section data-step="battery" hidden>
+  <h2>Battery (LFP)</h2>
+  <label>Number of cells in series
+    <input type="number" id="b-n" min="1" max="24" step="1"></label>
+  <label class="c"><input type="checkbox" id="b-n-ok"> <span>The cell count matches the pack label or the cell count shown by the BMS.</span></label>
+  <p id="b-v" class="note"></p>
+  <label>Capacity [Ah] <input type="number" id="b-c" min="1" step="any"></label>
+  <label>Lowest current rating of cable, fuse, battery charge limit and all chargers together on this pack [A]
+    <input type="number" id="b-rate" min="0" step="any"></label>
+  <label>Charge current [A] <input type="number" id="b-i" min="0" step="any"></label>
+  <label class="c"><input type="checkbox" id="b-i-ok"> <span id="b-i-txt">I confirm the cable, fuse and battery are rated for this current.</span></label>
+  <p class="note">LFP preset: <span id="b-preset"></span></p>
+</section>
+
+<section data-step="temp" hidden>
+  <h2>Battery temperature</h2>
+  <p class="note">LFP cells must not be charged below 0 °C. Without a temperature source the converter cannot see the pack
+    temperature: no temperature telemetry is not the same as no cold protection, but the protection then has to come from the BMS.</p>
+  <label class="c"><input type="radio" name="temp" value="mqtt"> <span>The BMS publishes the pack temperature over MQTT.</span></label>
+  <div id="t-mqtt" hidden>
+    <label>Temperature topic(s), comma-separated <input type="text" id="t-topic"></label>
+    <label>No charging below [°C] <input type="number" id="t-min" value="0" step="any"></label>
+  </div>
+  <label class="c"><input type="radio" name="temp" value="bms"> <span>No temperature source. I confirm the BMS blocks charging below 0 °C itself.</span></label>
+</section>
+
+<section data-step="bms" hidden>
+  <h2>BMS</h2>
+  <label class="c"><input type="radio" name="bms" value="none"> <span>None: charge by pack voltage only.</span></label>
+  <label class="c"><input type="radio" name="bms" value="mqtt"> <span>MQTT topics (for example from batmon-ha).</span></label>
+  <label class="c"><input type="radio" name="bms" value="ble" disabled> <span>Bluetooth BMS (coming)</span></label>
+  <fieldset id="m-bms" hidden>
+    <label>Highest cell voltage topic <input type="text" id="m-cell"></label>
+    <label>Battery current topic (optional) <input type="text" id="m-ibat"></label>
+  </fieldset>
+  <fieldset id="m-broker" hidden>
+    <label>Broker URI <input type="text" id="m-uri" placeholder="mqtt://host:1883"></label>
+    <label>User name <input type="text" id="m-user"></label>
+    <label>Password (empty: keep the stored one) <input type="password" id="m-pass"></label>
+  </fieldset>
+</section>
+
+<section data-step="net" hidden>
+  <h2>Network (optional)</h2>
+  <label>Wi-Fi name <input type="text" id="n-ssid"></label>
+  <label>Wi-Fi password <input type="password" id="n-psk"></label>
+</section>
+
+<section data-step="review" hidden>
+  <h2>Review</h2>
+  <div id="r-keep"></div>
+  <div id="r-tab"></div>
+</section>
+
+<section data-step="apply" hidden>
+  <h2>Apply</h2>
+  <div id="log"></div>
+</section>
+
+<p id="msg" role="status"></p>
+<nav><button id="back">Back</button><button id="next" class="p">Next</button></nav>
+</main>
+<script src="fugu-link.js"></script>
+<script>
+"use strict";
+const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000}, window.WIZ_T || {});
+const PRESET = {cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"};   // config/fmetal/conf/charger.conf
+const TEMP_KEYS = {bat_temp_min:"0", bat_temp_derate:"45", bat_temp_max:"55"};
+const BMS_TOPICS = ["cell_voltages_max_topic", "ibat_topic", "bat_charge_topic", "bat_voltage_topic", "cell_voltages_delta_topic"];
+const RETIRE = [["charger.conf", "cv_ceiling"], ["charger.conf", "vout_max_fallback"], ["mqtt.conf", "ibat_lim_topic"]];
+const FILES = ["charger.conf", "mqtt.conf"];
+const STEPS = ["connect", "device", "battery", "temp", "bms", "net", "review", "apply"];
+const NAMES = ["Connect", "Device", "Battery", "Temperature", "BMS", "Network", "Review", "Apply"];
+const link = FuguLink.create();
+const W = window.wizState = {step:0, conn:null, dev:null, a:{}, keep:{}, plan:null, busy:false};
+const $ = id => document.getElementById(id);
+const val = id => $(id).value.trim();
+const num = id => { const v = val(id); return v === "" ? NaN : +v; };
+const radio = n => { const e = document.querySelector(`input[name=${n}]:checked`); return e ? e.value : ""; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function say(t, bad){ $("msg").textContent = t || ""; $("msg").className = bad ? "bad" : ""; }
+function log(t){ const l = $("log"); l.textContent += t + "\n"; l.scrollTop = l.scrollHeight; }
+
+// vout_max for n cells as the firmware reads it: floorf(strtof(vout_max) / strtof(cv_eoc)) must be n. The plain
+// product can land just below n in float32 (3 × 3.65), so the last decimal is rounded up, at most 0.005 V.
+// A decimal with ≤ 3 places is never a float32 rounding tie, so Math.fround(+s) equals strtof(s).
+function voutMaxFor(n, eoc){
+  const f = Math.fround, e = f(+eoc), hi = Math.floor((n*eoc + 0.005)*1000 + 1e-6);
+  for (let c = Math.round(n*eoc*1000); c <= hi; c++){
+    const s = String(c/1000);
+    if (Math.floor(f(f(+s)/e)) === n) return s;
+  }
+  return null;
+}
+
+// The fields of a `status` reply the wizard checks. cellAge: seconds, "never" (no sample since boot) or undefined.
+function parseStatus(lines){
+  const s = {setupFailed:null}, txt = lines.join("\n");
+  let m;
+  if ((m = txt.match(/setup: FAILED:?\s*(.*)/))) s.setupFailed = m[1] || "setup failed";
+  if ((m = txt.match(/\bn_cells=(\d+)/))) s.nCells = +m[1];
+  if ((m = txt.match(/\bVbat_max=([\d.]+)V/))) s.vbatMax = +m[1];
+  if ((m = txt.match(/vcell_high=[^(]*\(([^,]*),\s*(never|(\d+)s)/))) s.cellAge = m[2] === "never" ? "never" : +m[3];
+  if ((m = txt.match(/\bibat=[^(]*\(([^,]*),/))) s.ibat = m[1].trim();
+  if ((m = txt.match(/vout_avg=(-?[\d.]+)V/)) || (m = txt.match(/^V=[^/\s]+\/([\d.]+)/m))) s.vout = +m[1];
+  return s;
+}
+
+function renderSteps(){
+  $("steps").innerHTML = NAMES.map((n, i) => `<li class="${i === W.step ? "on" : ""}">${i+1}. ${n}</li>`).join("");
+  document.querySelectorAll("section[data-step]").forEach(s => { s.hidden = s.dataset.step !== STEPS[W.step]; });
+  const st = STEPS[W.step];
+  $("back").hidden = W.step === 0 || st === "apply";
+  $("next").hidden = st === "connect" || st === "apply";
+  $("next").textContent = st === "review" ? "Apply" : "Next";
+  $("next").disabled = W.busy || (st === "device" && !W.dev);
+}
+function go(i){ W.step = i; say(""); if (STEPS[i] === "review") renderReview(); renderSteps(); }
+
+/* ---------- connect + device ---------- */
+async function wizConnect(kind, opts = {}){
+  if (W.busy) return;
+  W.busy = true; say("connecting …");
+  try {
+    if (kind === "serial" && !opts.port && !("serial" in navigator)) throw new Error("Web Serial is not available: use Chrome or Edge.");
+    if (kind === "ble" && !opts.device && !("bluetooth" in navigator)) throw new Error("Web Bluetooth is not available: use Chrome or Edge.");
+    const h = await link.connect(kind, Object.assign({onRetry:(i, n) => say(`Bluetooth attempt ${i}/${n} failed, retrying …`)}, opts));
+    W.conn = {kind, handle:h};
+    W.dev = null;
+    go(1);
+    W.dev = await readDevice();
+    showDevice(W.dev);
+  } catch(e){
+    say((e && e.message || String(e)) + (kind === "ble" ? "\nIf pairing failed: a device that already has a bond asks for its setup code." : ""), true);
+  } finally { W.busy = false; renderSteps(); }
+}
+
+async function readDevice(){
+  const d = {};
+  d.host = await link.hostname({timeout:T.cmd, onPending:on => say(on ? "Accept the Bluetooth pairing request." : "")});
+  if (!d.host) throw new Error("No answer from the device. Is the firmware running?");
+  const up = await link.command("uptime", {timeout:T.cmd});
+  const v = up.lines.join("\n").match(/App:\s*(.+)/);
+  d.version = v ? v[1].trim() : "?";
+  for (const f of ["converter.conf", "limits.conf", "charger.conf", "mqtt.conf"]) d[f] = await link.getConfig(f, {timeout:T.cfg});
+  const s1 = await link.command("status", {timeout:T.cmd});
+  await sleep(T.settle);
+  const s2 = await link.command("status", {timeout:T.cmd});
+  d.status = parseStatus(s2.lines);
+  const v1 = parseStatus(s1.lines).vout;
+  d.vout = d.status.vout;
+  d.unsettled = isFinite(v1) && isFinite(d.vout) && Math.abs(v1 - d.vout) > Math.max(0.2, 0.01*d.vout);
+  d.topo = d["converter.conf"].topo || "buck";
+  d.lvMax = +d["limits.conf"].lv_max;
+  d.lvIMax = +d["limits.conf"].lv_i_max;
+  return d;
+}
+
+function showDevice(d){
+  const row = (k, v) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`;
+  $("dev-info").innerHTML = row("Name", d.host) + row("Firmware", d.version) + row("Topology", d.topo) +
+    row("Output limits", `${d.lvMax} V, ${d.lvIMax} A`) +
+    row("Battery voltage", isFinite(d.vout) ? d.vout.toFixed(2)+" V" : "not measured") +
+    (d.status.setupFailed ? row("Setup", "FAILED: "+d.status.setupFailed) : "");
+  if (d.topo !== "buck"){ W.dev = null; say(`This converter is set up as ${d.topo}. The wizard sets up battery charging on a buck converter only; use the configuration editor.`, true); }
+  else say("");
+  if (isFinite(d.lvIMax)) $("b-i-txt").textContent = `I confirm the cable, fuse and battery are rated for this current (converter limit ${d.lvIMax} A).`;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;"}[c]));
+
+/* ---------- step checks: "" = ok, else the reason ---------- */
+// The console joins arguments with single spaces and parses quotes; a conf file cuts at "#".
+const badValue = v => /^\s|\s$|\s\s|["#]/.test(v) ? "A topic, URI, user name or password with '#', '\"', leading, trailing or double spaces cannot be set here." : "";
+const CHECK = {
+  device(){ return W.dev ? "" : "Connect to a buck converter first."; },
+  battery(){
+    const d = W.dev, a = W.a, n = num("b-n");
+    if (!Number.isInteger(n) || n < 1 || n > 24) return "Enter the number of cells in series (1 to 24).";
+    if (!$("b-n-ok").checked) return "Confirm the cell count against the pack label or the BMS.";
+    const v = d.vout;
+    if (!isFinite(v)) return "No battery voltage measured. Connect the battery, then reconnect.";
+    if (d.unsettled) return "The battery voltage is not settled. Wait until it is steady, then reconnect.";
+    if (v < n*2.5 || v > n*3.65) return `${v.toFixed(2)} V does not fit ${n} LFP cells (${(n*2.5).toFixed(1)} to ${(n*3.65).toFixed(1)} V). Check the cell count.`;
+    const vmax = voutMaxFor(n, +PRESET.cv_eoc);
+    if (!vmax) return "No charge voltage found for this cell count.";
+    if (!isFinite(d.lvMax)) return "limits.conf has no lv_max: the converter's output limit is unknown.";
+    if (+vmax > d.lvMax) return `${n} cells need ${vmax} V, above this converter's output limit lv_max = ${d.lvMax} V.`;
+    const c = num("b-c"), rate = num("b-rate"), i = num("b-i");
+    if (!(c > 0)) return "Enter the battery capacity in Ah.";
+    if (!(rate > 0)) return "Enter the lowest current rating of cable, fuse, battery and chargers.";
+    if (!(i > 0)) return "Enter the charge current.";
+    if (!isFinite(d.lvIMax)) return "limits.conf has no lv_i_max: the converter's output current limit is unknown.";
+    const lim = Math.min(d.lvIMax, rate);
+    if (i > lim) return `The charge current may be at most ${lim} A (converter ${d.lvIMax} A, installation ${rate} A).`;
+    if (!$("b-i-ok").checked) return "Confirm the current rating.";
+    Object.assign(a, {n, vmax, cap:c, ibat:i});
+    return "";
+  },
+  temp(){
+    const t = radio("temp");
+    if (!t) return "Choose a temperature source, or confirm that the BMS blocks cold charging.";
+    W.a.temp = t;
+    if (t === "mqtt"){
+      const w = badValue($("t-topic").value); if (w) return w;
+      W.a.tempTopic = val("t-topic"); W.a.tempMin = num("t-min");
+      if (!W.a.tempTopic) return "Enter the temperature topic.";
+      if (!isFinite(W.a.tempMin) || W.a.tempMin < -20 || W.a.tempMin >= 45) return "The minimum charge temperature must be between -20 and 45 °C.";
+    }
+    return "";
+  },
+  bms(){
+    const b = radio("bms"), a = W.a;
+    for (const id of ["m-cell", "m-ibat", "m-uri", "m-user", "m-pass", "t-topic"]){ const w = badValue($(id).value); if (w) return w; }
+    if (!b) return "Choose a BMS link.";
+    a.bms = b; a.cellTopic = val("m-cell"); a.ibatTopic = val("m-ibat");
+    a.uri = val("m-uri"); a.user = val("m-user"); a.pass = $("m-pass").value;
+    if (b === "mqtt" && !a.cellTopic) return "Enter the highest cell voltage topic.";
+    if ((b === "mqtt" || a.temp === "mqtt") && !/^mqtts?:\/\/\S+/.test(a.uri)) return "Enter the broker URI (mqtt://host:port).";
+    return "";
+  },
+  net(){
+    W.a.ssid = val("n-ssid"); W.a.psk = $("n-psk").value;
+    if (W.a.ssid && /[:\s]/.test(W.a.ssid)) return "This Wi-Fi name cannot be set here (contains ':' or a space).";
+    return "";
+  },
+};
+
+function syncFields(){
+  const t = radio("temp"), b = radio("bms");
+  $("t-mqtt").hidden = t !== "mqtt";
+  $("m-bms").hidden = b !== "mqtt";
+  $("m-broker").hidden = !(b === "mqtt" || t === "mqtt");
+}
+
+/* ---------- plan ---------- */
+// The resulting key set: ops are staged in order; rows: per file every key with set / delete / keep and the reason.
+function buildPlan(a, d, keep = {}){
+  const ops = [], rows = {};
+  const cur = f => d[f] || {};
+  const set = (f, k, v, why) => ops.push({file:f, key:k, act:"set", value:String(v), why});
+  const del = (f, k, why) => { if (k in cur(f)) ops.push({file:f, key:k, act:"del", why}); };
+  set("charger.conf", "vout_max", a.vmax, `${a.n} cells × cv_eoc`);
+  for (const k in PRESET) set("charger.conf", k, PRESET[k], "LFP preset");
+  set("charger.conf", "bat_c", a.cap, "capacity");
+  set("charger.conf", "ibat_max", a.ibat, "confirmed charge current");
+  for (const k in TEMP_KEYS)
+    if (a.temp === "mqtt") set("charger.conf", k, k === "bat_temp_min" ? a.tempMin : TEMP_KEYS[k], "temperature source");
+    else del("charger.conf", k, "no temperature source");
+  const mq = a.bms === "mqtt" || a.temp === "mqtt";
+  if (a.bms === "mqtt"){
+    set("mqtt.conf", "cell_voltages_max_topic", a.cellTopic, "BMS");
+    if (a.ibatTopic) set("mqtt.conf", "ibat_topic", a.ibatTopic, "BMS"); else del("mqtt.conf", "ibat_topic", "no current topic");
+  } else for (const k of BMS_TOPICS) del("mqtt.conf", k, "no BMS");
+  if (a.temp === "mqtt") set("mqtt.conf", "bat_temp_topic", a.tempTopic, "temperature source");
+  else del("mqtt.conf", "bat_temp_topic", "no temperature source");
+  if (mq){
+    set("mqtt.conf", "broker_uri", a.uri, "MQTT link");
+    if (a.user) set("mqtt.conf", "username", a.user, "MQTT link");
+    if (a.pass) set("mqtt.conf", "password", a.pass, "MQTT link");
+  }
+  for (const [f, k] of RETIRE) if (!keep[f+":"+k]) del(f, k, "overrides the preset");
+  for (const f of FILES){
+    const r = rows[f] = [], c = cur(f), mine = ops.filter(o => o.file === f);
+    for (const o of mine) r.push({key:o.key, act:o.act, value:o.value, was:c[o.key], why:o.why});
+    for (const k in c) if (!mine.some(o => o.key === k))
+      r.push({key:k, act:"keep", was:c[k], why:RETIRE.some(([rf, rk]) => rf === f && rk === k) ? "kept by you" : "not changed by the wizard"});
+  }
+  return {ops, rows, files:[...new Set(ops.map(o => o.file))]};
+}
+
+function renderReview(){
+  const d = W.dev;
+  $("r-keep").innerHTML = RETIRE.filter(([f, k]) => k in (d[f] || {})).map(([f, k]) =>
+    `<label class="c"><input type="checkbox" data-keep="${f}:${k}"${W.keep[f+":"+k] ? " checked" : ""}> <span>Keep <code>${k}</code> = ${esc(d[f][k])} in ${f} (it overrides the preset)</span></label>`).join("");
+  $("r-keep").querySelectorAll("input").forEach(e => { e.onchange = () => { W.keep[e.dataset.keep] = e.checked; renderReview(); }; });
+  W.plan = buildPlan(W.a, d, W.keep);
+  const show = (k, v) => v === undefined ? "" : FuguLink.isSecretKey(k) ? "***" : esc(v);
+  let h = "";
+  for (const f of FILES){
+    h += `<h3>${f}</h3><table><tr><th>Key</th><th>Action</th><th>Value</th><th>Was</th><th>Why</th></tr>`;
+    for (const r of W.plan.rows[f]) h += `<tr><td class="k">${r.key}</td><td>${{set:"set", del:"reset to default", keep:"keep"}[r.act]}</td>` +
+      `<td>${r.act === "set" ? show(r.key, r.value) : ""}</td><td>${show(r.key, r.was)}</td><td>${esc(r.why)}</td></tr>`;
+    h += "</table>";
+  }
+  if (W.a.ssid) h += `<p>Wi-Fi: add network <code>${esc(W.a.ssid)}</code>.</p>`;
+  h += `<p class="note">The device restarts after applying.</p>`;
+  $("r-tab").innerHTML = h;
+}
+
+/* ---------- apply ---------- */
+// get-config prints "***" for a secret key and for a value with URI credentials
+const masked = (k, v) => FuguLink.isSecretKey(k) || /:\/\/\S*@/.test(v);
+// Stage every key, commit, re-read, restart, reconnect and verify. Any ERR before the commit aborts the stage.
+async function applyPlan(plan, a){
+  const cmd = o => o.act === "set" ? `conf-stage ${o.file} ${o.key} ${o.value}` : `conf-stage-del ${o.file} ${o.key}`;
+  // conf-commit applies every staged file: drop what an interrupted run or another client left
+  const ab = await link.command("conf-abort", {timeout:T.cmd});
+  if (!ab.ok) throw new Error(`conf-abort failed (${ab.err}). Is the firmware too old for the setup wizard? Nothing was applied.`);
+  for (const o of plan.ops){
+    log((o.act === "set" ? "set " : "delete ") + o.file + " " + o.key);
+    const r = await link.command(cmd(o), {timeout:T.cmd});
+    if (!r.ok){
+      await link.command("conf-abort", {timeout:T.cmd});
+      throw new Error(`${o.file} ${o.key} was refused (${r.err}). Nothing was applied.`);
+    }
+  }
+  const c = await link.command("conf-commit", {timeout:2*T.cmd});
+  if (c.timeout || c.error) throw new Error("No answer to conf-commit: the configuration may or may not be applied. Reconnect and check it before restarting.");
+  if (!c.ok){
+    await link.command("conf-abort", {timeout:T.cmd});
+    throw new Error(`The device rejected the configuration (${c.err}). Nothing was applied.`);
+  }
+  log("committed");
+  for (const f of plan.files){
+    const kv = await link.getConfig(f, {timeout:T.cfg});
+    for (const o of plan.ops.filter(o => o.file === f)){
+      const want = o.act === "del" ? undefined : masked(o.key, o.value) ? "***" : o.value;
+      if (kv[o.key] !== want) throw new Error(`Applied, but ${f} ${o.key} reads back as ${kv[o.key] === undefined ? "unset" : kv[o.key]}. Check the device before using it.`);
+    }
+  }
+  log("read back ok");
+  if (a.ssid){
+    const r = await link.command(`wifi-add ${a.ssid}:${a.psk}`, {timeout:T.cmd});
+    log(r.ok ? "Wi-Fi network added" : "Wi-Fi network not added: " + r.err);
+  }
+  log("restarting …");
+  const t0 = Date.now();
+  await link.command("restart", {timeout:T.restart, onRx:ln => /Rebooting/i.test(ln) || undefined});
+  await link.close();
+  await reconnect();
+  const up = (await link.command("uptime", {timeout:T.cmd})).lines.join("\n").match(/Uptime:\s*(\d+)/);
+  if (!up || +up[1]*1000 > Date.now() - t0 + 5000)
+    throw new Error("Applied, but the device did not restart (uptime " + (up ? up[1] + " s" : "unknown") + "). Restart it to activate the settings.");
+  log("reconnected, checking status …");
+  return verify(a);
+}
+
+async function reconnect(){
+  const end = Date.now() + T.reconnect;
+  let last = null;
+  while (Date.now() < end){
+    await sleep(T.restart);
+    try {
+      let hs = [W.conn.handle];
+      if (W.conn.kind === "serial" && navigator.serial && navigator.serial.getPorts){
+        const ps = await navigator.serial.getPorts();
+        if (!ps.includes(W.conn.handle)) hs = ps;   // re-enumerated after the reset: try every granted port
+      }
+      for (const h of hs){
+        try {
+          await link.connect(W.conn.kind, W.conn.kind === "ble" ? {device:h, attempts:1} : {port:h});
+          const n = await link.hostname({timeout:T.cmd});
+          if (n === W.dev.host){ W.conn.handle = h; return; }
+          if (n) last = new Error("found " + n + ", not " + W.dev.host);
+          await link.close();
+        } catch(e){ last = e; }
+      }
+    } catch(e){ last = e; }
+  }
+  throw new Error("Applied, but the device did not come back after the restart" + (last ? " (" + last.message + ")" : "") + ". Reconnect and check `status`.");
+}
+
+// "" when the status shows the intended setup; retry: worth asking again (BMS data not there yet).
+function statusProblem(s, a){
+  if (s.setupFailed) return {why:"setup FAILED: " + s.setupFailed};
+  if (s.nCells !== a.n) return {why:`the device counts ${s.nCells === undefined ? "no" : s.nCells} cells, not ${a.n}`};
+  if (!(Math.abs(s.vbatMax - a.vmax) < 0.006)) return {why:`the charge voltage reads ${s.vbatMax} V, not ${a.vmax} V`};
+  if (a.bms === "mqtt"){
+    if (s.cellAge === "never" || s.cellAge === undefined) return {why:"no cell voltage from the BMS yet", retry:true};
+    if (!(s.cellAge < 180)) return {why:`the BMS cell voltage is ${s.cellAge} s old`, retry:true};
+    if (a.ibatTopic && s.ibat !== "ok") return {why:`the battery current from the BMS is ${s.ibat || "missing"}`, retry:true};
+  }
+  return null;
+}
+
+async function verify(a){
+  const end = Date.now() + T.verify;
+  for (;;){
+    const r = await link.command("status", {timeout:T.cmd});
+    const s = parseStatus(r.lines), p = r.ok ? statusProblem(s, a) : {why:"no status reply", retry:true};
+    if (!p) return s;
+    if (!p.retry || Date.now() >= end) throw new Error("Applied, but the check failed: " + p.why + ".");
+    log(p.why + ", waiting …");
+    await sleep(T.poll);
+  }
+}
+
+async function wizNext(){
+  const st = STEPS[W.step];
+  if (W.busy) return;
+  if (CHECK[st]){ const why = CHECK[st](); if (why){ say(why, true); return; } }
+  if (st !== "review"){ go(W.step + 1); return; }
+  go(W.step + 1);
+  W.busy = true; renderSteps();
+  try {
+    await applyPlan(W.plan, W.a);
+    say("Done. The converter runs with the new settings.");
+    log("done");
+    W.result = "ok";
+  } catch(e){
+    say(e.message, true); log("FAILED: " + e.message);
+    W.result = e.message;
+  } finally { W.busy = false; renderSteps(); }
+}
+
+$("c-usb").onclick = () => wizConnect("serial");
+$("c-ble").onclick = () => wizConnect("ble");
+$("next").onclick = wizNext;
+$("back").onclick = () => { if (!W.busy && W.step > 0) go(W.step - 1); };
+document.querySelectorAll("input[type=radio]").forEach(e => { e.onchange = syncFields; });
+link.onDisconnect(why => { if (!W.busy && W.step > 0 && STEPS[W.step] !== "apply") say("Connection lost (" + why + "). Reconnect to continue.", true); });
+$("b-preset").textContent = Object.entries(PRESET).map(([k, v]) => k + "=" + v).join(", ");
+renderSteps();
+</script>
+</body>
+</html>

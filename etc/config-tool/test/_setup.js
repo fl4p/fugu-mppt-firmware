@@ -121,4 +121,24 @@ function fakeScrollGeometry(el, { scrollHeight, clientHeight, scrollTop = 0 }) {
   el.scrollTop = scrollTop;
 }
 
-module.exports = { loadEditor, buildHtml, fakeScrollGeometry };
+// setup.html with fugu-link.js inlined; opts.beforeParse(window) runs before the script (WIZ_T, navigator).
+async function loadSetup(opts = {}) {
+  const dir = path.resolve(__dirname, '..');
+  let html = fs.readFileSync(path.join(dir, 'setup.html'), 'utf8');
+  const link = '<script src="fugu-link.js"></script>';
+  if (!html.includes(link)) throw new Error('setup.html does not load fugu-link.js');
+  const js = fs.readFileSync(path.join(dir, 'fugu-link.js'), 'utf8');
+  html = html.replace(link, () => '<script>\n' + js + '\n</script>');
+  const dom = new JSDOM(html, {
+    url: 'http://localhost/setup.html', runScripts: 'dangerously', pretendToBeVisual: true,
+    beforeParse(window) {
+      window.TextEncoder = TextEncoder; window.TextDecoder = TextDecoder;
+      if (opts.beforeParse) opts.beforeParse(window);
+    },
+  });
+  windows.add(dom.window);
+  await new Promise(r => setTimeout(r, 0));
+  return dom;
+}
+
+module.exports = { loadEditor, buildHtml, fakeScrollGeometry, loadSetup };

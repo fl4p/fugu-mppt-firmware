@@ -86,4 +86,68 @@ function fakeBluetooth(devices, { getDevices = true } = {}) {
   return bt;
 }
 
-module.exports = { STATUS, CONF, firmware, mqttHook, bleDevice, fakeBluetooth };
+// Fake firmware for setup.html: get-config, uptime, status (n_cells and Vbat_max from charger.conf as the firmware
+// computes them in float32), the staged conf transaction (conf-stage / conf-stage-del / conf-commit / conf-abort),
+// wifi-add and restart. opts: errOn (RegExp: conf-stage commands answered ERR), commitErr (reason), cellAge
+// (seconds or 'never', with cell_voltages_max_topic set), ibat ('ok', 'warmup 3/8', …), vout, setupFailed.
+function setupFirmware(host, conf, opts = {}) {
+  const live = JSON.parse(JSON.stringify(conf)), sent = [], f = Math.fround;
+  let bootAt = Date.now() - 12000;
+  const copy = o => JSON.parse(JSON.stringify(o || {}));
+  let stage = {};
+  const ok = (say, cmd) => say('OK: ' + cmd.replace(/^(wifi-add [^:]*:).*/, '$1***').replace(/( password ).*/, '$1***'));
+  const handler = (cmd, say) => {
+    sent.push(cmd);
+    let m;
+    if (cmd === 'hostname') { say('Hostname: ' + host); return ok(say, cmd); }
+    if (cmd === 'uptime') { say(`Uptime: ${Math.floor((Date.now() - bootAt) / 1000)} s`); say('App: 1.2.3-test'); return ok(say, cmd); }
+    if ((m = cmd.match(/^get-config (\S+)$/))) {
+      for (const [k, v] of Object.entries(live[m[1]] || {}))
+        say(`I (100) main: Conf '/littlefs/conf/${m[1]}:${k}' = '${/pass|psk|key|secret|token|cred/i.test(k) || /:\/\/\S*@/.test(v) ? '***' : v}'`);
+      return ok(say, cmd);
+    }
+    if (cmd === 'status') {
+      const c = live['charger.conf'] || {}, q = live['mqtt.conf'] || {};
+      if (opts.setupFailed) say('setup: FAILED: ' + opts.setupFailed);
+      const vmax = f(+c.vout_max), n = Math.floor(f(vmax / f(+(c.cv_eoc || 3.5))));
+      say('Charger: charging');
+      say(`  Vbat_max=${vmax.toFixed(2)}V Vout_max=${vmax.toFixed(2)}V  Ibat_lim=10.0A Iout_max=10.0A  n_cells=${n}`);
+      const age = q.cell_voltages_max_topic ? (opts.cellAge ?? 3) : 'never', nv = age === 'never';
+      const ib = q.ibat_topic ? (opts.ibat || 'ok') : 'stale/na';
+      say(`  BMS vcell_high=${nv ? '0.000' : '3.300'}V (${nv ? 'stale/na' : 'ok'}, ${nv ? 'never' : age + 's ago'})  ` +
+        `ibat=1.00A (${ib}, ${q.ibat_topic ? '2s ago' : 'never'})  ahSinceFull=0.00Ah (ibat)  vout_avg=${(opts.vout ?? 26.4).toFixed(2)}V`);
+      return ok(say, cmd);
+    }
+    if ((m = cmd.match(/^conf-stage (\S+) (\S+) (.*)$/))) {
+      if (opts.errOn && opts.errOn.test(cmd)) {
+        say(`W (5) main: conf-stage: cannot write /littlefs/conf/${m[1]}.stage, '${m[2]}' unchanged`);
+        say('ERR: ' + cmd);
+        return;
+      }
+      (stage[m[1]] ||= copy(live[m[1]]))[m[2]] = m[3];
+      say(`I (5) main: Staged '${m[1]}:${m[2]}'`);
+      return ok(say, cmd);
+    }
+    if ((m = cmd.match(/^conf-stage-del (\S+) (\S+)$/))) {
+      delete (stage[m[1]] ||= copy(live[m[1]]))[m[2]];
+      return ok(say, cmd);
+    }
+    if (cmd === 'conf-commit') {
+      if (opts.commitErr) {
+        say('E (6) main: ' + opts.commitErr);
+        say('W (6) main: conf-commit: rejected, staged files kept');
+        say('ERR: conf-commit');
+        return;
+      }
+      Object.assign(live, stage); stage = {};
+      return ok(say, cmd);
+    }
+    if (cmd === 'conf-abort') { stage = {}; return ok(say, cmd); }
+    if (/^wifi-add \S+:/.test(cmd)) return ok(say, cmd);
+    if (cmd === 'restart') { if (opts.noRestart) { say('ERR: restart'); return; } stage = {}; bootAt = Date.now(); say('Rebooting...'); return; }
+    say('ERR: ' + cmd);
+  };
+  return { handler, sent, live, get stage() { return stage; } };
+}
+
+module.exports = { STATUS, CONF, firmware, mqttHook, bleDevice, fakeBluetooth, setupFirmware };
