@@ -131,6 +131,8 @@ Data, plot script and plots: `doc/research/coil-dcbias/` (`mc-log-2026-11-24-28.
 | 11-30 18:19 | flat | boost (1329, firmware precharge) | 39 / 21.5 kHz | 48.75 / 48.55 µH | −336 / −334 ns FAIL | refused (on-time FAIL) |
 | 12-02 18:24 | fry | boost (1385, `coil_night.py --boost`, `psu 28`) | 39 / 21.5 kHz | 74.55 / 74.02 µH | −202 / −343 ns FAIL | refused (on-time FAIL) |
 | 12-02 18:28 | flat | boost (1385, `coil_night.py --boost`, firmware precharge) | 39 / 21.5 kHz | 48.70 / 48.54 µH | −338 / −349 ns FAIL | refused (on-time FAIL) |
+| 12-02 20:19 | fry | boost (1408, firmware step precharge) | 39 kHz | 74.68 µH | −194 ns | refused (2σ shift) |
+| 12-02 20:22 | flat | boost (1408, firmware step precharge) | 39 kHz | 48.79 µH | −343 ns FAIL | refused (on-time FAIL) |
 
 `flat`'s sync runs are distorted (slope +1 to +2.3 %/A); the 11-27 default run at 21.5 kHz shows the
 same pattern (+203 ns, +1.16 %/A), so it is not specific to sync. Its `Vout` reads 0.3–0.9 V low while
@@ -162,6 +164,17 @@ retry the precharge). All four results repeat 11-26 and 11-30 within 0.2 %:
 - fry 21.5 kHz L(Ipk): 75.35 / 74.51 / 74.03 / 73.46 / 72.99 µH over 3.5-8.3 A, slope −0.75 ±0.12 %/A.
 - flat 21.5 kHz L(Ipk): 49.11 / 48.80 / 48.53 / 48.34 / 47.93 µH over 6.0-12.9 A, slope −0.45 ±0.13 %/A.
 - flat's firmware precharge closed its switch in 590 ms at duty 196; fry needed `psu 28` again.
+
+### 12-02 20:18 step precharge (1408)
+
+After the precharge rework (e8c5f763 + 33c99e0e: steps to `pwmCtrlMax/8`, RT stop at `Vout > Vin - 3`), fry and
+flat on 1408, `coil_night.py --boost fry --boost flat`, one 39 kHz `l0` each, no `psu 28`: `run ok`.
+
+- fry: `precharged to Vout 24.64 in 691 ms, 1 steps to duty 461`, the first firmware precharge that closed fry's
+  switch. 74.68 µH, L(Ipk) 75.61 / 74.63 / 73.82 µH over 2.2-5.5 A.
+- flat: `precharged to Vout 27.94 in 200 ms, 1 steps to duty 461`. 48.79 µH, L(Ipk) 49.87 / 49.04 / 48.18 / 48.20 µH
+  over 3.6-7.9 A.
+- No trip, shutdown or Vout-OV line; both read back `topo buck` and tracked again.
 
 ### 11-30 precharge follow-up
 
