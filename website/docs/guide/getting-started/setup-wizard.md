@@ -16,9 +16,10 @@ result on the device. For the other settings use the [config editor](../../refer
 - A converter with its board configuration [provisioned](provisioning.md) and the `topo` key in
   [`converter.conf`](../../reference/config/converter.md) set to `buck`. The wizard stops on a boost converter.
 - The battery connected, so the wizard can check the measured voltage against the cell count.
-- Firmware with the staged configuration commands (`conf-stage`, `conf-commit`). The topic picker and a capacity
-  taken from the BMS also need the `mqtt scan` command; without it the wizard asks for the topics as text. The
-  network list in the Wi-Fi step needs `wifi scan`; without it the wizard shows the plain form.
+- Firmware with the staged configuration commands (`conf-stage`, `conf-commit`). The topic picker needs the
+  `mqtt scan` command; without it the wizard asks for the topics as text. The network list in the Wi-Fi step needs
+  `wifi scan`; without it the wizard shows the plain form. Other features are detected from `status`, see
+  [Firmware features](#firmware-features).
 
 ## Connection
 
@@ -37,14 +38,15 @@ After the connection, the wizard goes through these steps:
 | Device | Reads the name, the firmware version, `topo`, [`limits.conf`](../../reference/config/limits.md) and `status` |
 | Battery | Battery type (LFP only for now), cell count, capacity, max charge current |
 | Wi-Fi | Optional: shows the current network and nearby ones, adds a network with `wifi add`, at once |
-| BMS | None, or MQTT: writes the broker at once, then offers the topics found on it; a Bluetooth BMS is not available yet |
+| BMS | None, or MQTT: on a new installation writes the broker at once, then offers the topics found on it; a Bluetooth BMS is not available yet |
 | Temp. | Low temperature cut-off: pack temperature topics, or a statement that the BMS blocks cold charging |
 | Review | The charge settings, then every key of `charger.conf` and `mqtt.conf` with the action and the reason |
 | Apply | Writes the keys as one transaction, restarts and checks `status` |
 
-The wizard writes Wi-Fi and the MQTT broker during their own steps: the BMS step needs the controller online to
-list the broker's topics. Neither setting changes how the battery is charged. All battery and charge keys, including the
-BMS topics, are written only at the end, after the review.
+The wizard writes Wi-Fi during its own step. It writes the MQTT broker during the BMS step, which needs the
+controller online to list the broker's topics; on a controller that already has BMS topics, a changed broker is
+written at the end instead, see [BMS](#bms). All battery and charge keys, including the BMS topics, are written only
+at the end, after the review.
 
 ### Battery
 
@@ -58,8 +60,8 @@ shows next to the field whether it fits. The wizard refuses to continue when no 
 is still changing, or when it lies outside N × 2.5 V to N × 3.65 V.
 
 If the capacity is not known, tick **I don't know the capacity**. The controller then takes it from the BMS:
-the wizard writes `bat_c=auto` and asks for a capacity topic in the BMS step. This option needs firmware with
-`mqtt scan`.
+the wizard writes `bat_c=auto` and asks for a capacity topic in the BMS step. The option appears only on firmware
+that supports `bat_c=auto`.
 
 The max charge current limits this converter's output current. It is pre-filled with 0.5 C of the capacity and
 must not exceed the converter's output current limit (`lv_i_max`). Choose it no higher than the cable, the fuse and
@@ -78,7 +80,7 @@ The wizard writes these [`charger.conf`](../../reference/config/charger.md) keys
 | `recharge_dod` | 0.2 |
 | `vout_max` | N × `cv_eoc` |
 | `bat_c` | capacity in Ah, or `auto` |
-| `iout_max` | charge current (firmware without `mqtt scan`: `ibat_max`, its old name) |
+| `iout_max` | charge current (older firmware: `ibat_max`, its old name) |
 
 [Termination](../charging/termination.md) explains how the charger uses `cv_eoc`, `cv_float`, `tail_c_rate` and
 `recharge_dod`.
@@ -113,30 +115,40 @@ MQTT service (`svc rs mqtt`) and repeats `mqtt scan 5` for up to 20 s until the 
 that is already configured and connected is not written again; the wizard lists its topics as soon as you choose
 MQTT.
 
-The wizard then offers the topics it found for each setting, with their current value, best match first:
+A changed broker (URI, user name or a typed password) is written at once only when `mqtt.conf` has no BMS topics
+yet. On a running installation the controller would otherwise lose its BMS data before the new settings are
+committed, so the wizard stages the broker with the other keys and asks for the topics as text.
 
-| Setting | Key in [`mqtt.conf`](../../reference/config/mqtt.md) | Topic names (batmon-ha first) | Plausible values |
+The wizard then offers the topics it found for each setting, with their current value:
+
+| Setting | Key in [`mqtt.conf`](../../reference/config/mqtt.md) | Pre-selected batmon-ha topic | Plausible values |
 |---|---|---|---|
-| Highest cell voltage | `cell_voltages_max_topic` | `<dev>/cell_voltages/max`, other `max_cell`, `cell…max` | 2.0 to 4.5 V |
-| Battery current | `ibat_topic` | `<dev>/soc/current`, other `current` | −500 to 500 A |
-| Battery capacity | `bat_capacity_topic` | `<dev>/soc/aged_capacity`, `<dev>/soc/capacity` | 1 to 10000 Ah |
-| Remaining charge | `bat_charge_topic` | `<dev>/mosfet_status/capacity_ah`, `soc/charge` | 0 to 10000 Ah |
+| Highest cell voltage | `cell_voltages_max_topic` | `<dev>/cell_voltages/max` | 2.0 to 4.5 V |
+| Battery current | `ibat_topic` | `<dev>/soc/current` | −500 to 500 A |
+| Battery capacity | `bat_capacity_topic` | `<dev>/soc/aged_capacity`, else `<dev>/soc/capacity` | 1 to 10000 Ah |
+| Remaining charge | `bat_charge_topic` | `<dev>/mosfet_status/capacity_ah` | 0 to 10000 Ah |
 | Pack voltage | `bat_voltage_topic` | `<dev>/soc/total_voltage` | within 15 % of the measured voltage |
+
+Only these exact topics are pre-selected. Topics with a similar name are listed under **Other topics** and never
+pre-selected; other batmon-ha topics with a different meaning, such as `cell_voltages/max_index`,
+`soc/cycle_capacity` or energy counters, are not offered. A value counts only when the whole payload is a number,
+as the firmware reads it: `280Ah` is not offered.
 
 The wizard asks for a capacity topic only when the capacity is unknown. Without one the charge cannot end on the
 tail current, so the wizard does not continue. Remaining charge and pack voltage appear only when the broker has
-such a topic.
+such a topic. A topic set to **None**, or not offered, is removed from `mqtt.conf`, so a topic of a previous
+battery does not stay subscribed.
 
 When several BMS devices publish on the broker, choose the device first; the lists then show that device's
 topics. **Enter a topic …** in each list switches to manual entry.
 
-**Max battery charge current (all chargers)** is optional and needs the battery current topic. It is written as
+**Max battery charge current (all chargers)** is optional, needs the battery current topic and appears only on
+firmware that supports it. It is written as
 `charger.conf::ibat_pack_max`: every charger on the battery reduces its output when the BMS measures more, see
 [Total charge current](../../reference/config/charger.md#total-charge-current). An empty field removes the key; the
 review shows the value.
 
-Firmware without `mqtt scan` shows text fields only and writes the broker with the other keys at the end. It has no
-total charge current field and leaves `ibat_pack_max` as it is.
+Firmware without `mqtt scan` shows text fields only and writes the broker with the other keys at the end.
 
 Topics, the URI, the user name and the password can't contain `#`, `"`, or leading, trailing or double spaces.
 See [BMS integration](../charging/bms-integration.md) for the topics.
@@ -152,7 +164,7 @@ LFP cells must not be charged below 0 °C. Choose one:
 - MQTT: the BMS publishes the pack temperature. The wizard offers the temperature topics it found
   (`<dev>/temperatures/<n>` first, −30 to 90 °C) as checkboxes, up to 4, and pre-ticks the best matches. It sets
   `bat_temp_topic` in `mqtt.conf` and `bat_temp_min`, `bat_temp_derate` and `bat_temp_max` in `charger.conf`.
-  This choice needs the MQTT broker from the BMS step.
+  This choice needs a BMS connection; with **No BMS connection** it is disabled.
 - No source: you confirm that the BMS blocks charging below 0 °C itself. The wizard removes the
   `bat_temp_*` keys and `bat_temp_topic`.
 
@@ -169,12 +181,12 @@ The review lists every key of `charger.conf` and `mqtt.conf` with one of three a
 
 Each row names the setting in installer terms, such as "Absorption voltage, pack", with the key below it.
 The same preview as in the Battery step sits above the table, with the temperature source and the BMS link. With
-the capacity from the BMS, the preview shows the capacity topic's current value. The Wi-Fi network and the broker
-are listed as already written.
+the capacity from the BMS, the preview shows the capacity topic's current value. The Wi-Fi network, and the broker
+when it was written in the BMS step, are listed as already written.
 
 Three keys override the preset and are deleted unless you tick **Keep**: `cv_ceiling` and `vout_max_fallback` in
 `charger.conf`, and `iout_lim_topic` (or its old name `ibat_lim_topic`) in `mqtt.conf`. On firmware that reads
-`iout_max`, the wizard deletes an old `ibat_max`, since both set fails setup. Keys the wizard does not handle, such as `partial_charge`,
+`iout_max`, the wizard deletes an old `ibat_max`, since both set fails setup; on older firmware it keeps `ibat_max`. Keys the wizard does not handle, such as `partial_charge`,
 stay as they are.
 
 ## Apply
@@ -198,8 +210,23 @@ The check after the restart passes when all of these hold:
 - `status` shows no `setup: FAILED` line;
 - the cell count and `Vbat_max` equal the intended values;
 - with a BMS, the cell voltage age is a number below 180 s (`never` fails) and, with `ibat_topic`, the battery
-  current is past its warm-up.
+  current is past its warm-up;
+- `Iout_lim` equals the charge current, unless a kept `iout_lim_topic` may change it.
 
-With the capacity from the BMS, the wizard shows the `Cbat` line of `status` but does not check it: right after the
-restart the capacity may not have arrived yet. The wizard waits up to 90 s for the BMS data. When the check fails, the new configuration is in place but needs
+The wizard waits up to 90 s for the BMS data. When the check fails, the new configuration is in place but needs
 attention. Fix the cause in the [config editor](../../reference/config-editor.md) or on the console.
+
+With the capacity from the BMS, the wizard also waits for a number in the `Cbat` line of `status`. When none has
+arrived after 90 s, it reports the settings as written with the capacity pending. The charger then cannot end the
+charge on the tail current: check that the capacity topic publishes a plain number, then the `Cbat` line.
+
+## Firmware features
+
+The wizard reads these features from the `status` reply of the Device step and offers only what the firmware
+supports:
+
+| `status` shows | Feature |
+|---|---|
+| `Iout_lim=` (older firmware: `Ibat_lim=`) | the charge current key `iout_max`; otherwise the wizard writes `ibat_max` |
+| `Cbat=… (conf)`, `(auto…)` or `(bms…)` | `bat_c=auto`: the **I don't know the capacity** option |
+| `Ibat_pack_max=` | **Max battery charge current (all chargers)** |

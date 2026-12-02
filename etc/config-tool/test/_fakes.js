@@ -90,7 +90,10 @@ function fakeBluetooth(devices, { getDevices = true } = {}) {
 // computes them in float32), the staged conf transaction (conf-stage / conf-stage-del / conf-commit / conf-abort),
 // wifi scan, wifi add / wifi-add, ip, set-config, svc rs|on|list mqtt, mqtt scan and restart. opts: errOn (RegExp: conf-stage commands
 // answered ERR), commitErr (reason), cellAge (seconds or 'never', with cell_voltages_max_topic set), ibat ('ok',
-// 'warmup 3/8', …), vout, setupFailed, old (no mqtt scan, no wifi scan), mq (MQTT connected at start), brokerOk (RegExp: broker_uri
+// 'warmup 3/8', …), vout, setupFailed, old (fw: 'old'), fw (firmware generation, default 'now': 'old' before bat_c=auto,
+// 'cbat' bat_c=auto, 'iout' iout_max read and printed as Iout_lim, 'pack' ibat_pack_max (status line only when set),
+// 'scan' mqtt scan and wifi scan, 'now' Ibat_pack_max=off when unset), feat (overrides: {cbat, iout, pack, packOff, scan}),
+// mq (MQTT connected at start), brokerOk (RegExp: broker_uri
 // values that connect after `svc rs mqtt`, default /broker/), topics ({topic: payload}, default SCAN), wifi (online),
 // ssid (the network it is connected to with wifi, default van), cbat (the status Cbat= text), nets ([[rssi, auth, ssid]], default NETS), wscan ('unknown': no `wifi` command,
 // 'old': `wifi` without scan, 'fail': the scan fails, 'slow': answers after 300 ms).
@@ -104,8 +107,11 @@ const SCAN = {
 };
 const NETS = [[-48, 'WPA2', 'van'], [-63, 'WPA2/WPA3', 'Camping Platz 3'], [-71, 'NO', 'Free WiFi'],
   [-84, 'WPA2', 'a-network-name-of-32-characters!']];
+const GENS = ['old', 'cbat', 'iout', 'pack', 'scan', 'now'];
 function setupFirmware(host, conf, opts = {}) {
   const live = JSON.parse(JSON.stringify(conf)), sent = [], f = Math.fround;
+  const g = GENS.indexOf(opts.old ? 'old' : opts.fw || 'now');
+  const ft = Object.assign({ cbat: g >= 1, iout: g >= 2, pack: g >= 3, scan: g >= 4, packOff: g >= 5 }, opts.feat);
   let mq = !!opts.mq, wifi = !!opts.wifi, ssid = opts.ssid || 'van';
   let bootAt = Date.now() - 12000;
   const copy = o => JSON.parse(JSON.stringify(o || {}));
@@ -126,12 +132,16 @@ function setupFirmware(host, conf, opts = {}) {
       if (opts.setupFailed) say('setup: FAILED: ' + opts.setupFailed);
       const vmax = f(+c.vout_max), n = Math.floor(f(vmax / f(+(c.cv_eoc || 3.5))));
       say('Charger: charging');
-      say(`  Vbat_max=${vmax.toFixed(2)}V Vout_max=${vmax.toFixed(2)}V  Iout_lim=10.0A Iout_max=10.0A  n_cells=${n}`);
+      const il = +((ft.iout ? c.iout_max ?? c.ibat_max : c.ibat_max) ?? 20);
+      say(`  Vbat_max=${vmax.toFixed(2)}V Vout_max=${vmax.toFixed(2)}V  ${ft.iout ? 'Iout' : 'Ibat'}_lim=${il.toFixed(1)}A Iout_max=${il.toFixed(1)}A  n_cells=${n}`);
+      if (ft.pack && +c.ibat_pack_max > 0) say(`  Ibat_pack_max=${(+c.ibat_pack_max).toFixed(1)}A (not limiting)`);
+      else if (ft.packOff) say('  Ibat_pack_max=off');
       const age = q.cell_voltages_max_topic ? (opts.cellAge ?? 3) : 'never', nv = age === 'never';
       const ib = q.ibat_topic ? (opts.ibat || 'ok') : 'stale/na';
       say(`  BMS vcell_high=${nv ? '0.000' : '3.300'}V (${nv ? 'stale/na' : 'ok'}, ${nv ? 'never' : age + 's ago'})  ` +
         `ibat=1.00A (${ib}, ${q.ibat_topic ? '2s ago' : 'never'})  ahSinceFull=0.00Ah (ibat)  vout_avg=${(opts.vout ?? 26.4).toFixed(2)}V`);
-      if (!opts.old) say(`  Cbat=${opts.cbat || (c.bat_c === 'auto' ? '271.4Ah (bms)' : (c.bat_c || '0') + 'Ah (conf)')}`);
+      if (ft.cbat) say(`  v_term=3.400V cv_float=3.370 cv_eoc=3.570  Cbat=${opts.cbat || (c.bat_c === 'auto' ? '271.4Ah (bms)' : (+(c.bat_c || 0)).toFixed(1) + 'Ah (conf)')} recharge_dod=0.20`);
+      else say(`  v_term=3.400V cv_float=3.370 cv_eoc=3.570  Cbat=${(+(c.bat_c || 0)).toFixed(1)}Ah recharge_dod=0.20`);
       return ok(say, cmd);
     }
     if ((m = cmd.match(/^conf-stage (\S+) (\S+) (.*)$/))) {
@@ -155,11 +165,17 @@ function setupFirmware(host, conf, opts = {}) {
         say('ERR: conf-commit');
         return;
       }
+      const sc = stage['charger.conf'] || live['charger.conf'] || {};
+      if (sc.bat_c === 'auto' && !ft.cbat) {
+        say("E (6) main: charger.conf: bat_c: not a number 'auto'");
+        say('ERR: conf-commit');
+        return;
+      }
       Object.assign(live, stage); stage = {};
       return ok(say, cmd);
     }
     if (cmd === 'conf-abort') { stage = {}; return ok(say, cmd); }
-    const oldWifi = opts.old || opts.wscan === 'old' || opts.wscan === 'unknown';
+    const oldWifi = !ft.scan || opts.wscan === 'old' || opts.wscan === 'unknown';
     if ((m = cmd.match(/^wifi(-| )add ([^:]+):/)) && (m[1] === '-' || !oldWifi)) { wifi = true; ssid = m[2]; return ok(say, cmd); }
     if (cmd === 'wifi' && opts.wscan !== 'unknown') {
       if (oldWifi) { say('W (7) main: wifi: expected on|off [minutes]'); say('ERR: ' + cmd); return; }
@@ -167,7 +183,7 @@ function setupFirmware(host, conf, opts = {}) {
       return ok(say, cmd);
     }
     if (cmd === 'wifi scan' && opts.wscan !== 'unknown') {
-      const ws = opts.wscan || (opts.old && 'old');
+      const ws = opts.wscan || (!ft.scan && 'old');
       if (ws === 'old') { say('W (7) main: wifi: expected on|off [minutes]'); say('ERR: ' + cmd); return; }
       if (ws === 'fail') { say('wifi scan: scan failed'); say('ERR: ' + cmd); return; }
       const reply = () => {
@@ -183,7 +199,7 @@ function setupFirmware(host, conf, opts = {}) {
     if ((m = cmd.match(/^set-config (\S+) (\S+) (.*)$/))) { (live[m[1]] ||= {})[m[2]] = m[3]; return ok(say, cmd); }
     if (cmd === 'svc rs mqtt' || cmd === 'svc on mqtt') { mq = (opts.brokerOk || /broker/).test((live['mqtt.conf'] || {}).broker_uri || ''); return ok(say, cmd); }
     if (cmd === 'svc list') { say('NAME       STATE    LOG    ENABLED  DETAIL'); say(`mqtt       ${mq ? 'Running' : 'Failed '}  warn   yes`); return ok(say, cmd); }
-    if (!opts.old && (m = cmd.match(/^mqtt scan(?: (\d+))?(?: (\S+))?$/))) {
+    if (ft.scan && (m = cmd.match(/^mqtt scan(?: (\d+))?(?: (\S+))?$/))) {
       if (!mq) { say('W (7) main: mqtt scan: mqtt not connected'); say('ERR: ' + cmd); return; }
       const t = Object.entries(opts.topics || SCAN);
       for (const [k, v] of t) say(`mqtt scan: ${k} = ${v}`);

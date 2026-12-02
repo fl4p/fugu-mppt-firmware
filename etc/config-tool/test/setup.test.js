@@ -10,6 +10,8 @@ const CONF = {
   'charger.conf': { vout_max: '29', cv_eoc: '3.57', cv_ceiling: '3.6', bat_c: '280', partial_charge: '0.8' },
   'mqtt.conf': { broker_uri: 'mqtt://old:1883', password: 'x', ibat_lim_topic: 'bms/lim', cell_voltages_max_topic: 'old/cell', enabled: '1' },
 };
+// a fresh install: no BMS topics, so a new broker is written at once and scanned
+const FRESH = { ...CONF, 'mqtt.conf': { broker_uri: 'mqtt://old:1883', password: 'x', enabled: '1' } };
 const FAST = { cmd: 300, cfg: 300, settle: 5, restart: 20, reconnect: 1000, verify: 150, poll: 20, mq: 100 };
 const ANS = { n: 8, cap: 280, ibat: 30, temp: 'mqtt', tempTopic: 'bms/t1,bms/t2', bms: 'mqtt', cell: 'bms/cell_max', ibatTopic: 'bms/current', uri: 'mqtt://broker:1883' };
 
@@ -302,7 +304,7 @@ test('Wi-Fi is added at the Wi-Fi step, before anything is staged', async () => 
 });
 
 test('the broker is written before the scan and not staged again', async () => {
-  const t = await start();
+  const t = await start({}, FRESH);
   await fill(t, { ...ANS, cell: undefined, ibatTopic: undefined });
   assert.equal(step(t.w), 6, t.$('msg').textContent);
   const s = t.fw.sent, i = c => s.indexOf(c);
@@ -332,7 +334,7 @@ test('a broker that is already connected is scanned without writing it again', a
 });
 
 test('the picker pre-selects the best topic per role and shows its value', async () => {
-  const t = await start();
+  const t = await start({}, FRESH);
   await fill(t, { ...ANS, bms: 'mqtt', cell: undefined, ibatTopic: undefined, temp: '' });
   const sel = r => t.$(`m-${r}-s`);
   assert.equal(step(t.w), 5, t.$('msg').textContent);
@@ -358,7 +360,7 @@ test('the picker pre-selects the best topic per role and shows its value', async
 });
 
 test('several BMS devices: the user picks the device first', async () => {
-  const t = await start();
+  const t = await start({}, FRESH);
   await fill(t, { ...ANS, cell: undefined, ibatTopic: undefined, temp: '' });
   assert.equal(t.$('m-devw').hidden, false);
   assert.deepEqual([...t.$('m-dev').options].map(o => o.value), ['bat_caravan', 'bat_house']);
@@ -367,14 +369,14 @@ test('several BMS devices: the user picks the device first', async () => {
   assert.equal(t.$('m-ibat-s').value, 'bat_house/soc/current');
   assert.ok(![...t.$('m-cell-s').options].some(o => /bat_caravan/.test(o.value)));
   assert.equal(t.$('m-vbat-w').hidden, true, 'no pack voltage topic on this device');
-  const one = await start({ topics: { 'b/cell_voltages/max': '3.3', 'b/soc/current': '1' } });
+  const one = await start({ topics: { 'b/cell_voltages/max': '3.3', 'b/soc/current': '1' } }, FRESH);
   await fill(one, { ...ANS, cell: undefined, ibatTopic: undefined, temp: '' });
   assert.equal(one.$('m-devw').hidden, true);
   assert.equal(one.$('m-cell-s').value, 'b/cell_voltages/max');
 });
 
 test('the temperature step offers the scanned temperature topics of the chosen device', async () => {
-  const t = await start();
+  const t = await start({}, FRESH);
   await fill(t, { ...ANS, cell: undefined, ibatTopic: undefined, temp: '' });
   check(t.w, 'input[name=temp][value=mqtt]');
   const boxes = [...t.$('t-pick').querySelectorAll('input')];
@@ -392,7 +394,7 @@ test('the temperature step offers the scanned temperature topics of the chosen d
 });
 
 test('capacity "I don\'t know": bat_c=auto and the capacity topic are staged', async () => {
-  const t = await start();
+  const t = await start({}, FRESH);
   await t.w.wizNext();
   assert.equal(t.$('b-ca-w').hidden, false);
   check(t.w, '#b-ca'); t.w.eval('bHints()');
@@ -417,7 +419,7 @@ test('capacity "I don\'t know": bat_c=auto and the capacity topic are staged', a
 });
 
 test('capacity "I don\'t know" needs a capacity topic; a scanned capacity gives the 0.5 C default', async () => {
-  const t = await start({ topics: { 'b/cell_voltages/max': '3.3' } });
+  const t = await start({ topics: { 'b/cell_voltages/max': '3.3' } }, FRESH);
   await fill(t, { ...ANS, auto: true, cell: undefined, ibatTopic: undefined, temp: '' });
   assert.equal(step(t.w), 4);
   assert.equal(t.$('m-cap-s').value, '*');
@@ -433,7 +435,7 @@ test('capacity "I don\'t know" needs a capacity topic; a scanned capacity gives 
 });
 
 test('a rejected bat_c=auto names the capacity in the commit failure', async () => {
-  const t = await start({ commitErr: "charger.conf: bat_c: not a number 'auto'" });
+  const t = await start({ commitErr: "charger.conf: bat_c: not a number 'auto'" }, FRESH);
   await fill(t, { ...ANS, auto: true, cell: undefined, ibatTopic: undefined, temp: 'bms' });
   await t.w.wizNext();
   assert.match(t.$('msg').textContent, /not a number 'auto'.*enter it in Ah.*Nothing was applied/s);
@@ -485,7 +487,7 @@ test('old firmware: a broker URI with credentials is staged, reads back masked a
 });
 
 test('an unreachable broker stops at the BMS step', async () => {
-  const t = await start({ brokerOk: /nothing/ });
+  const t = await start({ brokerOk: /nothing/ }, FRESH);
   await fill(t, ANS);
   assert.equal(step(t.w), 4);
   assert.match(t.$('msg').textContent, /No connection to the MQTT broker/);
@@ -649,4 +651,173 @@ test('Wi-Fi step: older firmware that is connected shows its address from ip', a
   await t.w.wizNext();
   assert.equal(step(t.w), 4, t.$('msg').textContent);
   assert.ok(!t.fw.sent.some(c => /^wifi(-| )add/.test(c)));
+});
+
+// ---------- BMS topic roles, firmware features, broker, plan, verify ----------
+const BAD = {
+  'b/cell_voltages/max_index': '3', 'b/cell_voltages/min': '3.290', 'b/cell_voltages/delta': '0.010', 'b/cell_voltages/average': '3.300',
+  'b/cell_voltages/1': '3.301', 'b/soc/cycle_capacity': '3500', 'b/energy/capacity': '3584', 'b/soc/capacity': '280Ah',
+  'b/soc/balance_current': '0.1', 'b/mosfet_status/temperature': '31', 'b/temperatures/1': '18.5', 'b/max_cell_v': '3.31',
+  'b/soc/total_charge_net': '900',
+};
+const opts = (t, r) => [...t.$(`m-${r}-s`).options].map(o => o.value);
+
+test('the picker pre-selects only known batmon-ha topics, never index, statistics, throughput or energy', async () => {
+  const t = await start({ topics: BAD }, FRESH);
+  await fill(t, { ...ANS, auto: true, cell: undefined, ibatTopic: undefined, temp: '' });
+  assert.equal(step(t.w), 4);
+  for (const x of ['max_index', 'min', 'delta', 'average', '1']) assert.ok(!opts(t, 'cell').includes('b/cell_voltages/' + x), x);
+  assert.equal(t.$('m-cell-s').value, '*', 'nothing pre-selected without cell_voltages/max');
+  assert.ok(opts(t, 'cell').includes('b/max_cell_v'), 'another name is listed');
+  assert.equal(t.$('m-cell-s').querySelector('optgroup').label, 'Other topics');
+  for (const x of ['b/soc/cycle_capacity', 'b/energy/capacity', 'b/soc/capacity', 'b/soc/total_charge_net']) assert.ok(!opts(t, 'cap').includes(x), x);
+  assert.equal(t.$('m-cap-s').value, '*');
+  assert.ok(!opts(t, 'ibat').includes('b/soc/balance_current'));
+  assert.equal(t.$('m-ibat-s').value, '');
+  assert.ok(Number.isNaN(t.w.capNow()));
+  set(t.w, 'm-cell', 'b/max_cell_v'); set(t.w, 'm-cap', 'b/cap');
+  await t.w.wizNext();
+  check(t.w, 'input[name=temp][value=mqtt]');
+  assert.equal(t.$('t-topic').value, 'b/temperatures/1', 'the MOSFET temperature is not pre-checked');
+  const w = t.w, n = v => w.eval('fwNum')(v);
+  assert.ok(Number.isNaN(n('280Ah')) && Number.isNaN(n('')) && Number.isNaN(n('3.3 V')) && Number.isNaN(n('unavailable')));
+  assert.equal(n(' 280 '), 280); assert.equal(n('1e2'), 100); assert.equal(n('-3.5'), -3.5);
+});
+
+test('capacity topics: soc/aged_capacity first, else soc/capacity', async () => {
+  const t = await start({ topics: { 'b/cell_voltages/max': '3.3', 'b/soc/capacity': '280', 'b/soc/cycle_capacity': '3500' } }, FRESH);
+  await fill(t, { ...ANS, auto: true, cell: undefined, ibatTopic: undefined, temp: '' });
+  assert.equal(t.$('m-cap-s').value, 'b/soc/capacity');
+  assert.deepEqual(opts(t, 'cap'), ['b/soc/capacity', '*']);
+});
+
+test('parseStatus reads the feature lines: Iout_lim, the Cbat source, Ibat_pack_max', async () => {
+  const { w } = await start();
+  const p = l => w.parseStatus(l);
+  let s = p(['  Vbat_max=28.56V Vout_max=28.56V  Iout_lim=30.0A Iout_max=30.0A  n_cells=8', '  Ibat_pack_max=off',
+    '  v_term=3.400V cv_float=3.370 cv_eoc=3.570  Cbat=nanAh (auto, none yet) recharge_dod=0.20']);
+  assert.equal(s.ioutLim, 30); assert.equal(s.cbatAuto, true); assert.equal(s.packCap, true); assert.equal(s.cbat, 'nanAh (auto, none yet)');
+  s = p(['  Vbat_max=28.56V Vout_max=28.56V  Ibat_lim=30.0A Iout_max=30.0A  n_cells=8', '  v_term=3.400V  Cbat=280.0Ah recharge_dod=0.20']);
+  assert.ok(!('ioutLim' in s)); assert.equal(s.cbatAuto, false); assert.equal(s.packCap, false);
+});
+
+for (const [fw, feat, ex] of [
+  ['old', undefined, { iout: false, auto: false, pack: false }],
+  ['cbat', undefined, { iout: false, auto: true, pack: false }],
+  ['iout', undefined, { iout: true, auto: true, pack: false }],
+  ['pack', undefined, { iout: true, auto: true, pack: false }],
+  ['scan', { iout: false }, { iout: false, auto: true, pack: false }],
+  ['now', undefined, { iout: true, auto: true, pack: true }],
+])
+  test(`firmware ${fw}${feat ? ' ' + JSON.stringify(feat) : ''}: each feature is detected from status`, async () => {
+    const conf = { ...FRESH, 'charger.conf': { ...CONF['charger.conf'], ibat_max: '40' } };
+    const t = await start({ fw, feat }, conf);
+    const d = t.w.wizState.dev;
+    assert.deepEqual([d.iout, d.cbatAuto, d.packCap], [ex.iout, ex.auto, ex.pack]);
+    await t.w.wizNext();
+    assert.equal(t.$('b-ca-w').hidden, !ex.auto);
+    await fill(t, { ...ANS, temp: 'bms' });
+    assert.equal(step(t.w), 6, t.$('msg').textContent);
+    assert.equal(t.$('m-pm-w').hidden, !ex.pack);
+    await t.w.wizNext();
+    assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+    const c = t.fw.live['charger.conf'];
+    if (ex.iout) { assert.equal(c.iout_max, '30'); assert.equal(c.ibat_max, undefined); }
+    else { assert.equal(c.ibat_max, '30'); assert.equal(c.iout_max, undefined); assert.ok(!t.fw.sent.includes('conf-stage-del charger.conf ibat_max')); }
+    if (!ex.pack) assert.ok(!t.fw.sent.some(c => /ibat_pack_max/.test(c)));
+  });
+
+test('firmware with the pack cap set but no off line shows the field', async () => {
+  const conf = { ...FRESH, 'charger.conf': { ...CONF['charger.conf'], ibat_pack_max: '50' } };
+  const t = await start({ fw: 'scan' }, conf);
+  assert.equal(t.w.wizState.dev.packCap, true);
+  assert.equal(t.$('m-pm').value, '50');
+});
+
+test('a charge current the firmware did not take fails the check', async () => {
+  const { w } = await start();
+  const a = { n: 8, vmax: '28.56', ibat: 5, bms: 'none' }, s = { nCells: 8, vbatMax: 28.56, ioutLim: 20 };
+  assert.match(w.statusProblem(s, a).why, /charge current reads 20 A, not 5 A/);
+  assert.equal(w.statusProblem({ ...s, ioutLim: 5 }, a), null);
+  assert.equal(w.statusProblem({ nCells: 8, vbatMax: 28.56 }, a), null, 'older firmware: Ibat_lim not checked');
+  assert.equal(w.statusProblem(s, { ...a, ilimKept: true }), null, 'a kept limit topic may change it');
+});
+
+test('a running installation: a new broker is staged, the BMS link stays until the commit', async () => {
+  const t = await start({ mq: true });
+  await fill(t, { ...ANS, temp: 'bms' });
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  assert.match(t.$('m-st').textContent, /written with the other settings/);
+  assert.ok(!t.fw.sent.some(c => /^(set-config|svc )/.test(c)));
+  assert.ok(t.$('m-cell-s').hidden && !t.$('m-cell').hidden);
+  assert.doesNotMatch(t.$('r-tab').textContent, /Already written/);
+  assert.equal(t.fw.live['mqtt.conf'].broker_uri, 'mqtt://old:1883', 'unchanged before the commit');
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  assert.ok(t.fw.sent.includes('conf-stage mqtt.conf broker_uri mqtt://broker:1883'));
+  assert.ok(!t.fw.sent.some(c => /^(set-config|svc )/.test(c)));
+  const nx = await start({ mq: true });
+  await fill(nx, { ...ANS, uri: undefined, cell: undefined, ibatTopic: undefined, temp: 'bms' });
+  assert.equal(step(nx.w), 6, nx.$('msg').textContent);
+  nx.w.go(4); set(nx.w, 'm-uri', 'mqtt://other:1883');
+  await nx.w.wizNext();
+  assert.equal(step(nx.w), 4, 'Next stays once to show the typed-topic fields');
+  assert.match(nx.$('m-st').textContent, /written with the other settings/);
+  const same = await start({ mq: true });
+  await fill(same, { ...ANS, uri: 'mqtt://old:1883', cell: undefined, ibatTopic: undefined, temp: 'bms' });
+  assert.equal(step(same.w), 6, same.$('msg').textContent);
+  assert.ok(same.fw.sent.includes('mqtt scan 5'), 'an unchanged broker is scanned');
+  assert.ok(!same.fw.sent.some(c => /^set-config/.test(c)));
+});
+
+test('BMS topics the user did not select are deleted, with the reason', async () => {
+  const conf = { ...CONF, 'mqtt.conf': { broker_uri: 'mqtt://broker:1883', cell_voltages_max_topic: 'a/cell', bat_charge_topic: 'a/chg',
+    bat_voltage_topic: 'a/v', bat_capacity_topic: 'a/cap', ibat_topic: 'a/i' } };
+  const t = await start({ mq: true, topics: { 'b/cell_voltages/max': '3.3', 'b/soc/current': '2' } }, conf);
+  await fill(t, { ...ANS, uri: undefined, cell: undefined, ibatTopic: '', temp: 'bms' });
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  const ops = t.w.wizState.plan.ops.filter(o => o.file === 'mqtt.conf' && o.act === 'del').map(o => o.key + ':' + o.why);
+  for (const k of ['bat_charge_topic:not selected', 'bat_voltage_topic:not selected', 'ibat_topic:not selected', 'bat_capacity_topic:capacity entered'])
+    assert.ok(ops.includes(k), k);
+  assert.match(t.$('r-tab').textContent, /bat_charge_topic.*reset to default.*not selected/s);
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  const m = t.fw.live['mqtt.conf'];
+  assert.deepEqual([m.bat_charge_topic, m.bat_voltage_topic, m.ibat_topic, m.cell_voltages_max_topic], [undefined, undefined, undefined, 'b/cell_voltages/max']);
+});
+
+test('bat_c=auto without a capacity yet: pending, not ok and not failed', async () => {
+  const t = await start({ cbat: 'nanAh (auto, none yet)' }, FRESH);
+  await fill(t, { ...ANS, auto: true, cell: undefined, ibatTopic: undefined, temp: 'bms' });
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'pending');
+  assert.match(t.$('msg').textContent, /capacity has not come from the BMS.*Cbat in status/);
+  assert.equal(t.$('h-apply').textContent, 'Settings written, capacity pending');
+  assert.match(t.$('log').textContent, /battery capacity pending/);
+});
+
+test('no BMS connection: the BMS temperature option is disabled and a prior choice cleared', async () => {
+  const conf = { ...CONF, 'charger.conf': { ...CONF['charger.conf'], bat_temp_min: '2', bat_temp_derate: '40', bat_temp_max: '50' },
+    'mqtt.conf': { broker_uri: 'mqtt://broker:1883', bat_temp_topic: 'x/t' } };
+  const t = await start({ mq: true }, conf);
+  await fill(t, { ...ANS, uri: undefined, cell: undefined, ibatTopic: undefined, temp: 'mqtt', tempTopic: 'bat_caravan/temperatures/1' });
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  t.w.go(4);
+  check(t.w, 'input[name=bms][value=none]');
+  const tm = t.w.document.querySelector('input[name=temp][value=mqtt]');
+  assert.ok(tm.disabled && !tm.checked);
+  assert.equal(t.$('t-mqtt-h').textContent, 'Needs a BMS connection');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 5);
+  await t.w.wizNext();
+  assert.equal(step(t.w), 5, 'a choice is needed again');
+  check(t.w, 'input[name=temp][value=bms]');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  const del = t.w.wizState.plan.ops.filter(o => o.act === 'del').map(o => o.key);
+  for (const k of ['bat_temp_topic', 'bat_temp_min', 'bat_temp_derate', 'bat_temp_max']) assert.ok(del.includes(k), k);
+  assert.ok(!t.w.wizState.plan.ops.some(o => o.act === 'set' && /^bat_temp/.test(o.key)));
+  t.w.go(4); check(t.w, 'input[name=bms][value=mqtt]');
+  assert.ok(!tm.disabled);
+  assert.match(t.$('t-mqtt-h').textContent, /publishes it over MQTT/);
 });

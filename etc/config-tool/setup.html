@@ -256,7 +256,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <h2 id="h-temp" tabindex="-1">Low temperature cut-off</h2>
   <p class="lead"><span class="chem"></span> cells must not be charged below 0 °C. Either the controller reads the pack temperature from the BMS, or the BMS
     blocks cold charging itself.</p>
-  <label class="opt"><input type="radio" name="temp" value="mqtt"> <span><b>Read the pack temperature from the BMS</b><small>The BMS publishes it over MQTT. The controller stops charging when the pack is too cold.</small></span></label>
+  <label class="opt"><input type="radio" name="temp" value="mqtt"> <span><b>Read the pack temperature from the BMS</b><small id="t-mqtt-h">The BMS publishes it over MQTT. The controller stops charging when the pack is too cold.</small></span></label>
   <div id="t-mqtt" class="sub" hidden>
     <div id="t-pick"></div>
     <label class="f" for="t-topic">Temperature topic(s)<small>Up to 4, separated by commas</small></label>
@@ -300,13 +300,16 @@ const CHEMS = {
 const chem = () => CHEMS[$("b-chem").value] || CHEMS.lfp;
 const TEMP_KEYS = {bat_temp_min:"0", bat_temp_derate:"45", bat_temp_max:"55"};
 const BMS_TOPICS = ["cell_voltages_max_topic", "ibat_topic", "bat_charge_topic", "bat_voltage_topic", "cell_voltages_delta_topic", "bat_capacity_topic"];
-// BMS topics: conf key, plausible value range, name patterns best first
-const ROLES = {cell:["cell_voltages_max_topic", 2, 4.5, [/cell_voltages\/max$/, /max_?cell|cell.*max/]],
-  ibat:["ibat_topic", -500, 500, [/soc\/current$/, /current/]],
-  cap:["bat_capacity_topic", 1, 1e4, [/aged_capacity$/, /soc\/capacity$/, /capacity$/]],
-  chg:["bat_charge_topic", 0, 1e4, [/capacity_ah$/, /soc\/charge$/]],
-  vbat:["bat_voltage_topic", 5, 100, [/total_voltage$/, /pack_volt/]],
-  temp:["", -30, 90, [/temperatures\/\d+$/, /temp/]]};
+// BMS topics: conf key, plausible value range, batmon-ha topics (<device>/<suffix>, best first; only these are
+// pre-selected), a name pattern for other topics (listed, never pre-selected)
+const ROLES = {cell:["cell_voltages_max_topic", 2, 4.5, ["cell_voltages/max"], /max_?cell|cell.*max/i],
+  ibat:["ibat_topic", -500, 500, ["soc/current"], /current/i],
+  cap:["bat_capacity_topic", 1, 1e4, ["soc/aged_capacity", "soc/capacity"], /capacity/i],
+  chg:["bat_charge_topic", 0, 1e4, ["mosfet_status/capacity_ah"], /remain|charge_ah/i],
+  vbat:["bat_voltage_topic", 5, 100, ["soc/total_voltage"], /pack_?volt|total_?volt/i],
+  temp:["", -30, 90, [/(^|\/)temperatures\/\d+$/], /temp/i]};
+// other batmon-ha topics (bmslib/wire/fields.py, mqtt_util.py): never a candidate for a role
+const BATMON = /(^|\/)(cell_voltages\/(\d+|min|max_index|min_index|delta|average|median)|soc\/(balance_current|soc_percent|power|soh|cycle_capacity|num_cycles|total_charge_net)|mosfet_status\/temperature|bms\/(uptime|runtime)|meter\/\w+|json\/.*|total_(energy\w*|charge|cycles))$|energy|wh$/i;
 const PICK = ["cell", "ibat", "cap", "chg", "vbat"];
 const RETIRE = [["charger.conf", "cv_ceiling"], ["charger.conf", "vout_max_fallback"], ["mqtt.conf", "ibat_lim_topic"], ["mqtt.conf", "iout_lim_topic"]];
 const FILES = ["charger.conf", "mqtt.conf"];
@@ -356,6 +359,10 @@ function parseStatus(lines){
   if ((m = txt.match(/vcell_high=[^(]*\(([^,]*),\s*(never|(\d+)s)/))) s.cellAge = m[2] === "never" ? "never" : +m[3];
   if ((m = txt.match(/\bibat=[^(]*\(([^,]*),/))) s.ibat = m[1].trim();
   if ((m = txt.match(/\bCbat=(\S+(?: \([^)]*\))?)/))) s.cbat = m[1];
+  // features of this firmware: iout_max (else ibat_max), bat_c=auto, ibat_pack_max
+  if ((m = txt.match(/\bIout_lim=(-?[\d.]+|nan)A/))) s.ioutLim = +m[1];
+  s.cbatAuto = /\bCbat=\S+ \((conf|auto|bms)/.test(txt);
+  s.packCap = /\bIbat_pack_max=/.test(txt);
   if ((m = txt.match(/vout_avg=(-?[\d.]+)V/)) || (m = txt.match(/^V=[^/\s]+\/([\d.]+)/m))) s.vout = +m[1];
   return s;
 }
@@ -428,6 +435,7 @@ async function readDevice(){
   prog("Checking MQTT …");
   const r = await link.command("mqtt scan 1", {timeout:T.cmd + 1000});
   d.scan = r.ok || r.lines.some(l => /mqtt scan: mqtt not connected/.test(l));
+  d.iout = "ioutLim" in d.status; d.cbatAuto = d.status.cbatAuto; d.packCap = d.status.packCap;
   d.mq = r.ok; d.topics = topics(r.lines);
   d.topo = d["converter.conf"].topo || "buck";
   d.lvMax = +d["limits.conf"].lv_max;
@@ -446,8 +454,8 @@ function showDevice(d){
   $("chip").hidden = false;
   if (d.topo !== "buck"){ W.dev = null; say(`This converter is set up as ${d.topo}. The wizard sets up battery charging on a buck converter only; use the configuration editor.`, true); }
   else say("");
-  $("b-ca-w").hidden = !d.scan;
-  if (d.scan && !$("m-pm").value && d["charger.conf"].ibat_pack_max) $("m-pm").value = d["charger.conf"].ibat_pack_max;
+  $("b-ca-w").hidden = !d.cbatAuto;
+  if (d.packCap && !$("m-pm").value && d["charger.conf"].ibat_pack_max) $("m-pm").value = d["charger.conf"].ibat_pack_max;
   const q = d["mqtt.conf"];
   for (const [id, k] of [["m-uri", "broker_uri"], ["m-user", "username"]]) if (!$(id).value && q[k] && q[k] !== "***") $(id).value = q[k];
   prefillCells();
@@ -534,7 +542,7 @@ const CHECK = {
     if (!vmax) return bad("b-n", "No charge voltage found for this cell count.");
     if (!isFinite(d.lvMax)) return "limits.conf has no lv_max: the converter's output limit is unknown.";
     if (+vmax > d.lvMax) return bad("b-n", `${n} cells need ${vmax} V, above this converter's output limit lv_max = ${d.lvMax} V.`);
-    const au = $("b-ca").checked && d.scan, c = au ? "auto" : num("b-c"), i = num("b-i");
+    const au = $("b-ca").checked && d.cbatAuto, c = au ? "auto" : num("b-c"), i = num("b-i");
     if (!au && !(c > 0)) return bad("b-c", "Enter the battery capacity in Ah.");
     if (!(i > 0)) return bad("b-i", "Enter the charge current.");
     if (!isFinite(d.lvIMax)) return "limits.conf has no lv_i_max: the converter's output current limit is unknown.";
@@ -552,12 +560,12 @@ const CHECK = {
     if (!b) return bad("bms", "Choose a BMS link.");
     a.bms = b; a.uri = val("m-uri"); a.user = val("m-user"); a.pass = $("m-pass").value; a.tp = {};
     for (const r of PICK) a.tp[r] = $(`m-${r}-w`).hidden ? "" : val("m-"+r);
-    a.brk = b === "mqtt" && d.scan;
-    if (a.brk && W.brk !== brkKey()){ await mqttGo(); return true; }
+    a.brk = b === "mqtt" && d.scan && brkLive();
+    if (b === "mqtt" && d.scan && W.brk !== brkKey()){ await mqttGo(); return true; }
     if (b === "mqtt" && !a.tp.cell) return bad("m-cell", "Enter the highest cell voltage topic.");
     if (b === "mqtt" && !a.brk && !/^mqtts?:\/\/\S+/.test(a.uri)) return bad("m-uri", "Enter the broker URI (mqtt://host:port).");
-    a.packMax = b === "mqtt" && d.scan ? num("m-pm") : NaN;
-    if (val("m-pm") && b === "mqtt" && d.scan){
+    a.packMax = b === "mqtt" && d.packCap ? num("m-pm") : NaN;
+    if (val("m-pm") && b === "mqtt" && d.packCap){
       if (!(a.packMax > 0)) return bad("m-pm", "The max battery charge current must be above 0 A, or empty for no limit.");
       if (!a.tp.ibat) return bad("m-pm", "The max battery charge current needs the battery current topic. Choose it, or leave the field empty.");
     }
@@ -573,7 +581,6 @@ const CHECK = {
       W.a.tempTopic = val("t-topic"); W.a.tempMin = num("t-min");
       if (!W.a.tempTopic) return bad("t-topic", "Enter the temperature topic.");
       if (W.a.tempTopic.split(",").length > 4) return bad("t-topic", "Choose at most 4 temperature topics.");
-      if (W.a.bms !== "mqtt" && !W.dev.mq) return bad("temp", "Reading the temperature needs MQTT: go back to the BMS step and set up the broker.");
       if (!isFinite(W.a.tempMin) || W.a.tempMin < -20 || W.a.tempMin >= 45) return bad("t-min", "The minimum charge temperature must be between -20 and 45 °C.");
     }
     return "";
@@ -581,12 +588,17 @@ const CHECK = {
 };
 
 function syncFields(){
-  const t = radio("temp"), b = radio("bms"), d = W.dev || {};
+  const b = radio("bms"), d = W.dev || {}, tm = document.querySelector("input[name=temp][value=mqtt]");
+  tm.disabled = b === "none";
+  if (tm.disabled) tm.checked = false;
+  const th = $("t-mqtt-h"); th.dataset.t ||= th.textContent;
+  th.textContent = tm.disabled ? "Needs a BMS connection" : th.dataset.t;
+  const t = radio("temp");
   $("t-mqtt").hidden = t !== "mqtt";
   $("m-bms").hidden = $("m-broker").hidden = b !== "mqtt";
   $("m-cap-w").hidden = W.a.cap !== "auto";
   $("m-go").hidden = !d.scan;
-  $("m-pm-w").hidden = !d.scan;
+  $("m-pm-w").hidden = !d.packCap;
   if (W.dev && !d.scan) $("m-st").textContent = "This firmware cannot list the broker's topics: type them, or update the firmware to pick them from a list.";
   if (b === "mqtt" && d.mq && !W.topics && STEPS[W.step] === "bms") mqttGo();
 }
@@ -668,16 +680,26 @@ function netPsk(){
   return o;
 }
 const brkKey = () => [val("m-uri"), val("m-user"), $("m-pass").value].join("\n");
-// write changed broker keys, restart MQTT, mqtt scan until connected
+const brkCh = () => { const q = W.dev["mqtt.conf"]; return [["broker_uri", val("m-uri")], ["username", val("m-user")], ["password", $("m-pass").value]].filter(([k, v]) => v && v !== q[k]); };
+// a running installation keeps its BMS feed until the commit: a changed broker is then staged, not written now
+const brkLive = () => !(brkCh().length && [...BMS_TOPICS, "bat_temp_topic", "iout_lim_topic", "ibat_lim_topic"].some(k => W.dev["mqtt.conf"][k]));
+// write changed broker keys, restart MQTT, mqtt scan until connected; a staged broker: type the topics
 async function mqttGo(){
   const d = W.dev, h = $("m-st");
   if (W.busy || !d || !d.scan) return;
   for (const id of ["m-uri", "m-user", "m-pass"]){ const w = badValue($(id).value); if (w) return say(w, true); }
   const uri = val("m-uri"), q = d["mqtt.conf"];
   if (!/^mqtts?:\/\/\S+/.test(uri)) return say("Enter the broker URI (mqtt://host:port).", true);
+  if (!brkLive()){
+    W.brk = brkKey(); W.topics = [];
+    for (const r of PICK){ $(`m-${r}-s`).hidden = true; if (r === "chg" || r === "vbat") $(`m-${r}-w`).hidden = false; pickSync(r); }
+    $("m-devw").hidden = true;
+    h.className = "hint"; h.textContent = "The new broker is written with the other settings, so the BMS link keeps running until then. Type the topics.";
+    return;
+  }
   W.busy = true; W.brk = null; renderSteps(); say(""); h.className = "hint"; h.textContent = "Connecting to the broker …";
   try {
-    const ch = [["broker_uri", uri], ["username", val("m-user")], ["password", $("m-pass").value]].filter(([k, v]) => v && v !== q[k]);
+    const ch = brkCh();
     for (const [k, v] of ch){
       const r = await link.command(`set-config mqtt.conf ${k} ${v}`, {timeout:T.cmd});
       if (!r.ok) throw new Error(`mqtt.conf ${k} was refused (${r.err}).`);
@@ -696,10 +718,16 @@ async function mqttGo(){
 }
 
 /* ---------- topic picker ---------- */
+// a payload the firmware reads as a number (strntof: the whole payload, < 32 chars), else NaN
+const fwNum = v => v.length < 32 && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? +v : NaN;
+const exact = (r, t) => ROLES[r][3].findIndex(e => typeof e === "string" ? t === e || t.endsWith("/" + e) : e.test(t));
+// s: rank of the batmon-ha suffix, 99 = another name match (listed, not pre-selected)
 function cand(r){
-  const [, lo, hi, re] = ROLES[r], v = W.dev && W.dev.vout, out = [];
+  const [, lo, hi, , re] = ROLES[r], v = W.dev && W.dev.vout, out = [];
   for (const o of W.topics || W.dev && W.dev.topics || []){
-    const x = parseFloat(o.v), s = re.findIndex(e => e.test(o.t));
+    const x = fwNum(o.v);
+    let s = exact(r, o.t);
+    if (s < 0) s = re.test(o.t) && !BATMON.test(o.t) && !Object.keys(ROLES).some(q => exact(q, o.t) >= 0) ? 99 : -1;
     if (s < 0 || !(x >= lo && x <= hi) || W.pre && !o.t.startsWith(W.pre + "/")) continue;
     if (r === "vbat" && Math.abs(x - v) > Math.max(2, v*.15)) continue;
     out.push({...o, x, s});
@@ -707,7 +735,7 @@ function cand(r){
   return out.sort((a, b) => a.s - b.s);
 }
 function capNow(){
-  const t = W.a.tp && W.a.tp.cap, c = cand("cap"), o = t ? c.find(o => o.t === t) : c[0];
+  const t = W.a.tp && W.a.tp.cap, c = cand("cap"), o = t ? c.find(o => o.t === t) : c.find(o => o.s < 99);
   return o ? o.x : NaN;
 }
 function renderPick(){
@@ -721,9 +749,11 @@ function renderPick(){
     const c = cand(r), opt = r !== "cell" && r !== "cap", s = $(`m-${r}-s`);
     if (r === "chg" || r === "vbat") $(`m-${r}-w`).hidden = !c.length;
     s.hidden = false;
-    s.innerHTML = c.map(o => `<option value="${esc(o.t)}">${esc(W.pre ? o.t.slice(W.pre.length + 1) : o.t)} = ${esc(o.v)}</option>`).join("") +
+    const o = l => l.map(o => `<option value="${esc(o.t)}">${esc(W.pre ? o.t.slice(W.pre.length + 1) : o.t)} = ${esc(o.v)}</option>`).join("");
+    const k = c.filter(o => o.s < 99), x = c.filter(o => o.s === 99);
+    s.innerHTML = o(k) + (x.length ? `<optgroup label="Other topics">${o(x)}</optgroup>` : "") +
       (opt ? `<option value="">None</option>` : "") + `<option value="*">Enter a topic …</option>`;
-    s.value = c.length ? c[0].t : opt ? "" : "*";
+    s.value = k.length ? k[0].t : opt ? "" : "*";
     pickSync(r);
   }
   bHints();
@@ -736,7 +766,7 @@ function pickSync(r){
 }
 function renderTemp(){
   const c = cand("temp"), e = $("t-topic"), all = c.map(o => o.t);
-  if (!e.value && c.length) e.value = c.filter(o => o.s === c[0].s).slice(0, 4).map(o => o.t).join(",");
+  if (!e.value && c.length && c[0].s < 99) e.value = c.filter(o => o.s === c[0].s).slice(0, 4).map(o => o.t).join(",");
   const on = e.value.split(",");
   $("t-pick").innerHTML = c.map(o => `<label class="opt"><input type="checkbox" value="${esc(o.t)}"${on.includes(o.t) ? " checked" : ""}> <span><b>${esc(o.t)}</b><small>${esc(o.v)} °C now</small></span></label>`).join("");
   $("t-pick").onchange = () => {
@@ -755,10 +785,10 @@ function buildPlan(a, d, keep = {}){
   for (const k in c.preset) set("charger.conf", k, c.preset[k], c.short + " preset");
   const now = capNow();
   set("charger.conf", "bat_c", a.cap, a.cap === "auto" ? "from BMS" + (now ? `, ${now} Ah now` : "") : "capacity");
-  // firmware with mqtt scan reads iout_max (ibat_max: its old name, both set fails setup); older firmware ibat_max only
-  if (d.scan){ set("charger.conf", "iout_max", a.ibat, "charge current"); del("charger.conf", "ibat_max", "renamed iout_max"); }
+  // firmware printing Iout_lim reads iout_max (ibat_max: its old name, both set fails setup); older firmware ibat_max only
+  if (d.iout){ set("charger.conf", "iout_max", a.ibat, "charge current"); del("charger.conf", "ibat_max", "renamed iout_max"); }
   else set("charger.conf", "ibat_max", a.ibat, "charge current");
-  if (d.scan){
+  if (d.packCap){
     if (a.packMax > 0) set("charger.conf", "ibat_pack_max", a.packMax, "all chargers on the battery");
     else del("charger.conf", "ibat_pack_max", a.bms === "mqtt" ? "no total limit" : "no BMS");
   }
@@ -769,7 +799,7 @@ function buildPlan(a, d, keep = {}){
     for (const r of PICK){
       const k = ROLES[r][0], v = a.tp[r];
       if (r === "cap" && a.cap !== "auto") del("mqtt.conf", k, "capacity entered");
-      else if (v) set("mqtt.conf", k, v, "BMS"); else if (r === "ibat") del("mqtt.conf", k, "no current topic");
+      else if (v) set("mqtt.conf", k, v, "BMS"); else del("mqtt.conf", k, "not selected");
     }
   } else for (const k of BMS_TOPICS) del("mqtt.conf", k, "no BMS");
   if (a.temp === "mqtt") set("mqtt.conf", "bat_temp_topic", a.tempTopic, "temperature source");
@@ -795,6 +825,7 @@ function renderReview(){
     `<label class="att"><input type="checkbox" data-keep="${f}:${k}"${W.keep[f+":"+k] ? " checked" : ""}> <span><b>Keep ${(LBL[k] || [k])[0].replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}</b><code>${k}</code> = ${esc(d[f][k])} in ${f}. It overrides the preset; leave this unticked to remove it.</span></label>`).join("");
   $("r-keep").querySelectorAll("input").forEach(e => { e.onchange = () => { W.keep[e.dataset.keep] = e.checked; renderReview(); }; });
   W.plan = buildPlan(a, d, W.keep);
+  a.ilimKept = ["ibat_lim_topic", "iout_lim_topic"].some(k => W.keep["mqtt.conf:"+k] && k in (d["mqtt.conf"] || {}));
   const tm = a.temp === "mqtt" ? `${a.tempMin} °C, from the BMS` : "BMS blocks cold charging";
   plate($("r-plate"), {n:a.n, vmax:a.vmax, cap:a.cap, ibat:a.ibat,
     more:`<dt>Low temp. cut-off</dt><dd>${esc(tm)}</dd><dt>BMS connection</dt><dd>${a.bms === "mqtt" ? "MQTT, highest cell voltage" : "none, pack voltage only"}</dd>` +
@@ -896,6 +927,8 @@ function statusProblem(s, a){
     if (!(s.cellAge < 180)) return {why:`the BMS cell voltage is ${s.cellAge} s old`, retry:true};
     if (a.tp.ibat && s.ibat !== "ok") return {why:`the battery current from the BMS is ${s.ibat || "missing"}`, retry:true};
   }
+  if (!a.ilimKept && isFinite(s.ioutLim) && Math.abs(s.ioutLim - a.ibat) > 0.051) return {why:`the charge current reads ${s.ioutLim} A, not ${a.ibat} A`};
+  if (a.cap === "auto" && !(parseFloat(s.cbat) > 0)) return {why:"no battery capacity from the BMS yet", retry:true, pending:true};
   return null;
 }
 
@@ -905,6 +938,7 @@ async function verify(a){
     const r = await link.command("status", {timeout:T.cmd});
     const s = parseStatus(r.lines), p = r.ok ? statusProblem(s, a) : {why:"no status reply", retry:true};
     if (!p){ if (s.cbat) log("battery capacity " + s.cbat); return s; }
+    if (p.pending && Date.now() >= end){ log("battery capacity pending"); return Object.assign(s, {capPending:true}); }
     if (!p.retry || Date.now() >= end) throw new Error("Applied, but the check failed: " + p.why + ".");
     log(p.why + ", waiting …");
     await sleep(T.poll);
@@ -929,11 +963,12 @@ async function wizNext(){
   go(W.step + 1);
   W.busy = true; renderSteps();
   try {
-    await applyPlan(W.plan, W.a);
-    W.result = "ok";
-    say("Done. The controller charges with the new settings.");
+    const s = await applyPlan(W.plan, W.a);
+    W.result = s.capPending ? "pending" : "ok";
+    say(s.capPending ? "Written, but the battery capacity has not come from the BMS yet. Check the capacity topic, then Cbat in status."
+      : "Done. The controller charges with the new settings.");
     log("done");
-    $("h-apply").textContent = "Settings written";
+    $("h-apply").textContent = s.capPending ? "Settings written, capacity pending" : "Settings written";
     plate($("a-plate"), {n:W.a.n, vmax:W.a.vmax, cap:W.a.cap, ibat:W.a.ibat}); $("a-plate").hidden = false;
   } catch(e){
     say(e.message, true); log("FAILED: " + e.message);
