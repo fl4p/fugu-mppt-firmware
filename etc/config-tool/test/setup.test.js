@@ -42,6 +42,7 @@ async function fill({ w }, a = ANS) {
   if (a.bms === 'mqtt') await w.mqttGo();
   if (a.cell !== undefined) set(w, 'm-cell', a.cell);
   if (a.ibatTopic !== undefined) set(w, 'm-ibat', a.ibatTopic);
+  if (a.packMax !== undefined) set(w, 'm-pm', a.packMax);
   await w.wizNext(); if (step(w) !== 5) return;
   if (a.temp) check(w, `input[name=temp][value=${a.temp}]`);
   if (a.temp === 'mqtt' && a.tempTopic) set(w, 't-topic', a.tempTopic);
@@ -460,4 +461,47 @@ test('an unreachable broker stops at the BMS step', async () => {
   assert.equal(step(t.w), 4);
   assert.match(t.$('msg').textContent, /No connection to the MQTT broker/);
   assert.ok(!t.fw.sent.some(c => /^conf-/.test(c)));
+});
+
+test('max battery charge current of all chargers: staged as ibat_pack_max, shown in the review', async () => {
+  const t = await start();
+  await fill(t, { ...ANS, packMax: 60 });
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  assert.equal(t.$('m-pm-w').hidden, false);
+  assert.match(t.$('r-plate').textContent, /Max battery charge current, all chargers\s*60 A/);
+  assert.match(t.$('r-tab').textContent, /ibat_pack_max.*set.*60/);
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  assert.equal(t.fw.live['charger.conf'].ibat_pack_max, '60');
+});
+
+test('max battery charge current: pre-filled, emptied deletes the key; needs the current topic; > 0', async () => {
+  const conf = { ...CONF, 'charger.conf': { ...CONF['charger.conf'], ibat_pack_max: '50' } };
+  const t = await start({}, conf);
+  assert.equal(t.$('m-pm').value, '50');
+  await fill(t, { ...ANS, packMax: '' });
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  assert.doesNotMatch(t.$('r-plate').textContent, /all chargers/);
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  assert.equal(t.fw.live['charger.conf'].ibat_pack_max, undefined);
+
+  const u = await start();
+  await fill(u, { ...ANS, packMax: 40, ibatTopic: '' });
+  assert.equal(step(u.w), 4);
+  assert.match(u.$('msg').textContent, /needs the battery current topic/);
+  set(u.w, 'm-pm', '0');
+  set(u.w, 'm-ibat', 'bms/current');
+  await u.w.wizNext();
+  assert.equal(step(u.w), 4);
+  assert.match(u.$('msg').textContent, /above 0 A/);
+});
+
+test('old firmware: no total charge current field, ibat_pack_max left alone', async () => {
+  const t = await start({ old: true });
+  await fill(t, { ...ANS, temp: 'bms' });
+  assert.equal(t.$('m-pm-w').hidden, true);
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  assert.ok(!t.fw.sent.some(c => /ibat_pack_max/.test(c)));
 });

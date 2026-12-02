@@ -223,6 +223,8 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <fieldset id="m-bms" class="sub" hidden><legend class="sr">BMS topics</legend>
     <div id="m-devw" hidden><label class="f" for="m-dev">BMS device<small>Several devices publish on this broker</small></label><select id="m-dev"></select></div>
     <div id="m-roles"></div>
+    <div id="m-pm-w" hidden><label class="f" for="m-pm">Max battery charge current (all chargers)<small>Optional. Needs the battery current topic: every charger on this battery reduces its output when the BMS measures more. Empty = no limit.</small></label>
+      <div class="unit"><input type="number" id="m-pm" min="0" step="any" inputmode="decimal"><span>A</span></div></div>
   </fieldset>
 </section>
 
@@ -290,7 +292,7 @@ const LBL = {vout_max:["Absorption voltage, pack", "V"], cv_eoc:["End-of-charge 
   tail_c_rate:["Tail current, C-rate", "C"], recharge_dod:["Recharge after, share of capacity used", ""], bat_c:["Battery capacity", "Ah"],
   ibat_max:["Max charge current", "A"], iout_max:["Max charge current", "A"], bat_temp_min:["Low temperature cut-off", "°C"], bat_temp_derate:["High temperature derating from", "°C"],
   bat_temp_max:["High temperature cut-off", "°C"], cv_ceiling:["Cell voltage ceiling", "V"], vout_max_fallback:["Charge voltage without BMS data", "V"],
-  cell_voltages_max_topic:["BMS highest cell voltage topic"], ibat_topic:["BMS battery current topic"], ibat_lim_topic:["BMS charge current limit topic"], iout_lim_topic:["BMS charge current limit topic"],
+  cell_voltages_max_topic:["BMS highest cell voltage topic"], ibat_topic:["BMS battery current topic"], ibat_lim_topic:["BMS charge current limit topic"], ibat_pack_max:["Max battery charge current, all chargers", "A"], iout_lim_topic:["BMS charge current limit topic"],
   bat_temp_topic:["BMS temperature topic(s)"], bat_charge_topic:["BMS remaining charge topic (Ah)"], bat_voltage_topic:["BMS pack voltage topic"],
   cell_voltages_delta_topic:["BMS cell voltage spread topic"], bat_capacity_topic:["BMS battery capacity topic (Ah)"], broker_uri:["MQTT broker"], username:["MQTT user name"], password:["MQTT password"]};
 const link = FuguLink.create();
@@ -409,6 +411,7 @@ function showDevice(d){
   if (d.topo !== "buck"){ W.dev = null; say(`This converter is set up as ${d.topo}. The wizard sets up battery charging on a buck converter only; use the configuration editor.`, true); }
   else say("");
   $("b-ca-w").hidden = !d.scan;
+  if (d.scan && !$("m-pm").value && d["charger.conf"].ibat_pack_max) $("m-pm").value = d["charger.conf"].ibat_pack_max;
   const q = d["mqtt.conf"];
   for (const [id, k] of [["m-uri", "broker_uri"], ["m-user", "username"]]) if (!$(id).value && q[k] && q[k] !== "***") $(id).value = q[k];
   prefillCells();
@@ -517,6 +520,11 @@ const CHECK = {
     if (a.brk && W.brk !== brkKey()){ await mqttGo(); return true; }
     if (b === "mqtt" && !a.tp.cell) return bad("m-cell", "Enter the highest cell voltage topic.");
     if (b === "mqtt" && !a.brk && !/^mqtts?:\/\/\S+/.test(a.uri)) return bad("m-uri", "Enter the broker URI (mqtt://host:port).");
+    a.packMax = b === "mqtt" && d.scan ? num("m-pm") : NaN;
+    if (val("m-pm") && b === "mqtt" && d.scan){
+      if (!(a.packMax > 0)) return bad("m-pm", "The max battery charge current must be above 0 A, or empty for no limit.");
+      if (!a.tp.ibat) return bad("m-pm", "The max battery charge current needs the battery current topic. Choose it, or leave the field empty.");
+    }
     if (a.cap === "auto" && !a.tp.cap) return bad(b === "mqtt" ? "m-cap" : "bms", "Without the capacity the charge cannot end by tail current. Choose a capacity topic, or go back and enter the capacity in Ah.");
     return "";
   },
@@ -542,6 +550,7 @@ function syncFields(){
   $("m-bms").hidden = $("m-broker").hidden = b !== "mqtt";
   $("m-cap-w").hidden = W.a.cap !== "auto";
   $("m-go").hidden = !d.scan;
+  $("m-pm-w").hidden = !d.scan;
   if (b === "mqtt" && d.mq && !W.topics && STEPS[W.step] === "bms") mqttGo();
 }
 
@@ -658,6 +667,10 @@ function buildPlan(a, d, keep = {}){
   // firmware with mqtt-scan reads iout_max (ibat_max: its old name, both set fails setup); older firmware ibat_max only
   if (d.scan){ set("charger.conf", "iout_max", a.ibat, "charge current"); del("charger.conf", "ibat_max", "renamed iout_max"); }
   else set("charger.conf", "ibat_max", a.ibat, "charge current");
+  if (d.scan){
+    if (a.packMax > 0) set("charger.conf", "ibat_pack_max", a.packMax, "all chargers on the battery");
+    else del("charger.conf", "ibat_pack_max", a.bms === "mqtt" ? "no total limit" : "no BMS");
+  }
   for (const k in TEMP_KEYS)
     if (a.temp === "mqtt") set("charger.conf", k, k === "bat_temp_min" ? a.tempMin : TEMP_KEYS[k], "temperature source");
     else del("charger.conf", k, "no temperature source");
@@ -693,7 +706,8 @@ function renderReview(){
   W.plan = buildPlan(a, d, W.keep);
   const tm = a.temp === "mqtt" ? `${a.tempMin} °C, from the BMS` : "BMS blocks cold charging";
   plate($("r-plate"), {n:a.n, vmax:a.vmax, cap:a.cap, ibat:a.ibat,
-    more:`<dt>Low temp. cut-off</dt><dd>${esc(tm)}</dd><dt>BMS connection</dt><dd>${a.bms === "mqtt" ? "MQTT, highest cell voltage" : "none, pack voltage only"}</dd>`});
+    more:`<dt>Low temp. cut-off</dt><dd>${esc(tm)}</dd><dt>BMS connection</dt><dd>${a.bms === "mqtt" ? "MQTT, highest cell voltage" : "none, pack voltage only"}</dd>` +
+      (a.packMax > 0 ? `<dt>Max battery charge current, all chargers</dt><dd>${a.packMax} A</dd>` : "")});
   const ok = [W.wifi && `Wi-Fi network <code>${esc(W.wifi)}</code>`, a.brk && `MQTT broker <code>${esc(a.uri.replace(/\/\/[^@/]*@/, "//***@"))}</code>`].filter(Boolean);
   const show = (k, v) => v === undefined ? "" : FuguLink.isSecretKey(k) ? "***" : esc(v);
   const unit = (k, v) => v && isFinite(v) && LBL[k] && LBL[k][1] && !FuguLink.isSecretKey(k) ? " " + LBL[k][1] : "";

@@ -117,7 +117,13 @@ such a topic.
 When several BMS devices publish on the broker, choose the device first; the lists then show that device's
 topics. **Enter a topic …** in each list switches to manual entry.
 
-Firmware without `mqtt-scan` shows text fields only and writes the broker with the other keys at the end.
+**Max battery charge current (all chargers)** is optional and needs the battery current topic. It is written as
+`charger.conf::ibat_pack_max`: every charger on the battery reduces its output when the BMS measures more, see
+[Total charge current](../../reference/config/charger.md#total-charge-current). An empty field removes the key; the
+review shows the value.
+
+Firmware without `mqtt-scan` shows text fields only and writes the broker with the other keys at the end. It has no
+total charge current field and leaves `ibat_pack_max` as it is.
 
 Topics, the URI, the user name and the password can't contain `#`, `"`, or leading, trailing or double spaces.
 See [BMS integration](../charging/bms-integration.md) for the topics.
