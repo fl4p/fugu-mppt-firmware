@@ -129,6 +129,8 @@ Data, plot script and plots: `doc/research/coil-dcbias/` (`mc-log-2026-11-24-28.
 | 11-28 09:44 | flat | buck sync | 39 / 21.5 kHz | 48.85 / 47.99 µH | +178 / +176 ns | refused (2σ shift) |
 | 11-30 18:08 | fry | boost (1322, `psu 28` precharge) | 39 / 21.5 kHz | 74.69 / 73.90 µH | −204 / −310 ns FAIL | refused (2σ shift / on-time FAIL) |
 | 11-30 18:19 | flat | boost (1329, firmware precharge) | 39 / 21.5 kHz | 48.75 / 48.55 µH | −336 / −334 ns FAIL | refused (on-time FAIL) |
+| 12-02 18:24 | fry | boost (1385, `coil_night.py --boost`, `psu 28`) | 39 / 21.5 kHz | 74.55 / 74.02 µH | −202 / −343 ns FAIL | refused (on-time FAIL) |
+| 12-02 18:28 | flat | boost (1385, `coil_night.py --boost`, firmware precharge) | 39 / 21.5 kHz | 48.70 / 48.54 µH | −338 / −349 ns FAIL | refused (on-time FAIL) |
 
 `flat`'s sync runs are distorted (slope +1 to +2.3 %/A); the 11-27 default run at 21.5 kHz shows the
 same pattern (+203 ns, +1.16 %/A), so it is not specific to sync. Its `Vout` reads 0.3–0.9 V low while
@@ -148,6 +150,18 @@ Procedure as on 11-26: `dc 0`, `set-config converter.conf topo boost`, `set-conf
   (sync rect / BF timing). Cause open.
 - L(Ipk) bins, 21.5 kHz: 75.09 / 74.32 / 73.90 / 73.39 / 72.97 µH over 3.5–8.2 A, slope −0.68 ±0.12 %/A.
   39 kHz: 75.67 / 74.61 / 73.80 µH over 2.2–5.5 A, slope −1.07 ±0.32 %/A. Both reproduce 11-26 within 0.3 %.
+
+### 12-02 unattended boost run (havan `coil_night.py --boost`)
+
+The first fully unattended boost run: `etc/havan/coil_night.py --boost 'fry=psu 28' --boost flat`, four steps,
+18:24-18:31 UTC, `run ok`, both devices read back `topo buck` with no `target_duty_cycle` and tracked again.
+A first attempt at 18:22 sent `psu 28` 0.3 s after `setup() done`, before the sensor calibration, and got
+`psu: RT transition timed out`; the run reverted fry and stopped (fixed in 99a8a79e: wait for a valid status line,
+retry the precharge). All four results repeat 11-26 and 11-30 within 0.2 %:
+
+- fry 21.5 kHz L(Ipk): 75.35 / 74.51 / 74.03 / 73.46 / 72.99 µH over 3.5-8.3 A, slope −0.75 ±0.12 %/A.
+- flat 21.5 kHz L(Ipk): 49.11 / 48.80 / 48.53 / 48.34 / 47.93 µH over 6.0-12.9 A, slope −0.45 ±0.13 %/A.
+- flat's firmware precharge closed its switch in 590 ms at duty 196; fry needed `psu 28` again.
 
 ### 11-30 precharge follow-up
 
