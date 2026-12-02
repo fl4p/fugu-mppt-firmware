@@ -508,7 +508,7 @@ function buildPlan(a, d, keep = {}){
   const c = chem();
   for (const k in c.preset) set("charger.conf", k, c.preset[k], c.short + " preset");
   set("charger.conf", "bat_c", a.cap, "capacity");
-  set("charger.conf", "ibat_max", a.ibat, "confirmed charge current");
+  set("charger.conf", "ibat_max", a.ibat, "charge current");
   for (const k in TEMP_KEYS)
     if (a.temp === "mqtt") set("charger.conf", k, k === "bat_temp_min" ? a.tempMin : TEMP_KEYS[k], "temperature source");
     else del("charger.conf", k, "no temperature source");
