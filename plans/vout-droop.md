@@ -129,6 +129,23 @@ Captures are in `doc/research/2026-10-30-step0-console-{fry,flat}.txt`.
 - **Next steps:** read-only `get-config sensor.conf` and `sensor` on both units from the van LAN.
   Then, with permission, a bench or scope check of flat's INA226 VBUS node while switching
   (`etc/scope.py`). Also check whether fry's board differs (divider placement, RC filter).
+- **2026-12-02 update: the error also bites MPPT, both open hardware items stand.**
+  - flat's Vin (ESP32 ADC) and Vout (INA226 bus) both read 0.7–1.45 V low for 1–4 s after each return fade
+    (sweep landing hold, scan return). Example at 13:32:57 UTC: Vout 25.89 V while the BMS pack read 26.79 V
+    at 22 A charge. The landing verdict reads 3–8 % low (14-day median −5.7 %; fry −0.3 %); BMS current shows
+    no real loss. Every low-reading hold had the LS fade 63 counts short of its max, but there are
+    counterexamples, so the LS state is not a proven cause.
+  - The same sensing is the prime suspect for flat's 5-minute peak scan aborting since 10:53 that day
+    (`Set pwmLS -> pwmRectMin`, then a Vout D-term limiter touch at 26.7 V of 29 V). After each abort the
+    tracker walked off the MPP; 13:02–13:32 ran 20–50 W low. Firmware mitigation in progress (scan pause on a
+    touch, LS-fade stall, verdict timing).
+  - **Scope capture:** flat's Vout sense node (INA226 VBUS, after the 47k/46k divider) and Vin sense node
+    (ESP32 ADC input) together with the LS gate, during a `sweep` return and a scan start. Look for an offset
+    that tracks the LS state and for a common-mode shift on the sense ground (Vin and Vout move together).
+  - **Fit the missing Vout-sense RC filter cap on flat** (fry has it; root cause per Fab 2026-11-10,
+    `~/dev/ee/hw/Fugu2/HW Stories/flat.md`; flat's Vout sawtooth 0.4–1.5 V p-p vs fry ≤ 0.15) and check the
+    sense ground. Record the part in `~/dev/pv/ee/dcdc-tools/boards/flat.yaml`. Afterwards re-run the landing
+    statistics (`sweep` measurement, `land` vs `mpp_P`) and the fry−flat Vout comparison above.
 
 ## A. Droop on the CV setpoint (only if step 0 says so)
 
