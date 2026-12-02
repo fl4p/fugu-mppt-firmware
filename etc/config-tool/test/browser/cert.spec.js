@@ -29,12 +29,12 @@ async function scan(page, url) {
 }
 
 async function dashboard(page, url) {
-  await page.addInitScript(u => {
-    if (location.port !== '8765') return;
+  await page.addInitScript(([u, port]) => {
+    if (location.port !== port) return;
     localStorage.setItem('mqtt-url', u);
     localStorage.setItem('mqtt-user', 'pv');
     localStorage.setItem('dash-mqtt-pass', 'secret');
-  }, url);
+  }, [url, process.env.PW_PORT]);
   await page.goto('/dashboard.html');
 }
 
