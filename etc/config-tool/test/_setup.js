@@ -69,6 +69,11 @@ function buildHtml({ teledec = false } = {}) {
   let html = fs.readFileSync(HTML_PATH, 'utf8');
   html = html.replace('<script src="pmini.js"></script>', teledec
     ? '<script>\n' + fs.readFileSync(path.resolve(path.dirname(HTML_PATH), 'pmini.js'), 'utf8') + '\n</script>' : '');
+  // the link layer is required: always inline it (explicit, so a missing file fails the load)
+  const link = '<script src="fugu-link.js"></script>';
+  if (!html.includes(link)) throw new Error('conf-editor.html does not load fugu-link.js');
+  const linkJs = fs.readFileSync(path.resolve(path.dirname(HTML_PATH), 'fugu-link.js'), 'utf8');
+  html = html.replace(link, () => '<script>\n' + linkJs + '\n</script>');   // function: no $ patterns
   const tag = '<script src="teledec.js"></script>';
   html = html.replace(tag, teledec
     ? '<script>\n' + fs.readFileSync(path.resolve(path.dirname(HTML_PATH), 'teledec.js'), 'utf8') + '\n</script>' : '');

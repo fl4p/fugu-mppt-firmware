@@ -53,5 +53,6 @@ Use `loadEditor()` from `_setup.js` — it returns a jsdom `dom`, and `dom.windo
 
 * every top-level `function ...()` from the script (e.g. `parseConf`, `serializeFile`, `sendCommand`, `mqttBindDevice`, `ulShow`, `consoleSend`, `lookupType`, `lookupMeta`, `writeZip`, `readZip`, …).
 * test hooks injected at the bottom of the script: `_lineListeners`, `_dispatchLine(line)`, `_state` (getter), `_activeWrite` (get/set), `_lastTransport` (get/set), `_mqttClient`, `_mqttDeviceHost`, `_mqttClients` (list of stub clients).
+* `../fugu-link.js` (the console link layer: line splitting, `OK:`/`ERR:` completion, `get-config`, secret masking, serial/BLE/MQTT) is always inlined where the page loads it; the editor reaches it through its adapter (`sendCommand`, `getConfig`, `fetchHostname`, `onBleNotify`).
 * `loadEditor({ teledec: true })` inlines `../teledec.js` where the page loads it; by default the page runs without it (jsdom fetches no subresources), as when the HTML is opened on its own.
 * stubs: `window.mqtt.connect(url,opts)` returns a fake client that records `subscribe`/`publish` calls; `window.ansiConvert.toHtml(text)` wraps any ESC-containing text in a single `<span style="color:#0a0">…</span>` so tests can assert on the conversion path.

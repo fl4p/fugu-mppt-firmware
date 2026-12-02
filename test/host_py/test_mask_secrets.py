@@ -1,6 +1,6 @@
 """Host-side ports of the firmware secret masking (src/console/con_guard.h secretCut) agree with it.
 
-Vectors: test/host-stub/con-guard-test.cpp. Ports: etc/fugu/console.py mask_secrets, conf-editor.html maskSecrets."""
+Vectors: test/host-stub/con-guard-test.cpp. Ports: etc/fugu/console.py mask_secrets, etc/config-tool/fugu-link.js maskSecrets (used by conf-editor.html and setup.html)."""
 import json, re, shutil, subprocess, sys, unittest
 from pathlib import Path
 
@@ -42,11 +42,9 @@ class MaskSecrets(unittest.TestCase):
             self.assertEqual(mask_secrets(line), want, line)
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
-    def test_conf_editor(self):
-        html = (ROOT / "etc/config-tool/conf-editor.html").read_text()
-        a = html.index("const isSecretKey")
-        b = html.index("\n}\n", html.index("function maskSecrets")) + 3
-        js = html[a:b] + "\nconsole.log(JSON.stringify(%s.map(maskSecrets)));" % json.dumps([v[0] for v in VECTORS])
+    def test_fugu_link(self):
+        src = (ROOT / "etc/config-tool/fugu-link.js").read_text()
+        js = src + "\nconsole.log(JSON.stringify(%s.map(FuguLink.maskSecrets)));" % json.dumps([v[0] for v in VECTORS])
         got = json.loads(subprocess.check_output(["node", "-e", js], text=True))
         self.assertEqual(got, [v[1] for v in VECTORS])
 

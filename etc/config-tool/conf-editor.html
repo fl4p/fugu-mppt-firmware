@@ -726,6 +726,7 @@
 <!-- optional: sweep-curve parser for the Tests sheet chart; missing → text summary only -->
 <script src="pmini.js"></script>
 <script src="teledec.js"></script>
+<script src="fugu-link.js"></script>
 <script>
   // ESP_LOG / sweep-plot output is ANSI-coloured (SGR). Self-contained converter (no CDN/ESM
   // import, so colouring still works on an offline bench) -> escapes its input and wraps coloured
@@ -2330,102 +2331,29 @@ let grantedBleDevice=null;     // BLE device, stays authorized across gatt.disco
 let connecting=false;          // a connect + read is in progress
 let live=null, liveTimer=null; // live strip: last parsed status line {…, at}, its 1 s age timer
 const lineListeners = new Set();
-// The device prefixes each line with an ESP log tag, e.g.
-//   I (941282) main: Conf '/littlefs/conf/board.conf:mcu' = 'esp32s3'
-// so match the Conf pattern anywhere in the line, not just at the start.
-const CONF_LINE = /Conf '\/littlefs\/conf\/([^:']+):([^']+)' = '(.*)'\s*$/;
+const dispatchLine = ln => lineListeners.forEach(fn=>fn(ln));
+// Adapter over fugu-link.js: the editor's transports write through activeWrite and fan lines out to lineListeners.
+const linkIo = { listeners:lineListeners, write:s=>activeWrite(s) };
+const { CONF_LINE, isSecretKey, maskSecrets } = FuguLink;
 
-async function serialReadLoop(port){
-  const dec = new TextDecoder(); let buf="";
-  // Re-acquire the reader after a recoverable read error so a transient glitch
-  // mid-session doesn't silently kill reception (writes would still work, but
-  // every command would then time out waiting for a reply).
-  while (port.readable && serialPort===port){
-    const reader = port.readable.getReader();
-    serialReader = reader;
-    try {
-      while (true){
-        const {value,done} = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, {stream:true});
-        let i;
-        while ((i=buf.indexOf("\n")) >= 0){
-          const ln = buf.slice(0,i).replace(/\r$/,"");
-          buf = buf.slice(i+1);
-          lineListeners.forEach(fn=>fn(ln));
-        }
-      }
-    } catch(e){ /* recoverable: drop reader and let the outer loop re-acquire */ }
-    finally { try { reader.releaseLock(); } catch(_){} }
-  }
+function serialReadLoop(port){
+  return FuguLink.serialRead(port, ()=>serialPort===port, dispatchLine, r=>{ serialReader = r; });
 }
 
-async function serialWrite(str){
-  const w = serialPort.writable.getWriter();
-  try { await w.write(new TextEncoder().encode(str)); }
-  finally { w.releaseLock(); }
-}
+function serialWrite(str){ return FuguLink.serialWriter(serialPort)(str); }
 
 // Send `get-config <file>`, collect Conf lines until the OK confirmation.
-function getConfig(file, timeoutMs=3000){
-  return new Promise(async (resolve,reject)=>{
-    const kv = {};
-    const onLine = (ln)=>{
-      const m = ln.match(CONF_LINE);
-      if (m && m[1]===file){ kv[m[2]] = m[3]; return; }
-      if (ln.includes("OK: get-config "+file)){ done(); resolve(kv); }
-    };
-    const timer = setTimeout(()=>{ done(); reject(new Error("timeout")); }, timeoutMs);
-    const done = ()=>{ clearTimeout(timer); lineListeners.delete(onLine); };
-    lineListeners.add(onLine);
-    try { await activeWrite("get-config "+file+"\r\n"); }
-    catch(e){ done(); reject(e); }
-  });
-}
-
-// The firmware's masked form of a console line (src/console/con_guard.h secretCut):
-// the secret part of the OK/ERR marker and of log lines reads "***".
-const isSecretKey = k => /pass|psk|key|secret|token|cred/i.test(k);
-function maskSecrets(s){
-  const k = s.replace(/^[#\s]+/, ""), m = k.match(/^([^=\s]*)\s*=/);
-  if (m && isSecretKey(m[1])) return s.slice(0, s.length-k.length+m[0].length)+"***";
-  let cut = -1;
-  const w = s.toLowerCase().indexOf("wifi-add");
-  if (w >= 0){ const c = s.indexOf(":", w+8); if (c >= 0) cut = c+1; }
-  const u = s.indexOf("://");
-  if (u >= 0 && s.indexOf("@", u+3) >= 0 && (cut < 0 || u+3 < cut)) cut = u+3;
-  const re = /[^ \t]+/g; let t, first = true;
-  while ((t = re.exec(s))){
-    if (first){ first = false; continue; }
-    const e = t[0].indexOf("=");
-    if (!isSecretKey(e >= 0 ? t[0].slice(0, e) : t[0])) continue;
-    let v = t.index + (e >= 0 ? e+1 : t[0].length);
-    if (e < 0) while (s[v]===" " || s[v]==="\t") v++;
-    if (v < s.length && (cut < 0 || v < cut)) cut = v;
-    break;
-  }
-  return cut < 0 ? s : s.slice(0, cut)+"***";
-}
+function getConfig(file, timeoutMs=3000){ return FuguLink.getConfig(linkIo, file, timeoutMs); }
 
 // Send one console command. Streams every reply line to onRx as it arrives and
 // resolves true/false when the device echoes its result marker: console.cpp
 // writes "OK: <cmd>" / "ERR: <cmd>" (secrets masked) once handleCommand() returns.
 // onRx returning true also resolves true (a command that never returns, like `restart`).
 function sendCommand(cmdStr, onRx, timeoutMs=4000){
-  // the whole command up to the line end (trailing whitespace allowed), so "OK: svc on tele"
-  // does not match "OK: svc on telnet"; the device masks secrets, so accept that form too
-  const c = cmdStr.trim();
-  const mark = new RegExp("(?:^|[^\\w])(OK|ERR): (?:"+escapeRe(c)+"|"+escapeRe(maskSecrets(c))+")\\s*$");
-  return new Promise((resolve,reject)=>{
-    const onLine = (ln)=>{
-      if (onRx && onRx(ln)===true){ done(); resolve(true); return; }
-      const m = stripAnsi(ln).match(mark);
-      if (m){ done(); resolve(m[1]==="OK"); }
-    };
-    const timer = setTimeout(()=>{ done(); reject(new Error("timeout")); }, timeoutMs);
-    const done = ()=>{ clearTimeout(timer); lineListeners.delete(onLine); };
-    lineListeners.add(onLine);
-    activeWrite(cmdStr+"\r\n").catch(e=>{ done(); reject(e); });
+  return FuguLink.command(linkIo, cmdStr, {timeout:timeoutMs, onRx}).then(r=>{
+    if (r.error) throw r.error;
+    if (r.timeout) throw new Error("timeout");
+    return r.ok;
   });
 }
 
@@ -2435,27 +2363,17 @@ function sendCommand(cmdStr, onRx, timeoutMs=4000){
 // with "GATT operation already in progress". Over BLE a write still pending after pairHintMs
 // shows a pairing hint; a failed write is tagged e.pairWait.
 function fetchHostname(timeoutMs=2500, pairHintMs=2000){
-  return new Promise((resolve, reject)=>{
-    let name = null, wrote = false, timer = null, prev = null;
-    const ble = activeWrite===bleWrite;
-    const hint = ble && setTimeout(()=>{
+  const ble = activeWrite===bleWrite;
+  let prev = null;
+  const onPending = on=>{
+    if (on){
       prev = document.getElementById("drop-msg").textContent;
       showStatus("Waiting for pairing: accept the Bluetooth pairing request (on Android it may be in your notifications).", false, true);
-    }, pairHintMs);
-    const unhint = ()=>{ clearTimeout(hint); if (prev !== null){ showStatus(prev, false, true); prev = null; } };
-    const done = ()=>{ clearTimeout(timer); lineListeners.delete(onLine); };
-    const finish = ()=>{ if (wrote && name !== null){ done(); resolve(name); } };
-    const onLine = (ln)=>{ const m = ln.match(/Hostname:\s*(.+?)\s*$/); if (m){ name = m[1]; finish(); } };
-    lineListeners.add(onLine);
-    activeWrite("hostname\r\n").then(()=>{
-      unhint(); wrote = true;
-      timer = setTimeout(()=>{ done(); resolve(null); }, timeoutMs);
-      finish();
-    }, e=>{
-      clearTimeout(hint); done();
-      if (ble && e && typeof e==="object") try { e.pairWait = true; } catch(_){}
-      reject(e);
-    });
+    } else if (prev !== null){ showStatus(prev, false, true); prev = null; }
+  };
+  return FuguLink.hostname(linkIo, {timeout:timeoutMs, pendingMs:pairHintMs, onPending:ble ? onPending : null}).catch(e=>{
+    if (ble && e && typeof e==="object") try { e.pairWait = true; } catch(_){}
+    throw e;
   });
 }
 
@@ -2576,63 +2494,27 @@ function endConnect(){ connecting = false; ulRefreshInputState(); }
    Chromium only (Chrome/Edge/Opera), secure context (https or localhost) — not file://,
    Safari, Firefox or iOS. Requires the firmware built with WITH_BLE and `service start ble`.
 ---------------------------------------------------------------------------- */
-const NUS_SVC = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
-const NUS_RX  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // write (client -> device)
-const NUS_TX  = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // notify (device -> client)
-let bleDevice=null, bleServer=null, bleRxChar=null, bleTxChar=null, bleBuf="", bleDec=new TextDecoder();
+const NUS_SVC = FuguLink.NUS.svc;
+let bleDevice=null, bleServer=null, bleRxChar=null, bleTxChar=null;
+// one streaming decoder: a UTF-8 glyph (e.g. ℃) can straddle two notifications
+const bleLines = FuguLink.lineSplitter(dispatchLine);
 
-function onBleNotify(e){
-  // Stream-decode: a multi-byte UTF-8 glyph (e.g. ℃) can straddle two notifications, so a fresh
-  // per-packet decoder would flush the split halves as replacement chars. One persistent {stream}
-  // decoder stitches them. Reset bleDec wherever bleBuf resets so a stale partial can't leak.
-  bleBuf += bleDec.decode(e.target.value, {stream:true});
-  let i;
-  while ((i=bleBuf.indexOf("\n")) >= 0){
-    const ln = bleBuf.slice(0,i).replace(/\r$/,"");
-    bleBuf = bleBuf.slice(i+1);
-    lineListeners.forEach(fn=>fn(ln));
-  }
-}
+function onBleNotify(e){ bleLines.feed(e.target.value); }
 
-async function bleWrite(str){
-  const data = new TextEncoder().encode(str);
-  for (let off=0; off<data.length; off+=20){            // keep within the default 20-byte ATT payload
-    const slice = data.slice(off, off+20);
-    // Write WITH response: if the RX characteristic requires encryption (justworks/passkey),
-    // the ATT error on an unencrypted write is what makes the OS trigger pairing. A
-    // write-without-response has no error channel, so the command would be silently dropped.
-    if (bleRxChar.writeValueWithResponse) await bleRxChar.writeValueWithResponse(slice);
-    else await bleRxChar.writeValue(slice);
-  }
-}
+// 20-byte chunks, written with response: an unencrypted write's ATT error is what makes the OS pair
+function bleWrite(str){ return FuguLink.bleWriter(bleRxChar)(str); }
 
 async function disconnectBluetooth(){
   try { if (bleTxChar){ bleTxChar.removeEventListener('characteristicvaluechanged', onBleNotify); await bleTxChar.stopNotifications(); } } catch(_){}
   try { if (bleServer && bleServer.connected) bleServer.disconnect(); } catch(_){}
-  bleTxChar=null; bleRxChar=null; bleServer=null; bleDevice=null; bleBuf=""; bleDec=new TextDecoder(); activeWrite=null;
+  bleTxChar=null; bleRxChar=null; bleServer=null; bleDevice=null; bleLines.reset(); activeWrite=null;
 }
 
 // gatt.connect()+service discovery on Chrome/macOS often fails on the first try
 // ("Connection attempt failed" / "GATT operation failed") — retry a few times.
-async function bleConnectAndDiscover(device, attempts=4){
-  let lastErr;
-  for (let i=1; i<=attempts; i++){
-    try {
-      const server = await device.gatt.connect();
-      const svc = await server.getPrimaryService(NUS_SVC);
-      const rx = await svc.getCharacteristic(NUS_RX);
-      const tx = await svc.getCharacteristic(NUS_TX);
-      return { server, rx, tx };
-    } catch(e){
-      lastErr = e;
-      try { device.gatt.disconnect(); } catch(_){}
-      if (i < attempts){
-        showStatus(`BLE connect attempt ${i}/${attempts} failed (${e.message}) — retrying…`, false, true);
-        await new Promise(r=>setTimeout(r, 500*i));
-      }
-    }
-  }
-  throw lastErr;
+function bleConnectAndDiscover(device, attempts=4){
+  return FuguLink.bleDiscover(device, attempts, (i, n, e)=>
+    showStatus(`BLE connect attempt ${i}/${n} failed (${e.message}) — retrying…`, false, true));
 }
 
 function bleErrText(e, dev){
@@ -2674,7 +2556,7 @@ async function bleConnectAndImport(dev, errText, waitAdv){
     showStatus("connecting to "+(dev.name||"device")+" …", false, true);
     const { server, rx, tx } = await bleConnectAndDiscover(bleDevice);
     bleServer = server; bleRxChar = rx; bleTxChar = tx;
-    bleBuf=""; bleDec=new TextDecoder();
+    bleLines.reset();
     await bleTxChar.startNotifications();
     bleTxChar.addEventListener('characteristicvaluechanged', onBleNotify);
     activeWrite = bleWrite;
@@ -2714,24 +2596,17 @@ async function bleWaitAdvert(dev, ms){
        hostname, ignore deeper /cmd echoes
      • write() publishes one trimmed command per call to pv/log/<host>/cmd
 ---------------------------------------------------------------------------- */
-const MQTT_LOG_ROOT = "pv/log/";
+const MQTT_LOG_ROOT = FuguLink.MQTT_LOG_ROOT;
 const MQTT_DEV_ROOT = "pv/dev/";  // retained presence: online / offline (LWT)
-let mqttClient=null, mqttDeviceHost=null, mqttBuf="", mqttDec=new TextDecoder();
+let mqttClient=null, mqttDeviceHost=null;
+const mqttLines = FuguLink.lineSplitter(dispatchLine);
 let grantedMqttConfig=null;   // {url,user,pass,device} for silent re-connect
 const mqttPresence = {on:0, off:0};   // live (not retained) presence messages of the bound device
 let mqttScanClient=null;      // temporary client used only by the scan dialog
 let mqttScanTick=null, mqttScanRetry=null, mqttScanCfg=null, mqttScanDirty=false, mqttScanLost="";
 const mqttScanHosts = new Map();  // host -> offline
 
-function mqttFeedPayload(payload){
-  mqttBuf += mqttDec.decode(payload, {stream:true}); // stream-decode: see onBleNotify
-  let i;
-  while ((i=mqttBuf.indexOf("\n")) >= 0){
-    const ln = mqttBuf.slice(0,i).replace(/\r$/,"");
-    mqttBuf = mqttBuf.slice(i+1);
-    lineListeners.forEach(fn=>fn(ln));
-  }
-}
+function mqttFeedPayload(payload){ mqttLines.feed(payload); }
 
 let mqttLost = "";   // why the device session ended, for the next write
 async function mqttWrite(str){
@@ -2746,7 +2621,7 @@ async function mqttWrite(str){
 
 async function disconnectMqtt(){
   const c = mqttClient;
-  mqttClient=null; mqttDeviceHost=null; mqttBuf=""; mqttDec=new TextDecoder();
+  mqttClient=null; mqttDeviceHost=null; mqttLines.reset();
   if (activeWrite===mqttWrite) activeWrite=null;
   if (c){ try { c.end(true); } catch(_){} }
 }
@@ -2910,7 +2785,7 @@ function mqttBrokerConnect(url, username, password){
 // and pick up the activeWrite handle so getConfig/sendCommand work as on serial/BLE.
 // url: the broker's, for the message when the session drops
 async function mqttBindDevice(client, hostname, url){
-  mqttClient = client; mqttDeviceHost = hostname; mqttBuf = ""; mqttDec=new TextDecoder(); mqttLost = "";
+  mqttClient = client; mqttDeviceHost = hostname; mqttLines.reset(); mqttLost = "";
   client.on("message", (topic, payload, packet)=>{
     // pv/log/<hostname> only — ignore the deeper /cmd echo, and other devices
     const parts = topic.split("/");
@@ -3174,7 +3049,7 @@ async function ensureConnection(link){
     activeWrite = serialWrite;
   } else if (link.transport==="ble"){
     const { server, rx, tx } = await bleConnectAndDiscover(h);
-    bleDevice = h; bleServer = server; bleRxChar = rx; bleTxChar = tx; bleBuf=""; bleDec=new TextDecoder();
+    bleDevice = h; bleServer = server; bleRxChar = rx; bleTxChar = tx; bleLines.reset();
     await bleTxChar.startNotifications();
     bleTxChar.addEventListener('characteristicvaluechanged', onBleNotify);
     activeWrite = bleWrite;
