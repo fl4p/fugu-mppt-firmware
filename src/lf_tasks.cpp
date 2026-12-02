@@ -253,7 +253,7 @@ static void lfControl() {
             mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping());
         static time_ms cbatTryMs = 0;
         if (const float c = mppt.charger.capacityToSave();
-            !std::isnan(c) && (!cbatTryMs || wallClockMs() - cbatTryMs >= 600000)) {
+            !std::isnan(c) && flashWriteSafe() && (!cbatTryMs || wallClockMs() - cbatTryMs >= 600000)) {
             cbatTryMs = wallClockMs() | 1;
             nvs.open();
             const bool ok = nvs.writeBlob("bat_c", &c, sizeof c) && nvs.tryCommit();
