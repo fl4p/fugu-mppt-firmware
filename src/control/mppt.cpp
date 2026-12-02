@@ -11,6 +11,8 @@
 #endif
 #include "tele/tele_mqtt.h"
 #include <esp_heap_caps.h>
+#include <esp_attr.h>
+#include <ctime>
 #include "sys/idle_profile.h"
 
 
@@ -1214,28 +1216,64 @@ void MpptController::scanSave() {
     else ESP_LOGW("mppt", "tracker.conf write failed, retrying");
 }
 
+// survives esp_restart(); pvS: wall time (s) of the last sample with the input up, 0 unknown
+struct ModeRtc {
+    uint32_t magic, pvS, ms[MpptController::MtNum], sum;
+};
+static RTC_NOINIT_ATTR ModeRtc s_mode;
+static constexpr uint32_t kModeMagic = 0x4d540000u | sizeof(ModeRtc);
+
+static uint32_t modeSum(const ModeRtc &r) {
+    uint32_t h = r.magic ^ r.pvS;
+    for (const uint32_t v: r.ms) h = h * 0x01000193u ^ v;
+    return h;
+}
+
+const uint32_t *MpptController::modeTimeMs() {
+    static constexpr uint32_t zero[MtNum]{};
+    return s_mode.magic == kModeMagic && s_mode.sum == modeSum(s_mode) ? s_mode.ms : zero;
+}
+#ifdef FUGU_HOST_SIM
+void MpptController::modeTimeBoot(bool rtcLost) {
+    _modeLastMs = _modePvMs = 0;
+    if (rtcLost) s_mode.sum ^= 1;
+}
+#endif
+
 void MpptController::modeTimeLf(uint32_t nowMs) {
     const uint32_t dt = _modeLastMs ? nowMs - _modeLastMs : 0;
     _modeLastMs = nowMs;
     const bool pv = converter.boost() ? sensors.Vin->ewm.avg.get() > limits.Vin_min : vinStartOk();
     if (converter.disabled() && !_sweeping && !pv) return;
-    if (!_modePvMs || nowMs - (_modePvMs & ~1u) > 4 * 3600 * 1000u)
-        std::fill(std::begin(_modeMs), std::end(_modeMs), 0);
-    _modePvMs = nowMs | 1;
-    if (dt > 60000 || g_app.manualPwm() || g_app.psuMode()) return;
-    const uint8_t chg = charger.state();
-    ModeBucket b;
-    if (_sweeping) b = MtSweep;
-    else if (converter.disabled()) b = chg == 5 ? MtFloat : MtOff;
-    else if (!ctrlState._limiting) b = chg == 5 ? MtFloat : MtMppt;
-    else switch (ctrlState.limIdx) {
-        case 0: b = MtLow; break;
-        case 1: b = chg == 5 ? MtFloat : MtCv; break;
-        case 3: b = chg == 5 ? MtFloat : chg && chg < 4 ? MtCv : MtIlim; break;
-        case 4: b = MtDerate; break;
-        default: b = MtIlim;
+    auto &r = s_mode;
+    const std::time_t t = std::time(nullptr);
+    const uint32_t nowS = t > 1000000000 ? (uint32_t) t : 0;
+    // first sample this boot: keep the RTC counts only if valid and the input was up < 4 h ago
+    const bool stale = _modePvMs ? nowMs - (_modePvMs & ~1u) > 4 * 3600 * 1000u
+                                 : r.magic != kModeMagic || r.sum != modeSum(r) || !nowS || !r.pvS ||
+                                   nowS < r.pvS || nowS - r.pvS > 4 * 3600;
+    if (stale) {
+        r = {};
+        r.magic = kModeMagic;
     }
-    _modeMs[b] += dt;
+    _modePvMs = nowMs | 1;
+    r.pvS = nowS;
+    if (dt <= 60000 && !g_app.manualPwm() && !g_app.psuMode()) {
+        const uint8_t chg = charger.state();
+        ModeBucket b;
+        if (_sweeping) b = MtSweep;
+        else if (converter.disabled()) b = chg == 5 ? MtFloat : noMppBackoff() ? MtLow : MtOff;
+        else if (!ctrlState._limiting) b = chg == 5 ? MtFloat : MtMppt;
+        else switch (ctrlState.limIdx) {
+            case 0: b = MtLow; break;
+            case 1: b = chg == 5 ? MtFloat : MtCv; break;
+            case 3: b = chg == 5 ? MtFloat : chg && chg < 4 ? MtCv : MtIlim; break;
+            case 4: b = MtDerate; break;
+            default: b = MtIlim;
+        }
+        r.ms[b] += dt;
+    }
+    r.sum = modeSum(r);
 }
 
 void MpptController::rectCalLf() {
