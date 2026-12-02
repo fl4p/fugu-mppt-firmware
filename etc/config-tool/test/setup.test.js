@@ -11,7 +11,7 @@ const CONF = {
   'mqtt.conf': { broker_uri: 'mqtt://old:1883', password: 'x', ibat_lim_topic: 'bms/lim', cell_voltages_max_topic: 'old/cell', enabled: '1' },
 };
 const FAST = { cmd: 300, cfg: 300, settle: 5, restart: 20, reconnect: 1000, verify: 150, poll: 20 };
-const ANS = { n: 8, cap: 280, rate: 40, ibat: 30, temp: 'mqtt', tempTopic: 'bms/t1,bms/t2', bms: 'mqtt', cell: 'bms/cell_max', ibatTopic: 'bms/current', uri: 'mqtt://broker:1883' };
+const ANS = { n: 8, cap: 280, ibat: 30, temp: 'mqtt', tempTopic: 'bms/t1,bms/t2', bms: 'mqtt', cell: 'bms/cell_max', ibatTopic: 'bms/current', uri: 'mqtt://broker:1883' };
 
 async function start(fwOpts = {}, conf = CONF) {
   const fw = setupFirmware('fugu-bench', conf, fwOpts);
@@ -28,7 +28,7 @@ const step = w => w.wizState.step;
 async function fill({ w }, a = ANS) {
   await w.wizNext();
   set(w, 'b-n', a.n); check(w, '#b-n-ok');
-  set(w, 'b-c', a.cap); set(w, 'b-rate', a.rate); set(w, 'b-i', a.ibat);
+  set(w, 'b-c', a.cap); set(w, 'b-i', a.ibat);
   await w.wizNext(); if (step(w) !== 3) return;
   check(w, `input[name=temp][value=${a.temp}]`);
   if (a.temp === 'mqtt') set(w, 't-topic', a.tempTopic);
@@ -45,6 +45,28 @@ test('chemistry drop-down offers LFP only and drives the preset', async () => {
   assert.deepEqual(opts, ['lfp']);
   assert.match(t.$('b-preset').textContent, /cv_eoc=3\.57/);
   assert.equal(t.w.document.querySelector('.chem').textContent, 'LFP');
+});
+
+test('cell count is pre-filled from the pack voltage, never pre-confirmed', async () => {
+  const t = await start();
+  await t.w.wizNext();
+  assert.equal(t.$('b-n').value, '8');
+  assert.equal(t.$('b-n-ok').checked, false);
+  assert.match(t.$('b-v').textContent, /8 is an estimate.*pack label/);
+  const c = t.w.eval('CHEMS.lfp'), est = v => JSON.parse(JSON.stringify(t.w.eval('estCells')(v, c)));
+  assert.deepEqual(est(13.3), {n:4, alt:[]});
+  assert.deepEqual(est(26.4), {n:8, alt:[]});
+  assert.deepEqual(est(53.55), {n:16, alt:[15, 17]});
+  assert.equal(est(40).n, 12);
+  assert.equal(est(1), null);
+  set(t.w, 'b-c', 40); t.w.eval('bHints()');
+  assert.equal(t.$('b-i').value, '20', '0.5 C of 40 Ah');
+  set(t.w, 'b-c', 280); t.w.eval('bHints()');
+  assert.equal(t.$('b-i').value, '32', 'capped at lv_i_max');
+  set(t.w, 'b-i', 25); set(t.w, 'b-c', 100); t.w.eval('bHints()');
+  assert.equal(t.$('b-i').value, '25', 'a typed current is kept');
+  set(t.w, 'b-n', 9); t.w.eval('prefillCells()');
+  assert.equal(t.$('b-n').value, '9', 'a typed value is kept');
 });
 
 test('happy path: stages every key, commits, restarts, reconnects and verifies', async () => {
@@ -113,9 +135,9 @@ test('a measured voltage that does not fit N cells is refused', async () => {
   assert.match(t.$('msg').textContent, /26\.40 V does not fit 16 LFP cells/);
 });
 
-test('charge current above lv_i_max or the installation rating is refused', async () => {
+test('charge current above lv_i_max is refused', async () => {
   const t = await start();
-  await fill(t, { ...ANS, rate: 100, ibat: 33 });
+  await fill(t, { ...ANS, ibat: 33 });
   assert.equal(step(t.w), 2);
   assert.match(t.$('msg').textContent, /at most 32 A/);
 });

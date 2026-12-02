@@ -184,9 +184,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <fieldset class="grp"><legend>Capacity and current</legend>
     <label class="f" for="b-c">Battery capacity<small>Rated capacity of the whole pack</small></label>
     <div class="unit"><input type="number" id="b-c" min="1" step="any" inputmode="decimal"><span>Ah</span></div>
-    <label class="f" for="b-rate">Weakest current rating in the installation<small>The lowest of: cable, fuse, the battery's max charge current, and all chargers on this pack together</small></label>
-    <div class="unit"><input type="number" id="b-rate" min="0" step="any" inputmode="decimal"><span>A</span></div>
-    <label class="f" for="b-i">Max charge current<small>This controller never charges above this</small></label>
+    <label class="f" for="b-i">Max charge current<small>This controller's output current. Not more than your cable, fuse and the battery's max charge current allow; with several chargers on one pack, their limits add up.</small></label>
     <div class="unit"><input type="number" id="b-i" min="0" step="any" inputmode="decimal" aria-describedby="b-i-lim"><span>A</span></div>
     <p id="b-i-lim" class="hint" aria-live="polite"></p>
   </fieldset>
@@ -270,7 +268,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
 const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000}, window.WIZ_T || {});
 // per-cell charge settings by chemistry; vcell: plausible resting cell voltage range; nom: nominal cell voltage
 const CHEMS = {
-  lfp: {name:"LiFePO4 (LFP)", short:"LFP", vcell:[2.5, 3.65], nom:3.2,
+  lfp: {name:"LiFePO4 (LFP)", short:"LFP", vcell:[2.5, 3.65], typ:[3.0, 3.6], rest:3.3, nom:3.2, crate:0.5,
         preset:{cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"}},   // config/fmetal/conf/charger.conf
 };
 const chem = () => CHEMS[$("b-chem").value] || CHEMS.lfp;
@@ -289,7 +287,7 @@ const LBL = {vout_max:["Absorption voltage, pack", "V"], cv_eoc:["End-of-charge 
   bat_temp_topic:["BMS temperature topic(s)"], bat_charge_topic:["BMS remaining charge topic"], bat_voltage_topic:["BMS pack voltage topic"],
   cell_voltages_delta_topic:["BMS cell voltage spread topic"], broker_uri:["MQTT broker"], username:["MQTT user name"], password:["MQTT password"]};
 const link = FuguLink.create();
-const W = window.wizState = {step:0, conn:null, dev:null, a:{}, keep:{}, plan:null, busy:false};
+const W = window.wizState = {step:0, conn:null, dev:null, a:{}, keep:{}, plan:null, busy:false, nEst:null, nAlt:[], iEst:null};
 const $ = id => document.getElementById(id);
 const val = id => $(id).value.trim();
 const num = id => { const v = val(id); return v === "" ? NaN : +v; };
@@ -398,6 +396,7 @@ function showDevice(d){
   $("chip").hidden = false;
   if (d.topo !== "buck"){ W.dev = null; say(`This converter is set up as ${d.topo}. The wizard sets up battery charging on a buck converter only; use the configuration editor.`, true); }
   else say("");
+  prefillCells();
   bHints();
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;"}[c]));
@@ -416,7 +415,36 @@ function plate(el, p){
     `<dt>Tail current</dt><dd>${P.tail_c_rate} C${pos(p.cap) ? ` = ${+(p.cap*P.tail_c_rate).toFixed(1)} A` : ""}</dd>` +
     `<dt>Recharge after</dt><dd>${P.recharge_dod*100} % of capacity used</dd>${p.more || ""}</dl>`;
 }
+// cell count from pack voltage: a common count (4/8/16) in the typical range, else the count closest to rest
+function estCells(v, c){
+  const [lo, hi] = c.vcell, [tl, th] = c.typ, fit = [];
+  for (let n = 1; n <= 24; n++) if (v >= n*lo && v <= n*hi) fit.push(n);
+  if (!fit.length) return null;
+  const by = a => a.slice().sort((x, y) => Math.abs(v/x - c.rest) - Math.abs(v/y - c.rest))[0];
+  const common = fit.filter(n => (n === 4 || n === 8 || n === 16) && v/n >= tl && v/n <= th);
+  const n = common.length ? by(common) : by(fit);
+  return {n, alt:fit.filter(m => m !== n && v/m >= tl && v/m <= th)};
+}
+function prefillCells(){
+  const d = W.dev, e = $("b-n");
+  if (!d || !isFinite(d.vout) || !(e.value === "" || +e.value === W.nEst)) return;
+  const est = estCells(d.vout, chem());
+  W.nEst = est ? est.n : null;
+  W.nAlt = est ? est.alt : [];
+  const val = est ? String(est.n) : "";
+  if (e.value !== val){ e.value = val; $("b-n-ok").checked = false; }
+}
+// charge current from capacity: crate × Ah, at most the controller limit, while the field is untouched
+function prefillCurrent(){
+  const e = $("b-i"), cap = num("b-c"), L = W.dev ? W.dev.lvIMax : NaN;
+  if (!(e.value === "" || +e.value === W.iEst)) return;
+  let i = cap > 0 ? Math.floor(chem().crate * cap) : NaN;
+  if (isFinite(L)) i = Math.min(i, L);
+  W.iEst = i > 0 ? i : null;
+  e.value = W.iEst ?? "";
+}
 function bHints(){
+  prefillCurrent();
   const d = W.dev, n = num("b-n"), c = chem(), [lo, hi] = c.vcell, v = d && d.vout, h = $("b-v");
   let t = "", k = "hint";
   if (d && isFinite(v)){
@@ -425,11 +453,12 @@ function bHints(){
       const fit = v >= n*lo && v <= n*hi;
       t += ` ${n} ${c.short} cells: ${(n*lo).toFixed(1)} to ${(n*hi).toFixed(1)} V, ${fit ? "fits" : "does not fit"}.`;
       k += fit ? " ok" : " bad";
+      if (n === W.nEst) t += ` ${n} is an estimate from this voltage${W.nAlt.length ? ` (${W.nAlt.join(" or ")} also ${W.nAlt.length > 1 ? "fit" : "fits"})` : ""}: check it against the pack label.`;
     }
   }
   h.textContent = t; h.className = k;
-  const r = num("b-rate"), L = d ? d.lvIMax : NaN;
-  $("b-i-lim").textContent = !isFinite(L) ? "" : r > 0 ? `At most ${Math.min(L, r)} A (controller ${L} A, installation ${r} A).` : `Controller limit: ${L} A.`;
+  const L = d ? d.lvIMax : NaN;
+  $("b-i-lim").textContent = isFinite(L) ? `Controller limit: ${L} A.` : "";
   plate($("b-plate"), {n, vmax: okN(n) && !/ bad/.test(k) ? voutMaxFor(n, +c.preset.cv_eoc) : null, cap:num("b-c"), ibat:num("b-i")});
 }
 
@@ -451,13 +480,11 @@ const CHECK = {
     if (!vmax) return bad("b-n", "No charge voltage found for this cell count.");
     if (!isFinite(d.lvMax)) return "limits.conf has no lv_max: the converter's output limit is unknown.";
     if (+vmax > d.lvMax) return bad("b-n", `${n} cells need ${vmax} V, above this converter's output limit lv_max = ${d.lvMax} V.`);
-    const c = num("b-c"), rate = num("b-rate"), i = num("b-i");
+    const c = num("b-c"), i = num("b-i");
     if (!(c > 0)) return bad("b-c", "Enter the battery capacity in Ah.");
-    if (!(rate > 0)) return bad("b-rate", "Enter the lowest current rating of cable, fuse, battery and chargers.");
     if (!(i > 0)) return bad("b-i", "Enter the charge current.");
     if (!isFinite(d.lvIMax)) return "limits.conf has no lv_i_max: the converter's output current limit is unknown.";
-    const lim = Math.min(d.lvIMax, rate);
-    if (i > lim) return bad("b-i", `The charge current may be at most ${lim} A (converter ${d.lvIMax} A, installation ${rate} A).`);
+    if (i > d.lvIMax) return bad("b-i", `The charge current may be at most ${d.lvIMax} A, this controller's limit.`);
     Object.assign(a, {n, vmax, cap:c, ibat:i});
     return "";
   },
@@ -701,6 +728,7 @@ function syncChem(){
   const c = chem();
   document.querySelectorAll(".chem").forEach(e => { e.textContent = c.short; });
   $("b-preset").innerHTML = Object.entries(c.preset).map(([k, v]) => `<code>${k}=${v}</code>`).join(", ");
+  prefillCells();
   bHints();
 }
 $("b-chem").onchange = syncChem;

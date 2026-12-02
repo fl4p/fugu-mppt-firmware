@@ -45,13 +45,15 @@ After the connection, the wizard goes through these steps:
 Choose the cell chemistry; LFP is the only one offered so far. Its per-cell charge voltages come from a
 fixed preset.
 
-Enter the number of cells in series yourself (4 for a 12 V pack, 8 for 24 V, 16 for 48 V) and confirm it against
-the pack label or the cell count the BMS shows. The measured battery voltage is only a plausibility check; the page
-shows next to the field whether it fits. The wizard refuses to continue when no voltage is measured, when the voltage
+The cell count in series (4 for a 12 V pack, 8 for 24 V, 16 for 48 V) is pre-filled with an estimate from the
+measured battery voltage. The estimate prefers 4, 8 or 16 cells and names other counts that also fit. Confirm the
+count against the pack label or the cell count the BMS shows; the confirmation is never pre-ticked. The measured
+voltage is only a plausibility check; the page shows next to the field whether it fits. The wizard refuses to continue when no voltage is measured, when the voltage
 is still changing, or when it lies outside N × 2.5 V to N × 3.65 V.
 
-The charge current must not exceed the converter's output current limit (`lv_i_max`) or the lowest rating you
-enter for cable, fuse, battery charge limit and all chargers on the same pack together.
+The max charge current limits this converter's output current. It is pre-filled with 0.5 C of the capacity and
+must not exceed the converter's output current limit (`lv_i_max`). Choose it no higher than the cable, the fuse and
+the battery's max charge current allow. With several chargers on one pack, their limits add up.
 
 A preview below the fields shows the absorption voltage (the pack charge voltage), the max charge current and
 the capacity, with the preset's end-of-charge, float, tail current and recharge values derived for this pack.
