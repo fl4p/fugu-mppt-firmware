@@ -67,7 +67,7 @@ test('finished steps in the step bar go back to their panel, later ones do not',
   const t = await start();
   await t.w.wizNext();
   set(t.w, 'b-n', 8); set(t.w, 'b-c', 280); set(t.w, 'b-i', 30);
-  await t.w.wizNext(); await t.w.wizNext();
+  await t.w.wizNext(); await idle(t.w); await t.w.wizNext();
   assert.equal(step(t.w), 4);
   const li = i => t.w.document.querySelectorAll('#steps li')[i];
   assert.equal(li(5).dataset.i, undefined);
