@@ -3,123 +3,274 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Fugu setup</title>
 <style>
-  :root { --bg:#fff; --fg:#1d1d1f; --mute:#6b6b70; --line:#dcdcda; --acc:#1f6feb; --bad:#c62828; --ok:#2e7d32; --field:#f4f4f3;
-          color-scheme:light dark; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#1b1c1f; --fg:#e8e8ea; --mute:#9a9aa2; --line:#34363c; --field:#26282c; } }
-  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
-  main { max-width:640px; margin:0 auto; padding:16px; }
-  h1 { font-size:1.3em; margin:0 0 4px; }
-  h2 { font-size:1.1em; margin:16px 0 8px; }
-  ol#steps { display:flex; flex-wrap:wrap; gap:4px 12px; padding:0; margin:0 0 8px; list-style:none; font-size:.85em; color:var(--mute); }
-  ol#steps li.on { color:var(--fg); font-weight:600; }
-  label { display:block; margin:8px 0; }
-  label.c { display:flex; gap:8px; align-items:flex-start; }
-  input[type=text], input[type=number], input[type=password], select { display:block; width:100%; box-sizing:border-box; padding:6px 8px;
-          font:inherit; background:var(--field); color:inherit; border:1px solid var(--line); border-radius:6px; }
-  button { font:inherit; padding:8px 16px; border-radius:6px; border:1px solid var(--line); background:var(--field); color:inherit; cursor:pointer; }
-  button.p { background:var(--acc); border-color:var(--acc); color:#fff; }
-  button:disabled { opacity:.5; cursor:default; }
-  nav { display:flex; justify-content:space-between; margin-top:16px; }
-  .note { color:var(--mute); font-size:.9em; }
-  .bad { color:var(--bad); } .good { color:var(--ok); }
-  #msg { white-space:pre-line; min-height:1.5em; }
-  table { border-collapse:collapse; width:100%; font-size:.9em; }
-  td, th { text-align:left; border-bottom:1px solid var(--line); padding:3px 6px; vertical-align:top; }
-  code, td.k { font-family:ui-monospace,monospace; }
-  fieldset { border:1px solid var(--line); border-radius:6px; margin:8px 0; }
-  #log { font:12px/1.4 ui-monospace,monospace; white-space:pre-wrap; max-height:240px; overflow:auto; background:var(--field); padding:8px; }
+:root{--bg:#e9edf1;--sf:#fff;--ink:#102231;--mu:#46586a;--ln:#b4c0cb;--sig:#ffc400;--on-sig:#14110a;--bad:#b42318;--bad-bg:#fdecea;--ok:#13703c;--ok-bg:#e5f4ea;
+  --pri:#102231;--on-pri:#fff;--fo:#0a5bd8;--disp:Bahnschrift,"DIN Alternate","DIN Next","Roboto Condensed","Arial Narrow",sans-serif-condensed,system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#0a1117;--sf:#131d26;--ink:#e7eef3;--mu:#9fb1bf;--ln:#2f3f4d;--bad:#ff8a7d;--bad-bg:#3a1612;--ok:#5fd18f;--ok-bg:#0f2d1c;
+  --pri:#e7eef3;--on-pri:#0a1117;--fo:#7cb4ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:var(--sf)}
+@media (min-width:760px){body{padding:24px 0}main{min-height:0;border:1px solid var(--ln);border-radius:10px}}
+header{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--ln)}
+h1{font:600 1.15rem/1.2 var(--disp);margin:0;letter-spacing:.01em;display:flex;align-items:center;gap:8px}
+h1 svg{width:26px;height:26px}
+#chip{margin-left:auto;font-size:.85rem;color:var(--mu);display:flex;align-items:center;gap:6px;min-width:0}
+#chip b{color:var(--ink);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chip i{width:9px;height:9px;border-radius:50%;background:var(--ok);flex:none}
+ol#steps{list-style:none;margin:0;padding:14px 18px 0;display:grid;grid-template-columns:repeat(8,1fr);gap:4px}
+#steps li{font-size:.8rem;color:var(--mu);border-top:5px solid var(--ln);padding-top:6px;line-height:1.2;min-width:0}
+#steps li.done{border-color:var(--ink)}
+#steps li.on{border-color:var(--sig);color:var(--ink);font-weight:600}
+#steps .n{font-variant-numeric:tabular-nums}
+#steps li{display:flex;gap:5px}
+#steps .t{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sr,#steps .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:639px){#steps li .t,#steps li .n{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  #steps::after{content:attr(data-cap);grid-column:1/-1;font-size:.85rem;color:var(--mu);margin-top:2px}}
+.body{flex:1;padding:4px 18px 24px}
+h2{font:600 1.75rem/1.15 var(--disp);margin:18px 0 6px;letter-spacing:.005em}
+h2:focus{outline:none}
+h3{font:600 1.05rem/1.3 var(--disp);margin:22px 0 8px}
+p{margin:8px 0}
+.lead{color:var(--mu);margin:0 0 14px;max-width:60ch}
+.note{color:var(--mu);font-size:.9rem;max-width:62ch}
+code{font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+label.f{display:block;margin:14px 0 0;font-weight:600}
+label.f small{display:block;font-weight:400;color:var(--mu);font-size:.88rem;margin-top:1px}
+input[type=text],input[type=number],input[type=password],select{display:block;width:100%;margin-top:6px;min-height:48px;padding:10px 12px;
+  font:inherit;font-size:1.05rem;color:var(--ink);background:var(--sf);border:2px solid var(--ln);border-radius:6px}
+input[type=number]{font-variant-numeric:tabular-nums;max-width:14rem}
+input:hover,select:hover{border-color:var(--mu)}
+[aria-invalid=true]{border-color:var(--bad)!important;box-shadow:0 0 0 3px var(--bad-bg)}
+:focus-visible{outline:3px solid var(--fo);outline-offset:2px}
+input:focus-visible,select:focus-visible{outline-offset:0}
+.unit{display:flex;align-items:center;gap:8px;max-width:17rem}
+.unit input{flex:1}
+.unit span{margin-top:6px;color:var(--mu);font-weight:600;min-width:1.8em}
+.hint{font-size:.9rem;margin:6px 0 0;min-height:1.35em;color:var(--mu)}
+.hint.ok{color:var(--ok)} .hint.bad{color:var(--bad)}
+.grp{border:0;padding:0;margin:20px 0 0}
+.grp legend:not(.sr){font:600 1.15rem/1.3 var(--disp);padding:14px 0 0;margin-bottom:-4px;width:100%;border-top:1px solid var(--ln)}
+.att,.opt{display:flex;gap:12px;align-items:flex-start;margin:12px 0 0;padding:14px;border:2px solid var(--ln);border-radius:8px;cursor:pointer;font-weight:400}
+.att{border-color:var(--sig);border-left-width:8px}
+.att:has(input:checked){background:color-mix(in srgb,var(--sig) 14%,var(--sf))}
+.opt:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.opt:has(input:disabled){cursor:default;opacity:.55;border-style:dashed}
+.att input,.opt input{width:24px;height:24px;margin:0;flex:none;accent-color:var(--ink)}
+.opt b,.att b{display:block}
+.opt small{display:block;color:var(--mu);font-size:.88rem}
+.sub{margin:4px 0 0 0;padding:4px 0 4px 16px;border-left:3px solid var(--ln)}
+.sub[hidden]{display:none}
+fieldset.sub{border-top:0;border-right:0;border-bottom:0}
+.conn{display:grid;gap:12px;margin:18px 0}
+@media (min-width:560px){.conn{grid-template-columns:1fr 1fr}}
+.conn button{display:flex;gap:14px;align-items:center;text-align:left;padding:18px;min-height:88px;font:inherit;color:var(--on-pri);background:var(--pri);
+  border:0;border-radius:8px;cursor:pointer}
+.conn button:disabled{opacity:.5;cursor:default}
+.conn svg{width:34px;height:34px;flex:none}
+.conn b{display:block;font:600 1.25rem/1.2 var(--disp)}
+.conn small{display:block;opacity:.85;font-size:.88rem}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;vertical-align:top;padding:8px 8px 8px 0;border-bottom:1px solid var(--ln)}
+#dev-info th{font-weight:400;color:var(--mu);width:40%}
+#dev-info td{font-weight:600;font-variant-numeric:tabular-nums}
+#dev-info tr.bad td,#dev-info tr.bad th{color:var(--bad)}
+.vbig{font:600 2.4rem/1 var(--disp);font-variant-numeric:tabular-nums;margin:14px 0 2px}
+.vbig small{font-size:.5em;color:var(--mu);margin-left:4px}
+/* rating plate: the values the converter will charge with */
+.plate{margin:22px 0 6px;padding:16px 18px 14px;background:var(--sig);color:var(--on-sig);border-radius:6px;position:relative;
+  background-image:radial-gradient(circle at 10px 10px,#0003 2.5px,transparent 3.5px),radial-gradient(circle at calc(100% - 10px) 10px,#0003 2.5px,transparent 3.5px),
+  radial-gradient(circle at 10px calc(100% - 10px),#0003 2.5px,transparent 3.5px),radial-gradient(circle at calc(100% - 10px) calc(100% - 10px),#0003 2.5px,transparent 3.5px)}
+.plate .ph{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;font:600 1rem/1.3 var(--disp);border-bottom:2px solid var(--on-sig);padding:0 8px 8px}
+.plate .ph span+span{font-weight:400}
+.plate dl{margin:0;display:grid}
+.plate .pb{grid-template-columns:repeat(3,auto);justify-content:space-between;gap:8px;padding:12px 8px 10px;border-bottom:1px solid #0005}
+.plate .pb div{display:flex;flex-direction:column;justify-content:space-between}
+.plate .pb dt{font-size:.8rem;line-height:1.2}
+.plate .pb dd{margin:2px 0 0;font:600 2.1rem/1 var(--disp);font-variant-numeric:tabular-nums;white-space:nowrap}
+.plate .pb small{font-size:.5em;margin-left:2px}
+.plate .ps{grid-template-columns:auto 1fr;gap:3px 14px;padding:10px 8px 0;font-size:.88rem}
+.plate .ps dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.plate .pre{opacity:.55}
+@media (max-width:420px){.plate .pb dd{font-size:1.75rem}}
+#b-preset{display:block;margin-top:6px}
+#b-preset code{white-space:nowrap}
+details{margin:10px 0}
+summary{cursor:pointer;color:var(--mu);padding:6px 0;min-height:32px}
+/* review */
+.rt{font-size:.9rem}
+.rt th{font-weight:600;color:var(--mu);font-size:.8rem}
+.rt td.k .lb{display:block}
+.rt td.k code{color:var(--mu);font-size:.85em}
+.rt td.v{font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.rt td.w{color:var(--mu);overflow-wrap:anywhere;min-width:3.5em}
+.rt td.y{color:var(--mu)}
+.act span{display:inline-block;padding:1px 8px;border-radius:4px;font-size:.8rem;font-weight:600;white-space:nowrap;border:1px solid var(--ink)}
+tr.a-set .act span{background:var(--ink);color:var(--sf)}
+tr.a-keep .act span{border-color:var(--ln);color:var(--mu);font-weight:400}
+@media (max-width:599px){.rt thead{display:none}
+  .rt tr{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--ln)}
+  .rt td{border:0;padding:0}.rt td.k{grid-column:1/-1}.rt td.w,.rt td.y{grid-column:1/-1}
+  .rt td.w:not(:empty)::before{content:"was "}}
+#r-keep .att{margin-top:8px}
+/* apply */
+.busy{display:flex;gap:12px;align-items:center;padding:14px;border-radius:8px;background:color-mix(in srgb,var(--sig) 18%,var(--sf));font-weight:600}
+.busy::before{content:"";width:22px;height:22px;flex:none;border-radius:50%;border:3px solid var(--ink);border-right-color:transparent;animation:sp 1s linear infinite}
+.busy[hidden]{display:none}
+@keyframes sp{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.busy::before{animation:none;border-right-color:var(--ink)}}
+#log{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;max-height:260px;overflow:auto;margin:14px 0 0;padding:10px 12px;
+  background:var(--bg);border-radius:6px;border:1px solid var(--ln)}
+#log:empty{display:none}
+/* footer: status + navigation, always in reach */
+nav{position:sticky;bottom:0;background:var(--sf);border-top:1px solid var(--ln);padding:10px 18px calc(10px + env(safe-area-inset-bottom))}
+@media (min-width:760px){nav{border-radius:0 0 10px 10px}}
+#msg{white-space:pre-line;margin:0 0 10px;padding:10px 12px;border-radius:6px;font-size:.95rem}
+#msg:empty{display:none}
+#msg.bad{color:var(--bad);background:var(--bad-bg);border-left:6px solid var(--bad);font-weight:600}
+#msg.good{color:var(--ok);background:var(--ok-bg);border-left:6px solid var(--ok);font-weight:600}
+nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
+.nb{display:flex;gap:12px;justify-content:space-between}
+.nb button{min-height:52px;min-width:7.5rem;padding:0 22px;font:600 1.05rem var(--disp);border-radius:6px;cursor:pointer;color:var(--ink);background:var(--sf);border:2px solid var(--ink)}
+.nb #next{margin-left:auto;background:var(--pri);color:var(--on-pri);border-color:var(--pri);flex:0 1 14rem}
+.nb button:disabled{opacity:.4;cursor:default}
+.nb button[hidden]{display:none}
 </style>
 </head>
 <body>
 <main>
-<h1>Fugu setup</h1>
-<ol id="steps"></ol>
+<header>
+  <h1><svg viewBox="0 0 26 26" aria-hidden="true"><rect x="1" y="1" width="24" height="24" rx="4" fill="#ffc400"/><path d="M14.5 4 8 14h4.5L11 22l7-11h-4.6z" fill="#14110a"/></svg>Fugu setup</h1>
+  <p id="chip" hidden></p>
+</header>
+<ol id="steps" aria-label="Setup steps"></ol>
+<div class="body">
 
-<section data-step="connect">
-  <h2>Connect</h2>
-  <p>Connect the converter with a USB cable, or over Bluetooth.</p>
-  <p><button class="p" id="c-usb">USB</button> <button class="p" id="c-ble">Bluetooth</button></p>
-  <p class="note">Bluetooth: the first pairing with a device needs no code. Later pairings ask for the 6-digit setup code;
-    read it with the <code>setup-code</code> command on the USB console. Needs Chrome or Edge.</p>
+<section data-step="connect" aria-labelledby="h-connect">
+  <h2 id="h-connect" tabindex="-1">Connect the charge controller</h2>
+  <p class="lead">Use a USB cable, or Bluetooth within a few metres of the controller. The controller stays as it is until you confirm the summary at the end.</p>
+  <div class="conn">
+    <button id="c-usb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v15"/><path d="M9 5l3-3 3 3"/><path d="M12 13l-5-3V7"/><path d="M12 15l5-3V9"/><rect x="5" y="5" width="4" height="2"/><circle cx="17" cy="8" r="1.4"/><circle cx="12" cy="19.5" r="2.5"/></svg>
+      <span><b>USB cable</b><small>Cable from this computer or phone to the controller</small></span></button>
+    <button id="c-ble"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>
+      <span><b>Bluetooth</b><small>Pick the controller named fugu-…</small></span></button>
+  </div>
+  <p class="note">Bluetooth pairing PIN: the first pairing needs none. After that, a new phone or computer asks for the controller's 6-digit
+    setup code. Read it over USB with the <code>setup-code</code> command.</p>
+  <p class="note">Needs Chrome or Edge. Safari and Firefox cannot open USB or Bluetooth connections from a web page.</p>
 </section>
 
-<section data-step="device" hidden>
-  <h2>Device</h2>
+<section data-step="device" aria-labelledby="h-device" hidden>
+  <h2 id="h-device" tabindex="-1">Charge controller</h2>
+  <p class="lead">Check that this is the controller you want to set up.</p>
+  <p class="vbig" id="d-v" aria-describedby="d-vl"></p><p class="note" id="d-vl"></p>
   <table id="dev-info"></table>
 </section>
 
-<section data-step="battery" hidden>
-  <h2>Battery</h2>
-  <label>Chemistry <select id="b-chem"></select></label>
-  <label>Number of cells in series
-    <input type="number" id="b-n" min="1" max="24" step="1"></label>
-  <label class="c"><input type="checkbox" id="b-n-ok"> <span>The cell count matches the pack label or the cell count shown by the BMS.</span></label>
-  <p id="b-v" class="note"></p>
-  <label>Capacity [Ah] <input type="number" id="b-c" min="1" step="any"></label>
-  <label>Lowest current rating of cable, fuse, battery charge limit and all chargers together on this pack [A]
-    <input type="number" id="b-rate" min="0" step="any"></label>
-  <label>Charge current [A] <input type="number" id="b-i" min="0" step="any"></label>
-  <p id="b-i-lim" class="note"></p>
-  <p class="note"><span class="chem"></span> preset: <span id="b-preset"></span></p>
+<section data-step="battery" aria-labelledby="h-battery" hidden>
+  <h2 id="h-battery" tabindex="-1">Battery</h2>
+  <p class="lead">These values set the charge voltage and current. Take them from the battery's label or data sheet, or from the BMS app.</p>
+  <label class="f" for="b-chem">Battery type</label>
+  <select id="b-chem"></select>
+  <fieldset class="grp"><legend class="sr">Cell count</legend>
+    <label class="f" for="b-n">Cells in series<small>4 for a 12 V LFP pack, 8 for 24 V, 16 for 48 V</small></label>
+    <input type="number" id="b-n" min="1" max="24" step="1" inputmode="numeric" aria-describedby="b-v">
+    <p id="b-v" class="hint" aria-live="polite"></p>
+    <label class="att"><input type="checkbox" id="b-n-ok"> <span><b>I checked the cell count</b>It matches the pack label or the cell count shown by the BMS.</span></label>
+  </fieldset>
+  <fieldset class="grp"><legend>Capacity and current</legend>
+    <label class="f" for="b-c">Battery capacity<small>Rated capacity of the whole pack</small></label>
+    <div class="unit"><input type="number" id="b-c" min="1" step="any" inputmode="decimal"><span>Ah</span></div>
+    <label class="f" for="b-rate">Weakest current rating in the installation<small>The lowest of: cable, fuse, the battery's max charge current, and all chargers on this pack together</small></label>
+    <div class="unit"><input type="number" id="b-rate" min="0" step="any" inputmode="decimal"><span>A</span></div>
+    <label class="f" for="b-i">Max charge current<small>This controller never charges above this</small></label>
+    <div class="unit"><input type="number" id="b-i" min="0" step="any" inputmode="decimal" aria-describedby="b-i-lim"><span>A</span></div>
+    <p id="b-i-lim" class="hint" aria-live="polite"></p>
+  </fieldset>
+  <div id="b-plate" class="plate" aria-label="Charge settings preview" role="group"></div>
+  <details><summary><span class="chem"></span> preset values</summary>
+    <p class="note">Charge ends when the highest cell reaches the end-of-charge voltage and the current has dropped to the tail current.
+      To change these values, use the configuration editor.</p>
+    <span id="b-preset"></span></details>
 </section>
 
-<section data-step="temp" hidden>
-  <h2>Battery temperature</h2>
-  <p class="note"><span class="chem"></span> cells must not be charged below 0 °C. Without a temperature source the converter cannot see the pack
-    temperature: no temperature telemetry is not the same as no cold protection, but the protection then has to come from the BMS.</p>
-  <label class="c"><input type="radio" name="temp" value="mqtt"> <span>The BMS publishes the pack temperature over MQTT.</span></label>
-  <div id="t-mqtt" hidden>
-    <label>Temperature topic(s), comma-separated <input type="text" id="t-topic"></label>
-    <label>No charging below [°C] <input type="number" id="t-min" value="0" step="any"></label>
+<section data-step="temp" aria-labelledby="h-temp" hidden>
+  <h2 id="h-temp" tabindex="-1">Low temperature cut-off</h2>
+  <p class="lead"><span class="chem"></span> cells must not be charged below 0 °C. Either the controller reads the pack temperature from the BMS, or the BMS
+    blocks cold charging itself.</p>
+  <label class="opt"><input type="radio" name="temp" value="mqtt"> <span><b>Read the pack temperature from the BMS</b><small>The BMS publishes it over MQTT. The controller stops charging when the pack is too cold.</small></span></label>
+  <div id="t-mqtt" class="sub" hidden>
+    <label class="f" for="t-topic">Temperature topic(s)<small>Several topics: separate them with commas</small></label>
+    <input type="text" id="t-topic" autocapitalize="off" spellcheck="false">
+    <label class="f" for="t-min">Low temperature cut-off<small>No charging below this pack temperature</small></label>
+    <div class="unit"><input type="number" id="t-min" value="0" step="any" inputmode="decimal"><span>°C</span></div>
   </div>
-  <label class="c"><input type="radio" name="temp" value="bms"> <span>No temperature source. I confirm the BMS blocks charging below 0 °C itself.</span></label>
+  <label class="opt att"><input type="radio" name="temp" value="bms"> <span><b>No temperature reading: the BMS protects the cells</b><small>I confirm that the BMS blocks charging below 0 °C itself. The controller then cannot see the pack temperature.</small></span></label>
 </section>
 
-<section data-step="bms" hidden>
-  <h2>BMS</h2>
-  <label class="c"><input type="radio" name="bms" value="none"> <span>None: charge by pack voltage only.</span></label>
-  <label class="c"><input type="radio" name="bms" value="mqtt"> <span>MQTT topics (for example from batmon-ha).</span></label>
-  <label class="c"><input type="radio" name="bms" value="ble" disabled> <span>Bluetooth BMS (coming)</span></label>
-  <fieldset id="m-bms" hidden>
-    <label>Highest cell voltage topic <input type="text" id="m-cell"></label>
-    <label>Battery current topic (optional) <input type="text" id="m-ibat"></label>
+<section data-step="bms" aria-labelledby="h-bms" hidden>
+  <h2 id="h-bms" tabindex="-1">BMS connection</h2>
+  <p class="lead">With BMS data the controller ends the charge on the highest cell voltage. Without it, it charges by pack voltage.</p>
+  <label class="opt"><input type="radio" name="bms" value="none"> <span><b>No BMS connection</b><small>Charge by pack voltage only</small></span></label>
+  <label class="opt"><input type="radio" name="bms" value="mqtt"> <span><b>BMS over MQTT</b><small>For example batmon-ha publishing your BMS data</small></span></label>
+  <label class="opt"><input type="radio" name="bms" value="ble" disabled> <span><b>Bluetooth BMS</b><small>Not available yet</small></span></label>
+  <fieldset id="m-bms" class="sub" hidden><legend class="sr">BMS topics</legend>
+    <label class="f" for="m-cell">Highest cell voltage topic</label>
+    <input type="text" id="m-cell" autocapitalize="off" spellcheck="false">
+    <label class="f" for="m-ibat">Battery current topic<small>Optional</small></label>
+    <input type="text" id="m-ibat" autocapitalize="off" spellcheck="false">
   </fieldset>
-  <fieldset id="m-broker" hidden>
-    <label>Broker URI <input type="text" id="m-uri" placeholder="mqtt://host:1883"></label>
-    <label>User name <input type="text" id="m-user"></label>
-    <label>Password (empty: keep the stored one) <input type="password" id="m-pass"></label>
+  <fieldset id="m-broker" class="sub" hidden><legend class="sr">MQTT broker</legend>
+    <label class="f" for="m-uri">MQTT broker<small>mqtt://host:1883</small></label>
+    <input type="text" id="m-uri" placeholder="mqtt://host:1883" autocapitalize="off" spellcheck="false" inputmode="url">
+    <label class="f" for="m-user">User name</label>
+    <input type="text" id="m-user" autocapitalize="off" spellcheck="false" autocomplete="off">
+    <label class="f" for="m-pass">Password<small>Leave empty to keep the stored password</small></label>
+    <input type="password" id="m-pass" autocomplete="off">
   </fieldset>
 </section>
 
-<section data-step="net" hidden>
-  <h2>Network (optional)</h2>
-  <label>Wi-Fi name <input type="text" id="n-ssid"></label>
-  <label>Wi-Fi password <input type="password" id="n-psk"></label>
+<section data-step="net" aria-labelledby="h-net" hidden>
+  <h2 id="h-net" tabindex="-1">Wi-Fi</h2>
+  <p class="lead">Optional. Add a Wi-Fi network for monitoring and the MQTT connection. Leave both fields empty to skip.</p>
+  <label class="f" for="n-ssid">Wi-Fi name</label>
+  <input type="text" id="n-ssid" autocapitalize="off" spellcheck="false">
+  <label class="f" for="n-psk">Wi-Fi password</label>
+  <input type="password" id="n-psk" autocomplete="off">
 </section>
 
-<section data-step="review" hidden>
-  <h2>Review</h2>
+<section data-step="review" aria-labelledby="h-review" hidden>
+  <h2 id="h-review" tabindex="-1">Check before writing</h2>
+  <p class="lead">The controller will charge with these values. Compare them with the battery label once more.</p>
+  <div id="r-plate" class="plate" aria-label="Charge settings" role="group"></div>
   <div id="r-keep"></div>
+  <h3>What will be written</h3>
   <div id="r-tab"></div>
 </section>
 
-<section data-step="apply" hidden>
-  <h2>Apply</h2>
-  <div id="log"></div>
+<section data-step="apply" aria-labelledby="h-apply" hidden>
+  <h2 id="h-apply" tabindex="-1">Writing settings</h2>
+  <p id="a-busy" class="busy" hidden>Keep the controller connected and this page open.</p>
+  <div id="a-plate" class="plate" role="group" aria-label="Active charge settings" hidden></div>
+  <div id="log" role="log" aria-label="Progress"></div>
 </section>
+</div>
 
-<p id="msg" role="status"></p>
-<nav><button id="back">Back</button><button id="next" class="p">Next</button></nav>
+<nav aria-label="Wizard">
+  <p id="msg" role="status" aria-live="polite"></p>
+  <div class="nb"><button id="back">Back</button><button id="next">Next</button></div>
+</nav>
 </main>
 <script src="fugu-link.js"></script>
 <script>
 "use strict";
 const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000}, window.WIZ_T || {});
-// per-cell charge settings by chemistry; vcell: plausible resting cell voltage range
+// per-cell charge settings by chemistry; vcell: plausible resting cell voltage range; nom: nominal cell voltage
 const CHEMS = {
-  lfp: {name:"LFP (LiFePO4)", short:"LFP", vcell:[2.5, 3.65],
+  lfp: {name:"LiFePO4 (LFP)", short:"LFP", vcell:[2.5, 3.65], nom:3.2,
         preset:{cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"}},   // config/fmetal/conf/charger.conf
 };
 const chem = () => CHEMS[$("b-chem").value] || CHEMS.lfp;
@@ -128,7 +279,15 @@ const BMS_TOPICS = ["cell_voltages_max_topic", "ibat_topic", "bat_charge_topic",
 const RETIRE = [["charger.conf", "cv_ceiling"], ["charger.conf", "vout_max_fallback"], ["mqtt.conf", "ibat_lim_topic"]];
 const FILES = ["charger.conf", "mqtt.conf"];
 const STEPS = ["connect", "device", "battery", "temp", "bms", "net", "review", "apply"];
-const NAMES = ["Connect", "Device", "Battery", "Temperature", "BMS", "Network", "Review", "Apply"];
+const NAMES = ["Connect", "Device", "Battery", "Temp.", "BMS", "Wi-Fi", "Review", "Apply"];
+// installer terms for conf keys, with the unit their value is in
+const LBL = {vout_max:["Absorption voltage, pack", "V"], cv_eoc:["End-of-charge voltage, highest cell", "V"], cv_float:["Float voltage, per cell", "V"],
+  tail_c_rate:["Tail current, C-rate", "C"], recharge_dod:["Recharge after, share of capacity used", ""], bat_c:["Battery capacity", "Ah"],
+  ibat_max:["Max charge current", "A"], bat_temp_min:["Low temperature cut-off", "°C"], bat_temp_derate:["High temperature derating from", "°C"],
+  bat_temp_max:["High temperature cut-off", "°C"], cv_ceiling:["Cell voltage ceiling", "V"], vout_max_fallback:["Charge voltage without BMS data", "V"],
+  cell_voltages_max_topic:["BMS highest cell voltage topic"], ibat_topic:["BMS battery current topic"], ibat_lim_topic:["BMS charge current limit topic"],
+  bat_temp_topic:["BMS temperature topic(s)"], bat_charge_topic:["BMS remaining charge topic"], bat_voltage_topic:["BMS pack voltage topic"],
+  cell_voltages_delta_topic:["BMS cell voltage spread topic"], broker_uri:["MQTT broker"], username:["MQTT user name"], password:["MQTT password"]};
 const link = FuguLink.create();
 const W = window.wizState = {step:0, conn:null, dev:null, a:{}, keep:{}, plan:null, busy:false};
 const $ = id => document.getElementById(id);
@@ -137,8 +296,13 @@ const num = id => { const v = val(id); return v === "" ? NaN : +v; };
 const radio = n => { const e = document.querySelector(`input[name=${n}]:checked`); return e ? e.value : ""; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-function say(t, bad){ $("msg").textContent = t || ""; $("msg").className = bad ? "bad" : ""; }
+function say(t, bad){
+  $("msg").textContent = t || ""; $("msg").className = bad ? "bad" : t && W.result === "ok" ? "good" : "";
+  document.querySelectorAll("[aria-invalid]").forEach(e => e.removeAttribute("aria-invalid"));
+}
 function log(t){ const l = $("log"); l.textContent += t + "\n"; l.scrollTop = l.scrollHeight; }
+// marks the field a step check refused; returns the reason
+const bad = (id, why) => { W.badId = id; return why; };
 
 // vout_max for n cells as the firmware reads it: floorf(strtof(vout_max) / strtof(cv_eoc)) must be n. The plain
 // product can land just below n in float32 (3 × 3.65), so the last decimal is rounded up, at most 0.005 V.
@@ -166,23 +330,31 @@ function parseStatus(lines){
 }
 
 function renderSteps(){
-  $("steps").innerHTML = NAMES.map((n, i) => `<li class="${i === W.step ? "on" : ""}">${i+1}. ${n}</li>`).join("");
+  $("steps").dataset.cap = `Step ${W.step+1} of ${NAMES.length}: ${NAMES[W.step]}`;
+  $("steps").innerHTML = NAMES.map((n, i) => `<li class="${i === W.step ? "on" : i < W.step ? "done" : ""}"${i === W.step ? ' aria-current="step"' : ""}>` +
+    `<span class="n">${i+1}</span><span class="sr">. </span><span class="t">${n}</span></li>`).join("");
   document.querySelectorAll("section[data-step]").forEach(s => { s.hidden = s.dataset.step !== STEPS[W.step]; });
   const st = STEPS[W.step];
   $("back").hidden = W.step === 0 || st === "apply";
   $("next").hidden = st === "connect" || st === "apply";
-  $("next").textContent = st === "review" ? "Apply" : "Next";
+  $("next").textContent = st === "review" ? "Write to controller" : "Next";
   $("next").disabled = W.busy || (st === "device" && !W.dev);
+  $("a-busy").hidden = !(st === "apply" && W.busy);
+  document.querySelectorAll(".conn button").forEach(b => { b.disabled = W.busy; });
 }
-function go(i){ W.step = i; say(""); if (STEPS[i] === "review") renderReview(); renderSteps(); }
+function go(i){
+  W.step = i; say(""); if (STEPS[i] === "review") renderReview(); renderSteps();
+  const h = document.querySelector(`section[data-step=${STEPS[i]}] h2`);
+  if (h && i){ h.focus({preventScroll:true}); document.documentElement.scrollTop = 0; }
+}
 
 /* ---------- connect + device ---------- */
 async function wizConnect(kind, opts = {}){
   if (W.busy) return;
-  W.busy = true; say("connecting …");
+  W.busy = true; renderSteps(); say("Connecting …");
   try {
-    if (kind === "serial" && !opts.port && !("serial" in navigator)) throw new Error("Web Serial is not available: use Chrome or Edge.");
-    if (kind === "ble" && !opts.device && !("bluetooth" in navigator)) throw new Error("Web Bluetooth is not available: use Chrome or Edge.");
+    if (kind === "serial" && !opts.port && !("serial" in navigator)) throw new Error("This browser cannot open USB connections. Open this page in Chrome or Edge.");
+    if (kind === "ble" && !opts.device && !("bluetooth" in navigator)) throw new Error("This browser cannot open Bluetooth connections. Open this page in Chrome or Edge, with Bluetooth switched on.");
     const h = await link.connect(kind, Object.assign({onRetry:(i, n) => say(`Bluetooth attempt ${i}/${n} failed, retrying …`)}, opts));
     W.conn = {kind, handle:h};
     W.dev = null;
@@ -190,14 +362,14 @@ async function wizConnect(kind, opts = {}){
     W.dev = await readDevice();
     showDevice(W.dev);
   } catch(e){
-    say((e && e.message || String(e)) + (kind === "ble" ? "\nIf pairing failed: a device that already has a bond asks for its setup code." : ""), true);
+    say((e && e.message || String(e)) + (kind === "ble" ? "\nIf pairing failed: a controller paired before asks for its 6-digit setup code. Read it over USB with the setup-code command." : ""), true);
   } finally { W.busy = false; renderSteps(); }
 }
 
 async function readDevice(){
   const d = {};
   d.host = await link.hostname({timeout:T.cmd, onPending:on => say(on ? "Accept the Bluetooth pairing request." : "")});
-  if (!d.host) throw new Error("No answer from the device. Is the firmware running?");
+  if (!d.host) throw new Error("No answer from the controller. Check that it is powered and the firmware runs, then connect again.");
   const up = await link.command("uptime", {timeout:T.cmd});
   const v = up.lines.join("\n").match(/App:\s*(.+)/);
   d.version = v ? v[1].trim() : "?";
@@ -216,16 +388,50 @@ async function readDevice(){
 }
 
 function showDevice(d){
-  const row = (k, v) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`;
-  $("dev-info").innerHTML = row("Name", d.host) + row("Firmware", d.version) + row("Topology", d.topo) +
+  const row = (k, v, c) => `<tr${c ? ' class="bad"' : ""}><th scope="row">${k}</th><td>${esc(v)}</td></tr>`;
+  $("dev-info").innerHTML = row("Name", d.host) + row("Firmware", d.version) + row("Converter type", d.topo) +
     row("Output limits", `${d.lvMax} V, ${d.lvIMax} A`) +
-    row("Battery voltage", isFinite(d.vout) ? d.vout.toFixed(2)+" V" : "not measured") +
-    (d.status.setupFailed ? row("Setup", "FAILED: "+d.status.setupFailed) : "");
+    (d.status.setupFailed ? row("Setup", "FAILED: "+d.status.setupFailed, 1) : "");
+  $("d-v").innerHTML = isFinite(d.vout) ? d.vout.toFixed(2) + "<small>V</small>" : "–";
+  $("d-vl").textContent = isFinite(d.vout) ? "Battery voltage measured now" : "No battery voltage measured. Connect the battery before you continue.";
+  $("chip").innerHTML = `<i aria-hidden="true"></i><span class="sr">Connected to </span><b>${esc(d.host)}</b><span>${W.conn && W.conn.kind === "ble" ? "Bluetooth" : "USB"}</span>`;
+  $("chip").hidden = false;
   if (d.topo !== "buck"){ W.dev = null; say(`This converter is set up as ${d.topo}. The wizard sets up battery charging on a buck converter only; use the configuration editor.`, true); }
   else say("");
-  $("b-i-lim").textContent = isFinite(d.lvIMax) ? `Converter limit: ${d.lvIMax} A.` : "";
+  bHints();
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;"}[c]));
+
+/* ---------- battery preview ---------- */
+const okN = n => Number.isInteger(n) && n >= 1 && n <= 24;
+function plate(el, p){
+  const c = chem(), P = c.preset, pos = x => isFinite(x) && x > 0, nOk = okN(p.n), dash = "–";
+  const sys = {4:" (12 V system)", 8:" (24 V system)", 16:" (48 V system)"}[p.n] || "";
+  el.innerHTML = `<div class="ph"><span>${c.name}</span><span>${nOk ? `${p.n} cells, ${(p.n*c.nom).toFixed(1)} V nominal${sys}` : "Cell count not set"}</span></div>` +
+    `<dl class="pb"><div><dt>Absorption voltage</dt><dd${p.vmax ? "" : ' class="pre"'}>${p.vmax || dash}<small>V</small></dd></div>` +
+    `<div><dt>Max charge current</dt><dd${pos(p.ibat) ? "" : ' class="pre"'}>${pos(p.ibat) ? p.ibat : dash}<small>A</small></dd></div>` +
+    `<div><dt>Capacity</dt><dd${pos(p.cap) ? "" : ' class="pre"'}>${pos(p.cap) ? p.cap : dash}<small>Ah</small></dd></div></dl>` +
+    `<dl class="ps"><dt>Charge ends at</dt><dd>${P.cv_eoc} V on the highest cell</dd>` +
+    `<dt>Float voltage</dt><dd>${nOk ? (p.n*P.cv_float).toFixed(2) + " V, " : ""}${P.cv_float} V per cell</dd>` +
+    `<dt>Tail current</dt><dd>${P.tail_c_rate} C${pos(p.cap) ? ` = ${+(p.cap*P.tail_c_rate).toFixed(1)} A` : ""}</dd>` +
+    `<dt>Recharge after</dt><dd>${P.recharge_dod*100} % of capacity used</dd>${p.more || ""}</dl>`;
+}
+function bHints(){
+  const d = W.dev, n = num("b-n"), c = chem(), [lo, hi] = c.vcell, v = d && d.vout, h = $("b-v");
+  let t = "", k = "hint";
+  if (d && isFinite(v)){
+    t = `Measured ${v.toFixed(2)} V.`;
+    if (okN(n)){
+      const fit = v >= n*lo && v <= n*hi;
+      t += ` ${n} ${c.short} cells: ${(n*lo).toFixed(1)} to ${(n*hi).toFixed(1)} V, ${fit ? "fits" : "does not fit"}.`;
+      k += fit ? " ok" : " bad";
+    }
+  }
+  h.textContent = t; h.className = k;
+  const r = num("b-rate"), L = d ? d.lvIMax : NaN;
+  $("b-i-lim").textContent = !isFinite(L) ? "" : r > 0 ? `At most ${Math.min(L, r)} A (controller ${L} A, installation ${r} A).` : `Controller limit: ${L} A.`;
+  plate($("b-plate"), {n, vmax: okN(n) && !/ bad/.test(k) ? voutMaxFor(n, +c.preset.cv_eoc) : null, cap:num("b-c"), ibat:num("b-i")});
+}
 
 /* ---------- step checks: "" = ok, else the reason ---------- */
 // The console joins arguments with single spaces and parses quotes; a conf file cuts at "#".
@@ -234,52 +440,52 @@ const CHECK = {
   device(){ return W.dev ? "" : "Connect to a buck converter first."; },
   battery(){
     const d = W.dev, a = W.a, n = num("b-n");
-    if (!Number.isInteger(n) || n < 1 || n > 24) return "Enter the number of cells in series (1 to 24).";
-    if (!$("b-n-ok").checked) return "Confirm the cell count against the pack label or the BMS.";
+    if (!Number.isInteger(n) || n < 1 || n > 24) return bad("b-n", "Enter the number of cells in series (1 to 24).");
+    if (!$("b-n-ok").checked) return bad("b-n-ok", "Confirm the cell count against the pack label or the BMS.");
     const v = d.vout;
     if (!isFinite(v)) return "No battery voltage measured. Connect the battery, then reconnect.";
     if (d.unsettled) return "The battery voltage is not settled. Wait until it is steady, then reconnect.";
     const ch = chem(), [lo, hi] = ch.vcell;
-    if (v < n*lo || v > n*hi) return `${v.toFixed(2)} V does not fit ${n} ${ch.short} cells (${(n*lo).toFixed(1)} to ${(n*hi).toFixed(1)} V). Check the cell count.`;
+    if (v < n*lo || v > n*hi) return bad("b-n", `${v.toFixed(2)} V does not fit ${n} ${ch.short} cells (${(n*lo).toFixed(1)} to ${(n*hi).toFixed(1)} V). Check the cell count.`);
     const vmax = voutMaxFor(n, +ch.preset.cv_eoc);
-    if (!vmax) return "No charge voltage found for this cell count.";
+    if (!vmax) return bad("b-n", "No charge voltage found for this cell count.");
     if (!isFinite(d.lvMax)) return "limits.conf has no lv_max: the converter's output limit is unknown.";
-    if (+vmax > d.lvMax) return `${n} cells need ${vmax} V, above this converter's output limit lv_max = ${d.lvMax} V.`;
+    if (+vmax > d.lvMax) return bad("b-n", `${n} cells need ${vmax} V, above this converter's output limit lv_max = ${d.lvMax} V.`);
     const c = num("b-c"), rate = num("b-rate"), i = num("b-i");
-    if (!(c > 0)) return "Enter the battery capacity in Ah.";
-    if (!(rate > 0)) return "Enter the lowest current rating of cable, fuse, battery and chargers.";
-    if (!(i > 0)) return "Enter the charge current.";
+    if (!(c > 0)) return bad("b-c", "Enter the battery capacity in Ah.");
+    if (!(rate > 0)) return bad("b-rate", "Enter the lowest current rating of cable, fuse, battery and chargers.");
+    if (!(i > 0)) return bad("b-i", "Enter the charge current.");
     if (!isFinite(d.lvIMax)) return "limits.conf has no lv_i_max: the converter's output current limit is unknown.";
     const lim = Math.min(d.lvIMax, rate);
-    if (i > lim) return `The charge current may be at most ${lim} A (converter ${d.lvIMax} A, installation ${rate} A).`;
+    if (i > lim) return bad("b-i", `The charge current may be at most ${lim} A (converter ${d.lvIMax} A, installation ${rate} A).`);
     Object.assign(a, {n, vmax, cap:c, ibat:i});
     return "";
   },
   temp(){
     const t = radio("temp");
-    if (!t) return "Choose a temperature source, or confirm that the BMS blocks cold charging.";
+    if (!t) return bad("temp", "Choose a temperature source, or confirm that the BMS blocks cold charging.");
     W.a.temp = t;
     if (t === "mqtt"){
-      const w = badValue($("t-topic").value); if (w) return w;
+      const w = badValue($("t-topic").value); if (w) return bad("t-topic", w);
       W.a.tempTopic = val("t-topic"); W.a.tempMin = num("t-min");
-      if (!W.a.tempTopic) return "Enter the temperature topic.";
-      if (!isFinite(W.a.tempMin) || W.a.tempMin < -20 || W.a.tempMin >= 45) return "The minimum charge temperature must be between -20 and 45 °C.";
+      if (!W.a.tempTopic) return bad("t-topic", "Enter the temperature topic.");
+      if (!isFinite(W.a.tempMin) || W.a.tempMin < -20 || W.a.tempMin >= 45) return bad("t-min", "The minimum charge temperature must be between -20 and 45 °C.");
     }
     return "";
   },
   bms(){
     const b = radio("bms"), a = W.a;
-    for (const id of ["m-cell", "m-ibat", "m-uri", "m-user", "m-pass", "t-topic"]){ const w = badValue($(id).value); if (w) return w; }
-    if (!b) return "Choose a BMS link.";
+    for (const id of ["m-cell", "m-ibat", "m-uri", "m-user", "m-pass", "t-topic"]){ const w = badValue($(id).value); if (w) return bad(id, w); }
+    if (!b) return bad("bms", "Choose a BMS link.");
     a.bms = b; a.cellTopic = val("m-cell"); a.ibatTopic = val("m-ibat");
     a.uri = val("m-uri"); a.user = val("m-user"); a.pass = $("m-pass").value;
-    if (b === "mqtt" && !a.cellTopic) return "Enter the highest cell voltage topic.";
-    if ((b === "mqtt" || a.temp === "mqtt") && !/^mqtts?:\/\/\S+/.test(a.uri)) return "Enter the broker URI (mqtt://host:port).";
+    if (b === "mqtt" && !a.cellTopic) return bad("m-cell", "Enter the highest cell voltage topic.");
+    if ((b === "mqtt" || a.temp === "mqtt") && !/^mqtts?:\/\/\S+/.test(a.uri)) return bad("m-uri", "Enter the broker URI (mqtt://host:port).");
     return "";
   },
   net(){
     W.a.ssid = val("n-ssid"); W.a.psk = $("n-psk").value;
-    if (W.a.ssid && /[:\s]/.test(W.a.ssid)) return "This Wi-Fi name cannot be set here (contains ':' or a space).";
+    if (W.a.ssid && /[:\s]/.test(W.a.ssid)) return bad("n-ssid", "This Wi-Fi name cannot be set here (contains ':' or a space).");
     return "";
   },
 };
@@ -329,21 +535,29 @@ function buildPlan(a, d, keep = {}){
 }
 
 function renderReview(){
-  const d = W.dev;
+  const d = W.dev, a = W.a;
   $("r-keep").innerHTML = RETIRE.filter(([f, k]) => k in (d[f] || {})).map(([f, k]) =>
-    `<label class="c"><input type="checkbox" data-keep="${f}:${k}"${W.keep[f+":"+k] ? " checked" : ""}> <span>Keep <code>${k}</code> = ${esc(d[f][k])} in ${f} (it overrides the preset)</span></label>`).join("");
+    `<label class="att"><input type="checkbox" data-keep="${f}:${k}"${W.keep[f+":"+k] ? " checked" : ""}> <span><b>Keep ${(LBL[k] || [k])[0].replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}</b><code>${k}</code> = ${esc(d[f][k])} in ${f}. It overrides the preset; leave this unticked to remove it.</span></label>`).join("");
   $("r-keep").querySelectorAll("input").forEach(e => { e.onchange = () => { W.keep[e.dataset.keep] = e.checked; renderReview(); }; });
-  W.plan = buildPlan(W.a, d, W.keep);
+  W.plan = buildPlan(a, d, W.keep);
+  const tm = a.temp === "mqtt" ? `${a.tempMin} °C, from the BMS` : "BMS blocks cold charging";
+  plate($("r-plate"), {n:a.n, vmax:a.vmax, cap:a.cap, ibat:a.ibat,
+    more:`<dt>Low temp. cut-off</dt><dd>${esc(tm)}</dd><dt>BMS connection</dt><dd>${a.bms === "mqtt" ? "MQTT, highest cell voltage" : "none, pack voltage only"}</dd>`});
   const show = (k, v) => v === undefined ? "" : FuguLink.isSecretKey(k) ? "***" : esc(v);
+  const unit = (k, v) => v && LBL[k] && LBL[k][1] && !FuguLink.isSecretKey(k) ? " " + LBL[k][1] : "";
+  const row = r => `<tr class="a-${r.act}"><td class="k"><span class="lb">${(LBL[r.key] || [""])[0]}</span><code>${r.key}</code></td>` +
+    `<td class="act"><span>${{set:"set", del:"reset to default", keep:"keep"}[r.act]}</span></td>` +
+    `<td class="v">${r.act === "set" ? show(r.key, r.value) + unit(r.key, r.value) : ""}</td><td class="w">${show(r.key, r.was)}</td><td class="y">${esc(r.why)}</td></tr>`;
+  const head = `<thead><tr><th>Setting</th><th>Action</th><th>New value</th><th>Was</th><th>Why</th></tr></thead>`;
   let h = "";
   for (const f of FILES){
-    h += `<h3>${f}</h3><table><tr><th>Key</th><th>Action</th><th>Value</th><th>Was</th><th>Why</th></tr>`;
-    for (const r of W.plan.rows[f]) h += `<tr><td class="k">${r.key}</td><td>${{set:"set", del:"reset to default", keep:"keep"}[r.act]}</td>` +
-      `<td>${r.act === "set" ? show(r.key, r.value) : ""}</td><td>${show(r.key, r.was)}</td><td>${esc(r.why)}</td></tr>`;
-    h += "</table>";
+    const rs = W.plan.rows[f], ch = rs.filter(r => r.act !== "keep"), kp = rs.filter(r => r.act === "keep");
+    h += `<h3><code>${f}</code></h3>`;
+    h += ch.length ? `<table class="rt">${head}<tbody>${ch.map(row).join("")}</tbody></table>` : `<p class="note">No changes.</p>`;
+    if (kp.length) h += `<details><summary>${kp.length} other ${kp.length > 1 ? "settings stay" : "setting stays"} as they are</summary><table class="rt">${head}<tbody>${kp.map(row).join("")}</tbody></table></details>`;
   }
-  if (W.a.ssid) h += `<p>Wi-Fi: add network <code>${esc(W.a.ssid)}</code>.</p>`;
-  h += `<p class="note">The device restarts after applying.</p>`;
+  if (a.ssid) h += `<p>Wi-Fi: add network <code>${esc(a.ssid)}</code>.</p>`;
+  h += `<p class="note">The controller restarts after writing, then the wizard reconnects and checks the result.</p>`;
   $("r-tab").innerHTML = h;
 }
 
@@ -448,18 +662,30 @@ async function verify(a){
 async function wizNext(){
   const st = STEPS[W.step];
   if (W.busy) return;
-  if (CHECK[st]){ const why = CHECK[st](); if (why){ say(why, true); return; } }
+  if (CHECK[st]){
+    W.badId = null;
+    const why = CHECK[st]();
+    if (why){
+      say(why, true);
+      const e = W.badId && ($(W.badId) || document.querySelector(`input[name=${W.badId}]`));
+      if (e){ if (W.badId !== "temp" && W.badId !== "bms") e.setAttribute("aria-invalid", "true"); e.focus(); }
+      return;
+    }
+  }
   if (st !== "review"){ go(W.step + 1); return; }
   go(W.step + 1);
   W.busy = true; renderSteps();
   try {
     await applyPlan(W.plan, W.a);
-    say("Done. The converter runs with the new settings.");
-    log("done");
     W.result = "ok";
+    say("Done. The controller charges with the new settings.");
+    log("done");
+    $("h-apply").textContent = "Settings written";
+    plate($("a-plate"), {n:W.a.n, vmax:W.a.vmax, cap:W.a.cap, ibat:W.a.ibat}); $("a-plate").hidden = false;
   } catch(e){
     say(e.message, true); log("FAILED: " + e.message);
     W.result = e.message;
+    $("h-apply").textContent = "Setup did not finish";
   } finally { W.busy = false; renderSteps(); }
 }
 
@@ -468,12 +694,14 @@ $("c-ble").onclick = () => wizConnect("ble");
 $("next").onclick = wizNext;
 $("back").onclick = () => { if (!W.busy && W.step > 0) go(W.step - 1); };
 document.querySelectorAll("input[type=radio]").forEach(e => { e.onchange = syncFields; });
-link.onDisconnect(why => { if (!W.busy && W.step > 0 && STEPS[W.step] !== "apply") say("Connection lost (" + why + "). Reconnect to continue.", true); });
+document.querySelector("section[data-step=battery]").oninput = bHints;
+link.onDisconnect(why => { if (!W.busy && W.step > 0 && STEPS[W.step] !== "apply") say("Connection lost (" + why + "). Go back to step 1 and connect again.", true); });
 $("b-chem").innerHTML = Object.entries(CHEMS).map(([k, c]) => `<option value="${k}">${c.name}</option>`).join("");
 function syncChem(){
   const c = chem();
   document.querySelectorAll(".chem").forEach(e => { e.textContent = c.short; });
-  $("b-preset").textContent = Object.entries(c.preset).map(([k, v]) => k + "=" + v).join(", ");
+  $("b-preset").innerHTML = Object.entries(c.preset).map(([k, v]) => `<code>${k}=${v}</code>`).join(", ");
+  bHints();
 }
 $("b-chem").onchange = syncChem;
 syncChem();

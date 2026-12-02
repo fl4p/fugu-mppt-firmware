@@ -33,11 +33,11 @@ After the connection, the wizard goes through these steps:
 | Step | What the wizard does |
 |---|---|
 | Device | Reads the name, the firmware version, `topo`, [`limits.conf`](../../reference/config/limits.md) and `status` |
-| Battery | Chemistry (LFP only for now), cell count, capacity, charge current |
-| Temperature | Pack temperature source, or a statement that the BMS blocks cold charging |
+| Battery | Battery type (LFP only for now), cell count, capacity, max charge current |
+| Temp. | Low temperature cut-off: pack temperature source, or a statement that the BMS blocks cold charging |
 | BMS | None, or MQTT topics; a Bluetooth BMS is not available yet |
-| Network | Optional: adds a Wi-Fi network with `wifi-add` |
-| Review | Every key of `charger.conf` and `mqtt.conf`, with the action and the reason |
+| Wi-Fi | Optional: adds a Wi-Fi network with `wifi-add` |
+| Review | The charge settings, then every key of `charger.conf` and `mqtt.conf` with the action and the reason |
 | Apply | Writes the keys as one transaction, restarts and checks `status` |
 
 ### Battery
@@ -45,12 +45,15 @@ After the connection, the wizard goes through these steps:
 Choose the cell chemistry; LFP is the only one offered so far. Its per-cell charge voltages come from a
 fixed preset.
 
-Enter the number of cells in series yourself and confirm it against the pack label or the cell count the BMS
-shows. The measured battery voltage is only a plausibility check. The wizard refuses to continue when no voltage
+Enter the number of cells in series yourself (4 for a 12 V pack, 8 for 24 V, 16 for 48 V) and confirm it against the pack label or the cell count the BMS
+shows. The measured battery voltage is only a plausibility check; the page shows next to the field whether it fits. The wizard refuses to continue when no voltage
 is measured, when the voltage is still changing, or when it lies outside N × 2.5 V to N × 3.65 V.
 
 The charge current must not exceed the converter's output current limit (`lv_i_max`) or the lowest rating you
 enter for cable, fuse, battery charge limit and all chargers on the same pack together.
+
+A preview below the fields shows the absorption voltage (the pack charge voltage), the max charge current and
+the capacity, with the preset's end-of-charge, float, tail current and recharge values derived for this pack.
 
 The wizard writes these [`charger.conf`](../../reference/config/charger.md) keys:
 
@@ -99,13 +102,18 @@ The review lists every key of `charger.conf` and `mqtt.conf` with one of three a
 
 - **set:** the new value, the old value and the reason;
 - **reset to default:** the key is deleted;
-- **keep:** the key stays as it is.
+- **keep:** the key stays as it is. These rows are collapsed under "other settings stay as they are".
+
+Each row names the setting in installer terms, such as "Absorption voltage, pack", with the key below it.
+The same preview as in the Battery step sits above the table, with the temperature source and the BMS link.
 
 Three keys override the preset and are deleted unless you tick **Keep**: `cv_ceiling` and `vout_max_fallback` in
 `charger.conf`, and `ibat_lim_topic` in `mqtt.conf`. Keys the wizard does not handle, such as `partial_charge`,
 stay as they are.
 
 ## Apply
+
+**Write to controller** on the Review step starts the apply.
 
 1. The wizard sends `conf-abort` to drop staged files an interrupted run left, then stages each key with
    `conf-stage` or `conf-stage-del`. Staged files are copies; the live files stay unchanged.
