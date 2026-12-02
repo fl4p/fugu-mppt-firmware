@@ -19,7 +19,7 @@
 struct BatChargerParams {
     float Vbat_max = NAN; // [V] max bat pack voltage = output voltage
     float Vbat_fallback = NAN; // [V] max bat pack voltage if bms data is n/a
-    float Ibat_lim = NAN; // [A] Max bat charge current (Ibat = Iout - Iload)
+    float Iout_lim = NAN; // [A] this converter's output-current limit (charger.conf iout_max, iset, iout_lim_topic)
     float Cbat = NAN; // [Ah] Effective pack capacity. For parallel packs use the summed Ah (e.g. 2P 280Ah → 560).
 
     float cv_min = NAN; // "float" where the termination line starts @Ibat=0 (LFP: 3.37V, LFP_longevity: 3.325V)
@@ -109,7 +109,7 @@ struct BatChargerParams {
                      (unsigned) n_cells, Vbat_max, cv_eoc, Vbat_fallback, cv_ceiling);
         }
 
-        Ibat_lim = chargerConf.getFloat("ibat_max", 20.f, true); // note: iout = ibat + iload
+        Iout_lim = chargerConf.getFloat(chargerConf.aliasKey("iout_max", "ibat_max"), 20.f, true); // iout = ibat + iload
         cbatFrom = chargerConf.getString("bat_c", "") == "auto" ? CbatNone : CbatConf;
         Cbat = cbatAuto() ? NAN : chargerConf.getFloat("bat_c", NAN, true); // larger->"safer" value, doesn't overcharge small bats
         // Optional: a PSU/non-battery topology omits it. NAN disables termination + DoD recharge
@@ -559,7 +559,7 @@ class BatteryCharger {
     uint8_t _termEvals = 0;
     volatile bool _coldBlocked = false; // pack below bat_temp_min: hold ibat at 0 (loads are still served)
     volatile bool _partialHold = false; // Ah ceiling reached: hold SoC by following the load (ibat -> 0)
-    float _hotScale = NAN; // derate factor for Ibat_lim above bat_temp_derate (NAN = none)
+    float _hotScale = NAN; // derate factor for Iout_lim above bat_temp_derate (NAN = none)
     bool _wasHold = false;
     time_us _lastFullUs = 0; // last termination latch (0 = none since boot)
     time_us _hStartUs = 0, _hLastUs = 0; // holiday: current 24 h bucket start, last tick
@@ -788,7 +788,7 @@ public:
     // Battery-temperature policy. Sensors expire individually after an hour without a frame; with none
     // fresh the policy is off, as without the feature. Cold: the pack current is held at 0 by the
     // load-follower (loads are still served; discharging a cold pack is fine). Hot: the follower
-    // holds the pack current at the derated ibat_max instead; that regulates the *pack* current even
+    // holds the pack current at the derated iout_max instead; that regulates the *pack* current even
     // when a sibling converter feeds it too. Without a fresh ibat both fall back to an output limit.
     void _updateTempLimit() {
         ioutLim = NAN;
@@ -819,7 +819,7 @@ public:
         _coldBlocked = false;
         if (_tempMax > params.bat_temp_derate) {
             _hotScale = fmaxf(0.f, (params.bat_temp_max - _tempMax) / (params.bat_temp_max - params.bat_temp_derate));
-            if (!ibatFresh()) ioutLim = fmaxf(params.Ibat_lim * _hotScale, IOUT_LIM_FLOOR); // assumes iload ~ 0
+            if (!ibatFresh()) ioutLim = fmaxf(params.Iout_lim * _hotScale, IOUT_LIM_FLOOR); // assumes iload ~ 0
         }
     }
 
@@ -1094,7 +1094,7 @@ public:
     // polarization relaxing after a cut is not room. Units on one BMS compute the same target, so it does not add
     // up. Ibat frame: the output-current limit moves G (target - ibat); N units sum to N G (dIbat/dIlim = 1), 2 G < 1
     // also with one frame of BMS lag. Up steps <= STEP_UP_A; the limit stays <= HEADROOM_A above the own iout
-    // (PV-limited: no wind-up). BMS frames older than BLIND_S: the limit decays from ibat_max towards the floor
+    // (PV-limited: no wind-up). BMS frames older than BLIND_S: the limit decays from iout_max towards the floor
     // (tau BLIND_TAU_S), as the expiry latch would end it; the floor holds for any number of units on the bus.
     void _cvHoldStep(bool step, float iout, float ibatCap) {
         // The per-frame correction damps the two-unit hold with a one-frame-late BMS current sample.
@@ -1104,7 +1104,7 @@ public:
         constexpr uint32_t BLIND_S = 20; // 5 ibat frames
         const uint32_t age = std::max(ibatAgeS(), coarseTicksToSec(batSt.cellAgeTicks()));
         if (step && age > BLIND_S)
-            _cvIlim = fmaxf(fminf(_cvIlim, params.Ibat_lim * expf(((float) BLIND_S - (float) age) / BLIND_TAU_S)),
+            _cvIlim = fmaxf(fminf(_cvIlim, params.Iout_lim * expf(((float) BLIND_S - (float) age) / BLIND_TAU_S)),
                             IOUT_LIM_FLOOR);
         const float ibat = batSt.ibat_raw;
         uint32_t frame = batSt.vcell_high_t;
@@ -1132,7 +1132,7 @@ public:
         if (frame == _lastIbatFrameUs) return;
         _lastIbatFrameUs = frame;
         if (!step) return;
-        float lim = fminf(fminf(_cvIlim + fminf(G * (_cvIbat - ibat), STEP_UP_A), iout + HEADROOM_A), params.Ibat_lim);
+        float lim = fminf(fminf(_cvIlim + fminf(G * (_cvIbat - ibat), STEP_UP_A), iout + HEADROOM_A), params.Iout_lim);
         lim = fmaxf(lim, IOUT_LIM_FLOOR);
         ESP_LOGD("charger", "cv hold: ibat %.2f -> %.2f A, ilim %.2f -> %.2f A", ibat, _cvIbat, _cvIlim, lim);
         _cvIlim = lim;
@@ -1146,13 +1146,13 @@ public:
         }
     }
 
-    // Pack-current target of the hold, the strictest of: cold 0 A; hot the derated ibat_max; partial
+    // Pack-current target of the hold, the strictest of: cold 0 A; hot the derated iout_max; partial
     // a trim towards the Ah ceiling so a BMS current offset inside the deadband can't walk the SoC
     // away over a week (0.2 A is 34 Ah / 12 % in 7 days on 280 Ah), ±1 A at 2 Ah off.
     [[nodiscard]] float _holdIbatTarget() const {
         float t = INFINITY;
         if (_coldBlocked) t = 0.f;
-        if (std::isfinite(_hotScale)) t = fminf(t, params.Ibat_lim * _hotScale);
+        if (std::isfinite(_hotScale)) t = fminf(t, params.Iout_lim * _hotScale);
         if (_partialHold) {
             float ceilAh = (1.f - ceiling()) * params.Cbat;
             t = fminf(t, fminf(fmaxf((batSt.coulombCounter.deficit() - ceilAh) * 0.5f, -1.f), 1.f));
@@ -1267,7 +1267,7 @@ public:
             if (cvHold) {
                 if (!std::isfinite(_cvIlim))
                     _cvIlim = sweep ? params.tail_c_rate * params.Cbat
-                              : std::isfinite(ioutNow) ? fmaxf(ioutNow, IOUT_LIM_FLOOR) : params.Ibat_lim;
+                              : std::isfinite(ioutNow) ? fmaxf(ioutNow, IOUT_LIM_FLOOR) : params.Iout_lim;
                 if (!cut) _lastBmsFrameUs = ~batSt.vcell_high_t, _cvVprev = _cvRise = NAN; // target from this frame
                 if (const uint32_t heldS = termCond.cvHoldS()) // a stale pause's resume keeps the clock
                     ESP_LOGW("charger", "cv hold resumed after %u s: vcHigh %.3f @ iBat %.2f, ilim %.2f A",
@@ -1545,17 +1545,17 @@ public:
             });
         }
 
-        topic = mqttConf.getString("ibat_lim_topic", "");
+        topic = mqttConf.getString(mqttConf.aliasKey("iout_lim_topic", "ibat_lim_topic", true), ""); // MQTT keeps running
         if (!topic.empty())
             MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
                 float v = strntof(dat, len);
                 if (!std::isfinite(v) || v < 0) {
-                    LOG_VALUE_IGNORED("charger", "Ibat_lim", len, dat);
+                    LOG_VALUE_IGNORED("charger", "Iout_lim", len, dat);
                     return;
                 }
-                auto prev = params.Ibat_lim;
-                params.Ibat_lim = v;
-                ESP_LOGI("charger", "Ibat_lim= %.3f A (was %.3f)", params.Ibat_lim, prev);
+                auto prev = params.Iout_lim;
+                params.Iout_lim = v;
+                ESP_LOGI("charger", "Iout_lim= %.3f A (was %.3f)", params.Iout_lim, prev);
             });
     }
 
@@ -1683,7 +1683,7 @@ public:
         // TODO2: is this really necessary?
         // ibat != iout (generally)
 
-        auto lim = params.Ibat_lim;
+        auto lim = params.Iout_lim;
 
         if (std::isfinite(ioutLim)) lim = min(lim, ioutLim);
         if (std::isfinite(_cvIlim)) lim = min(lim, _cvIlim);
@@ -1693,6 +1693,6 @@ public:
         const float wireCap = wireGuard.ioutCap();
         if (std::isfinite(wireCap)) lim = min(lim, wireCap);
 #endif
-        return fmaxf(lim, IOUT_LIM_FLOOR); // the CC limiter normalizes by its setpoint; 0 (e.g. ibat_lim_topic) would divide by 0
+        return fmaxf(lim, IOUT_LIM_FLOOR); // the CC limiter normalizes by its setpoint; 0 (e.g. iout_lim_topic) would divide by 0
     }
 };

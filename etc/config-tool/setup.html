@@ -282,15 +282,15 @@ const ROLES = {cell:["cell_voltages_max_topic", 2, 4.5, [/cell_voltages\/max$/, 
   vbat:["bat_voltage_topic", 5, 100, [/total_voltage$/, /pack_volt/]],
   temp:["", -30, 90, [/temperatures\/\d+$/, /temp/]]};
 const PICK = ["cell", "ibat", "cap", "chg", "vbat"];
-const RETIRE = [["charger.conf", "cv_ceiling"], ["charger.conf", "vout_max_fallback"], ["mqtt.conf", "ibat_lim_topic"]];
+const RETIRE = [["charger.conf", "cv_ceiling"], ["charger.conf", "vout_max_fallback"], ["mqtt.conf", "ibat_lim_topic"], ["mqtt.conf", "iout_lim_topic"]];
 const FILES = ["charger.conf", "mqtt.conf"];
 const STEPS = ["connect", "device", "battery", "net", "bms", "temp", "review", "apply"];
 const NAMES = ["Connect", "Device", "Battery", "Wi-Fi", "BMS", "Temp.", "Review", "Apply"];
 const LBL = {vout_max:["Absorption voltage, pack", "V"], cv_eoc:["End-of-charge voltage, highest cell", "V"], cv_float:["Float voltage, per cell", "V"],
   tail_c_rate:["Tail current, C-rate", "C"], recharge_dod:["Recharge after, share of capacity used", ""], bat_c:["Battery capacity", "Ah"],
-  ibat_max:["Max charge current", "A"], bat_temp_min:["Low temperature cut-off", "°C"], bat_temp_derate:["High temperature derating from", "°C"],
+  ibat_max:["Max charge current", "A"], iout_max:["Max charge current", "A"], bat_temp_min:["Low temperature cut-off", "°C"], bat_temp_derate:["High temperature derating from", "°C"],
   bat_temp_max:["High temperature cut-off", "°C"], cv_ceiling:["Cell voltage ceiling", "V"], vout_max_fallback:["Charge voltage without BMS data", "V"],
-  cell_voltages_max_topic:["BMS highest cell voltage topic"], ibat_topic:["BMS battery current topic"], ibat_lim_topic:["BMS charge current limit topic"],
+  cell_voltages_max_topic:["BMS highest cell voltage topic"], ibat_topic:["BMS battery current topic"], ibat_lim_topic:["BMS charge current limit topic"], iout_lim_topic:["BMS charge current limit topic"],
   bat_temp_topic:["BMS temperature topic(s)"], bat_charge_topic:["BMS remaining charge topic (Ah)"], bat_voltage_topic:["BMS pack voltage topic"],
   cell_voltages_delta_topic:["BMS cell voltage spread topic"], bat_capacity_topic:["BMS battery capacity topic (Ah)"], broker_uri:["MQTT broker"], username:["MQTT user name"], password:["MQTT password"]};
 const link = FuguLink.create();
@@ -655,7 +655,9 @@ function buildPlan(a, d, keep = {}){
   for (const k in c.preset) set("charger.conf", k, c.preset[k], c.short + " preset");
   const now = capNow();
   set("charger.conf", "bat_c", a.cap, a.cap === "auto" ? "from BMS" + (now ? `, ${now} Ah now` : "") : "capacity");
-  set("charger.conf", "ibat_max", a.ibat, "charge current");
+  // firmware with mqtt-scan reads iout_max (ibat_max: its old name, both set fails setup); older firmware ibat_max only
+  if (d.scan){ set("charger.conf", "iout_max", a.ibat, "charge current"); del("charger.conf", "ibat_max", "renamed iout_max"); }
+  else set("charger.conf", "ibat_max", a.ibat, "charge current");
   for (const k in TEMP_KEYS)
     if (a.temp === "mqtt") set("charger.conf", k, k === "bat_temp_min" ? a.tempMin : TEMP_KEYS[k], "temperature source");
     else del("charger.conf", k, "no temperature source");

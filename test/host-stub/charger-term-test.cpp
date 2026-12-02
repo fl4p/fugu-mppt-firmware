@@ -39,7 +39,7 @@ static BatChargerParams params() {
     p.n_cells = 8;
     p.Cbat = 280.f;
     p.tail_c_rate = 0.05f;
-    p.Ibat_lim = 40.f;
+    p.Iout_lim = 40.f;
     p.recharge_dod = 0.15f;
     p.vout_offset_max = 0.6f;
     return p;
@@ -1884,7 +1884,7 @@ static ConfFile autoConf(float cvEoc = 3.65f, float cvFloat = 3.35f) {
     m.set("vout_max", "auto");
     m.set("cv_eoc", std::to_string(cvEoc));
     m.set("cv_float", std::to_string(cvFloat));
-    m.set("ibat_max", "30");
+    m.set("iout_max", "30");
     m.set("bat_c", "100");
     return m;
 }
@@ -1978,7 +1978,7 @@ static void test_auto_load() {
     n.set("vout_max", "Auto");
     CHECK(throws(n), "only 'auto'");
     ConfFile o;
-    o.set("ibat_max", "30");
+    o.set("iout_max", "30");
     CHECK(throws(o), "missing vout_max still fails");
     BatChargerParams q;
     ConfFile x = autoConf();

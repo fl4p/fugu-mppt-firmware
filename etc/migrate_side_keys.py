@@ -373,6 +373,10 @@ def live_steps(text, forced_topo=None, rollback=False, warnings=None):
 GATE_INA = b"ina22x_* was renamed to ina226_*"
 GATE_MOVED = b" is no longer read, move it to sensor.conf"
 GATE_ROLE = b" is no longer read; with topo="
+GATE_ALIAS = b" and its old name "  # ConfFile::aliasKey
+# renamed keys an image still reads under the old name alone, but fails setup on with both set: {file: {old: new}}.
+# Not limits.conf iout_max (a removed role key, see LIMIT_KEYS); mqtt.conf ibat_lim_topic -> iout_lim_topic never fails.
+ALIAS_KEYS = {"charger.conf": {"ibat_max": "iout_max"}}
 # A plain new-key literal is not unique for these: adc_freq is also a vconv.conf key, pv_isc a
 # converter.conf key, bflow_<en|sd> is built at run time.
 RENAME_GATES = {"adc_fake_freq": b"adc_fake_freq was renamed to adc_freq",
@@ -406,6 +410,12 @@ def setup_blockers(files, image=None):
         for k in MOVED_KEYS:
             if k in board and (k not in sens or not same_value(board[k], sens[k])):
                 out.append(f"board.conf {k} is no longer read, move it to sensor.conf")
+    if _gate(image, GATE_ALIAS):
+        for file, ren in ALIAS_KEYS.items():
+            kv = files.get(file, {})
+            for old, new in ren.items():
+                if old in kv and new in kv:
+                    out.append(f"{file}: {new} and its old name {old} are both set (del-config {file} {old})")
     if _gate(image, GATE_ROLE):
         try:
             boost = topo_of(files.get("converter.conf", {}), None)

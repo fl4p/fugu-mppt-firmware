@@ -256,6 +256,18 @@ const std::string &ConfFile::getString(const std::string &key) const {
     throw std::runtime_error("key not found: " + key);
 }
 
+const char *ConfFile::aliasKey(const char *key, const char *old, bool lenient) const {
+    if (!has(old)) return key;
+    if (has(key)) {
+        auto msg = std::string(path) + ": " + key + " and its old name " + old + " are both set";
+        if (!lenient) throw std::runtime_error(msg);
+        ESP_LOGE(TAG, "%s, reading %s", msg.c_str(), key);
+        return key;
+    }
+    ESP_LOGW(TAG, "%s: %s is deprecated, rename it to %s", path, old, key);
+    return old;
+}
+
 void ConfFile::warnUnknownKeys() const {
     for (auto &kv: _map)
         if (!wasAccessed_(kv.first))

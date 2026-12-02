@@ -615,7 +615,7 @@ function finishCurveReq(dev){
 const CHG_STATES = ["terminated", "charging", "blocked", "hold", "cvhold"];
 const CHG_RE = {
   state:   /Charger: (TERMINATED|charging|BLOCKED|PARTIAL HOLD|CV HOLD)\b(?: ([^(]*?))?(?: \(([^)]*)\)|\s*$)/,
-  limits:  /Vbat_max=(\S+?)V Vout_max=(\S+?)V\s+Ibat_lim=(\S+?)A Iout_max=(\S+?)A/,
+  limits:  /Vbat_max=(\S+?)V Vout_max=(\S+?)V\s+I(?:bat|out)_lim=(\S+?)A Iout_max=(\S+?)A/,
   bms:     /BMS vcell_high=(\S+?)V \(([^,]+), (?:(\d+)s ago|never)\)\s+ibat=(\S+?)A \(([^,]+), (?:(\d+)s ago|never)\)/,
   dod:     /DoD since full: (\S+?)% \/ (\S+?)% to recharge/,
   ceiling: /ceiling=(\S+?)%\s+last full (?:(\S+?)h ago \(full charge every (\S+?) d\)|unknown)/,
@@ -635,7 +635,7 @@ function parseChargerStatus(lines){
     if (m[2]) c.sub = m[2];
     if (m[3]) c.detail = m[3];
   }
-  if ((m = find(CHG_RE.limits))){ c.vbatMax = num(m[1]); c.voutMax = num(m[2]); c.ibatLim = num(m[3]); c.ioutMax = num(m[4]); }
+  if ((m = find(CHG_RE.limits))){ c.vbatMax = num(m[1]); c.voutMax = num(m[2]); c.ioutLim = num(m[3]); c.ioutMax = num(m[4]); }
   if ((m = find(CHG_RE.bms))){
     c.vcell = num(m[1]); c.vcellOk = m[2] === "ok"; c.vcellAgeS = num(m[3]);
     c.ibat = num(m[4]); c.ibatOk = m[5] === "ok"; c.ibatAgeS = num(m[6]);
@@ -1538,7 +1538,7 @@ function renderModes(dev, stale, age){
 function chgMore(c){
   const f = [];
   if (!c) return f;
-  if (Number.isFinite(c.vbatMax)) f.push("Vbat_max " + fmt(c.vbatMax, 2) + " V · Ibat_lim " + fmt(c.ibatLim, 1) + " A");
+  if (Number.isFinite(c.vbatMax)) f.push("Vbat_max " + fmt(c.vbatMax, 2) + " V · Iout_lim " + fmt(c.ioutLim, 1) + " A");
   if (Number.isFinite(c.ibat)) f.push("ibat " + fmt(c.ibat, 2) + " A" + (c.ibatOk ? "" : " stale"));
   if (Number.isFinite(c.ceiling)) f.push("ceiling " + fmt(c.ceiling, 0) + " %" + (Number.isFinite(c.lastFullH)
     ? " · last full " + fmt(c.lastFullH + (now() - (+c.at || 0)) / 3600000, 1) + " h ago" : ""));

@@ -41,7 +41,7 @@ bool confWriteFile(const std::string &path, const std::string &data) {
 }
 
 bool confStageValidate(const char *tag, const std::vector<std::string> &names, const char *sfx, bool checkLive) {
-    std::string charger, limits, err;
+    std::string charger, limits, mqtt, err;
     for (auto &n: names) {
         std::string p = CONF_DIR + n + sfx, t;
         if (!confReadFile(p, t, 32768)) err = "cannot read or too large";
@@ -52,12 +52,15 @@ bool confStageValidate(const char *tag, const std::vector<std::string> &names, c
         }
         if (n == "charger.conf") charger = p;
         if (n == "limits.conf") limits = p;
+        if (n == "mqtt.conf") mqtt = p;
     }
     if (checkLive) {
         if (charger.empty()) charger = std::string(CONF_DIR) + "charger.conf";
         if (limits.empty()) limits = std::string(CONF_DIR) + "limits.conf";
+        if (mqtt.empty()) mqtt = std::string(CONF_DIR) + "mqtt.conf";
     }
-    if (!confCheck(charger.empty() ? nullptr : charger.c_str(), limits.empty() ? nullptr : limits.c_str())) {
+    auto opt = [](const std::string &s) { return s.empty() ? nullptr : s.c_str(); };
+    if (!confCheck(opt(charger), opt(limits), opt(mqtt))) {
         UART_LOG("%s: conf rejected, nothing applied", tag);
         return false;
     }

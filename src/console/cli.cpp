@@ -1986,7 +1986,7 @@ static void cmdConfHash(cmd *) {
 // e.g. cv_min when the firmware reads cv_float). Reuses the real loaders (pure: no hardware side
 // effects) so the recognized-key set never drifts. Unlike the boot-time check this runs in console
 // context, so the warnings reach the telnet/MQTT client that issued the command.
-bool confCheck(const char *chargerPath, const char *limitsPath) {
+bool confCheck(const char *chargerPath, const char *limitsPath, const char *mqttPath) {
     bool ok = true;
     auto check = [&](const char *path, auto &&load) {
         struct stat st;
@@ -2003,6 +2003,11 @@ bool confCheck(const char *chargerPath, const char *limitsPath) {
         cf.warnUnknownKeys();
     };
     check(chargerPath, [](const ConfFile &cf) { BatChargerParams p; p.load(cf); });
+    if (mqttPath) {
+        ConfFile m{mqttPath, true};
+        try { m.aliasKey("iout_lim_topic", "ibat_lim_topic"); }
+        catch (const std::exception &e) { ok = false; UART_LOG("%s", e.what()); }
+    }
 #if CONFIG_FUGU_WITH_WIRE_GUARD
     check(limitsPath, [](const ConfFile &cf) { Limits l{cf}; (void) l; WireGuardConf w; wireGuardConf(cf, w); });
 #else
@@ -2012,7 +2017,7 @@ bool confCheck(const char *chargerPath, const char *limitsPath) {
 }
 
 static void cmdConfCheck(cmd *) {
-    bool ok = confCheck("/littlefs/conf/charger.conf", "/littlefs/conf/limits.conf");
+    bool ok = confCheck("/littlefs/conf/charger.conf", "/littlefs/conf/limits.conf", "/littlefs/conf/mqtt.conf");
     struct stat st;
     for (auto *r: CONF_REQUIRED) {
         auto p = std::string(CONF_DIR) + r;
@@ -2145,7 +2150,7 @@ static void cmdIset(cmd *c) {
     float v;
     if (!argFloat(cc, 0, v))
         CMD_FAIL_RETURN("iset: expected a number");
-    if (v >= 0 and v <= 999) mppt.charger.params.Ibat_lim = v;
+    if (v >= 0 and v <= 999) mppt.charger.params.Iout_lim = v;
     else
         CMD_FAIL_RETURN("iset: out of range [0,999]");
 }
@@ -2419,8 +2424,8 @@ static void cmdStatus(cmd *) {
                           (unsigned long) (mppt.modeTimeMs()[i] / 1000));
         UART_LOG("%s s", b);
     }
-    UART_LOG("  Vbat_max=%.2fV%s Vout_max=%.2fV  Ibat_lim=%.1fA Iout_max=%.1fA  n_cells=%u", p.Vbat_max,
-             p.awaitingDetect() ? " (auto, no pack yet)" : p.vbatAuto ? " (auto)" : "", chg.Vout_max(), p.Ibat_lim,
+    UART_LOG("  Vbat_max=%.2fV%s Vout_max=%.2fV  Iout_lim=%.1fA Iout_max=%.1fA  n_cells=%u", p.Vbat_max,
+             p.awaitingDetect() ? " (auto, no pack yet)" : p.vbatAuto ? " (auto)" : "", chg.Vout_max(), p.Iout_lim,
              chg.Iout_max(), (unsigned) p.n_cells);
     const float ovLimit = mppt.getExplicitOvLimit();
     if (std::isfinite(ovLimit) && ovLimit > 0)

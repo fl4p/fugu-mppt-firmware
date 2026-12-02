@@ -463,8 +463,8 @@ The hold ends in one of these ways:
 
 Without BMS frames the hold runs blind: neither loop nor the ceiling check
 sees the pack. Once the newest cell or current frame is older than 20 s, the
-current limit decays from `ibat_max` towards its 0.25 A floor with a 20 s time
-constant (with the default `ibat_max` of 20 A, below 1 A about 80 s after
+current limit decays from `iout_max` towards its 0.25 A floor with a 20 s time
+constant (with the default `iout_max` of 20 A, below 1 A about 80 s after
 the last frame), during the hold and its approach. The
 floor is safe however many chargers share the pack, and it matches where the
 180 s expiry ends anyway. Fresh frames resume the regulation from the decayed
@@ -788,16 +788,16 @@ charger limits the pack current by temperature:
   still served from PV, and discharging a cold pack is fine. The cold hold has
   no voltage floor, so a cold pack may sit at any SoC. The hold releases 2 °C
   above `bat_temp_min`.
-- If the hottest sensor is above `bat_temp_derate` (45 °C), the *pack* current
-  limit `ibat_max` scales linearly to zero at `bat_temp_max` (55 °C), and the
-  load-follower regulates the BMS pack current to that limit. Because it
+- If the hottest sensor is above `bat_temp_derate` (45 °C), the load-follower
+  regulates the BMS *pack* current to `iout_max` scaled linearly down to zero
+  at `bat_temp_max` (55 °C). Because it
   regulates the pack current and not this converter's output, it holds on a
   shared bus, where neither converter can tell the load from the sibling.
   The derate applies while charging only. A terminated pack holds float as at
   any temperature.
 - Without a live `ibat` (no topic, or the stream stopped for 180 s), both
   fall back to an output-current limit: 0.25 A when cold, and the derated
-  `ibat_max` when hot.
+  `iout_max` when hot.
 
 The charger drops a sensor whose reading is outside −40…100 °C. Each sensor
 expires an hour after its last frame. With none left, the policy switches off

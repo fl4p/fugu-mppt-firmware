@@ -519,7 +519,7 @@ def guards(args, con, image, before, name=''):
     return ok
 
 
-CONF_FILES = ('board.conf', 'sensor.conf', 'limits.conf', 'converter.conf', 'vconv.conf')
+CONF_FILES = ('board.conf', 'sensor.conf', 'limits.conf', 'converter.conf', 'vconv.conf', 'charger.conf')
 
 
 def conf_keys_check(args, con, name):
@@ -544,8 +544,9 @@ def conf_keys_check(args, con, name):
     if blockers:
         try:
             now, after = msk.live_steps(joined)
-            print(f'   fix before the OTA: ' + '; '.join(now) + (f'\n   after it is VALID: ' + '; '.join(after)
-                                                                 if after else ''))
+            if now or after:
+                print(f'   fix before the OTA: ' + '; '.join(now) + (f'\n   after it is VALID: ' + '; '.join(after)
+                                                                     if after else ''))
         except msk.MigrationError as e:
             print(f'   etc/migrate_side_keys.py live: {e}')
         args.would_refuse = True

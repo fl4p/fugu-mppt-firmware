@@ -367,9 +367,10 @@ Single command dispatcher `handleCommand()` in `src/console/cli.cpp` handles inp
 same string protocol). Notable commands: `+N`/`-N` (PWM step), `dc N` (manual duty, switches to manual mode),
 `sweep`, `mppt` (re-enable auto), `psu <V>` (constant-voltage PSU mode), `sync on/off/forced`, `bf 0/1` (backflow switch), `fan N`, `set-config`/`get-config`,
 `ota <url>`, `rt-stats`, `sensor`, `status` (charger/battery snapshot), `wifi-add ssid:psk`, `restart`,
-`iset <A>`/`vset <V>` (charge current/voltage limit, RAM only, effective at once; a reboot restores the conf
-value; with `mqtt.conf::ibat_lim_topic` set, the next message on it replaces `iset`: fry ran 39 A from it vs
-`ibat_max` 100, so read `status` `Ibat_lim` before and restore that). See `website/docs/reference/console.md`.
+`iset <A>`/`vset <V>` (output current/voltage limit, RAM only, effective at once; a reboot restores the conf
+value; with `mqtt.conf::iout_lim_topic` (old name `ibat_lim_topic`) set, the next message on it replaces `iset`: fry
+ran 39 A from it vs `charger.conf::iout_max` (old name `ibat_max`) 100, so read `status` `Iout_lim` (`Ibat_lim` on
+older firmware) before and restore that). See `website/docs/reference/console.md`.
 Before reporting that the firmware cannot do something at runtime, search `src/console/cli.cpp` (`cli.add*` registrations) and
 `console.md` for it; report "not found after searching X", not "no way".
 

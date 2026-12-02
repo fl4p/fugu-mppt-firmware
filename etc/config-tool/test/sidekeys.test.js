@@ -67,6 +67,20 @@ test('roleKeyError matches the firmware message', async () => {
   assert.equal(window.roleKeyError('conf/charger.conf', ['vout_max'], 'buck'), '');
 });
 
+test('charger.conf iout_max vs its old name ibat_max, and vs the removed limits.conf iout_max', async () => {
+  const { window } = await loadEditor();
+  assert.equal(window.roleKeyError('conf/charger.conf', ['iout_max'], 'buck'), '');
+  assert.equal(window.roleKeyError('conf/charger.conf', ['ibat_max'], 'buck'), '');
+  assert.match(window.roleKeyError('conf/charger.conf', ['iout_max', 'ibat_max'], 'buck'),
+    /^charger\.conf: iout_max and its old name ibat_max are both set/);
+  assert.equal(window.roleKeyError('conf/mqtt.conf', ['iout_lim_topic', 'ibat_lim_topic'], 'buck'), ''); // read: the new one
+  assert.match(window.lookupMeta('conf/charger.conf', 'iout_max').desc, /output-current limit/);
+  assert.ok(window.lookupMeta('conf/charger.conf', 'ibat_max').deprecated);
+  assert.ok(window.lookupMeta('conf/limits.conf', 'iout_max').removed);
+  assert.equal(window.lookupDefault('conf/charger.conf', 'iout_max'), '20.0');
+  assert.equal(window.lookupDefault('conf/limits.conf', 'iout_max'), undefined);
+});
+
 test('a role-keyed file loads unchanged but is flagged for migration, using the topo of its converter.conf', async () => {
   const { window } = await loadEditor();
   const limits = '# legacy\nvin_max=60  # panel\nvout_max=85\nvin_min=10\n';

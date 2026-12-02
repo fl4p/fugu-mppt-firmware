@@ -123,7 +123,7 @@ function setupFirmware(host, conf, opts = {}) {
       if (opts.setupFailed) say('setup: FAILED: ' + opts.setupFailed);
       const vmax = f(+c.vout_max), n = Math.floor(f(vmax / f(+(c.cv_eoc || 3.5))));
       say('Charger: charging');
-      say(`  Vbat_max=${vmax.toFixed(2)}V Vout_max=${vmax.toFixed(2)}V  Ibat_lim=10.0A Iout_max=10.0A  n_cells=${n}`);
+      say(`  Vbat_max=${vmax.toFixed(2)}V Vout_max=${vmax.toFixed(2)}V  Iout_lim=10.0A Iout_max=10.0A  n_cells=${n}`);
       const age = q.cell_voltages_max_topic ? (opts.cellAge ?? 3) : 'never', nv = age === 'never';
       const ib = q.ibat_topic ? (opts.ibat || 'ok') : 'stale/na';
       say(`  BMS vcell_high=${nv ? '0.000' : '3.300'}V (${nv ? 'stale/na' : 'ok'}, ${nv ? 'never' : age + 's ago'})  ` +

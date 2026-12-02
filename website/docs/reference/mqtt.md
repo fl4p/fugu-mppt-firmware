@@ -55,7 +55,7 @@ The firmware uses the following topics:
 | `homeassistant/sensor/<device-id>-power/state`     | publish   | power in W, QoS 0         | `CONFIG_FUGU_WITH_HA`: every 3 s, not during a sweep |
 | value of `cell_voltages_max_topic`                 | subscribe | highest cell voltage, V   | key set                            |
 | value of `ibat_topic`                              | subscribe | battery current, A        | key set                            |
-| value of `ibat_lim_topic`                          | subscribe | charge current limit, A   | key set                            |
+| value of `iout_lim_topic`                          | subscribe | output-current limit, A   | key set (old name `ibat_lim_topic`) |
 | values of `bat_temp_topic` (up to 4)               | subscribe | pack temperature, °C      | key set                            |
 | value of `bat_charge_topic`                        | subscribe | remaining charge, Ah      | key set                            |
 | value of `bat_voltage_topic`                       | subscribe | pack voltage, V           | key set                            |
@@ -166,7 +166,7 @@ effects:
 |---------------------------|------|-------------------------------------------------------------------------------------------|
 | `cell_voltages_max_topic` | V    | Highest cell voltage, used for termination instead of pack voltage / N. Expires after 180 s, then `Vbat_fallback` applies |
 | `ibat_topic`              | A    | Battery current (`Ibat = Iout − Iload`), smoothed; used for termination and coulomb counting. Expires after 180 s |
-| `ibat_lim_topic`          | A    | Replaces the charge current limit (`charger.conf::ibat_max`); negative values are ignored |
+| `iout_lim_topic`          | A    | Replaces this converter's output-current limit (`charger.conf::iout_max`); negative values are ignored. Old name `ibat_lim_topic` |
 | `bat_temp_topic`          | °C   | Comma-separated list, up to 4 topics. Drives the `bat_temp_*` policy in `charger.conf`; each sensor expires after 1 h |
 | `bat_charge_topic`        | Ah   | BMS remaining charge; while fresh, replaces the integrated `ibat` for the deficit since full, so chargers sharing a BMS release termination together |
 | `bat_voltage_topic`       | V    | BMS pack voltage; with `ibat_topic` it feeds the fit of the output-to-pack voltage drop against output and battery current (telemetry `Rc`/`Rb`) |

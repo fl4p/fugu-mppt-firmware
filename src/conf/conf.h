@@ -127,6 +127,10 @@ public:
     // Presence test; does not count as an access for warnUnknownKeys().
     bool has(const std::string &key) const { return find_(key) != nullptr; }
 
+    // `key`, or its deprecated alias `old` when only that is set (warns, naming `key`). Both set: throws, or with
+    // `lenient` logs an error and returns `key`.
+    const char *aliasKey(const char *key, const char *old, bool lenient = false) const;
+
     std::vector<std::string> keys() const;
 
     //inline static long strtol_10(const char *s, char **endptr) { return strtol(s, endptr, 10); }

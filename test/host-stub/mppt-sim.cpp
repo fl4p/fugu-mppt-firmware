@@ -170,7 +170,7 @@
 //     timing (2047 counts, rect_offset 0) of every result before 2026-11-19; SIM_DRV=mcpwm also on the ideal plant
 //   SIM_PLANT="fry:ring_q=40,fry:rect_offset_ns=0,..." overrides board fields
 //   top of charge on a shared bus ("== CVHOLD" PASS/FAIL line), fry's board, charger.conf as on fry/flat (cv_eoc 3.5,
-//   ceiling 3.55, 280 Ah, ibat_max 40, cv_hold_max_s 5400) and a balance run from the start. Unit 1 is the firmware,
+//   ceiling 3.55, 280 Ah, iout_max 40, cv_hold_max_s 5400) and a balance run from the start. Unit 1 is the firmware,
 //   unit 2 a second BatteryCharger driving a current source; one 8s pack (lfp_pack.h topOfCharge(), the 11-23 fit:
 //   R0 2.1 mOhm, flat OCV, a 410 s polarization that grows with the charge in, so 3.500 V takes ~7 A tapering over
 //   hours; the high cell 17 Ah ahead of the others) behind 20 mOhm of cable, a house load of SIM_BASE_A (2 A; field
@@ -4924,7 +4924,7 @@ static int simMain(int argc, char **argv) {
     if (sc.rfind("wx-", 0) == 0 || cvHold) setenv("SIM_RING", "fry", 0); // tracker scenarios: a field board's plant
     if (cvHold) { // fry/flat's charger, a balance run
         std::string c = "charger.conf:vout_max=29,charger.conf:vout_max_fallback=26.8,charger.conf:cv_eoc=3.5,"
-                        "charger.conf:cv_float=3.35,charger.conf:bat_c=280,charger.conf:ibat_max=40,"
+                        "charger.conf:cv_float=3.35,charger.conf:bat_c=280,charger.conf:iout_max=40,"
                         "charger.conf:cv_hold_max_s=5400,charger.conf:balance_interval=30,charger.conf:balance_hold_s=7200";
         if (sc == "cv-hold-regap" || sc.rfind("cv-hold-recloud", 0) == 0) c += ",charger.conf:bat_c=245"; // the 11-25 pack
         if (sc == "cv-hold-reboot-full" || sc == "cv-hold-reboot-late") c += ",charger.conf:cv_hold_max_s=180,charger.conf:balance_interval=0,charger.conf:bat_c=245";

@@ -1,4 +1,5 @@
-// Host test for charger.conf bat_c=auto (BatteryCharger::setCapacity, mqtt.conf bat_capacity_topic).
+// Host test for charger.conf bat_c=auto (BatteryCharger::setCapacity, mqtt.conf bat_capacity_topic) and the
+// iout_max / iout_lim_topic renames (old names ibat_max / ibat_lim_topic still read).
 //
 //   clang++ -std=gnu++20 -fexceptions -I test/host-stub -I test/host-stub/arduino-shim -I src \
 //       test/host-stub/charger-cap-test.cpp src/conf/conf.cpp -o /tmp/charger-cap-test && /tmp/charger-cap-test
@@ -35,7 +36,7 @@ static ConfFile chargerConf(const char *batC) {
     c.set("vout_max", "28.4");
     c.set("cv_eoc", "3.55");
     c.set("cv_float", "3.35");
-    c.set("ibat_max", "40");
+    c.set("iout_max", "40");
     c.set("recharge_dod", "0.15");
     c.set("partial_charge", "0.8");
     if (batC) c.set("bat_c", batC);
@@ -80,6 +81,49 @@ static void test_load() {
     bool threw = false;
     try { BatChargerParams s; s.load(chargerConf("Auto")); } catch (const std::exception &) { threw = true; }
     CHECK(threw, "only lowercase auto");
+}
+
+// iout_max: the old name ibat_max is read when alone, both set is a conf error; same for iout_lim_topic
+static void test_iout_max_alias() {
+    auto load = [](const char *k1, const char *v1, const char *k2, const char *v2) {
+        ConfFile c;
+        c.set("vout_max", "28.4");
+        c.set("bat_c", "280");
+        if (k1) c.set(k1, v1);
+        if (k2) c.set(k2, v2);
+        BatChargerParams p;
+        p.load(c);
+        return p.Iout_lim;
+    };
+    CHECK(load("iout_max", "33", nullptr, nullptr) == 33.f, "iout_max read");
+    CHECK(load("ibat_max", "31", nullptr, nullptr) == 31.f, "old name ibat_max read when alone");
+    CHECK(load(nullptr, nullptr, nullptr, nullptr) == 20.f, "neither: default 20 A");
+    bool threw = false;
+    try { load("iout_max", "33", "ibat_max", "31"); } catch (const std::exception &) { threw = true; }
+    CHECK(threw, "iout_max and ibat_max both set: conf error");
+    ConfFile m;
+    CHECK(!strcmp(m.aliasKey("iout_lim_topic", "ibat_lim_topic"), "iout_lim_topic"), "alias: neither -> new key");
+
+    BatteryCharger c;
+    c.params.Iout_lim = 40.f;
+    for (const char *k: {"iout_lim_topic", "ibat_lim_topic"}) {
+        g_subs.clear();
+        ConfFile q;
+        q.set(k, "bms/lim");
+        c.beginMqtt(q);
+        CHECK(g_subs.count("bms/lim"), "%s subscribed", k);
+        if (g_subs.count("bms/lim")) g_subs.at("bms/lim")("12.5", 4);
+        CHECK(c.params.Iout_lim == 12.5f, "%s sets Iout_lim", k);
+    }
+    g_subs.clear();
+    ConfFile both;
+    both.set("iout_lim_topic", "bms/new");
+    both.set("ibat_lim_topic", "bms/old");
+    threw = false;
+    try { both.aliasKey("iout_lim_topic", "ibat_lim_topic"); } catch (const std::exception &) { threw = true; }
+    CHECK(threw, "both topics set: conf error");
+    c.beginMqtt(both); // MQTT keeps running: the new key wins, logged as an error
+    CHECK(g_subs.count("bms/new") && !g_subs.count("bms/old"), "both topics: iout_lim_topic subscribed");
 }
 
 // no value yet: same pin and termination as bat_c unset
@@ -174,6 +218,7 @@ static void test_termination_after_value() {
 
 int main() {
     test_load();
+    test_iout_max_alias();
     test_no_value_like_unset();
     test_values();
     test_glitch_does_not_accumulate();

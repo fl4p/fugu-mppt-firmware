@@ -45,11 +45,11 @@ returns to MPPT:
 All charging parameters live in `charger.conf` on the device's storage
 partition. The firmware reads the file at boot only, so edit a parameter with
 `set-config charger.conf <key> <value>` and then run `restart`. `vset <V>` and
-`iset <A>` change `vout_max` and `ibat_max` immediately, but the change is
+`iset <A>` change `vout_max` and `iout_max` immediately, but the change is
 lost on reboot.
 
 :::danger
-`ibat_max` limits the converter output, not the battery current. A runtime
+`iout_max` limits the converter output, not the battery current. A runtime
 current limit of 0 is not a stop. `vout_max_fallback` must be greater than
 `vout_offset_max`; `0` is rejected at boot. See the table below.
 :::
@@ -62,7 +62,7 @@ The following table lists the `charger.conf` keys.
 | `cv_eoc`             | V         | ≥ `cv_float`                       | End-of-charge voltage **per cell** (absorption ceiling). The charger keeps the highest cell at or below this. Typical LFP: 3.55–3.65. |
 | `cv_float`           | V         | 0 < `cv_float` ≤ `cv_eoc`          | Float voltage **per cell**, i.e. where the termination line crosses zero current. Typical LFP: 3.37. |
 | `vout_max_fallback`  | V         | > 0                                | Pack-voltage limit used when BMS data is unavailable, and the float target after termination. Default `N_cells × cv_float`. Must be a positive voltage: `0` does **not** disable the converter. A non-positive pin is ignored and the limit returns to `vout_max`, both when the BMS goes stale and during terminated float. |
-| `ibat_max`           | A         | > 0, capped at the `limits.conf` output current limit (`lv_i_max` in a buck, `hv_i_max` in a boost) | Output-current limit of the converter (charge current plus any connected loads). The firmware does not compensate for loads, so with loads the battery receives less than this. Default 20 A. A runtime limit of 0 (`iset 0`, `ibat_lim_topic`) still allows 0.25 A; it is not a stop. |
+| `iout_max`           | A         | > 0, capped at the `limits.conf` output current limit (`lv_i_max` in a buck, `hv_i_max` in a boost) | Output-current limit of the converter (charge current plus any connected loads). The firmware does not compensate for loads, so with loads the battery receives less than this, and with several chargers on one pack the limits add up. Default 20 A. A runtime limit of 0 (`iset 0`, `mqtt.conf::iout_lim_topic`) still allows 0.25 A; it is not a stop. Old name `ibat_max`, still read with a warning. |
 | `bat_c`              | Ah        | > 0 (pack-effective), or `auto`    | Pack capacity. For parallel packs use the summed Ah (e.g. 2P × 280 Ah → 560). Used by both the termination line and the recharge hysteresis. If unset, both features degrade (see below). `auto` reads it from the BMS. |
 | `tail_c_rate`        | unitless  | > 0                                | Ratio of "fully-charged" tail current to capacity. Default 0.05 (LFP). See the table further down for other chemistries. |
 | `recharge_dod`       | fraction  | 0 < x < 1                          | Depth of discharge below the last full-charge event at which the charger is permitted to recharge. Default 0.20. LFP off-grid typical: 0.10–0.30. |

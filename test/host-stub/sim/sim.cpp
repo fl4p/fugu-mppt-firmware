@@ -181,7 +181,7 @@ static void setupFw() {
     auto limitsC = mkConf("limits", {{"vin_min", "10.5"}, {"hv_max", "85"}, {"lv_max", "60"}, {"hv_i_max", "30"},
                                      {"lv_i_max", "32"}, {"iout_short", "6"}, {"p_max", "1000"},
                                      {"temp_max", "90"}, {"temp_derate", "70"}});
-    auto charger = mkConf("charger", {{"vout_max", "29"}, {"ibat_max", "100"}, {"bat_c", "280"},
+    auto charger = mkConf("charger", {{"vout_max", "29"}, {"iout_max", "100"}, {"bat_c", "280"},
                                       {"tail_c_rate", "0.05"}, {"recharge_dod", "0.2"}, {"cv_eoc", "3.57"},
                                       {"cv_float", "3.37"}});
     auto coil = mkConf("coil", {{"L0", lbuf}, {"rect_cal_auto", "0"}});

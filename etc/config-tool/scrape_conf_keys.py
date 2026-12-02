@@ -129,7 +129,10 @@ INDIRECT_KEYS = [
 
 # META keys the firmware does not read by name but the editor still describes on
 # purpose. A META key outside this set that no getter reads is reported stale.
-META_ONLY_OK: dict[str, str] = {}
+META_ONLY_OK: dict[str, str] = {
+    'ibat_max': 'old name of charger.conf iout_max, read through ConfFile::aliasKey (deprecated)',
+    'ibat_lim_topic': 'old name of mqtt.conf iout_lim_topic, read through ConfFile::aliasKey (deprecated)',
+}
 
 # ----------------------------------------------------------------------------
 # Source model
@@ -774,12 +777,18 @@ class Repo:
         m = LIT_RE.match(expr)
         if m:
             return [m.group(1)] if KEY_RE.match(m.group(1)) else None
+        m = ALIAS_RE.fullmatch(expr)  # conf.aliasKey("new", "old"[, lenient]): reads the new key, "old" is its old name
+        if m:
+            return [m.group(1)] if KEY_RE.match(m.group(1)) else None
         if not IDENT.fullmatch(expr):
             return None
         lits = self.literal_values(src, expr, pos)
         if lits:
             return lits if all(KEY_RE.match(x) for x in lits) else None
         return self.trace_key_param(src, pos, expr)
+
+
+ALIAS_RE = re.compile(r'\w+\.aliasKey\(\s*"(\w+)"\s*,\s*"\w+"\s*(?:,\s*\w+\s*)?\)')
 
 
 REQUIRED = '<required>'   # getter called without a default

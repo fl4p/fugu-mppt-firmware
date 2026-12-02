@@ -96,7 +96,7 @@ test('happy path: stages every key, commits, restarts, reconnects and verifies',
   assert.ok(t.dev.connects >= 2, 'reconnected after the restart');
   const c = t.fw.live['charger.conf'], m = t.fw.live['mqtt.conf'];
   assert.equal(c.vout_max, '28.56'); assert.equal(c.cv_eoc, '3.57'); assert.equal(c.cv_float, '3.37');
-  assert.equal(c.tail_c_rate, '0.05'); assert.equal(c.recharge_dod, '0.2'); assert.equal(c.ibat_max, '30');
+  assert.equal(c.tail_c_rate, '0.05'); assert.equal(c.recharge_dod, '0.2'); assert.equal(c.iout_max, '30'); assert.equal(c.ibat_max, undefined);
   assert.equal(c.bat_temp_min, '0'); assert.equal(c.bat_temp_max, '55');
   assert.equal(c.cv_ceiling, undefined); assert.equal(c.partial_charge, '0.8');
   assert.equal(m.ibat_lim_topic, undefined); assert.equal(m.password, 'x');
@@ -429,6 +429,21 @@ test('old firmware without mqtt-scan: manual topics, broker staged, no capacity 
   assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
   assert.ok(t.fw.sent.includes('conf-stage mqtt.conf broker_uri mqtt://broker:1883'));
   assert.equal(t.fw.live['mqtt.conf'].cell_voltages_max_topic, 'bms/cell_max');
+  assert.equal(t.fw.live['charger.conf'].ibat_max, '30', 'old firmware reads ibat_max only');
+  assert.equal(t.fw.live['charger.conf'].iout_max, undefined);
+});
+
+test('new firmware: iout_max replaces an existing ibat_max (both set fails setup), iout_lim_topic is retired', async () => {
+  const conf = { ...CONF, 'charger.conf': { ...CONF['charger.conf'], ibat_max: '40' },
+    'mqtt.conf': { ...CONF['mqtt.conf'], iout_lim_topic: 'bms/lim2' } };
+  const t = await start({}, conf);
+  await fill(t);
+  assert.match(t.$('r-tab').textContent, /ibat_max.*reset to default/);
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  const c = t.fw.live['charger.conf'], m = t.fw.live['mqtt.conf'];
+  assert.equal(c.iout_max, '30'); assert.equal(c.ibat_max, undefined);
+  assert.equal(m.iout_lim_topic, undefined); assert.equal(m.ibat_lim_topic, undefined);
 });
 
 test('old firmware: a broker URI with credentials is staged, reads back masked and still passes', async () => {

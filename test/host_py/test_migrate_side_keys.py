@@ -371,6 +371,14 @@ class SetupBlockersTest(unittest.TestCase):
             "vconv.conf: isc was renamed to pv_isc", "vconv.conf: voc was renamed to pv_voc",
             "vconv.conf: c_in was renamed to plant_c_in", "vconv.conf: c_out was renamed to plant_c_out"]))
 
+    def test_charger_alias_both_set(self):
+        img = NEW_FLEET + m.GATE_ALIAS + b"\0"
+        self.assertEqual(self.blockers(img, charger_conf=dict(ibat_max="40", iout_max="40")),
+                         ["charger.conf: iout_max and its old name ibat_max are both set (del-config charger.conf ibat_max)"])
+        self.assertEqual(self.blockers(img, charger_conf=dict(ibat_max="40")), [])  # still read alone
+        self.assertEqual(self.blockers(NEW_FLEET, charger_conf=dict(ibat_max="40", iout_max="40")), [])  # older image
+        self.assertEqual(self.blockers(img, limits_conf=dict(lv_i_max="40"), charger_conf=dict(iout_max="40")), [])
+
     def test_new_key_beside_old_boots(self):
         self.assertEqual(self.blockers(NEW_SIM, vconv_conf=dict(isc="1", pv_isc="1"),
                                        board_conf=dict(adc_fake_freq="1", adc_freq="1")), [])

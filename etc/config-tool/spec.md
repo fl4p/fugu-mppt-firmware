@@ -312,7 +312,7 @@ amber dot after its name with the number of changed rows and ", K invalid"
 Each file opens in the **short view**: rows for keys that are set in the file,
 were loaded from the source, are changed/filled, or are listed in `COMMON` for
 that file (`mcu`, `pwm_freq`; the four side limits; `L0`; `topo`, `mode`;
-`vout_max`, `cv_eoc`, `cv_float`, `ibat_max`, `bat_c`; `enabled` +
+`vout_max`, `cv_eoc`, `cv_float`, `iout_max`, `bat_c`; `enabled` +
 `broker_uri` / `influxdb_host`). The other rows are still rendered, hidden
 (`.rows-hidden`, `.is-hidden`), so the full model is always in the DOM.
 

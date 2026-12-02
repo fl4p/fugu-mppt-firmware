@@ -26,7 +26,7 @@ const TERMINATED = [
 ];
 const CHARGING = [
   'Charger: charging',
-  '  Vbat_max=29.00V Vout_max=28.40V  Ibat_lim=39.0A Iout_max=20.0A',
+  '  Vbat_max=29.00V Vout_max=28.40V  Iout_lim=39.0A Iout_max=20.0A',
   'I (123) mppt: unrelated log line',
   '  OV limit=2.90V (explicit ovset)',
   '  BMS vcell_high=3.402V (stale/na, 300s ago)  ibat=0.00A (stale/na, 400s ago)  ahSinceFull=0.00Ah (ibat)  vout_avg=27.10V',
@@ -45,7 +45,7 @@ test('parser: terminated sample with every optional line', async () => {
   assert.ok(Number.isFinite(c.at));
   delete c.at;
   assert.deepEqual(c, {
-    state: 'terminated', detail: 'float', vbatMax: 29, voutMax: 26.8, ibatLim: 39, ioutMax: 39,
+    state: 'terminated', detail: 'float', vbatMax: 29, voutMax: 26.8, ioutLim: 39, ioutMax: 39,
     vcell: 3.341, vcellOk: true, vcellAgeS: 1, ibat: 1.48, ibatOk: true, ibatAgeS: 0,
     dod: 0, dodRecharge: 15, ceiling: 80, lastFullH: 3.2, fullEveryD: 7,
     holiday: 'off', holidayMode: 'auto', quietDays: 0, quietNeed: 3, packTempMin: 12, packTempMax: 13.5,
@@ -58,6 +58,7 @@ test('parser: charging without DoD/ceiling/holiday/temp, stale BMS, interleaved 
   assert.equal(c.state, 'charging');
   assert.equal(c.detail, undefined);
   assert.equal(c.voutMax, 28.4);
+  assert.equal(c.ioutLim, 39); // new firmware: Iout_lim=, old: Ibat_lim=
   assert.equal(c.vcell, 3.402);
   assert.equal(c.vcellOk, false);
   assert.equal(c.ibatOk, false);
@@ -155,7 +156,7 @@ test('BLE enable sequence asks for status; charging colour class; more info carr
   const more = card(window, 'fbuck').querySelector('details.more');
   more.open = true; await settle(5); Dash.flush();
   const info = more.querySelector('.info').textContent;
-  assert.match(info, /Vbat_max 29\.00 V · Ibat_lim 39\.0 A/);
+  assert.match(info, /Vbat_max 29\.00 V · Iout_lim 39\.0 A/);
   assert.match(info, /ibat 1\.48 A/);
   assert.match(info, /ceiling 80 % · last full 3\.2 h ago/);
   assert.match(info, /holiday off \(auto\) · quiet days 0\/3/);

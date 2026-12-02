@@ -15,7 +15,7 @@ bool cmdDeferred();
 
 // Runs the charger/limits loaders on the given files (nullptr or absent file = skip; an empty file
 // is checked), logs loader errors and unknown keys. false if a loader rejected its file.
-bool confCheck(const char *chargerPath, const char *limitsPath);
+bool confCheck(const char *chargerPath, const char *limitsPath, const char *mqttPath = nullptr);
 
 #if CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
 // Stamp a wall-clock estimate of the crash time on the first synced boot after a new dump appears.

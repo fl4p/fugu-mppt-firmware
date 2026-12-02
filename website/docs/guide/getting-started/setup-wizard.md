@@ -77,7 +77,7 @@ The wizard writes these [`charger.conf`](../../reference/config/charger.md) keys
 | `recharge_dod` | 0.2 |
 | `vout_max` | N × `cv_eoc` |
 | `bat_c` | capacity in Ah, or `auto` |
-| `ibat_max` | charge current |
+| `iout_max` | charge current (firmware without `mqtt-scan`: `ibat_max`, its old name) |
 
 [Termination](../charging/termination.md) explains how the charger uses `cv_eoc`, `cv_float`, `tail_c_rate` and
 `recharge_dod`.
@@ -154,7 +154,8 @@ the capacity from the BMS, the preview shows the capacity topic's current value.
 are listed as already written.
 
 Three keys override the preset and are deleted unless you tick **Keep**: `cv_ceiling` and `vout_max_fallback` in
-`charger.conf`, and `ibat_lim_topic` in `mqtt.conf`. Keys the wizard does not handle, such as `partial_charge`,
+`charger.conf`, and `iout_lim_topic` (or its old name `ibat_lim_topic`) in `mqtt.conf`. On firmware that reads
+`iout_max`, the wizard deletes an old `ibat_max`, since both set fails setup. Keys the wizard does not handle, such as `partial_charge`,
 stay as they are.
 
 ## Apply

@@ -51,7 +51,7 @@ Each converter gets a card, keyed by its hostname:
   terminated, the depth of discharge since full against the recharge threshold; "holiday" is appended while the
   holiday ceiling is active. A BMS value the device reports as stale is dimmed and marked "stale". The state and
   this line show up after the first reply and are dimmed when the reply is older than 10 minutes or restored from the
-  snapshot. The rest of the box adds `Vbat_max`, `Ibat_lim`, the battery current, the charge ceiling and last full charge, the holiday state and
+  snapshot. The rest of the box adds `Vbat_max`, `Iout_lim`, the battery current, the charge ceiling and last full charge, the holiday state and
   the pack temperature range when the device reports them.
 - **Mode time**: a stacked bar under the live values with the share of the current solar day spent in each control
   mode, from the `Mode time:` line of the `status` reply (see [Mode time](#mode-time)). The legend lists modes at 0.5 % or more;

@@ -31,7 +31,7 @@ static BatChargerParams makeLfpParams() {
     p.n_cells = 4;             // must match Vbat_max / cv_eoc
     p.Cbat = 280.0f;           // 280 Ah pack
     p.tail_c_rate = 0.05f;
-    p.Ibat_lim = 40.0f;
+    p.Iout_lim = 40.0f;
     p.recharge_dod = 0.20f;
     return p;
 }
@@ -324,44 +324,44 @@ void test_mqtt_ibat_lim_accepts_valid() {
     charger.params = makeLfpParams();
 
     ConfFile mqttConf{{
-        {"ibat_lim_topic", "test/ibatlim"},
+        {"ibat_lim_topic", "test/ibatlim"}, // the old name, still accepted
     }};
     charger.beginMqtt(mqttConf);
 
     MQTT._invokeForTest("test/ibatlim", "30", 2);
-    TEST_ASSERT_EQUAL_FLOAT(30.0f, charger.params.Ibat_lim);
+    TEST_ASSERT_EQUAL_FLOAT(30.0f, charger.params.Iout_lim);
 
     // Zero is valid — BMS can legitimately signal "no charging permitted"
     MQTT._invokeForTest("test/ibatlim", "0", 1);
-    TEST_ASSERT_EQUAL_FLOAT(0.0f, charger.params.Ibat_lim);
+    TEST_ASSERT_EQUAL_FLOAT(0.0f, charger.params.Iout_lim);
 }
 
 void test_mqtt_ibat_lim_rejects_negative() {
     BatteryCharger charger;
     charger.params = makeLfpParams();
-    const float initial = charger.params.Ibat_lim;
+    const float initial = charger.params.Iout_lim;
 
     ConfFile mqttConf{{
-        {"ibat_lim_topic", "test/ibatlim"},
+        {"iout_lim_topic", "test/ibatlim"},
     }};
     charger.beginMqtt(mqttConf);
 
     MQTT._invokeForTest("test/ibatlim", "-5", 2);
-    TEST_ASSERT_EQUAL_FLOAT(initial, charger.params.Ibat_lim);
+    TEST_ASSERT_EQUAL_FLOAT(initial, charger.params.Iout_lim);
 }
 
 void test_mqtt_ibat_lim_rejects_nan() {
     BatteryCharger charger;
     charger.params = makeLfpParams();
-    const float initial = charger.params.Ibat_lim;
+    const float initial = charger.params.Iout_lim;
 
     ConfFile mqttConf{{
-        {"ibat_lim_topic", "test/ibatlim"},
+        {"iout_lim_topic", "test/ibatlim"},
     }};
     charger.beginMqtt(mqttConf);
 
     MQTT._invokeForTest("test/ibatlim", "nan", 3);
-    TEST_ASSERT_EQUAL_FLOAT(initial, charger.params.Ibat_lim);
+    TEST_ASSERT_EQUAL_FLOAT(initial, charger.params.Iout_lim);
 }
 
 // A zero-length payload (e.g. a retained-message clear) used to read dat[-1] inside strntof (OOB).
@@ -369,12 +369,12 @@ void test_mqtt_ibat_lim_rejects_nan() {
 void test_mqtt_empty_payload_is_safe() {
     BatteryCharger charger;
     charger.params = makeLfpParams();
-    const float limInit = charger.params.Ibat_lim;
+    const float limInit = charger.params.Iout_lim;
 
     ConfFile mqttConf{{
         {"cell_voltages_max_topic", "test/vcell"},
         {"ibat_topic", "test/ibat"},
-        {"ibat_lim_topic", "test/ibatlim"},
+        {"iout_lim_topic", "test/ibatlim"},
     }};
     charger.beginMqtt(mqttConf);
 
@@ -383,7 +383,7 @@ void test_mqtt_empty_payload_is_safe() {
     MQTT._invokeForTest("test/ibatlim", "", 0);
 
     TEST_ASSERT_FALSE(charger.batSt.haveValidCellVoltage());        // NAN vcell not treated as valid
-    TEST_ASSERT_EQUAL_FLOAT(limInit, charger.params.Ibat_lim);      // empty ignored, limit unchanged
+    TEST_ASSERT_EQUAL_FLOAT(limInit, charger.params.Iout_lim);      // empty ignored, limit unchanged
     TEST_ASSERT_EQUAL_FLOAT(0.0f, charger.batSt.coulombCounter.ahSinceFull()); // ibat untouched
 }
 
@@ -594,7 +594,7 @@ void test_terminated_target_is_cv_min() {
 // holds the pack current at 0 and the output limit stays free (loads are served).
 void test_bat_temp_cold_block_and_hysteresis() {
     BatteryCharger charger;
-    charger.params = makeLfpParams(); // Ibat_lim 40, temps 0/45/55
+    charger.params = makeLfpParams(); // Iout_lim 40, temps 0/45/55
     loopWallClockUs_ = 1'000'000;
     charger.update(13.3f, 0.0f, true);
     TEST_ASSERT_EQUAL_FLOAT(40.0f, charger.Iout_max()); // no sensor: no limit
@@ -710,7 +710,7 @@ void test_termination_decided_after_two_frames() {
 void test_iout_max_never_zero() {
     BatteryCharger charger;
     charger.params = makeLfpParams();
-    charger.params.Ibat_lim = 0.0f;
+    charger.params.Iout_lim = 0.0f;
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.25f, charger.Iout_max());
 }
 
