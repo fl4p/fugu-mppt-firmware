@@ -48,6 +48,7 @@ QueueHandle_t uart_queue;
 #include "cli.h"
 
 void (*consoleFlushHook)() = nullptr;
+int (*consoleLocalWrite)(const char *buf, size_t len) = nullptr;
 
 void consoleFlush() { if (consoleFlushHook) consoleFlushHook(); }
 
@@ -178,9 +179,11 @@ int console_write_usb(const char *buf, size_t len) {
 void loopUart(time_ms nowMs) {
     // for some reason Serial.available() doesn't work under platformio
     // so access the uart port directly
+    consoleLocalWrite = uartWrite;
     loopConsole(uartLine, uartRead, uartWrite, nowMs, nullptr, nullptr);
 
     if (g_app.usbConnected) {
+        consoleLocalWrite = console_write_usb;
         //loopConsole(esp_usb_console_read_buf, esp_usb_console_write_buf, nowMs);
         #ifdef CONFIG_FUGU_WITH_USB_MSC
         loopConsole(usbLine, console_read_usb, console_write_usb, nowMs, nullptr, usbCdcLogSink);
@@ -188,6 +191,7 @@ void loopUart(time_ms nowMs) {
         loopConsole(usbLine, console_read_usb, console_write_usb, nowMs, nullptr, nullptr);
 #endif
     }
+    consoleLocalWrite = nullptr;
 }
 
 

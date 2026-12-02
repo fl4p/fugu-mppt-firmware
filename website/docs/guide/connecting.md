@@ -72,6 +72,7 @@ for `ble.conf::pair_window_s` (default 300 s); on a device that boots with BLE o
 The device advertises Improv while it is offered, and for one minute after a successful setup. The
 Improv command characteristic uses the same pairing mode as the console
 ([`ble.conf::ble_security`](../reference/config/ble.md)), so with `justworks` or `passkey` the phone pairs first.
+If the device already has a bond, the phone needs the [setup code](../reference/config/ble.md#setup-code) for that.
 The optional network scan is supported. Identify and hostname commands are not.
 
 ## Transports
@@ -154,8 +155,9 @@ python3 etc/fugu_console.py --ble --address <ble-address>
 
 [`ble.conf::ble_security`](../reference/config/ble.md) sets the pairing mode:
 
-- `justworks` (default): encrypted and bonded, no passkey.
-- `passkey`: bond and MITM protection with the static `ble_passkey`.
+- `justworks` (default): encrypted and bonded. The first client pairs without a passkey; every later one types the
+  [setup code](../reference/config/ble.md#setup-code).
+- `passkey`: bond and MITM protection with the static `ble_passkey`, or the setup code when that is not set.
 - Any other value: no pairing. The console is open to any client and runs only the read-only commands (`status`,
   `get-config`, `bootinfo` and similar).
 
@@ -165,6 +167,13 @@ BLE first starts following a boot, or after `ble pair` on another console. Once 
 client: the host running `fugu_console.py`, a browser using Web Bluetooth (the dashboard and the config editor pair
 through the operating system), and a BLE proxy. If the host still holds a bond that the device has deleted (after
 `ble unpair` or an NVS erase), remove the device in the host's Bluetooth settings and pair again inside a window.
+
+Once one client is bonded, the next one must enter the setup code when the operating system asks for a passkey
+(see [Bond policy](../reference/config/ble.md#bond-policy)). Read the code with `setup-code` on the USB or UART
+console; no other console shows it. A client that cannot enter a passkey, such as a BLE proxy, can only be the first
+bond: pair it first, or run `ble unpair all` to return the device to the first-bond state. After 3 wrong passkeys
+the device stops accepting passkey pairing until `ble pair` or `setup-code new`; both replace the setup code, so read
+it again with `setup-code`.
 
 For firmware updates over BLE, see [OTA over BLE](updating/ota-ble.md).
 
@@ -183,7 +192,8 @@ python3 etc/fugu_console.py --ble-proxy <proxy-ip> --address <ble-address>
 `--proxy-password` defaults to `$ESPHOME_API_PASSWORD`.
 
 The proxy, not the host, pairs with the device, so its first connection has to happen inside the
-[pairing window](../reference/config/ble.md#pairing-window). Whether it keeps that bond across its own restarts
+[pairing window](../reference/config/ble.md#pairing-window). It cannot enter a passkey, so it must be the device's
+first bond (see [Bond policy](../reference/config/ble.md#bond-policy)). Whether it keeps that bond across its own restarts
 depends on the proxy firmware; one that does not needs a new window after each restart.
 
 ### MQTT

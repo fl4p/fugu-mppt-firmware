@@ -12,9 +12,11 @@
 // security: "none" | "justworks" | "passkey".
 //   none      - open, no pairing (any client may issue commands).
 //   justworks - encrypted link, no passkey (reliable with Web Bluetooth).
-//   passkey   - MITM-authenticated pairing using `passkey` (000000..999999); for native clients.
+//   passkey   - MITM-authenticated pairing using `passkey` (000000..999999, above: the setup code).
 // With justworks/passkey a new peer can pair only while the pairing window is open; it opens for
-// pairWindowS at the first begin (boot) and on blePairOpen(). Bonded peers are not affected.
+// pairWindowS at the first begin (boot) and on `ble pair`. Bonded peers are not affected.
+// justworks allows Just Works only until a bond is kept; later bonds need the setup code as passkey,
+// until `ble unpair all`.
 
 void bleConsoleBegin(const std::string &deviceName, const std::string &security, uint32_t passkey,
                      uint32_t pairWindowS);
@@ -51,5 +53,9 @@ void bleConsoleAwaitTxDrain(unsigned lowWater, unsigned timeoutMs);
 
 bool blePairGated();          // security needs pairing, so the window applies
 uint32_t blePairRemainingS(); // 0 = window closed
+// The connected peer passed the pairing audit; console, Improv and OTA writes count only then.
+bool bleConsoleTrusted();
+// New random setup code (passkey unless ble_passkey is set); clears the failed-pairing lock. nullptr = OK.
+const char *bleSetupCodeNew();
 // `ble` console command: "" (status) | pair [s] | bonds | unpair <addr|all>. nullptr = OK, else error.
 const char *bleCommand(const char *sub, const char *arg);

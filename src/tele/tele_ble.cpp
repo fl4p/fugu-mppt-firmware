@@ -100,8 +100,8 @@ const char *teleBleSetStreaming(bool on) {
         return "disabled (tele.conf ble=0)";
     if (!timeSynced)
         return "clock not set (send `set-time <epoch_ms>` first)";
-    if (!bleConsoleConnected())
-        return "no BLE client connected";
+    if (!bleConsoleConnected() || !bleConsoleTrusted())
+        return "no paired BLE client connected";
     // The UDP wire caches its compressor at service start: flipping g_teleBinary under a running
     // text wire would route binary frames down its text branch and ship garbage to InfluxDB.
     if (g_teleUdpActive && !g_teleBinary)
@@ -181,7 +181,7 @@ static void packetize(time_ms nowMs) {
 }
 
 void teleBleTick(time_ms nowMs) {
-    if (stopRequested) { stopRequested = false; teleBleStop(); }
+    if (stopRequested || (streaming && !bleConsoleTrusted())) { stopRequested = false; teleBleStop(); }
     if (!streaming || !teleChar) return;
     if (!bleConsoleLinkSettled()) return;
 

@@ -45,9 +45,10 @@ protected:
         std::string hn = nvs.readString("hostname", "fugu");
         nvs.close();
 #endif
+        const long pk = c.has("ble_passkey") ? c.getLong("ble_passkey", 0) : -1;
         bleConsoleBegin(        hn.starts_with("fugu-") ? hn : ("fugu-" + hn),
                         c.getString("ble_security", "justworks"),
-                        (uint32_t) c.getLong("ble_passkey", 0),
+                        pk < 0 || pk > 999999 ? UINT32_MAX : (uint32_t) pk,
                         (uint32_t) std::max(c.getLong("pair_window_s", 300), 0L));
         return true;
     }

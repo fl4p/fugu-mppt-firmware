@@ -36,6 +36,13 @@
 #include "tele/tele_ble.h"    // BLE telemetry stream (TELE characteristic, CONFIG_FUGU_WITH_BLE_TELE)
 #include "tele/tele_adv.h"    // advertising telemetry broadcast (CONFIG_FUGU_WITH_BLE_ADV)
 #include "improv_ble.h"
+#include "conf/setup_code.h"
+
+// The wrapper logs the passkey (the setup code) with log_i on every passkey pairing; through ESP_LOG
+// that reaches the telnet/MQTT/BLE log mirrors. Its own ets_printf path stays on the UART.
+#if defined(CONFIG_ARDUHAL_ESP_LOG) && CONFIG_ARDUHAL_LOG_DEFAULT_LEVEL >= 3
+#error "CONFIG_ARDUHAL_ESP_LOG at INFO or above would mirror the BLE setup code to remote logs"
+#endif
 
 // esp-ota-ble host hooks. The status sink goes to ESP_LOG* at the level the module asked for, with
 // the tag still "otab" -- the wire protocol IS these log lines (they are mirrored to the client), so
@@ -118,6 +125,15 @@ static uint16_t advMs = 0; // connectable adv interval, 0 = stack default
 
 // Single-producer (NimBLE host task, onWrite) / single-consumer (network loop, bleRead) byte queue.
 static moodycamel::ReaderWriterQueue<char> rxQueue{256};
+// A link carries console, Improv, OTA and TELE data only once encAudit passed (auditOk, host task). RX
+// bytes go to rxHold until the network loop has flushed the previous link's input and set connOk (also
+// gates console and log output); rxGate orders the two tasks.
+static std::mutex rxGate;
+static volatile bool auditOk = false, connOk = false;
+static bool rxFlush = false;
+static char rxHold[128];
+static uint8_t rxHoldN = 0;
+static std::string rxPre; // network loop only: rxHold moved here, read before rxQueue
 
 // NimBLE keeps its msys pools sorted by block size; notify/ATT/L2CAP allocate from the first (msys_1),
 // so os_msys_num_free(), which sums all pools, overstates the headroom. No public per-pool API.
@@ -132,7 +148,9 @@ int bleMsys1Free() {
 // --- console read/write hooks fed to loopConsole() ---
 
 static int bleRead(char *buf, size_t len) {
-    size_t n = 0;
+    size_t n = std::min(len, rxPre.size());
+    memcpy(buf, rxPre.data(), n);
+    rxPre.erase(0, n);
     char c;
     while (n < len && rxQueue.try_dequeue(c)) buf[n++] = c;
     return (int) n;
@@ -194,46 +212,150 @@ static bool rejLogged = false;
 static uint32_t pairEndMs = 0, pairDefaultS = 300; // millis()
 static int connBonds = 0;
 static const char *secName = "none";
+// First-bond policy (justworks): Just Works only while no bond was ever kept; after that a new bond
+// needs passkey entry of the setup code. bondLatch survives reboots and an emptied store in NVS
+// (ble_bonded), cleared only by `ble unpair all`. pkOk: a passkey is known (setup code or ble_passkey).
+// pkFails: wrong-passkey pairings against the passkey pkCur, in NVS (ble_pkfail, with ble_pkhash naming
+// that passkey). Each failure leaks bits of a fixed passkey, so a count is only cleared by a new
+// passkey; PK_FAIL_MAX locks passkey pairing. pkStoreFail: the count is not persisted, also locks.
+static bool pkMode = false, pkExplicit = false, bondLatch = true, pkOk = false, pkStoreFail = false;
+static volatile bool pkRound = false; // passkey action seen in the running pairing
+static uint32_t pkFails = 0, pkCur = 0;
+static constexpr uint32_t PK_FAIL_MAX = 3;
+static BLESecurity *bleSec = nullptr;
+static ble_addr_t snapAddr; // the peer's LTK at connect, to tell a new pairing from re-encryption
+static uint8_t snapLtk[16];
+static bool snapHad = false;
 
 static const char *fmtAddr(const ble_addr_t &a, char *s) {
     snprintf(s, 18, "%02x:%02x:%02x:%02x:%02x:%02x", a.val[5], a.val[4], a.val[3], a.val[2], a.val[1], a.val[0]);
     return s;
 }
 
-static int bondCount() {
+static int bondCount() { // -1: store error
     int n = 0;
-    ble_store_util_count(BLE_STORE_OBJ_TYPE_PEER_SEC, &n);
-    return n;
+    return ble_store_util_count(BLE_STORE_OBJ_TYPE_PEER_SEC, &n) ? -1 : n;
+}
+
+static bool jwLocked() { return !pkMode && bondLatch; }
+
+static bool pkReady() { return pkOk && pkFails < PK_FAIL_MAX && !pkStoreFail; }
+
+static const char *newBondMode() {
+    return pkMode || bondLatch ? pkReady() ? "passkey" : pkOk ? "none (failed passkey attempts)" : "none" : "justworks";
+}
+
+// our LTK for the peer (the one a slave re-encrypts with), else the peer's
+static bool ltkOf(const ble_addr_t &a, uint8_t *ltk) {
+    ble_store_key_sec k{};
+    k.peer_addr = a;
+    ble_store_value_sec v;
+    if (ble_store_read_our_sec(&k, &v) && ble_store_read_peer_sec(&k, &v)) return false;
+    memcpy(ltk, v.ltk, 16);
+    return true;
+}
+
+// Pairing Requests: refused (level 1) with the window closed or no passkey to use; level 4 refuses
+// one without the MITM or SC flag (legacy passkey pairing is crackable offline), and display-only IO
+// turns MITM into passkey entry.
+static void secApply() {
+    if (!linkEncRequired) return;
+    if (!pkMode) ble_hs_cfg.sm_io_cap = bondLatch ? BLE_HS_IO_DISPLAY_ONLY : BLE_HS_IO_NO_INPUT_OUTPUT;
+    ble_hs_cfg.sm_sec_lvl = !pairOpen || ((pkMode || bondLatch) && !pkReady()) ? 1
+                            : pkMode || bondLatch ? 4 : MYNEWT_VAL(BLE_SM_LVL);
+}
+
+// on: a bond was kept. off (`ble unpair all`): only once NVS reads back 0 and the store is empty.
+static void latchSet(bool on) {
+    uint32_t v = 0;
+    if (on) {
+        if (nvsGetU32("ble_bonded", v) != 1 || !v) nvsSetU32("ble_bonded", 1);
+        bondLatch = true;
+    } else {
+        bondLatch = !(nvsSetU32("ble_bonded", 0) && nvsGetU32("ble_bonded", v) == 1 && !v && bondCount() == 0);
+    }
+    secApply();
 }
 
 static void pairSet(uint32_t s) {
     s = std::min(s, (uint32_t) 86400);
     pairEndMs = millis() + s * 1000;
     pairOpen = s > 0;
-    if (linkEncRequired) ble_hs_cfg.sm_sec_lvl = pairOpen ? MYNEWT_VAL(BLE_SM_LVL) : 1;
+    secApply();
 }
 
 static void logUnbonded(const ble_addr_t &a) {
-    if (rejLogged || connEnc || !linkEncRequired || pairOpen) return;
+    if (rejLogged || connEnc || !linkEncRequired || (pairOpen && !jwLocked())) return;
     rejLogged = true;
     char s[18];
-    ESP_LOGW(TAG, "%s: no bond, pairing window closed (`ble pair`)", fmtAddr(a, s));
+    ESP_LOGW(TAG, "%s: no bond, %s", fmtAddr(a, s),
+             pairOpen ? "new bonds need the setup code (passkey)" : "pairing window closed (`ble pair`)");
 }
 
-// Backstop: a bond added while the window is closed is dropped with its link.
+static uint32_t pkHash(uint32_t k) {
+    k = (k ^ 0x9e3779b9u) * 0x85ebca6bu;
+    k = (k ^ (k >> 13)) * 0xc2b2ae35u;
+    return k ^ (k >> 16);
+}
+
+static void pkFailSet(uint32_t n) {
+    pkFails = n;
+    pkStoreFail = !(nvsSetU32("ble_pkfail", n) && nvsSetU32("ble_pkhash", pkHash(pkCur)));
+    if (pkStoreFail) ESP_LOGE(TAG, "failed-pairing count not stored: passkey pairing refused");
+    secApply();
+}
+
+// New setup code as passkey, which voids the failure count. false: ble_passkey set, or NVS failed.
+static bool pkRotate() {
+    uint32_t c;
+    if (pkExplicit || !setupCode(c, true, true)) return false;
+    pkCur = c;
+    bleSec->setPassKey(true, c);
+    pkOk = true;
+    pkFailSet(0);
+    return true;
+}
+
+// Clear a nonzero count only with a new passkey (`ble pair`, a new bond after failures).
+static void pkUnlock() {
+    if (!pkFails) return;
+    if (pkRotate()) ESP_LOGW(TAG, "setup code replaced after failed pairings: read the new one with `setup-code`");
+    else ESP_LOGW(TAG, "%lu failed pairings stay counted until the passkey changes", (unsigned long) pkFails);
+}
+
+static void pkFailed() {
+    if (!linkEncRequired || !(pkMode || bondLatch) || pkFails >= PK_FAIL_MAX) return;
+    pkFailSet(pkFails + 1);
+    if (pkFails >= PK_FAIL_MAX)
+        ESP_LOGE(TAG, "%lu failed pairings: passkey pairing locked (`setup-code new`%s)", (unsigned long) pkFails,
+                 pkExplicit ? ", or a new ble_passkey" : " or `ble pair`");
+}
+
+// An encrypted link passes if it re-encrypted with a bond that existed at connect; else (a new
+// pairing, bonding or not) only inside the window, and authenticated where a passkey is required.
+// A failing link is dropped, with its bond if it stored one.
 static void encAudit(uint16_t ch) {
     ble_gap_conn_desc d;
     if (ble_gap_conn_find(ch, &d) != 0) return;
-    const bool fresh = bondEvicted || bondCount() > connBonds;
+    uint8_t ltk[16];
+    const bool stored = ltkOf(d.peer_id_addr, ltk);
+    const bool known = stored && snapHad && !ble_addr_cmp(&snapAddr, &d.peer_id_addr) && !memcmp(snapLtk, ltk, 16);
+    const bool fresh = !known && (stored || bondEvicted || bondCount() > connBonds);
     bondEvicted = false;
     char s[18];
     fmtAddr(d.peer_id_addr, s);
-    if (fresh && linkEncRequired && !pairOpen) {
-        ESP_LOGE(TAG, "%s bonded outside the pairing window, dropped", s);
-        ble_gap_unpair(&d.peer_id_addr);
+    if (linkEncRequired && !known
+        && (!pairOpen || ((pkMode || bondLatch) && !d.sec_state.authenticated))) {
+        ESP_LOGE(TAG, "%s %s, dropped", s, !pairOpen ? "paired outside the pairing window"
+                                                   : "paired without passkey, setup code needed");
+        if (stored) ble_gap_unpair(&d.peer_id_addr);
+        else ble_gap_terminate(ch, BLE_ERR_REM_USER_CONN_TERM);
         return;
     }
-    ESP_LOGI(TAG, "%s %s", s, fresh ? "paired, new bond" : d.sec_state.bonded ? "bonded, encrypted" : "encrypted");
+    if (fresh && linkEncRequired && !bondLatch) latchSet(true);
+    if (fresh) pkUnlock();
+    auditOk = true;
+    ESP_LOGI(TAG, "%s %s", s, fresh ? "paired, new bond" : known ? "bonded, encrypted" : "paired, no bond");
 }
 
 struct CccdPick {
@@ -250,12 +372,12 @@ static int cccdPick(int, ble_store_value *v, void *arg) {
     return other;
 }
 
-// Window closed: refuse a new bond with a full table. Open: NimBLE evicts the oldest on overflow.
-// A full CCCD table drops a stored subscription (another peer's first) instead of a whole bond.
+// A full bond table refuses a new pairing: evicting at the Pairing Request would let an unauthenticated
+// peer delete a bond. A full CCCD table drops a stored subscription (another peer's first) instead.
 class StoreCallbacks : public BLEDeviceCallbacks {
     int onStoreStatus(ble_store_status_event *e, void *arg) override {
-        if (e->event_code == BLE_STORE_EVENT_FULL && linkEncRequired && !pairOpen) {
-            ESP_LOGW(TAG, "pairing refused: window closed, bond table full");
+        if (e->event_code == BLE_STORE_EVENT_FULL && linkEncRequired) {
+            ESP_LOGW(TAG, "pairing refused: bond table full (`ble unpair`)");
             return BLE_HS_ESTORE_CAP;
         }
         if (e->event_code == BLE_STORE_EVENT_OVERFLOW && e->overflow.obj_type == BLE_STORE_OBJ_TYPE_CCCD) {
@@ -286,6 +408,12 @@ static int linkGapEvent(ble_gap_event *e, void *) {
             linkEnc = true;
             linkT = millis();
         }
+    } else if (e->type == BLE_GAP_EVENT_PASSKEY_ACTION) {
+        pkRound = true;
+    } else if (e->type == BLE_GAP_EVENT_PARING_COMPLETE && pkRound) {
+        pkRound = false;
+        const int st = e->pairing_complete.status;
+        if (st == BLE_SM_ERR_CONFIRM_MISMATCH || st == BLE_SM_ERR_DHKEY) pkFailed(); // a wrong passkey
     } else if (e->type == BLE_GAP_EVENT_DISCONNECT) {
         logUnbonded(e->disconnect.conn.peer_id_addr);
     } else if (e->type == BLE_GAP_EVENT_PHY_UPDATE_COMPLETE) {
@@ -372,7 +500,7 @@ static void bleTxDrain(time_ms nowMs) {
     if (nowMs - txConnectMs < TX_SETTLE_MS) return; // let pairing settle before touching the link
 #if defined(CONFIG_BT_NIMBLE_ENABLED)
     linkTick();
-    if (linkEncRequired && !connEnc) return; // no output to an unpaired peer
+    if (!connOk) return; // no output to a peer before encAudit passed
 #endif
 
     // Chunk at the negotiated ATT MTU minus the 3-byte notify header (falls back to the 20-byte
@@ -415,6 +543,7 @@ static void bleTxDrain(time_ms nowMs) {
 // The mirror only gets half the FIFO: with drop-newest a sustained log storm would otherwise fill
 // the buffer and starve console replies — the client sees its commands time out (rpi bridge 8-05).
 static void bleLogWrite(const char *str, uint16_t len) {
+    if (!connOk) return;
     std::lock_guard<std::recursive_mutex> lk(txMutex);
     if (txBuf.size() - txHead + len > TX_BUF_CAP / 2) { logDropped = true; return; }
     bleWrite(str, len);
@@ -425,7 +554,15 @@ static void bleLogWrite(const char *str, uint16_t len) {
 class RxCallbacks : public BLECharacteristicCallbacks {
     void onWrite(BLECharacteristic *c) override {
         String v = c->getValue();
-        for (size_t i = 0; i < v.length(); ++i) rxQueue.enqueue(v[i]);
+        std::lock_guard<std::mutex> lk(rxGate);
+        if (!auditOk) return;
+        if (connOk) {
+            for (size_t i = 0; i < v.length(); ++i) rxQueue.enqueue(v[i]);
+            return;
+        }
+        const size_t n = std::min(v.length(), sizeof rxHold - rxHoldN);
+        memcpy(rxHold + rxHoldN, v.c_str(), n);
+        rxHoldN += n;
     }
 };
 
@@ -433,6 +570,7 @@ class RxCallbacks : public BLECharacteristicCallbacks {
 // (otaBleStageBytes never touches flash); the network-loop tick drains them to the partition.
 class FwRxCallbacks : public BLECharacteristicCallbacks {
     void onWrite(BLECharacteristic *c) override {
+        if (!auditOk) return;
         String v = c->getValue();
         otaBleStageBytes((const uint8_t *) v.c_str(), v.length());
     }
@@ -441,6 +579,19 @@ class FwRxCallbacks : public BLECharacteristicCallbacks {
 class ServerCallbacks : public BLEServerCallbacks {
     void onConnect(BLEServer *s) override {
         deviceConnected = true;
+        {
+            std::lock_guard<std::mutex> lk(rxGate);
+            connOk = false;
+            rxFlush = true;
+            rxHoldN = 0;
+            pkRound = false;
+#if defined(CONFIG_BT_NIMBLE_ENABLED)
+            auditOk = !linkEncRequired;
+#else
+            auditOk = true;
+#endif
+        }
+        improvRxReset();
         addLogCallback(bleLogWrite, false); // no boot replay: it floods the FIFO and eats the next result
 #if defined(CONFIG_BT_NIMBLE_ENABLED)
         linkEnc = false;
@@ -462,6 +613,8 @@ class ServerCallbacks : public BLEServerCallbacks {
         ble_store_key_sec k{};
         k.peer_addr = d->peer_id_addr;
         ble_store_value_sec v;
+        snapAddr = d->peer_id_addr;
+        snapHad = ltkOf(snapAddr, snapLtk);
         if (linkEncRequired && ble_store_read_peer_sec(&k, &v) == 0) ble_gap_security_initiate(d->conn_handle);
     }
 #endif
@@ -480,6 +633,14 @@ class ServerCallbacks : public BLEServerCallbacks {
         // nothing in flight. See esp-ota-ble/BUGS-2026-09-07.md defect 1.
         otaBleRequestAbort(); // net-loop tick aborts; never free OTA state on the host task
         teleBleRequestStop(); // ditto: net-loop tick frees the stream buffers, not the host task
+        {
+            std::lock_guard<std::mutex> lk(rxGate);
+            connOk = false;
+            auditOk = false;
+            rxFlush = true;
+            rxHoldN = 0;
+        }
+        improvRxReset();
         removeLogCallback(bleLogWrite);
         { std::lock_guard<std::recursive_mutex> lk(txMutex); txBuf.clear(); txHead = 0; }
         ESP_LOGI(TAG, "client disconnected, re-advertising");
@@ -537,8 +698,22 @@ void bleConsoleBegin(const std::string &deviceName, const std::string &security,
     uint32_t writeProps = BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR;
     auto *sec = new BLESecurity();
     BLESecurity::setForceAuthentication(false); // see ServerCallbacks::onConnect
+    // passkey: ble_passkey, else the setup code; justworks: the setup code once a bond exists
+    uint32_t code = 0;
+    pkOk = setupCode(code, true); // radio on since init: esp_random is a true RNG
+    pkMode = security == "passkey";
+    pkExplicit = pkMode && passkey <= 999999;
+    if (pkExplicit) code = passkey, pkOk = true;
+    if (pkOk) sec->setPassKey(true, code); // static passkey the wrapper injects on PASSKEY_ACTION
+    bleSec = sec;
+    pkCur = code;
+    {
+        uint32_t n = 0, h = 0;
+        const int rn = nvsGetU32("ble_pkfail", n), rh = nvsGetU32("ble_pkhash", h);
+        // unreadable: locked; a count made against another passkey is void
+        pkFails = rn < 0 || rh < 0 ? PK_FAIL_MAX : rh == 1 && h != pkHash(pkCur) ? 0 : n;
+    }
     if (security == "passkey") {
-        sec->setPassKey(true, passkey);
         sec->setCapability(ESP_IO_CAP_OUT);            // device displays the passkey
         sec->setAuthenticationMode(true, true, true);  // bond + MITM + secure-connections
         writeProps |= BLECharacteristic::PROPERTY_WRITE_AUTHEN;
@@ -561,8 +736,15 @@ void bleConsoleBegin(const std::string &deviceName, const std::string &security,
     if (linkEncRequired) secName = security == "passkey" ? "passkey" : "justworks";
     BLEDevice::setDeviceCallbacks(&storeCallbacks);
     if (pairWindowS) pairDefaultS = pairWindowS;
+    {
+        uint32_t v = 1;
+        const int r = nvsGetU32("ble_bonded", v), n = bondCount();
+        bondLatch = n || r < 0 || (r && v); // unreadable store or flag: no Just Works
+        if (n > 0) latchSet(true);
+    }
     pairSet(pairWindowS);
-    if (linkEncRequired) ESP_LOGI(TAG, "pairing window %lu s", (unsigned long) pairWindowS);
+    if (linkEncRequired)
+        ESP_LOGI(TAG, "pairing window %lu s, new bonds: %s", (unsigned long) pairWindowS, newBondMode());
     static ble_gap_event_listener gapListener;
     ble_gap_event_listener_register(&gapListener, linkGapEvent, nullptr);
 #endif
@@ -621,8 +803,23 @@ void bleConsoleLoop(time_ms nowMs) {
     if (!bleStarted) return;
     // Let a blocking command (e.g. `ota <url>`) push pending output while it runs — otherwise its
     // progress/result sits in txBuf until it returns, and on a successful OTA the reboot eats it.
-    consoleFlushHook = []() { bleTxDrain(wallClockMs()); };
     static ConsoleLine line{};
+    {
+        std::lock_guard<std::mutex> lk(rxGate);
+        if (rxFlush) {
+            char c;
+            while (rxQueue.try_dequeue(c)) {}
+            rxPre.clear();
+            line.pos = 0;
+            rxFlush = false;
+        }
+        if (auditOk && !connOk) {
+            rxPre.assign(rxHold, rxHoldN);
+            rxHoldN = 0;
+            connOk = true;
+        }
+    }
+    consoleFlushHook = []() { bleTxDrain(wallClockMs()); };
     loopConsole(line, bleRead, bleWrite, nowMs, linkEncRequired ? nullptr : "ble.conf ble_security=none", bleLogWrite);
     consoleFlushHook = nullptr;
     bleTxDrain(nowMs); // flush queued console/log output, paced by NimBLE buffer availability
@@ -630,6 +827,8 @@ void bleConsoleLoop(time_ms nowMs) {
     teleBleTick(nowMs); // batch + notify the telemetry stream (no-op unless streaming)
     teleAdvTick(nowMs); // broadcast payload refresh + adv-mode reconciler (no-op unless enabled)
 #if defined(CONFIG_BT_NIMBLE_ENABLED)
+    static uint32_t pkRetryMs = 0;
+    if (pkStoreFail && millis() - pkRetryMs > 60000) pkRetryMs = millis(), pkFailSet(pkFails);
     if (pairOpen && (int32_t) (millis() - pairEndMs) >= 0) {
         pairSet(0);
         ESP_LOGI(TAG, "pairing window closed");
@@ -759,6 +958,10 @@ const char *bleCommand(const char *sub, const char *arg) {
         char *e;
         unsigned long t = *arg ? strtoul(arg, &e, 10) : pairDefaultS;
         if (*arg && *e) return "expected seconds";
+        if (t) {
+            if (pkStoreFail) pkFailSet(pkFails); // retry the write
+            pkUnlock();
+        }
         pairSet(t);
         ESP_LOGI(TAG, "pairing window %lu s", (unsigned long) blePairRemainingS());
     } else if (!strcmp(sub, "unpair")) {
@@ -772,7 +975,8 @@ const char *bleCommand(const char *sub, const char *arg) {
             ESP_LOGI(TAG, "unpaired %s", fmtAddr(a[i], s));
             ++k;
         }
-        if (!k) return "no such bond";
+        if (!k && !all) return "no such bond";
+        if (all) latchSet(false); // back to the first-bond state
         // removing a peer IRK preempts GAP, which ends advertising (tele_adv's reconciler restarts its own)
         if (!teleAdvEnabled() && !bleConsoleConnected() && !ble_gap_adv_active()) bleConsoleResumeAdv();
         n = 0;
@@ -780,8 +984,10 @@ const char *bleCommand(const char *sub, const char *arg) {
     } else if (*sub && strcmp(sub, "bonds")) {
         return "expected pair [s] | bonds | unpair <addr|all>";
     }
-    UART_LOG("ble: security %s, pairing %s %lu s, bonds %d/%d", secName, pairOpen ? "open" : "closed",
-             (unsigned long) blePairRemainingS(), n, CONFIG_BT_NIMBLE_MAX_BONDS);
+    UART_LOG("ble: security %s, pairing %s %lu s, new bonds %s, bonds %d/%d", secName, pairOpen ? "open" : "closed",
+             (unsigned long) blePairRemainingS(),
+             linkEncRequired ? newBondMode() : "-",
+             n, CONFIG_BT_NIMBLE_MAX_BONDS);
     ble_gap_conn_desc d;
     const bool conn = deviceConnected && bleServer && ble_gap_conn_find(bleServer->getConnId(), &d) == 0;
     for (int i = 0; i < n; ++i)
@@ -789,13 +995,23 @@ const char *bleCommand(const char *sub, const char *arg) {
                  conn && !ble_addr_cmp(&a[i], &d.peer_id_addr) ? " (connected)" : "");
     return nullptr;
 }
+const char *bleSetupCodeNew() {
+    uint32_t c;
+    if (!bleInited) return "BLE not running (the code needs the radio's RNG)";
+    if (pkExplicit) return setupCode(c, true, true) ? nullptr : "NVS write failed, code unchanged";
+    return pkRotate() ? nullptr : "NVS write failed, code unchanged";
+}
 #else
 bool blePairGated() { return false; }
 
 uint32_t blePairRemainingS() { return 0; }
 
 const char *bleCommand(const char *, const char *) { return "not supported"; }
+
+const char *bleSetupCodeNew() { return "not supported"; }
 #endif
+
+bool bleConsoleTrusted() { return auditOk; }
 
 #else // !CONFIG_FUGU_WITH_BLE — no-op stubs so callers (and the service wrapper) link without the BLE stack
 
@@ -834,5 +1050,9 @@ bool blePairGated() { return false; }
 uint32_t blePairRemainingS() { return 0; }
 
 const char *bleCommand(const char *, const char *) { return "not supported"; }
+
+const char *bleSetupCodeNew() { return "not supported"; }
+
+bool bleConsoleTrusted() { return false; }
 
 #endif

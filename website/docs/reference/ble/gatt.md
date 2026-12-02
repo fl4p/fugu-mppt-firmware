@@ -50,8 +50,8 @@ TELE carry no security requirement of their own. Each value sets pairing and wri
 
 | `ble_security` | Pairing | RX / FW writes |
 |---|---|---|
-| `justworks` (default) | Bonded, secure connections, no passkey | Encrypted link required |
-| `passkey` | Bonded, secure connections, MITM protection with the static `ble_passkey` | Authenticated link required |
+| `justworks` (default) | Bonded, secure connections; the first bond by Just Works, later ones by passkey entry of the setup code | Encrypted link required |
+| `passkey` | Bonded, secure connections, MITM protection with the static `ble_passkey` (default: the setup code) | Authenticated link required |
 | any other value | None | Open |
 
 With `justworks` or `passkey`, the device sends a security request on connect only to a bonded peer, which then
@@ -60,6 +60,14 @@ without pairing; its first write to RX, FW or the Improv command characteristic 
 authentication", and the client pairs and retries. TX carries no output until the link is encrypted. A peer without a bond can pair only while the
 [pairing window](../config/ble.md#pairing-window) is open; otherwise the device answers its pairing request with
 "command not supported".
+
+With `justworks` and a bond already kept (see [Bond policy](../config/ble.md#bond-policy)), the device announces
+display-only IO capabilities and requires the MITM and Secure Connections flags in the pairing request. A request
+without them fails with "authentication requirements"; a client with keyboard input gets passkey entry and types the
+setup code. On the encryption change the device drops any newly paired link that is not authenticated, bonded or
+not, and deletes its bond. Writes to RX, FW and the Improv command characteristic are ignored, and TX and TELE
+stay silent, until that check has passed; a write right after it is kept. The Improv RPC result characteristic is
+cleared on every connect and disconnect.
 
 ## Advertising
 

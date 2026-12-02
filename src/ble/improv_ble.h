@@ -24,11 +24,13 @@ class BLEServer;
 void improvCreateService(BLEServer *srv, uint32_t writeProps);
 void improvTick(time_ms nowMs);          // network loop
 size_t improvAdvPayload(uint8_t *ad);    // 31-byte Improv advert while offered, else 0
+void improvRxReset();                    // drop a partial RPC and the last result (connect, disconnect)
 
 #else
 
 inline void improvCreateService(BLEServer *, uint32_t) {}
 inline void improvTick(time_ms) {}
 inline size_t improvAdvPayload(uint8_t *) { return 0; }
+inline void improvRxReset() {}
 
 #endif

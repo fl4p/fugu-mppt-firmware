@@ -33,6 +33,10 @@ void loopConsole(ConsoleLine &ln, int read(char *buf, size_t len), int write(con
 extern void (*consoleFlushHook)();
 void consoleFlush();
 
+// Write to the UART/USB console while a command from it runs, else null. Output through it bypasses
+// the log and its mirrors (telnet, MQTT, BLE).
+extern int (*consoleLocalWrite)(const char *buf, size_t len);
+
 // Queue one command line for handleCommand() on loopNetwork_task (process_queued_tasks), not inline in
 // the transport's receive callback: a teardown command would destroy the transport under itself.
 void consoleDispatchAsync(const char *line, size_t len, const char *ro);

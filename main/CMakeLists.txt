@@ -88,6 +88,7 @@ endif ()
 
 set(BLE_SRC
         "../src/ble/console_ble.cpp"
+        "../src/conf/setup_code.cpp"
 )
 
 # CONFIG_FUGU_WITH_BLE (default y) compiles the NimBLE console + OTA path; the sdkconfig.d/ble layering

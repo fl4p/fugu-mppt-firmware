@@ -173,6 +173,7 @@ static void handleRpc(const uint8_t *p, size_t n) {
 
 class RpcCallbacks : public BLECharacteristicCallbacks {
     void onWrite(BLECharacteristic *c) override {
+        if (!bleConsoleTrusted()) return; // before the pairing audit passed
         String v = c->getValue();
         std::lock_guard<std::mutex> lk(rxMutex);
         uint32_t now = millis();
@@ -189,6 +190,14 @@ class RpcCallbacks : public BLECharacteristicCallbacks {
 };
 
 static RpcCallbacks rpcCallbacks;
+
+void improvRxReset() {
+    std::lock_guard<std::mutex> lk(rxMutex);
+    rxLen = 0;
+    rxOverflow = false;
+    static const uint8_t none = 0;
+    if (resChr) resChr->setValue((uint8_t *) &none, 0); // the last result (scan list) is not the next peer's
+}
 
 void improvCreateService(BLEServer *srv, uint32_t writeProps) {
     const long s = ConfFile{"/littlefs/conf/wifi.conf", true}.getLong("improv_offline_s", 600);

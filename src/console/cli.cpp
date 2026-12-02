@@ -57,6 +57,7 @@ extern volatile uint8_t g_rtLogTest;
 #include "converter/buck.h"
 #include "control/mppt.h"
 #include "ble/console_ble.h"
+#include "conf/setup_code.h"
 #ifdef CONFIG_FUGU_WITH_MEASURE_COIL
 #include "selftest/measure_coil.h"
 #endif
@@ -1085,6 +1086,19 @@ static void cmdBle(cmd *c) {
     Command cc(c);
     if (const char *err = bleCommand(cc.getArg(0).getValue().c_str(), cc.getArg(1).getValue().c_str()))
         CMD_FAIL_RETURN("ble: %s", err);
+}
+
+// setup-code [new]: the pairing code, written to the UART/USB console only (never logged); new rotates it
+static void cmdSetupCode(cmd *c) {
+    uint32_t v;
+    const String a = Command(c).getArg(0).getValue();
+    if (!consoleLocalWrite) CMD_FAIL_RETURN("setup-code: USB/UART console only");
+    if (a.length() && a != "new") CMD_FAIL_RETURN("setup-code: expected [new]");
+    if (a.length())
+        if (const char *err = bleSetupCodeNew()) CMD_FAIL_RETURN("setup-code: %s", err);
+    if (!setupCode(v, false)) CMD_FAIL_RETURN("setup-code: none (made when BLE starts)");
+    char s[24];
+    consoleLocalWrite(s, snprintf(s, sizeof s, "setup code %06lu\r\n", (unsigned long) v));
 }
 #endif
 
@@ -3084,6 +3098,7 @@ void setupCli() {
 #ifdef CONFIG_FUGU_WITH_BLE
     cli.addBoundlessCmd("ota-ble", bfGuarded<cmdOtaBle>);
     cli.addBoundlessCmd("ble", cmdBle);
+    cli.addBoundlessCmd("setup-code", cmdSetupCode);
 #endif
 #if defined(CONFIG_FUGU_WITH_NETW) || defined(CONFIG_FUGU_WITH_BLE_TELE)
     cli.addSingleArgCmd("set-time", cmdSetTime);
