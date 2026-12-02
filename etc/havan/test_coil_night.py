@@ -16,11 +16,11 @@ class Dev:
 
     def __init__(self, rx, host="fry", vin=6.8, drop=(), finish=True, fault=False, dead_after=None,
                  busy_s=0.0, end_line="measure-coil: done, manual PWM at duty 0 ('mppt' resumes tracking)",
-                 refuse=False, pre_ok=True, boots=99, fail=()):
+                 refuse=False, pre_ok=True, boots=99, fail=(), psu_errs=0):
         self.rx, self.host, self.vin = rx, host, vin
         self.topo, self.conf_topo, self.hold, self.refuse, self.pre_ok, self.boots = \
             "buck", "buck", None, refuse, pre_ok, boots
-        self.fail, self.swept = set(fail), False
+        self.fail, self.swept, self.psu_errs = set(fail), False, psu_errs
         self.drop, self.finish, self.fault, self.dead_after = set(drop), finish, fault, dead_after
         self.busy_s, self.end_line, self.busy = busy_s, end_line, False
         self.manual, self.sent = False, []
@@ -75,6 +75,8 @@ class Dev:
                 return
             self.boots -= 1
             self.rx.put((host, "I (7435) main: setup() done."))
+            self.rx.put((host, "V= nan/  nan I= nan/  nanA st= MANU,1"))  # before the sensor calibration
+            self.status()
             return
         elif cmd == "get-config converter.conf topo":
             self.rx.put((host, f"Conf '/littlefs/conf/converter.conf:topo' = '{self.conf_topo}'"))
@@ -82,6 +84,10 @@ class Dev:
             v = "" if self.hold is None else str(self.hold)
             self.rx.put((host, f"Conf '/littlefs/conf/tracker.conf:target_duty_cycle' = '{v}'"))
         elif cmd.startswith("psu "):
+            if self.psu_errs:  # just after boot: "psu: RT transition timed out"
+                self.psu_errs -= 1
+                self.rx.put((host, f"ERR: {cmd}"))
+                return
             if self.pre_ok and self.topo == "boost":
                 self.vin = 28.0
         elif cmd.startswith("measure-coil"):
@@ -414,6 +420,16 @@ def test_live_runner_is_left_alone():
             with open(os.path.join(tmp, "a.state"), "w") as f:
                 f.write(f"running {os.getpid()} fry boost=fry\n")
             assert interrupted_runs(tmp) == []
+
+
+
+def test_precharge_refused_once_after_boot_is_retried():
+    # 2026-12-02 18:22: psu 28 right after the boost restart answered ERR (RT transition timed out)
+    rx = queue.Queue()
+    d = Dev(rx, psu_errs=1)
+    r, out, _ = boost_runner(d, rx, {"fry": "psu 28"})
+    assert r.run([("fry", "measure-coil l0")], step_s=1), out
+    assert d.sent.count("psu 28") == 2 and d.topo == "buck" and not d.manual and not d.swept
 
 
 if __name__ == "__main__":

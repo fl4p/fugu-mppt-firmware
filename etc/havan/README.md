@@ -120,8 +120,10 @@ Boost runs (battery into the dark panel side). At night `Vin` is below the batte
 - Before HOST's first step, once the dark check has passed: `set-config tracker.conf target_duty_cycle 0`,
   then `set-config converter.conf topo boost`, each only after the previous one printed `OK:`. Then
   `restart`. The hold goes first, so a reboot in boost always comes up at manual duty 0, never in a sweep.
-  The step continues only after the boot line `setup() done` (90 s) and a `get-config` read-back of both keys.
-- Before each step, PRECHARGE (e.g. `psu 28`, about 1.5 V above the battery) is sent if one was given.
+  The step continues only after the boot line `setup() done` (90 s), the first valid status line (the
+  sensors are calibrated then) and a `get-config` read-back of both keys.
+- Before each step, PRECHARGE (e.g. `psu 28`, about 1.5 V above the battery) is sent if one was given,
+  until it prints `OK:` (3 tries, 10 s apart).
   The step waits up to 30 s for a status line with the panel side 1 V above the battery. Use it on a
   board whose firmware precharge does not close the backflow switch.
 - After each consecutive run of HOST's steps, or on any fault or exit, `topo` is set to `buck`, the hold

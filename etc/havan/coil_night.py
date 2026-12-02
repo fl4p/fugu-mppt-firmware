@@ -178,6 +178,10 @@ class Runner:
         if not booted:
             self.log(f"{host}: no boot within {self.boot_s:g} s after restart")
             return False
+        # setup() done comes before the sensor calibration; a command then fails (`psu: RT transition timed out`)
+        if not any(VV_RE.search(ln) for ln in self.lines(host, self.boot_s)):
+            self.log(f"{host}: no valid status line within {self.boot_s:g} s after boot")
+            return False
         got = {}
         for key in want:
             f, k = key.split(":")
@@ -257,9 +261,15 @@ class Runner:
         return result
 
     def precharge(self, host, cmd):
-        """Sends `cmd` and waits for a status line with the panel side (boost Vout) 1 V above the battery."""
-        if not self.send_acked(host, cmd):
-            self.log(f"{host}: {cmd!r} not acknowledged")
+        """Sends `cmd` (until `OK:`, 3 tries 10 s apart) and waits for a status line with the panel side
+        (boost Vout) 1 V above the battery."""
+        for i in range(3):
+            if self.send_ok(host, cmd):
+                break
+            self.log(f"{host}: {cmd!r} failed (try {i + 1}/3)")
+            for _ in self.lines(host, 10 * self.ack_s / 15):
+                pass
+        else:
             return False
         for ln in self.lines(host, self.pre_s):
             m = VV_RE.search(ln)
