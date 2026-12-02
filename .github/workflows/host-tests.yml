@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: OUT=out test/host-stub/host-tests.sh -j 4
+      - run: test/host-stub/pmini-tests.sh
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

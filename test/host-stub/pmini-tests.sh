@@ -17,9 +17,9 @@ done
 "$cxx" $flags -std=c++17 -Wall -Wextra -Werror -I . -I src/tele src/tele/pmini_packet.cpp test/host-stub/pmini-packet-test.cpp -o "$out/adapter"
 "$out/adapter"
 for name in tele-packet-test tele-mqtt-pmini-test; do
-    "$cxx" $flags -std=c++20 -fexceptions -DWITH_TELE_BINARY -DWITH_TELE_MQTT -DCONFIG_FUGU_WITH_TELE_BINARY -DCONFIG_FUGU_WITH_TELE_MQTT -DCONFIG_FUGU_WITH_TELE_PMINI \
-        -I test/host-stub/mqtt-stub -I test/host-stub -I src -I "$inc" \
-        "test/host-stub/$name.cpp" src/tele/tele_packet.cpp src/tele/pmini_packet.cpp src/tele/pmini_codec.cpp src/tele/tamp_compress.cpp \
+    "$cxx" $flags -std=c++20 -fexceptions -DCONFIG_FUGU_WITH_TELE_BINARY -DCONFIG_FUGU_WITH_TELE_MQTT -DCONFIG_FUGU_WITH_TELE_PMINI \
+        -I test/host-stub/mqtt-stub -I test/host-stub/logshim -I test/host-stub -I src -I "$inc" \
+        "test/host-stub/$name.cpp" src/tele/tele_packet.cpp src/tele/pmini_packet.cpp src/tele/pmini_codec.cpp src/tele/tamp_compress.cpp src/conf/conf.cpp \
         "$out/common.o" "$out/compressor.o" -o "$out/$name"
     "$out/$name"
 done
