@@ -11,9 +11,11 @@
  * Partial global-peak scan for a string of n bypass-diode substrings, one local power peak per number m of conducting
  * substrings, at or above m substring MPP voltages. Measures the operating point, probes the candidates for a moment
  * each, measures the operating point again and moves to the best probe if it beats the larger of the two by `margin`.
- * Runs periodically and on a sustained Vin or power change since the last scan or sweep. Log only: before that,
- * two probes at the start Vin -+ nearDv, bracketed by the start power measured before and after, show whether the
- * operating point sits off the local peak; with no candidate they run alone, at most once per interval.
+ * Runs periodically and on a sustained Vin or power change since the last scan or sweep. Before that, two probes at
+ * the start Vin -+ nearDv, bracketed by the start power measured before and after, show whether the operating point
+ * sits off the local peak; with no candidate they run alone, at most once per interval. When one beats both start
+ * readings by nearGain, the other does not and the light held, the scan moves there (unless a candidate wins) and
+ * scans again in 60 s (after the full period when far candidates made this scan long).
  */
 struct PeakScan {
     static constexpr uint16_t kMeasMs = 100, kTravelMs = 1500, kSteadyMs = 5000;
@@ -24,6 +26,7 @@ struct PeakScan {
     // take Vin / m0 alone (with the fallback the gap is the Vmpp/Voc spread)
     static inline float heatCut = 0.96f;
     static inline float riseK = 1.15f; // rising light: power over the reference by this factor
+    static inline float nearGain = 1.005f; // a near probe over both start readings by this factor: move there
     static constexpr float kVmpFallback = 0.84f;
 
     uint8_t n = 0;           // bypass-diode substrings learned from the sweeps (tracker.conf::pv_substrings), 0 = learn,
@@ -48,7 +51,7 @@ struct PeakScan {
     uint16_t d0 = 0;
     float vc[6]{}, pc[6]{};
     // return pass: probe Vin and the down-pass power there (ascending), probe index of the best, largest probe/down - 1;
-    // a scan: its near probes in rv/rp 0 (start point, before), 1, 2; rv[0] NAN: none
+    // a scan: its near probes in rv/rp 0 (start point, before), 1, 2; rv[0] NAN: none; rb the one to move to (0: none)
     bool ret = false, heat = false, up = false, rt = false; // heat: this scan's upward probes used Vin / m0 (heatCut);
                                                               // up: in rising light; rt: its one close retry is due
     uint8_t nr = 0, rb = 0;
@@ -293,11 +296,27 @@ struct PeakScan {
         if (k == 3) phase = Ref, k = 0, t0 = now;
     }
 
-    // start point measured after the near probes: on to the candidates; without any, back to tracking
-    __attribute__((noinline)) void refDone(float p, float vin) {
-        if (!std::isnan(rv[0])) logNear(p);
+    // start point measured after the near probes: on to the candidates; without any, to the winning near probe or
+    // back to tracking
+    __attribute__((noinline)) void refDone(float p, float vin, uint32_t now) {
+        rb = 0;
+        if (!std::isnan(rv[0])) {
+            const int i = std::isnan(rp[2]) || rp[1] > rp[2] ? 1 : 2;
+            const float ref = std::max(rp[0], p);
+            if (std::fabs(p - rp[0]) <= 0.005f * (p + rp[0]) && rp[i] > nearGain * ref && !(rp[3 - i] >= ref)) rb = i;
+            logNear(p);
+        }
         p0 = p, phase = Probe;
-        if (!nc) phase = Idle, pRef = p, vRef = vin, ended = 1, pLo = up ? std::max(pLo, p) : pLo;
+        if (nc) return;
+        if (rb) nearGo(now, true);
+        else phase = Idle, pRef = p, vRef = vin, ended = 1, pLo = up ? std::max(pLo, p) : pLo;
+    }
+
+    // to near probe rb; soon: the next scan in 60 s, which walks on while the slope holds (not when far candidates
+    // made this one long)
+    __attribute__((noinline)) void nearGo(uint32_t now, bool soon) {
+        vc[0] = rv[rb], k = 0, phase = Go, pRef = rp[rb], vRef = rv[rb], pLo = std::max(pLo, pRef);
+        if (soon && interval > 60) tLast = now - (interval - 60) * 1000u;
     }
 
     // ratios against the start power interpolated between before (rp[0]) and after (p) in measurement order; drift:
@@ -309,15 +328,16 @@ struct PeakScan {
             if (std::isnan(rp[i + 1])) strcpy(s[i], "n/a");
             else snprintf(s[i], sizeof s[i], "x%.3f", rp[i + 1] / (rp[0] + (p - rp[0]) * (float) ++j / (float) (m + 1)));
         const float dv = 0.1f * (float) nearDv;
-        ESP_LOGI("mppt", "scan near: v0 %.1f V, -%.1fV %s, +%.1fV %s, ref %.1f->%.1f W%s%s", v0, dv, s[0], dv, s[1], rp[0],
-                 p, std::fabs(p - rp[0]) > 0.005f * (p + rp[0]) ? ", drift" : "", nc ? "" : ", near only");
+        ESP_LOGI("mppt", "scan near: v0 %.1f V, -%.1fV %s, +%.1fV %s, ref %.1f->%.1f W%s%s%s", v0, dv, s[0], dv, s[1], rp[0],
+                 p, std::fabs(p - rp[0]) > 0.005f * (p + rp[0]) ? ", drift" : "", nc ? "" : ", near only",
+                 rb == 1 ? ", moving -" : rb ? ", moving +" : "");
     }
 
     __attribute__((always_inline)) void step(uint32_t now, float vin) {
         const float p = acc.pop();
         settled = false, tPhase = now;
         if (phase == Ref) {
-            refDone(p, vin);
+            refDone(p, vin, now);
         } else if (phase == Near) {
             nearStep(now, p);
         } else if (phase == Probe && ret) {
@@ -341,7 +361,9 @@ struct PeakScan {
             ESP_LOGI("mppt", "scan: P %.1f->%.1f W at %.1fV, %u probes, best x%.3f at %.1fV%s%s", p0, p, v0, (unsigned) nc, g,
                      vc[best], !steady ? " (light changed)" : move ? ", moving" : "", heat ? ", heat" : "");
             if (move) {
-                k = (uint8_t) best, phase = Go, pRef = pc[best], vRef = vc[best], pLo = std::max(pLo, pRef);
+                k = (uint8_t) best, phase = Go, pRef = pc[best], vRef = vc[best], pLo = std::max(pLo, pRef), rb = 0;
+            } else if (rb && steady) {
+                nearGo(now, g > 1 - 2 * margin);
             } else {
                 phase = Idle, pRef = p, vRef = vin, ended = steady ? 1 : 3;
                 // a probe within 2 margins (clouds change the ratio): again in 60 s, in rising light still as such once

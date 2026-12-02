@@ -230,15 +230,10 @@ test('alerts become badges: retained ones create no card and no log line, live o
   const badges = [...card(window, 'flat').querySelectorAll('.badge.alert')];
   assert.deepEqual(badges.map(b => [b.textContent, b.dataset.state]), [['bms', 'warn'], ['wire', 'unverified']]);
   assert.match(badges[1].title, /^unverified: no fresh wire data \(/);
-  assert.equal(badges[1].hidden, true, 'unverified alert: no badge');
-  assert.equal(badges[0].hidden, false);
-  const more = card(window, 'flat').querySelector('details.more'); more.open = true; await settle(5); Dash.flush();
-  assert.match(more.querySelector('.info').textContent, /wire alert unverified: no fresh wire data/);
   client.emit('message', 'pv/alert/flat/wire', enc('{"lvl":"warn","msg":"Pw 3.2W dR 8.0mOhm","t":1795001000}'));
   Dash.flush();
   assert.equal(card(window, 'flat').querySelectorAll('.badge.alert').length, 2);
   assert.equal(card(window, 'flat').querySelector('.badge.alert[data-src="wire"]').dataset.state, 'warn');
-  assert.equal(card(window, 'flat').querySelector('.badge.alert[data-src="wire"]').hidden, false);
   assert.equal([...card(window, 'flat').querySelectorAll('.log div')].pop().textContent, '[alert wire] {"lvl":"warn","msg":"Pw 3.2W dR 8.0mOhm","t":1795001000}');
 });
 

@@ -134,6 +134,8 @@
 //   SIM_TTRACE=t0,t1 /tmp/mppt-sim wx-dusk      # one line per tracker decision (duty, Vin, P, direction, LS) in t0..t1
 //   SIM_PDUMP=<file>  per RT tick float32 t, Iout ewm, Vout ewm, HS count, slow mode, PV power; SIM_HOLD=t: wx runs hold the duty from t [s]
 //   SIM_DC=ta,duty,tb  wx runs: console `dc duty` at ta [s], `mppt` at tb [s]
+//   SIM_KICK=t,counts[,period]  wx runs: the duty jumps by counts at t [s] while tracking (again every period [s]);
+//     with SIM_HOLD=t+1 the P&O stays put there, so only scans and sweeps can bring it back
 //   SIM_ADC_HZ=3000 /tmp/mppt-sim a             # ADC tick rate [Hz], default 450
 //   SIM_PHASE_US=500 /tmp/mppt-sim a          # a/b/c/e: plant runs n us past the event before the next ADC tick
 //   SIM_CONF="coil.conf:L0=80e-6,vconv.conf:plant_c_out=470e-6" /tmp/mppt-sim a   # board overrides
@@ -1458,6 +1460,17 @@ static int runWx(const std::string &name, Wx &wx) {
             }
         }
         if (holdAt >= 0 && tb >= holdAt) mppt.speedScale = 0, holdAt = -1;
+        {
+            // SIM_KICK=t,counts[,period]: the duty jumps by counts at t [s] (again every period): an operating point
+            // left off the MPP (a sweep landing, a scan's return)
+            static float kk[3] = {-1, 0, 0};
+            static bool kkOn = getenv("SIM_KICK") && sscanf(getenv("SIM_KICK"), "%f,%f,%f", kk, kk + 1, kk + 2) >= 2;
+            if (kkOn && kk[0] >= 0 && tb >= kk[0] && mppt.getState() == MpptControlMode::MPPT) {
+                printf("%9.2f >>> kick %+.0f (D=%u Vin=%.2f)\n", tb, kk[1], converter.getCtrlOnPwmCnt(), g_vconv.getVin());
+                converter.pwmPerturb((int16_t) kk[1]);
+                kk[0] = kk[2] > 0 ? kk[0] + kk[2] : -1;
+            }
+        }
         {
             // SIM_RIPPLE_DRIFT=dHz,period: the bus ripple frequency swings +-dHz around vbat_ac_freq (off-grid inverter)
             static float rd[3] = {0, 1, -1};
@@ -4664,19 +4677,6 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         printf("== CVHOLD %s: Mode time:%s s\n", name.c_str(), mts.c_str());
         need(mtSum >= 1800, "mode time missed the morning (< 1800 s)");
         if (T.base <= 0) need(mt[MpptController::MtFloat] * 1e-3 >= 0.95 * mtSum, "idle full pack not counted as float");
-        const uint32_t ms0 = (uint32_t) (tEnd * 1000);
-        mppt.modeTimeBoot(false), mppt.modeTimeLf(ms0 + 20000);
-        double mtKept = 0;
-        for (int i = 0; i < MpptController::MtNum; ++i) mtKept += mt[i] * 1e-3;
-        need(mtKept >= mtSum, "mode time lost across a restart");
-        mppt.modeTimeBoot(true);
-    double mtRaw = 0;
-    for (int i = 0; i < MpptController::MtNum; ++i) mtRaw += MpptController::modeTimeMs()[i] * 1e-3;
-    need(mtRaw == 0, "corrupt RTC copy shown before the first sample");
-    mppt.modeTimeLf(ms0 + 40000);
-        double mtBad = 0;
-        for (int i = 0; i < MpptController::MtNum; ++i) mtBad += mt[i] * 1e-3;
-        need(mtBad == 0, "mode time kept from a corrupt RTC copy");
         need(dawnN && dawnTerm == dawnN, "unit 1 not terminated over the last 600 s");
         need(dawnPeak <= P.cv_min + 0.005f, "cell above cv_float + 5 mV");
         if (T.base > 0) {

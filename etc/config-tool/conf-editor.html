@@ -925,7 +925,7 @@ const META = {
   sweep_interval:{unit:"s",desc:"Period of the global sweep, 60..65535 (default 1800)",type:"long"},
   scan_interval:{unit:"s",desc:"Partial peak scan period, 0..65535 (default 300); 0 = triggered scans only",type:"long"},
   scan_trigger:{unit:"",desc:"1 = also scan on a sustained Vin or power change since the last scan or sweep (default 1)",type:"byte"},
-  scan_near_v:{unit:"V",desc:"Log-only peak-scan probes at Vin -/+ this offset, also alone once per scan_interval without scan candidates, 0..25.5 (default 2.0); 0 = off",type:"float"},
+  scan_near_v:{unit:"V",desc:"Peak-scan probes at Vin -/+ this offset, also alone once per scan_interval without scan candidates; a side 0.5 % above the start power moves the operating point there, 0..25.5 (default 2.0); 0 = off",type:"float"},
 
   // mqtt.conf
   broker_uri:{unit:"",desc:"MQTT broker URI, e.g. mqtt://host:port",type:"string"},

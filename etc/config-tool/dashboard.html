@@ -55,7 +55,7 @@
   .card .host { font-weight:600; font-size:15px; }
   .card .top .spacer { flex:1; }
   .badge { font-size:11px; border:1px solid var(--line); border-radius:20px; padding:1px 8px; color:var(--muted); }
-  .badge[data-state="on"] { color:var(--fg); border-color:var(--fg); }
+  .badge[data-state="on"] { color:var(--accent2); border-color:var(--accent2); }
   .badge[data-state="refused"] { color:var(--warn); border-color:var(--warn); }
   .badge[data-state="pending"] { color:var(--accent); border-color:var(--accent); }
   .card .top .alerts { display:contents; }
@@ -75,13 +75,13 @@
                  font-variant-numeric:tabular-nums; }
   .kpis .small b { color:var(--fg); font-weight:500; }
   .card .cstate { font-size:12px; }
-  .card .s-terminated { color:var(--accent); }
-  .card .s-charging { color:var(--accent2); }
+  .card .s-terminated { color:var(--accent2); }
+  .card .s-charging { color:var(--fg); }
   .card .s-hold, .card .s-cvhold { color:var(--unit); }
   .card .s-blocked { color:var(--warn); }
   .card .s-idle { color:var(--muted); }
-  .more .chg { color:var(--muted); font-variant-numeric:tabular-nums; }
-  .more .chg .dim, .more .chg.stale, .card.stale .more .chg, .card .cstate.stale { opacity:.5; }
+  .kpis .chg { flex-basis:100%; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .kpis .chg .dim, .card:not(.stale) .kpis .chg.stale, .card .cstate.stale { opacity:.5; }
   .kpis .modes { flex-basis:100%; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .card:not(.stale) .kpis .modes.stale { opacity:.5; }
   .modes .bar { display:flex; height:8px; border-radius:3px; overflow:hidden; background:var(--line); margin:2px 0; }
@@ -1379,9 +1379,9 @@ function createCard(dev){
   }
   const chg = el("div", "chg"); chg.hidden = true;
   const modes = el("div", "modes"); modes.hidden = true;
-  k.append(p, el("div", "peak"), small, modes);
+  k.append(p, el("div", "peak"), small, chg, modes);
   const more = el("details", "more");
-  more.append(el("summary", null, "more info"), el("div", "rate"), chg, el("div", "info"));
+  more.append(el("summary", null, "more info"), el("div", "rate"), el("div", "info"));
   more.ontoggle = () => scheduleRender(dev);
   const rc = el("button", "reconnect", "Reconnect BLE");
   rc.style.display = "none";
@@ -1483,7 +1483,6 @@ function renderMore(dev, L){
   if (b && b.stream){ const s = b.stream.stats; f.push("BLE decode errors " + s.errors + " · resyncs " + s.resyncs); }
   if (dev.mqtt.teleSeen) f.push("MQTT decode errors " + dev.mqtt.errors);
   f.push(...chgMore(dev.chg));
-  for (const [src, a] of dev.alerts) if (a.lvl === "unverified") f.push(src + " alert unverified" + (a.msg ? ": " + a.msg : ""));
   const info = q(dev, "details.more .info");
   info.replaceChildren(...f.map(x => el("span", null, x)));
 }
@@ -1580,7 +1579,6 @@ function renderCard(dev){
     let e = [...ab.children].find(x => x.dataset.src === src);
     if (!e){ e = el("span", "badge alert", src); e.dataset.src = src; ab.append(e); }
     badge(e, a.lvl, a.lvl + (a.msg ? ": " + a.msg : "") + (a.t ? " (" + new Date(a.t * 1000).toLocaleString() + ")" : ""));
-    e.hidden = a.lvl === "unverified"; // no data for the check: listed under more info
   }
   q(dev, ".mode").textContent = t.state === 0 && t.stName ? t.stName : t.state !== undefined ? (MODES[t.state] || ("state " + t.state)) : "";
   // KPIs

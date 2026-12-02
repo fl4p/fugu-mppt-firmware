@@ -109,36 +109,16 @@ loses its tunnel cannot leave a converter in manual duty 0. Each `--step HOST:CM
 2. Sends `dc 0` (acknowledged by the device's `received serial command` line, 15 s, 3 tries), then the
    command once (30 s for its acknowledgement; a resend would start a second run).
 3. Prints the `measure-coil` lines until `measure-coil: done`; `--step-timeout` (480 s) without it, an
-   abort line, `ERR: <cmd>` or a `done` without a result line (`L = `, `peak LS`) counts as a fault. The
-   firmware prints `done` after a refusal such as `need Vin>Vout+1` too.
+   abort line or `ERR: <cmd>` counts as a fault.
 4. Sends `mppt` until a status line shows the device out of `MANU`. The firmware refuses `mppt` and prints
    no status line while a measurement runs, so this keeps trying for 20 min; `RESTORE FAILED` after that.
-
-Boost runs (battery into the dark panel side). At night `Vin` is below the battery, so a buck
-`measure-coil l0` is refused. `--boost HOST[=PRECHARGE]` runs HOST's steps in boost:
-
-- Before HOST's first step, once the dark check has passed: `set-config tracker.conf target_duty_cycle 0`,
-  then `set-config converter.conf topo boost`, each only after the previous one printed `OK:`. Then
-  `restart`. The hold goes first, so a reboot in boost always comes up at manual duty 0, never in a sweep.
-  The step continues only after the boot line `setup() done` (90 s) and a `get-config` read-back of both keys.
-- Before each step, PRECHARGE (e.g. `psu 28`, about 1.5 V above the battery) is sent if one was given.
-  The step waits up to 30 s for a status line with the panel side 1 V above the battery. Use it on a
-  board whose firmware precharge does not close the backflow switch.
-- After each consecutive run of HOST's steps, or on any fault or exit, `topo` is set to `buck`, the hold
-  is deleted, the device restarts, and both keys are read back. Only then does it get `mppt`. These
-  are fixed values: a device that had its own `target_duty_cycle` loses it.
-- A failed revert is retried for 20 min, then reported as `RESTORE FAILED ... still be in boost
-  topology`, and not retried again in that run.
-
-The marker lists hosts that are still flipped (`boost=fry`). `--watchdog` and `--boot-check` revert
-those as well.
 
 A fault (TRIP, shutdown, ADC stall, timeout, latency, Vout-OV, panic, abort, refusal) cancels the remaining
 steps. Devices whose restore did not complete get `mppt` again on exit, also after an exception or SIGTERM
 (the first SIGTERM during that final restore lets it finish; later ones are ignored). The `--marker` file
 (default `~/pv/coil-night/run.state`, persistent) holds `running <pid> <hosts>` during the run and `ok` only
 when no step faulted and every device was restored. `--watchdog HOSTS` with the same marker sends `mppt` to
-`HOSTS` unless it says `ok`, and leaves a run alone whose `running <pid>` process is still alive. A havan reboot kills the run and its transient timers; `coil-night-boot.service`
+`HOSTS` unless it says `ok`. A havan reboot kills the run and its transient timers; `coil-night-boot.service`
 (installed once, runs 60 s after the user manager starts, which `Linger=yes` makes happen at boot) calls
 `--boot-check ~/pv/coil-night`, which restores the hosts of every marker there left at `running`. Tests:
 `python3 etc/havan/test_coil_night.py`.
@@ -159,7 +139,6 @@ D=2026-12-01; P=$HOME/miniconda3/bin/python3; S=$HOME/pv/coil_night.py; E=$HOME/
 M=$HOME/pv/coil-night/$D.state
 systemd-run --user --on-calendar="$D 00:30 UTC" --unit coil-night-$D -p TimeoutStopSec=45min \
   $P $S --env $E --marker $M --deadline 04:00 \
-  --boost 'fry=psu 28' --boost flat \
   --step 'fry:measure-coil l0' --step 'fry:measure-coil l0 f=21500' --step 'flat:measure-coil l0'
 for t in 04:45 05:30; do
   systemd-run --user --on-calendar="$D $t UTC" --unit coil-night-wd-$D-${t/:/} $P $S --env $E --marker $M --watchdog fry,flat

@@ -543,7 +543,7 @@ probe runs. Each side is compared with the start power interpolated linearly bet
 measurement order, so a steady change of irradiance during the probes does not bias the ratio. The log line is
 
 ```
-scan near: v0 <V> V, -<dV>V x<ratio>, +<dV>V x<ratio>, ref <Pa>-><P0> W[, drift][, near only]
+scan near: v0 <V> V, -<dV>V x<ratio>, +<dV>V x<ratio>, ref <Pa>-><P0> W[, drift][, near only][, moving -|+]
 ```
 
 with `n/a` for a skipped side. `drift` marks a run whose $P_a$ and $P_0$ differ by more than 1 % of their mean;
@@ -552,12 +552,38 @@ on the other side of it: `+<dV>V` above 1 means below $V_{mpp}$. At the maximum 
 (the curvature over the offset, about 1 % at 2 V on a 70 V string).
 
 When a scan is due by its period (`scan_interval`) but no candidate is left (step 2, an unshaded string in full
-sun), the near probes run alone, marked `near only`, and the tracker then continues at the start point. A scan
-due by the trigger without candidates runs nothing, so near probes run at most once per period.
+sun), the near probes run alone, marked `near only`, and the tracker then continues at the start point, or at the
+probe a [near move](#near-move) picks. A scan due by the trigger without candidates runs nothing, so near probes run at
+most once per period.
 
-The probes are a measurement only: they take no part in the best probe, the 15 % light-change check, the
-60 s re-scan or the move. They end at the start point if not done 30 s after the scan started; the scan's own
+The candidates take precedence: the probes take no part in the best probe, the 15 % light-change check or the
+move to another maximum. They end at the start point if not done 30 s after the scan started; the scan's own
 30 s timeout starts after them, so the rest of the scan runs as without them, about three probe times later.
+
+#### Near move
+
+A near probe also moves the operating point when all of these hold:
+
+* its power beats both start readings, $\max(P_a, P_0)$, by more than 0.5 %;
+* the other side does not reach that start power;
+* $P_a$ and $P_0$ agree (no `drift`);
+* no candidate wins, and the light held over the candidates (the 15 % check).
+
+The log line then ends with `moving -` or `moving +`. The scan steers to that side, and P&O restarts there in fast
+mode with a new MPP record, heading the same way (towards higher $V_{in}$ after `+`, lower after `-`). The next scan
+is due 60 s later, so the operating point walks in `scan_near_v` steps for as long as the slope holds; after a scan
+whose best candidate stayed more than 6 % below the start point, it is due after the full period instead. At the
+maximum both ratios lie below 1 and nothing moves.
+
+P&O needs this backstop on a flat-topped curve with noisy power readings. A slow-mode step moves $V_{in}$ by about
+0.03 V per decision and changes the power by a tenth of a watt or less, well below the noise of a 500 ms average.
+P&O then cannot tell the slope and stays wherever a sweep landing or a scan left it. The near probes span twice
+`scan_near_v` and average each point after settling, so they resolve a slope of a fraction of a percent per volt.
+
+In the field, a converter with an unfiltered output voltage sense sat 2 to 8 V below its MPP for tens of minutes
+at 300 to 580 W. Its `+2.0V` ratios read 1.01 to 1.04; those of a second converter on the same code stayed below 1.01. In
+the simulator, with P&O frozen 2.6 V below the MPP, one near move restores 99.9 % of the MPP power, against 99.1 %
+without it.
 
 ### Substring count
 

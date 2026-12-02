@@ -90,7 +90,6 @@ test('status after the first lease and after a broker reconnect; reply renders t
   assert.equal(h.textContent, 'terminated (float)');
   assert.equal(h.className, 'cstate s-terminated');
   assert.equal(h.nextElementSibling.className, 'mode', 'state sits left of the mode');
-  assert.equal(e.parentElement.className, 'more', 'cap/cell line sits in more info');
   assert.equal(e.classList.contains('stale'), false);
   // reconnect re-requests
   client.emit('connect');
