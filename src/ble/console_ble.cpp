@@ -133,6 +133,7 @@ static volatile bool auditOk = false, connOk = false;
 static bool rxFlush = false;
 static char rxHold[128];
 static uint8_t rxHoldN = 0;
+static bool rxHoldOvf = false, rxSkipLine = false; // overflow: drop all held input and the rest of its line
 static std::string rxPre; // network loop only: rxHold moved here, read before rxQueue
 
 // NimBLE keeps its msys pools sorted by block size; notify/ATT/L2CAP allocate from the first (msys_1),
@@ -557,12 +558,23 @@ class RxCallbacks : public BLECharacteristicCallbacks {
         std::lock_guard<std::mutex> lk(rxGate);
         if (!auditOk) return;
         if (connOk) {
-            for (size_t i = 0; i < v.length(); ++i) rxQueue.enqueue(v[i]);
+            size_t i = 0;
+            if (rxSkipLine) {
+                while (i < v.length() && v[i] != '\n') ++i;
+                if (i == v.length()) return;
+                rxSkipLine = false;
+                ++i;
+            }
+            for (; i < v.length(); ++i) rxQueue.enqueue(v[i]);
             return;
         }
-        const size_t n = std::min(v.length(), sizeof rxHold - rxHoldN);
-        memcpy(rxHold + rxHoldN, v.c_str(), n);
-        rxHoldN += n;
+        if (rxHoldOvf || v.length() > sizeof rxHold - rxHoldN) {
+            rxHoldOvf = true;
+            rxHoldN = 0;
+            return;
+        }
+        memcpy(rxHold + rxHoldN, v.c_str(), v.length());
+        rxHoldN += v.length();
     }
 };
 
@@ -584,6 +596,7 @@ class ServerCallbacks : public BLEServerCallbacks {
             connOk = false;
             rxFlush = true;
             rxHoldN = 0;
+            rxHoldOvf = rxSkipLine = false;
             pkRound = false;
 #if defined(CONFIG_BT_NIMBLE_ENABLED)
             auditOk = !linkEncRequired;
@@ -639,6 +652,7 @@ class ServerCallbacks : public BLEServerCallbacks {
             auditOk = false;
             rxFlush = true;
             rxHoldN = 0;
+            rxHoldOvf = rxSkipLine = false;
         }
         improvRxReset();
         removeLogCallback(bleLogWrite);
@@ -804,6 +818,7 @@ void bleConsoleLoop(time_ms nowMs) {
     // Let a blocking command (e.g. `ota <url>`) push pending output while it runs — otherwise its
     // progress/result sits in txBuf until it returns, and on a successful OTA the reboot eats it.
     static ConsoleLine line{};
+    bool ovf = false;
     {
         std::lock_guard<std::mutex> lk(rxGate);
         if (rxFlush) {
@@ -817,8 +832,12 @@ void bleConsoleLoop(time_ms nowMs) {
             rxPre.assign(rxHold, rxHoldN);
             rxHoldN = 0;
             connOk = true;
+            ovf = rxHoldOvf;
+            rxSkipLine = rxHoldOvf;
+            rxHoldOvf = false;
         }
     }
+    if (ovf) ESP_LOGW(TAG, "input before link setup overflowed, dropped");
     consoleFlushHook = []() { bleTxDrain(wallClockMs()); };
     loopConsole(line, bleRead, bleWrite, nowMs, linkEncRequired ? nullptr : "ble.conf ble_security=none", bleLogWrite);
     consoleFlushHook = nullptr;
