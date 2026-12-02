@@ -129,16 +129,8 @@ public:
     Encoder(const std::uint32_t* input, std::size_t nrows, std::size_t ncols)
         : input_(input), rows_(nrows), cols_(ncols), column_(nrows), work_(nrows),
           gaps_(nrows), foreground_(nrows) {
-        // All large objects are heap-backed vectors.  Reserve caps make a
-        // successful encode allocation-stable while scaling ordinary shards
-        // with their actual dimensions.  The vectors grow up to the format
-        // bounds only for a genuinely worst-case block.
-        const std::size_t cells = nrows * ncols;
-        block_.symbols.reserve(std::min(SYMS_CAP, std::max<std::size_t>(nrows, cells * 2)));
-        block_.freqs.reserve(std::min(FTAB_CAP, std::max<std::size_t>(272, ncols * 64)));
-        block_.streams.reserve(std::min<std::size_t>(256, std::max<std::size_t>(2, ncols * 2)));
-        block_.bits.bytes.reserve(std::min<std::size_t>(4 * MAX_ROWS + 2048,
-                                                        std::max<std::size_t>(256, cells / 2 + 512)));
+        // No upfront reserves: real shards use about a third of the
+        // worst-case bounds, and the vectors grow only as far as needed.
         keys_.reserve(ncols);
     }
 

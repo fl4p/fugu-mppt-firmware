@@ -65,3 +65,17 @@ the test checks exact wire bytes and the dependency manifests hash actual source
 no verification state is cached; host/cross-compile/device verification remain
 distinguished above; the known-bad golden fails; assertions were restored rather
 than removing the check. The native codec itself is unchanged.
+
+## Refresh 2026-12-02 (pmini 522c420)
+
+The encoder no longer reserves its worst-case buffers up front: on real telemetry
+shards it used about a third of them, and fry/flat ran out of heap during encodes
+(min-ever 392 B). Output is byte-identical on 259 replayed batches; upstream CTest,
+portable tests (also ASan/UBSan) and `pmini-tests.sh` (also ASan/UBSan) passed.
+The batch cap went from 2048 to 1536 bytes: host peak per pack 15.4 KB → 9.6 KB,
+wire size +1.7 points (34.2 % vs 32.5 % of raw).
+
+On target (bench S3, fleet options + vconv, ~22 min each, `pmini encode` stat line): old codec with
+the 2048-byte cap: max heap drop per encode 22.2 KB, min-ever internal 5.2 KB / DMA 0.4 KB;
+this refresh with 1536 bytes: 14.4 KB, min-ever 15.0 KB / 7.2 KB. The slowest encode stays
+near 200 ms in both (wall time on the low-priority flush task).

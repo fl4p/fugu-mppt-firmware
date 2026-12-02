@@ -22,7 +22,7 @@ class TelePacketBatch {
     uint64_t firstMs_ = 0;
 public:
     // Keep encoder scratch within the BLE-enabled ESP32 internal-heap budget.
-    static constexpr size_t CAP = 2048;
+    static constexpr size_t CAP = 1536;
     static constexpr size_t MAX_RAW_INPUT = 8192;
     static constexpr uint64_t WAIT_MS = 1000;
     std::string raw;

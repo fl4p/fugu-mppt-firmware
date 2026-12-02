@@ -1,11 +1,11 @@
 {
   "project": "pmini",
-  "revision": "abaf35c35aca33f19d4e780a2af12b6ac8236713",
+  "revision": "522c420edda63b7de4bac28f916ba8c9a2ecc24a",
   "files": [
     {
       "source": "native/pmini_codec.cpp",
       "path": "third_party/pmini/native/pmini_codec.cpp",
-      "sha256": "7df28085ef956e7f193289c4c46804e54ed5d811731b25b5c86ee32605c1d40a"
+      "sha256": "13b7ae5938d08d3f3a197d3d6bc5492c5166dff3da49bd47f8922559ea4f1709"
     },
     {
       "source": "native/pmini_codec.h",

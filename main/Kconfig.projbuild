@@ -219,7 +219,7 @@ config FUGU_WITH_TELE_PMINI
     help
         Native pmini MTP2 encoder and bounded packet framing. Enabled by default
         for binary telemetry; set tele.conf pmini=0 for legacy receivers.
-        Batches at most 2048 bytes for up to 1000 ms,
+        Batches at most 1536 bytes for up to 1000 ms,
         falling back to raw/tamp when smaller or when a schema is unsupported.
         Additional heap is required during encoding; OTA compression is unchanged.
 

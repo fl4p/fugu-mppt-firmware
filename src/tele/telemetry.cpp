@@ -11,6 +11,7 @@
 #include "conf/store.h"
 
 #include <WiFi.h>
+#include <esp_heap_caps.h>
 //#include <WiFiUdp.h>
 #include <ESPmDNS.h>
 
@@ -36,14 +37,14 @@ static std::unique_ptr<TelePacketEncoder> s_packetEncoder;
 static TelePacketBatch s_packetBatch;
 static std::vector<std::string> s_packetPending;
 static size_t s_packetHead = 0;
-static uint32_t s_encodeMaxUs = 0, s_encodeCalls = 0;
+static uint32_t s_encodeMaxUs = 0, s_encodeCalls = 0, s_encodeMaxHeap = 0;
 #endif
 
 void teleUdpResetPackets() {
 #ifdef CONFIG_FUGU_WITH_TELE_PMINI
-    if (s_encodeCalls) ESP_LOGI("tele", "pmini encode: %u batches, max %u us",
-                               unsigned(s_encodeCalls), unsigned(s_encodeMaxUs));
-    s_encodeCalls = s_encodeMaxUs = 0;
+    if (s_encodeCalls) ESP_LOGI("tele", "pmini encode: %u batches, max %u us, max heap drop %u B",
+                               unsigned(s_encodeCalls), unsigned(s_encodeMaxUs), unsigned(s_encodeMaxHeap));
+    s_encodeCalls = s_encodeMaxUs = s_encodeMaxHeap = 0;
     s_packetEncoder.reset();
     s_packetBatch = TelePacketBatch{};
     s_packetPending.clear(); s_packetHead = 0;
@@ -398,9 +399,17 @@ void TelemetryService::flushQueue(const IPAddress &addr) {
         const uint64_t now = uint64_t(esp_timer_get_time()) / 1000;
         const auto pack = [&]() {
             if (!s_packetBatch.raw.empty()) {
+                // drop = free before - lowest free during pack, includes concurrent tasks' allocations
+                const size_t freeBefore = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+                const bool mon = heap_caps_monitor_local_minimum_free_size_start() == ESP_OK;
                 const auto started = esp_timer_get_time();
                 const bool ok = s_packetEncoder->pack(s_packetBatch.raw, CONFIG_TCP_MSS, s_packetPending);
                 const auto elapsed = uint32_t(esp_timer_get_time() - started);
+                if (mon) {
+                    const size_t low = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+                    heap_caps_monitor_local_minimum_free_size_stop();
+                    if (freeBefore > low && freeBefore - low > s_encodeMaxHeap) s_encodeMaxHeap = uint32_t(freeBefore - low);
+                }
                 ++s_encodeCalls;
                 if (elapsed > s_encodeMaxUs) s_encodeMaxUs = elapsed;
                 if (!ok) ESP_LOGW("tele", "pmini batch encode failed, dropped %u bytes", unsigned(s_packetBatch.raw.size()));
