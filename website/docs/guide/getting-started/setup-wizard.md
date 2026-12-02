@@ -109,6 +109,11 @@ address.
 
 ### BMS
 
+BMS over MQTT needs Wi-Fi. Without a network in the Wi-Fi step and none stored on the controller, the option is
+off and links to the Wi-Fi step; the temperature step then follows the no-BMS rules. With a network added but not
+connected yet, the wizard stages the broker with the other keys and asks for the topics as text: they can be listed
+once the controller is online.
+
 With MQTT, enter the broker URI and, if needed, the user name and password. An empty password field keeps the
 stored password. **Connect and find topics** writes the broker keys that changed with `set-config`, restarts the
 MQTT service (`svc rs mqtt`) and repeats `mqtt scan 5` for up to 20 s until the controller is connected. A broker
@@ -118,6 +123,10 @@ MQTT.
 A changed broker (URI, user name or a typed password) is written at once only when `mqtt.conf` has no BMS topics
 yet. On a running installation the controller would otherwise lose its BMS data before the new settings are
 committed, so the wizard stages the broker with the other keys and asks for the topics as text.
+
+`mqtt scan` lists at most 48 topics. When the list is full and has no `<dev>/cell_voltages/max`, the wizard scans
+again for 8 s with the batmon-ha filters `+/cell_voltages/max`, `+/soc/#`, `+/temperatures/#` and
+`+/mosfet_status/capacity_ah` (one scan per filter on firmware that takes one filter), and merges the results.
 
 The wizard then offers the topics it found for each setting, with their current value:
 
@@ -133,6 +142,10 @@ Only these exact topics are pre-selected. Topics with a similar name are listed 
 pre-selected; other batmon-ha topics with a different meaning, such as `cell_voltages/max_index`,
 `soc/cycle_capacity` or energy counters, are not offered. A value counts only when the whole payload is a number,
 as the firmware reads it: `280Ah` is not offered.
+
+Each setting gets a list whenever the broker has value topics. The topic in `mqtt.conf` is pre-selected; when the
+scan did not see it, it is listed as "(current setting)". Otherwise an exact topic is pre-selected, or a required
+setting shows **Choose a topic …**. When the broker has no value topics, the wizard says so and shows text fields.
 
 The wizard asks for a capacity topic only when the capacity is unknown. Without one the charge cannot end on the
 tail current, so the wizard does not continue. Remaining charge and pack voltage appear only when the broker has
@@ -189,8 +202,9 @@ The same preview as in the Battery step sits above the table, with the temperatu
 the capacity from the BMS, the preview shows the capacity topic's current value. The Wi-Fi network, and the broker
 when it was written in the BMS step, are listed as already written.
 
-Three keys override the preset and are deleted unless you tick **Keep**: `cv_ceiling` and `vout_max_fallback` in
-`charger.conf`, and `iout_lim_topic` (or its old name `ibat_lim_topic`) in `mqtt.conf`. On firmware that reads
+With a BMS, three keys override the preset and are deleted unless you tick **Keep**: `cv_ceiling` and
+`vout_max_fallback` in `charger.conf`, and `iout_lim_topic` (or its old name `ibat_lim_topic`) in `mqtt.conf`. With
+no BMS they are deleted without a **Keep** option, so the charge voltage becomes cells × `cv_float`. On firmware that reads
 `iout_max`, the wizard deletes an old `ibat_max`, since both set fails setup; on older firmware it keeps `ibat_max`. Keys the wizard does not handle, such as `partial_charge`,
 stay as they are.
 

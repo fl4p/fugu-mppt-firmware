@@ -95,7 +95,7 @@ function fakeBluetooth(devices, { getDevices = true } = {}) {
 // 'scan' mqtt scan and wifi scan, 'now' Ibat_pack_max=off when unset), feat (overrides: {cbat, iout, pack, packOff, scan}),
 // mq (MQTT connected at start), brokerOk (RegExp: broker_uri
 // values that connect after `svc rs mqtt`, default /broker/), topics ({topic: payload}, default SCAN), wifi (online),
-// ssid (the network it is connected to with wifi, default van), cbat (the status Cbat= text), nets ([[rssi, auth, ssid]], default NETS), wscan ('unknown': no `wifi` command,
+// ssid (the network it is connected to with wifi, default van), stored (a network it keeps trying, without wifi), cbat (the status Cbat= text), nets ([[rssi, auth, ssid]], default NETS), wscan ('unknown': no `wifi` command,
 // 'old': `wifi` without scan, 'fail': the scan fails, 'slow': answers after 300 ms).
 const SCAN = {
   'bat_caravan/cell_voltages/max': '3.312', 'bat_caravan/cell_voltages/min': '3.298', 'bat_caravan/cell_voltages/delta': '0.014',
@@ -108,10 +108,21 @@ const SCAN = {
 const NETS = [[-48, 'WPA2', 'van'], [-63, 'WPA2/WPA3', 'Camping Platz 3'], [-71, 'NO', 'Free WiFi'],
   [-84, 'WPA2', 'a-network-name-of-32-characters!']];
 const GENS = ['old', 'cbat', 'iout', 'pack', 'scan', 'now'];
+// MQTT topic filter match, '$' topics only by a filter starting with '$'
+function topicMatch(f, t) {
+  if (t[0] === '$' && (f[0] === '#' || f[0] === '+')) return false;
+  const fs = f.split('/'), ts = t.split('/');
+  for (let i = 0; i < fs.length; i++) {
+    if (fs[i] === '#') return true;
+    if (i >= ts.length || (fs[i] !== '+' && fs[i] !== ts[i])) return false;
+  }
+  return fs.length === ts.length;
+}
+const fwNum = v => v.length < 32 && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v);
 function setupFirmware(host, conf, opts = {}) {
-  const live = JSON.parse(JSON.stringify(conf)), sent = [], f = Math.fround;
+  const live = JSON.parse(JSON.stringify(conf)), sent = [], scans = [], f = Math.fround;
   const g = GENS.indexOf(opts.old ? 'old' : opts.fw || 'now');
-  const ft = Object.assign({ cbat: g >= 1, iout: g >= 2, pack: g >= 3, scan: g >= 4, packOff: g >= 5 }, opts.feat);
+  const ft = Object.assign({ cbat: g >= 1, iout: g >= 2, pack: g >= 3, scan: g >= 4, packOff: g >= 5, scan2: g >= 5 }, opts.feat);
   let mq = !!opts.mq, wifi = !!opts.wifi, ssid = opts.ssid || 'van';
   let bootAt = Date.now() - 12000;
   const copy = o => JSON.parse(JSON.stringify(o || {}));
@@ -179,7 +190,7 @@ function setupFirmware(host, conf, opts = {}) {
     if ((m = cmd.match(/^wifi(-| )add ([^:]+):/)) && (m[1] === '-' || !oldWifi)) { wifi = true; ssid = m[2]; return ok(say, cmd); }
     if (cmd === 'wifi' && opts.wscan !== 'unknown') {
       if (oldWifi) { say('W (7) main: wifi: expected on|off [minutes]'); say('ERR: ' + cmd); return; }
-      say(wifi ? `wifi: connected rssi=-61 ip=192.168.1.50 ssid=${ssid}` : 'wifi: not connected, no network stored');
+      say(wifi ? `wifi: connected rssi=-61 ip=192.168.1.50 ssid=${ssid}` : opts.stored ? `wifi: not connected, trying ssid=${opts.stored}` : 'wifi: not connected, no network stored');
       return ok(say, cmd);
     }
     if (cmd === 'wifi scan' && opts.wscan !== 'unknown') {
@@ -199,17 +210,25 @@ function setupFirmware(host, conf, opts = {}) {
     if ((m = cmd.match(/^set-config (\S+) (\S+) (.*)$/))) { (live[m[1]] ||= {})[m[2]] = m[3]; return ok(say, cmd); }
     if (cmd === 'svc rs mqtt' || cmd === 'svc on mqtt') { mq = (opts.brokerOk || /broker/).test((live['mqtt.conf'] || {}).broker_uri || ''); return ok(say, cmd); }
     if (cmd === 'svc list') { say('NAME       STATE    LOG    ENABLED  DETAIL'); say(`mqtt       ${mq ? 'Running' : 'Failed '}  warn   yes`); return ok(say, cmd); }
-    if (ft.scan && (m = cmd.match(/^mqtt scan(?: (\d+))?(?: (\S+))?$/))) {
+    if (ft.scan && (m = cmd.match(/^mqtt scan(?: (\d+))?((?: \S+)*)$/))) {
+      const fl = m[2] ? m[2].trim().split(' ') : ['#'];
+      if (fl.length > (ft.scan2 ? 4 : 1)) { say('W (7) main: mqtt: expected scan [seconds 1..15] [filter]'); say('ERR: ' + cmd); return; }
       if (!mq) { say('W (7) main: mqtt scan: mqtt not connected'); say('ERR: ' + cmd); return; }
-      const t = Object.entries(opts.topics || SCAN);
-      for (const [k, v] of t) say(`mqtt scan: ${k} = ${v}`);
+      (scans.push(cmd));
+      // in arrival order; scan2 firmware keeps numeric value topics only, none under homeassistant/ or $SYS/
+      let t = Object.entries(opts.topics || SCAN).filter(([k, v]) => fl.some(f => topicMatch(f, k)) &&
+        (!ft.scan2 || (fwNum(v) && !/^(homeassistant|\$SYS)\//.test(k))));
+      const full = t.length > 48;
+      t = t.slice(0, 48);
+      for (const [k, v] of t) say(`mqtt scan: ${k} = ${v.slice(0, 24)}`);
       say(`mqtt scan: ${t.length} topics`);
+      if (full) say('mqtt scan: truncated at 48');
       return ok(say, cmd);
     }
     if (cmd === 'restart') { if (opts.noRestart) { say('ERR: restart'); return; } stage = {}; bootAt = Date.now(); say('Rebooting...'); return; }
     say(`E (7) main: Unknown command [${cmd}]`); say('ERR: ' + cmd);
   };
-  return { handler, sent, live, get stage() { return stage; } };
+  return { handler, sent, scans, live, get stage() { return stage; } };
 }
 
 module.exports = { STATUS, CONF, SCAN, NETS, firmware, mqttHook, bleDevice, fakeBluetooth, setupFirmware };

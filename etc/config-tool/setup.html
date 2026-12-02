@@ -59,6 +59,7 @@ input:focus-visible,select:focus-visible{outline-offset:0}
 .unit span{margin-top:6px;color:var(--mu);font-weight:600;min-width:1.8em}
 .hint{font-size:.9rem;margin:6px 0 0;min-height:1.35em;color:var(--mu)}
 .hint.ok{color:var(--ok)} .hint.bad{color:var(--bad)}
+.lk{background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
 .grp{border:0;padding:0;margin:20px 0 0}
 .grp legend:not(.sr){font:600 1.15rem/1.3 var(--disp);padding:14px 0 0;margin-bottom:-4px;width:100%;border-top:1px solid var(--ln)}
 .att,.opt{display:flex;gap:12px;align-items:flex-start;margin:12px 0 0;padding:14px;border:2px solid var(--ln);border-radius:8px;cursor:pointer;font-weight:400}
@@ -233,6 +234,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <p class="lead">With BMS data the controller ends the charge on the highest cell voltage. Without it, it charges by pack voltage.</p>
   <label class="opt"><input type="radio" name="bms" value="none"> <span><b>No BMS connection</b><small>Charge by pack voltage only</small></span></label>
   <label class="opt"><input type="radio" name="bms" value="mqtt"> <span><b>BMS over MQTT</b><small>For example batmon-ha publishing your BMS data</small></span></label>
+  <p id="m-net" class="hint bad" hidden>Needs Wi-Fi: set it up in the <button type="button" id="m-net-go" class="lk">Wi-Fi step</button>.</p>
   <label class="opt"><input type="radio" name="bms" value="ble" disabled> <span><b>Bluetooth BMS</b><small>Not available yet</small></span></label>
   <fieldset id="m-broker" class="sub" hidden><legend class="sr">MQTT broker</legend>
     <label class="f" for="m-uri">MQTT broker<small>mqtt://host:1883</small></label>
@@ -458,6 +460,7 @@ function showDevice(d){
   if (d.packCap && !$("m-pm").value && d["charger.conf"].ibat_pack_max) $("m-pm").value = d["charger.conf"].ibat_pack_max;
   const q = d["mqtt.conf"];
   for (const [id, k] of [["m-uri", "broker_uri"], ["m-user", "username"]]) if (!$(id).value && q[k] && q[k] !== "***") $(id).value = q[k];
+  for (const r of PICK) if (!$("m-"+r).value) $("m-"+r).value = curTopic(r);
   prefillCells();
   bHints();
 }
@@ -560,7 +563,7 @@ const CHECK = {
     if (!b) return bad("bms", "Choose a BMS link.");
     a.bms = b; a.uri = val("m-uri"); a.user = val("m-user"); a.pass = $("m-pass").value; a.tp = {};
     for (const r of PICK) a.tp[r] = $(`m-${r}-w`).hidden ? "" : val("m-"+r);
-    a.brk = b === "mqtt" && d.scan && brkLive();
+    a.brk = b === "mqtt" && d.scan && brkLive() && netState() === "up";
     if (b === "mqtt" && d.scan && W.brk !== brkKey()){ await mqttGo(); return true; }
     if (b === "mqtt" && !a.tp.cell) return bad("m-cell", "Enter the highest cell voltage topic.");
     if (b === "mqtt" && !a.brk && !/^mqtts?:\/\/\S+/.test(a.uri)) return bad("m-uri", "Enter the broker URI (mqtt://host:port).");
@@ -587,7 +590,12 @@ const CHECK = {
   },
 };
 
+// the controller's network for MQTT: "up", "stored" (added, not connected yet) or "none"; not read yet: up
+const netState = () => W.dev && W.dev.mq ? "up" : W.net || "up";
 function syncFields(){
+  const mq = document.querySelector("input[name=bms][value=mqtt]"), off = netState() === "none";
+  mq.disabled = off; $("m-net").hidden = !off;
+  if (off) mq.checked = false;
   const b = radio("bms"), d = W.dev || {}, tm = document.querySelector("input[name=temp][value=mqtt]");
   tm.disabled = b === "none";
   if (tm.disabled) tm.checked = false;
@@ -600,7 +608,7 @@ function syncFields(){
   $("m-go").hidden = !d.scan;
   $("m-pm-w").hidden = !d.packCap;
   if (W.dev && !d.scan) $("m-st").textContent = "This firmware cannot list the broker's topics: type them, or update the firmware to pick them from a list.";
-  if (b === "mqtt" && d.mq && !W.topics && STEPS[W.step] === "bms") mqttGo();
+  if (b === "mqtt" && d.scan && !W.topics && STEPS[W.step] === "bms" && (d.mq || netState() !== "up")) mqttGo();
 }
 
 /* ---------- Wi-Fi and broker: written at once ---------- */
@@ -621,6 +629,7 @@ async function wifiGo(){
     W.wifi = s;
     let ip; const end = Date.now() + T.mq;
     while (!(ip = await getIp()) && Date.now() < end) await sleep(T.poll);
+    W.net = ip ? "up" : "stored";
     h.className = ip ? "hint ok" : "hint bad";
     h.textContent = ip ? `Connected, IP ${ip}.` : "Network added, not connected yet. Check the name and password, or continue: the controller keeps trying.";
     return ip ? "" : true;
@@ -647,13 +656,15 @@ async function wifiScan(){
   } finally { W.busy = W.nscan = false; $("n-scan").hidden = d.wscan === false; renderSteps(); }
 }
 const SIG = ["weak", "fair", "good", "strong"], bars = r => r >= -55 ? 4 : r >= -67 ? 3 : r >= -75 ? 2 : 1;
-// W.wcur: SSID the controller is connected to ("" = connected, name unknown: older firmware), null = not connected
+// W.wcur: SSID the controller is connected to ("" = connected, name unknown: older firmware), null = not connected.
+// W.net: "up", "stored" (a network, not connected), "none"
 async function wifiState(){
   const r = await link.command("wifi", {timeout:T.cmd}), e = $("n-cur");
   const m = r.lines.map(l => l.match(/wifi: connected rssi=(-?\d+) ip=(\S+) ssid=(.*)$/)).find(Boolean);
   let ip = m && m[2];
   W.wcur = m ? m[3] : null;
   if (!m && !r.lines.some(l => /wifi: (off|not connected)/.test(l)) && (ip = await getIp())) W.wcur = "";
+  W.net = W.wcur !== null ? "up" : r.lines.some(l => /wifi: not connected, trying/.test(l)) ? "stored" : "none";
   e.hidden = W.wcur === null;
   e.textContent = W.wcur === null ? "" : `Connected${W.wcur ? " to " + W.wcur : ""} (${m ? `signal ${SIG[bars(+m[1])-1]}, ` : ""}${ip}).`;
   if (W.wcur && !val("n-ssid")) $("n-ssid").value = W.wcur;
@@ -690,11 +701,12 @@ async function mqttGo(){
   for (const id of ["m-uri", "m-user", "m-pass"]){ const w = badValue($(id).value); if (w) return say(w, true); }
   const uri = val("m-uri"), q = d["mqtt.conf"];
   if (!/^mqtts?:\/\/\S+/.test(uri)) return say("Enter the broker URI (mqtt://host:port).", true);
-  if (!brkLive()){
+  const off = netState() !== "up";
+  if (off || !brkLive()){
     W.brk = brkKey(); W.topics = [];
-    for (const r of PICK){ $(`m-${r}-s`).hidden = true; if (r === "chg" || r === "vbat") $(`m-${r}-w`).hidden = false; pickSync(r); }
-    $("m-devw").hidden = true;
-    h.className = "hint"; h.textContent = "The new broker is written with the other settings, so the BMS link keeps running until then. Type the topics.";
+    renderPick();
+    h.className = "hint"; h.textContent = off ? "The controller is not online yet: type the topics. They can be listed once it is."
+      : "The new broker is written with the other settings, so the BMS link keeps running until then. Type the topics.";
     return;
   }
   W.busy = true; W.brk = null; renderSteps(); say(""); h.className = "hint"; h.textContent = "Connecting to the broker …";
@@ -709,12 +721,31 @@ async function mqttGo(){
     let r; const end = Date.now() + T.mq;
     while (!(r = await link.command("mqtt scan " + T.scan, {timeout:T.cmd + T.scan*1000})).ok && Date.now() < end) await sleep(T.poll);
     if (!r.ok) throw new Error(`No connection to the MQTT broker (${r.err}). Check the URI, user name, password and the Wi-Fi.`);
-    d.mq = true; W.topics = topics(r.lines); W.brk = brkKey();
-    h.className = "hint ok"; h.textContent = `Connected. ${W.topics.length} topics found.`;
+    d.mq = true; W.brk = brkKey();
+    let ts = topics(r.lines);
+    if (r.lines.some(l => /mqtt scan: truncated/.test(l)) && !ts.some(o => exact("cell", o.t) >= 0)){
+      h.textContent = "Looking for BMS topics …";
+      const more = await scanBms();
+      ts = [...ts, ...more.filter(o => !ts.some(x => x.t === o.t))];
+    }
+    W.topics = ts;
+    const n = ts.filter(o => isFinite(fwNum(o.v))).length;
+    h.className = n ? "hint ok" : "hint"; h.textContent = n ? `Connected. ${n} topics found.` : "Connected. No value topics found: type them.";
     $("m-go").textContent = "Find topics again";
     renderPick();
   } catch(e){ h.textContent = ""; say(e.message, true); }
   finally { W.busy = false; renderSteps(); }
+}
+
+// batmon-ha topics after a broad scan filled up with others; firmware with one filter per scan: one scan each
+const BMS_FILTERS = ["+/cell_voltages/max", "+/soc/#", "+/temperatures/#", "+/mosfet_status/capacity_ah"];
+async function scanBms(){
+  const s = Math.max(T.scan, 8), run = f => link.command(`mqtt scan ${s} ${f}`, {timeout:T.cmd + s*1000});
+  let r = await run(BMS_FILTERS.join(" "));
+  if (r.ok || r.lines.some(l => /mqtt scan: /.test(l))) return r.ok ? topics(r.lines) : [];
+  const out = [];
+  for (const f of BMS_FILTERS) if ((r = await run(f)).ok) out.push(...topics(r.lines));
+  return out;
 }
 
 /* ---------- topic picker ---------- */
@@ -738,22 +769,35 @@ function capNow(){
   const t = W.a.tp && W.a.tp.cap, c = cand("cap"), o = t ? c.find(o => o.t === t) : c.find(o => o.s < 99);
   return o ? o.x : NaN;
 }
+// the role's topic in mqtt.conf now, "" when unset or masked
+const curTopic = r => { const v = ((W.dev || {})["mqtt.conf"] || {})[ROLES[r][0]]; return v && v !== "***" ? v : ""; };
+// a list per role when the scan saw value topics: the current setting of the chosen device, else an exact batmon-ha
+// match, else a "Choose" placeholder (None for an optional role); then name matches and the other value topics
 function renderPick(){
-  const e = $("m-dev"), keep = e.value;
+  const e = $("m-dev"), keep = e.value, cc = curTopic("cell").split("/")[0];
   W.pre = null;
   const devs = [...new Set(cand("cell").map(o => o.t.split("/")[0]))];
-  W.pre = devs.includes(keep) ? keep : devs[0] || null;
+  W.pre = devs.includes(keep) ? keep : devs.includes(cc) ? cc : devs[0] || null;
   e.innerHTML = devs.map(p => `<option>${esc(p)}</option>`).join(""); e.value = W.pre;
   $("m-devw").hidden = devs.length < 2;
+  const vals = (W.topics || []).filter(o => isFinite(fwNum(o.v))), mine = t => !W.pre || t.startsWith(W.pre + "/");
   for (const r of PICK){
-    const c = cand(r), opt = r !== "cell" && r !== "cap", s = $(`m-${r}-s`);
-    if (r === "chg" || r === "vbat") $(`m-${r}-w`).hidden = !c.length;
-    s.hidden = false;
-    const o = l => l.map(o => `<option value="${esc(o.t)}">${esc(W.pre ? o.t.slice(W.pre.length + 1) : o.t)} = ${esc(o.v)}</option>`).join("");
-    const k = c.filter(o => o.s < 99), x = c.filter(o => o.s === 99);
-    s.innerHTML = o(k) + (x.length ? `<optgroup label="Other topics">${o(x)}</optgroup>` : "") +
+    const c = cand(r), opt = r !== "cell" && r !== "cap", s = $(`m-${r}-s`), i = $("m-"+r), cur = curTopic(r);
+    s.hidden = !vals.length;
+    if (r === "chg" || r === "vbat") $(`m-${r}-w`).hidden = !!vals.length && !c.length && !cur;
+    if (!vals.length){ if (!i.value) i.value = cur; pickSync(r); continue; }
+    const lab = t => esc(W.pre && t.startsWith(W.pre + "/") ? t.slice(W.pre.length + 1) : t);
+    const o = l => l.map(o => `<option value="${esc(o.t)}">${lab(o.t)} = ${esc(o.v)}</option>`).join("");
+    // known batmon-ha topics of another meaning are left out
+    const k = c.filter(o => o.s < 99), x = c.filter(o => o.s === 99), rest = vals.filter(o => mine(o.t) && !c.some(z => z.t === o.t) &&
+      !BATMON.test(o.t) && !Object.keys(ROLES).some(q => exact(q, o.t) >= 0));
+    const useCur = cur && mine(cur), listed = [...c, ...rest].some(o => o.t === cur);
+    s.innerHTML = (useCur && !listed ? `<option value="${esc(cur)}">${esc(cur)} (current setting)</option>` : "") +
+      (opt || useCur || k.length ? "" : `<option value="" disabled>Choose a topic …</option>`) + o(k) +
+      (x.length ? `<optgroup label="Other topics">${o(x)}</optgroup>` : "") +
+      (rest.length ? `<optgroup label="All value topics">${o(rest)}</optgroup>` : "") +
       (opt ? `<option value="">None</option>` : "") + `<option value="*">Enter a topic …</option>`;
-    s.value = k.length ? k[0].t : opt ? "" : "*";
+    s.value = useCur ? cur : k.length ? k[0].t : "";
     pickSync(r);
   }
   bHints();
@@ -814,7 +858,7 @@ function buildPlan(a, d, keep = {}){
     if (a.user) set("mqtt.conf", "username", a.user, "MQTT link");
     if (a.pass) set("mqtt.conf", "password", a.pass, "MQTT link");
   }
-  for (const [f, k] of RETIRE) if (!keep[f+":"+k]) del(f, k, "overrides the preset");
+  for (const [f, k] of RETIRE) if (a.bms !== "mqtt" || !keep[f+":"+k]) del(f, k, a.bms === "mqtt" ? "overrides the preset" : "no BMS");
   for (const f of FILES){
     const r = rows[f] = [], c = cur(f), mine = ops.filter(o => o.file === f);
     for (const o of mine) r.push({key:o.key, act:o.act, value:o.value, was:c[o.key], why:o.why});
@@ -826,11 +870,12 @@ function buildPlan(a, d, keep = {}){
 
 function renderReview(){
   const d = W.dev, a = W.a;
-  $("r-keep").innerHTML = RETIRE.filter(([f, k]) => k in (d[f] || {})).map(([f, k]) =>
+  // all four only act with BMS data (cell ceiling, fallback voltage, BMS current limit): no Keep without a BMS
+  $("r-keep").innerHTML = RETIRE.filter(([f, k]) => a.bms === "mqtt" && k in (d[f] || {})).map(([f, k]) =>
     `<label class="att"><input type="checkbox" data-keep="${f}:${k}"${W.keep[f+":"+k] ? " checked" : ""}> <span><b>Keep ${(LBL[k] || [k])[0].replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}</b><code>${k}</code> = ${esc(d[f][k])} in ${f}. It overrides the preset; leave this unticked to remove it.</span></label>`).join("");
   $("r-keep").querySelectorAll("input").forEach(e => { e.onchange = () => { W.keep[e.dataset.keep] = e.checked; renderReview(); }; });
   W.plan = buildPlan(a, d, W.keep);
-  a.ilimKept = ["ibat_lim_topic", "iout_lim_topic"].some(k => W.keep["mqtt.conf:"+k] && k in (d["mqtt.conf"] || {}));
+  a.ilimKept = a.bms === "mqtt" && ["ibat_lim_topic", "iout_lim_topic"].some(k => W.keep["mqtt.conf:"+k] && k in (d["mqtt.conf"] || {}));
   const tm = a.temp === "mqtt" ? `${a.tempMin} °C, from the BMS` : "BMS blocks cold charging";
   plate($("r-plate"), {n:a.n, vmax:a.vmax, cap:a.cap, ibat:a.ibat,
     more:`<dt>Low temp. cut-off</dt><dd>${esc(tm)}</dd><dt>BMS connection</dt><dd>${a.bms === "mqtt" ? "MQTT, highest cell voltage" : "none, pack voltage only"}</dd>` +
@@ -1001,6 +1046,7 @@ $("n-ssid").oninput = () => { const s = val("n-ssid"); document.querySelectorAll
 $("n-scan").onclick = wifiScan;
 $("n-go").onclick = async () => { const w = await wifiGo(); if (w && w !== true) say(w, true); };
 $("m-go").onclick = mqttGo;
+$("m-net-go").onclick = () => { if (!W.busy) go(STEPS.indexOf("net")); };
 $("c-usb").onclick = () => wizConnect("serial");
 $("c-ble").onclick = () => wizConnect("ble");
 $("next").onclick = wizNext;
