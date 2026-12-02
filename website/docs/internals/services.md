@@ -196,7 +196,8 @@ it first:
 
 - Once nothing runs in it, the client is freed with the `offline` status. Freeing is synchronous: it waits for the
   client's task, which can span several network waits with no overall deadline. A task stuck inside the client holds
-  the network loop there, before the 60 s restart check below.
+  the network loop there, before the 60 s restart check below. Each free logs how long it took
+  (`client closed in N ms`), as a warning above 2 s (`client close took N ms`).
 - Until then each start attempt fails instead of starting a second client with the same client ID
   (`previous client still busy, not starting`); a stopped service stays Stopped until such an attempt.
 - If the client is still busy after 60 s, the device requests a restart (`retired client busy 60 s, restarting`) once

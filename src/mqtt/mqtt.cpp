@@ -254,9 +254,13 @@ bool MqttService::init(const ConfFile &conf) {
 static void destroyIdle(esp_mqtt_client_handle_t c, std::atomic<bool> &connected) {
     connected = false;
     removeLogCallback(mqttLogCallback);
+    uint32_t t0 = millis();
     // stop's DISCONNECT skips the LWT; a disconnected client drops it
     esp_mqtt_client_publish(c, presenceTopic().c_str(), "offline", 0, 1, 1);
     esp_mqtt_client_destroy(c);
+    uint32_t dt = millis() - t0;
+    if (dt > 2000) ESP_LOGW(TAG, "client close took %lu ms", (unsigned long) dt);
+    else ESP_LOGI(TAG, "client closed in %lu ms", (unsigned long) dt);
 }
 
 bool MqttService::reap() {

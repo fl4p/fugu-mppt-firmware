@@ -6,3 +6,4 @@ struct _FakeSerial {
     void begin(int) {}
 };
 static _FakeSerial Serial;
+inline unsigned long millis() { return 0; }
