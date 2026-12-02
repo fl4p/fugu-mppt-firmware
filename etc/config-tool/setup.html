@@ -11,6 +11,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#0a1117;--sf:#131d26;--ink:#e7eef3;--mu:#9fb1bf;--ln:#2f3f4d;--bad:#ff8a7d;--bad-bg:#3a1612;--ok:#5fd18f;--ok-bg:#0f2d1c;
   --pri:#e7eef3;--on-pri:#0a1117;--fo:#7cb4ff}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:720px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:var(--sf)}
 @media (min-width:760px){body{padding:24px 0}main{min-height:0;border:1px solid var(--ln);border-radius:10px}}
@@ -44,6 +45,7 @@ input[type=text],input[type=number],input[type=password],select{display:block;wi
   font:inherit;font-size:1.05rem;color:var(--ink);background:var(--sf);border:2px solid var(--ln);border-radius:6px}
 input[type=number]{font-variant-numeric:tabular-nums;max-width:14rem}
 input:hover,select:hover{border-color:var(--mu)}
+input:disabled{opacity:.5}
 [aria-invalid=true]{border-color:var(--bad)!important;box-shadow:0 0 0 3px var(--bad-bg)}
 :focus-visible{outline:3px solid var(--fo);outline-offset:2px}
 input:focus-visible,select:focus-visible{outline-offset:0}
@@ -63,7 +65,6 @@ input:focus-visible,select:focus-visible{outline-offset:0}
 .opt b,.att b{display:block}
 .opt small{display:block;color:var(--mu);font-size:.88rem}
 .sub{margin:4px 0 0 0;padding:4px 0 4px 16px;border-left:3px solid var(--ln)}
-.sub[hidden]{display:none}
 fieldset.sub{border-top:0;border-right:0;border-bottom:0}
 .conn{display:grid;gap:12px;margin:18px 0}
 @media (min-width:560px){.conn{grid-template-columns:1fr 1fr}}
@@ -80,7 +81,6 @@ th,td{text-align:left;vertical-align:top;padding:8px 8px 8px 0;border-bottom:1px
 #dev-info tr.bad td,#dev-info tr.bad th{color:var(--bad)}
 .vbig{font:600 2.4rem/1 var(--disp);font-variant-numeric:tabular-nums;margin:14px 0 2px}
 .vbig small{font-size:.5em;color:var(--mu);margin-left:4px}
-/* rating plate: the values the converter will charge with */
 .plate{margin:22px 0 6px;padding:16px 18px 14px;background:var(--sig);color:var(--on-sig);border-radius:6px;position:relative;
   background-image:radial-gradient(circle at 10px 10px,#0003 2.5px,transparent 3.5px),radial-gradient(circle at calc(100% - 10px) 10px,#0003 2.5px,transparent 3.5px),
   radial-gradient(circle at 10px calc(100% - 10px),#0003 2.5px,transparent 3.5px),radial-gradient(circle at calc(100% - 10px) calc(100% - 10px),#0003 2.5px,transparent 3.5px)}
@@ -100,7 +100,6 @@ th,td{text-align:left;vertical-align:top;padding:8px 8px 8px 0;border-bottom:1px
 #b-preset code{white-space:nowrap}
 details{margin:10px 0}
 summary{cursor:pointer;color:var(--mu);padding:6px 0;min-height:32px}
-/* review */
 .rt{font-size:.9rem}
 .rt th{font-weight:600;color:var(--mu);font-size:.8rem}
 .rt td.k .lb{display:block}
@@ -116,16 +115,13 @@ tr.a-keep .act span{border-color:var(--ln);color:var(--mu);font-weight:400}
   .rt td{border:0;padding:0}.rt td.k{grid-column:1/-1}.rt td.w,.rt td.y{grid-column:1/-1}
   .rt td.w:not(:empty)::before{content:"was "}}
 #r-keep .att{margin-top:8px}
-/* apply */
 .busy{display:flex;gap:12px;align-items:center;padding:14px;border-radius:8px;background:color-mix(in srgb,var(--sig) 18%,var(--sf));font-weight:600}
 .busy::before{content:"";width:22px;height:22px;flex:none;border-radius:50%;border:3px solid var(--ink);border-right-color:transparent;animation:sp 1s linear infinite}
-.busy[hidden]{display:none}
 @keyframes sp{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.busy::before{animation:none;border-right-color:var(--ink)}}
 #log{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;max-height:260px;overflow:auto;margin:14px 0 0;padding:10px 12px;
   background:var(--bg);border-radius:6px;border:1px solid var(--ln)}
 #log:empty{display:none}
-/* footer: status + navigation, always in reach */
 nav{position:sticky;bottom:0;background:var(--sf);border-top:1px solid var(--ln);padding:10px 18px calc(10px + env(safe-area-inset-bottom))}
 @media (min-width:760px){nav{border-radius:0 0 10px 10px}}
 #msg{white-space:pre-line;margin:0 0 10px;padding:10px 12px;border-radius:6px;font-size:.95rem}
@@ -134,10 +130,10 @@ nav{position:sticky;bottom:0;background:var(--sf);border-top:1px solid var(--ln)
 #msg.good{color:var(--ok);background:var(--ok-bg);border-left:6px solid var(--ok);font-weight:600}
 nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
 .nb{display:flex;gap:12px;justify-content:space-between}
-.nb button{min-height:52px;min-width:7.5rem;padding:0 22px;font:600 1.05rem var(--disp);border-radius:6px;cursor:pointer;color:var(--ink);background:var(--sf);border:2px solid var(--ink)}
+.nb button,.b2{min-height:52px;min-width:7.5rem;padding:0 22px;font:600 1.05rem var(--disp);border-radius:6px;cursor:pointer;color:var(--ink);background:var(--sf);border:2px solid var(--ink)}
 .nb #next{margin-left:auto;background:var(--pri);color:var(--on-pri);border-color:var(--pri);flex:0 1 14rem}
-.nb button:disabled{opacity:.4;cursor:default}
-.nb button[hidden]{display:none}
+.b2{margin-top:14px}
+.nb button:disabled,.b2:disabled{opacity:.4;cursor:default}
 </style>
 </head>
 <body>
@@ -184,6 +180,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <fieldset class="grp"><legend>Capacity and current</legend>
     <label class="f" for="b-c">Battery capacity<small>Rated capacity of the whole pack</small></label>
     <div class="unit"><input type="number" id="b-c" min="1" step="any" inputmode="decimal"><span>Ah</span></div>
+    <label class="opt" id="b-ca-w" hidden><input type="checkbox" id="b-ca"> <span><b>I don't know the capacity</b><small>The controller reads it from the BMS; you choose the topic in the BMS step.</small></span></label>
     <label class="f" for="b-i">Max charge current<small>This controller's output current. Not more than your cable, fuse and the battery's max charge current allow; with several chargers on one pack, their limits add up.</small></label>
     <div class="unit"><input type="number" id="b-i" min="0" step="any" inputmode="decimal" aria-describedby="b-i-lim"><span>A</span></div>
     <p id="b-i-lim" class="hint" aria-live="polite"></p>
@@ -195,18 +192,16 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
     <span id="b-preset"></span></details>
 </section>
 
-<section data-step="temp" aria-labelledby="h-temp" hidden>
-  <h2 id="h-temp" tabindex="-1">Low temperature cut-off</h2>
-  <p class="lead"><span class="chem"></span> cells must not be charged below 0 °C. Either the controller reads the pack temperature from the BMS, or the BMS
-    blocks cold charging itself.</p>
-  <label class="opt"><input type="radio" name="temp" value="mqtt"> <span><b>Read the pack temperature from the BMS</b><small>The BMS publishes it over MQTT. The controller stops charging when the pack is too cold.</small></span></label>
-  <div id="t-mqtt" class="sub" hidden>
-    <label class="f" for="t-topic">Temperature topic(s)<small>Several topics: separate them with commas</small></label>
-    <input type="text" id="t-topic" autocapitalize="off" spellcheck="false">
-    <label class="f" for="t-min">Low temperature cut-off<small>No charging below this pack temperature</small></label>
-    <div class="unit"><input type="number" id="t-min" value="0" step="any" inputmode="decimal"><span>°C</span></div>
-  </div>
-  <label class="opt att"><input type="radio" name="temp" value="bms"> <span><b>No temperature reading: the BMS protects the cells</b><small>I confirm that the BMS blocks charging below 0 °C itself. The controller then cannot see the pack temperature.</small></span></label>
+<section data-step="net" aria-labelledby="h-net" hidden>
+  <h2 id="h-net" tabindex="-1">Wi-Fi</h2>
+  <p class="lead">For monitoring and the MQTT link to the BMS. Leave empty to skip.</p>
+  <p class="note">Wi-Fi and the MQTT broker are written at once; they do not affect charging. Battery and charge settings are written after the review.</p>
+  <label class="f" for="n-ssid">Wi-Fi name</label>
+  <input type="text" id="n-ssid" autocapitalize="off" spellcheck="false">
+  <label class="f" for="n-psk">Wi-Fi password</label>
+  <input type="password" id="n-psk" autocomplete="off">
+  <button id="n-go" class="b2">Connect now</button>
+  <p id="n-st" class="hint" aria-live="polite"></p>
 </section>
 
 <section data-step="bms" aria-labelledby="h-bms" hidden>
@@ -215,12 +210,6 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <label class="opt"><input type="radio" name="bms" value="none"> <span><b>No BMS connection</b><small>Charge by pack voltage only</small></span></label>
   <label class="opt"><input type="radio" name="bms" value="mqtt"> <span><b>BMS over MQTT</b><small>For example batmon-ha publishing your BMS data</small></span></label>
   <label class="opt"><input type="radio" name="bms" value="ble" disabled> <span><b>Bluetooth BMS</b><small>Not available yet</small></span></label>
-  <fieldset id="m-bms" class="sub" hidden><legend class="sr">BMS topics</legend>
-    <label class="f" for="m-cell">Highest cell voltage topic</label>
-    <input type="text" id="m-cell" autocapitalize="off" spellcheck="false">
-    <label class="f" for="m-ibat">Battery current topic<small>Optional</small></label>
-    <input type="text" id="m-ibat" autocapitalize="off" spellcheck="false">
-  </fieldset>
   <fieldset id="m-broker" class="sub" hidden><legend class="sr">MQTT broker</legend>
     <label class="f" for="m-uri">MQTT broker<small>mqtt://host:1883</small></label>
     <input type="text" id="m-uri" placeholder="mqtt://host:1883" autocapitalize="off" spellcheck="false" inputmode="url">
@@ -228,16 +217,28 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
     <input type="text" id="m-user" autocapitalize="off" spellcheck="false" autocomplete="off">
     <label class="f" for="m-pass">Password<small>Leave empty to keep the stored password</small></label>
     <input type="password" id="m-pass" autocomplete="off">
+    <button id="m-go" class="b2">Connect and find topics</button>
+    <p id="m-st" class="hint" aria-live="polite"></p>
+  </fieldset>
+  <fieldset id="m-bms" class="sub" hidden><legend class="sr">BMS topics</legend>
+    <div id="m-devw" hidden><label class="f" for="m-dev">BMS device<small>Several devices publish on this broker</small></label><select id="m-dev"></select></div>
+    <div id="m-roles"></div>
   </fieldset>
 </section>
 
-<section data-step="net" aria-labelledby="h-net" hidden>
-  <h2 id="h-net" tabindex="-1">Wi-Fi</h2>
-  <p class="lead">Optional. Add a Wi-Fi network for monitoring and the MQTT connection. Leave both fields empty to skip.</p>
-  <label class="f" for="n-ssid">Wi-Fi name</label>
-  <input type="text" id="n-ssid" autocapitalize="off" spellcheck="false">
-  <label class="f" for="n-psk">Wi-Fi password</label>
-  <input type="password" id="n-psk" autocomplete="off">
+<section data-step="temp" aria-labelledby="h-temp" hidden>
+  <h2 id="h-temp" tabindex="-1">Low temperature cut-off</h2>
+  <p class="lead"><span class="chem"></span> cells must not be charged below 0 °C. Either the controller reads the pack temperature from the BMS, or the BMS
+    blocks cold charging itself.</p>
+  <label class="opt"><input type="radio" name="temp" value="mqtt"> <span><b>Read the pack temperature from the BMS</b><small>The BMS publishes it over MQTT. The controller stops charging when the pack is too cold.</small></span></label>
+  <div id="t-mqtt" class="sub" hidden>
+    <div id="t-pick"></div>
+    <label class="f" for="t-topic">Temperature topic(s)<small>Up to 4, separated by commas</small></label>
+    <input type="text" id="t-topic" autocapitalize="off" spellcheck="false">
+    <label class="f" for="t-min">Low temperature cut-off<small>No charging below this pack temperature</small></label>
+    <div class="unit"><input type="number" id="t-min" value="0" step="any" inputmode="decimal"><span>°C</span></div>
+  </div>
+  <label class="opt att"><input type="radio" name="temp" value="bms"> <span><b>No temperature reading: the BMS protects the cells</b><small>I confirm that the BMS blocks charging below 0 °C itself. The controller then cannot see the pack temperature.</small></span></label>
 </section>
 
 <section data-step="review" aria-labelledby="h-review" hidden>
@@ -265,27 +266,33 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
 <script src="fugu-link.js"></script>
 <script>
 "use strict";
-const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000}, window.WIZ_T || {});
-// per-cell charge settings by chemistry; vcell: plausible resting cell voltage range; nom: nominal cell voltage
+const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000, mq:20000, scan:5}, window.WIZ_T || {});
 const CHEMS = {
   lfp: {name:"LiFePO4 (LFP)", short:"LFP", vcell:[2.5, 3.65], typ:[3.0, 3.6], rest:3.3, nom:3.2, crate:0.5,
         preset:{cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"}},   // config/fmetal/conf/charger.conf
 };
 const chem = () => CHEMS[$("b-chem").value] || CHEMS.lfp;
 const TEMP_KEYS = {bat_temp_min:"0", bat_temp_derate:"45", bat_temp_max:"55"};
-const BMS_TOPICS = ["cell_voltages_max_topic", "ibat_topic", "bat_charge_topic", "bat_voltage_topic", "cell_voltages_delta_topic"];
+const BMS_TOPICS = ["cell_voltages_max_topic", "ibat_topic", "bat_charge_topic", "bat_voltage_topic", "cell_voltages_delta_topic", "bat_capacity_topic"];
+// BMS topics: conf key, plausible value range, name patterns best first
+const ROLES = {cell:["cell_voltages_max_topic", 2, 4.5, [/cell_voltages\/max$/, /max_?cell|cell.*max/]],
+  ibat:["ibat_topic", -500, 500, [/soc\/current$/, /current/]],
+  cap:["bat_capacity_topic", 1, 1e4, [/aged_capacity$/, /soc\/capacity$/, /capacity$/]],
+  chg:["bat_charge_topic", 0, 1e4, [/capacity_ah$/, /soc\/charge$/]],
+  vbat:["bat_voltage_topic", 5, 100, [/total_voltage$/, /pack_volt/]],
+  temp:["", -30, 90, [/temperatures\/\d+$/, /temp/]]};
+const PICK = ["cell", "ibat", "cap", "chg", "vbat"];
 const RETIRE = [["charger.conf", "cv_ceiling"], ["charger.conf", "vout_max_fallback"], ["mqtt.conf", "ibat_lim_topic"]];
 const FILES = ["charger.conf", "mqtt.conf"];
-const STEPS = ["connect", "device", "battery", "temp", "bms", "net", "review", "apply"];
-const NAMES = ["Connect", "Device", "Battery", "Temp.", "BMS", "Wi-Fi", "Review", "Apply"];
-// installer terms for conf keys, with the unit their value is in
+const STEPS = ["connect", "device", "battery", "net", "bms", "temp", "review", "apply"];
+const NAMES = ["Connect", "Device", "Battery", "Wi-Fi", "BMS", "Temp.", "Review", "Apply"];
 const LBL = {vout_max:["Absorption voltage, pack", "V"], cv_eoc:["End-of-charge voltage, highest cell", "V"], cv_float:["Float voltage, per cell", "V"],
   tail_c_rate:["Tail current, C-rate", "C"], recharge_dod:["Recharge after, share of capacity used", ""], bat_c:["Battery capacity", "Ah"],
   ibat_max:["Max charge current", "A"], bat_temp_min:["Low temperature cut-off", "°C"], bat_temp_derate:["High temperature derating from", "°C"],
   bat_temp_max:["High temperature cut-off", "°C"], cv_ceiling:["Cell voltage ceiling", "V"], vout_max_fallback:["Charge voltage without BMS data", "V"],
   cell_voltages_max_topic:["BMS highest cell voltage topic"], ibat_topic:["BMS battery current topic"], ibat_lim_topic:["BMS charge current limit topic"],
-  bat_temp_topic:["BMS temperature topic(s)"], bat_charge_topic:["BMS remaining charge topic"], bat_voltage_topic:["BMS pack voltage topic"],
-  cell_voltages_delta_topic:["BMS cell voltage spread topic"], broker_uri:["MQTT broker"], username:["MQTT user name"], password:["MQTT password"]};
+  bat_temp_topic:["BMS temperature topic(s)"], bat_charge_topic:["BMS remaining charge topic (Ah)"], bat_voltage_topic:["BMS pack voltage topic"],
+  cell_voltages_delta_topic:["BMS cell voltage spread topic"], bat_capacity_topic:["BMS battery capacity topic (Ah)"], broker_uri:["MQTT broker"], username:["MQTT user name"], password:["MQTT password"]};
 const link = FuguLink.create();
 const W = window.wizState = {step:0, conn:null, dev:null, a:{}, keep:{}, plan:null, busy:false, nEst:null, nAlt:[], iEst:null};
 const $ = id => document.getElementById(id);
@@ -299,7 +306,6 @@ function say(t, bad){
   document.querySelectorAll("[aria-invalid]").forEach(e => e.removeAttribute("aria-invalid"));
 }
 function log(t){ const l = $("log"); l.textContent += t + "\n"; l.scrollTop = l.scrollHeight; }
-// marks the field a step check refused; returns the reason
 const bad = (id, why) => { W.badId = id; return why; };
 
 // vout_max for n cells as the firmware reads it: floorf(strtof(vout_max) / strtof(cv_eoc)) must be n. The plain
@@ -323,6 +329,7 @@ function parseStatus(lines){
   if ((m = txt.match(/\bVbat_max=([\d.]+)V/))) s.vbatMax = +m[1];
   if ((m = txt.match(/vcell_high=[^(]*\(([^,]*),\s*(never|(\d+)s)/))) s.cellAge = m[2] === "never" ? "never" : +m[3];
   if ((m = txt.match(/\bibat=[^(]*\(([^,]*),/))) s.ibat = m[1].trim();
+  if ((m = txt.match(/\bCbat=(\S+(?: \([^)]*\))?)/))) s.cbat = m[1];
   if ((m = txt.match(/vout_avg=(-?[\d.]+)V/)) || (m = txt.match(/^V=[^/\s]+\/([\d.]+)/m))) s.vout = +m[1];
   return s;
 }
@@ -333,6 +340,7 @@ function renderSteps(){
     `<span class="n">${i+1}</span><span class="sr">. </span><span class="t">${n}</span></li>`).join("");
   document.querySelectorAll("section[data-step]").forEach(s => { s.hidden = s.dataset.step !== STEPS[W.step]; });
   const st = STEPS[W.step];
+  document.querySelectorAll(".b2").forEach(b => { b.disabled = W.busy; });
   $("back").hidden = W.step === 0 || st === "apply";
   $("next").hidden = st === "connect" || st === "apply";
   $("next").textContent = st === "review" ? "Write to controller" : "Next";
@@ -341,7 +349,7 @@ function renderSteps(){
   document.querySelectorAll(".conn button").forEach(b => { b.disabled = W.busy; });
 }
 function go(i){
-  W.step = i; say(""); if (STEPS[i] === "review") renderReview(); renderSteps();
+  W.step = i; say(""); if (STEPS[i] === "review") renderReview(); if (STEPS[i] === "temp") renderTemp(); renderSteps(); syncFields();
   const h = document.querySelector(`section[data-step=${STEPS[i]}] h2`);
   if (h && i){ h.focus({preventScroll:true}); document.documentElement.scrollTop = 0; }
 }
@@ -379,6 +387,10 @@ async function readDevice(){
   const v1 = parseStatus(s1.lines).vout;
   d.vout = d.status.vout;
   d.unsettled = isFinite(v1) && isFinite(d.vout) && Math.abs(v1 - d.vout) > Math.max(0.2, 0.01*d.vout);
+  // mqtt-scan: ERR without the "not connected" line = firmware without it
+  const r = await link.command("mqtt-scan 1", {timeout:T.cmd + 1000});
+  d.scan = r.ok || r.lines.some(l => /mqtt-scan: mqtt not connected/.test(l));
+  d.mq = r.ok; d.topics = topics(r.lines);
   d.topo = d["converter.conf"].topo || "buck";
   d.lvMax = +d["limits.conf"].lv_max;
   d.lvIMax = +d["limits.conf"].lv_i_max;
@@ -396,6 +408,9 @@ function showDevice(d){
   $("chip").hidden = false;
   if (d.topo !== "buck"){ W.dev = null; say(`This converter is set up as ${d.topo}. The wizard sets up battery charging on a buck converter only; use the configuration editor.`, true); }
   else say("");
+  $("b-ca-w").hidden = !d.scan;
+  const q = d["mqtt.conf"];
+  for (const [id, k] of [["m-uri", "broker_uri"], ["m-user", "username"]]) if (!$(id).value && q[k] && q[k] !== "***") $(id).value = q[k];
   prefillCells();
   bHints();
 }
@@ -404,15 +419,15 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">
 /* ---------- battery preview ---------- */
 const okN = n => Number.isInteger(n) && n >= 1 && n <= 24;
 function plate(el, p){
-  const c = chem(), P = c.preset, pos = x => isFinite(x) && x > 0, nOk = okN(p.n), dash = "–";
+  const c = chem(), P = c.preset, pos = x => isFinite(x) && x > 0, nOk = okN(p.n), dash = "–", au = p.cap === "auto", cap = au ? capNow() : p.cap;
   const sys = {4:" (12 V system)", 8:" (24 V system)", 16:" (48 V system)"}[p.n] || "";
   el.innerHTML = `<div class="ph"><span>${c.name}</span><span>${nOk ? `${p.n} cells, ${(p.n*c.nom).toFixed(1)} V nominal${sys}` : "Cell count not set"}</span></div>` +
     `<dl class="pb"><div><dt>Absorption voltage</dt><dd${p.vmax ? "" : ' class="pre"'}>${p.vmax || dash}<small>V</small></dd></div>` +
     `<div><dt>Max charge current</dt><dd${pos(p.ibat) ? "" : ' class="pre"'}>${pos(p.ibat) ? p.ibat : dash}<small>A</small></dd></div>` +
-    `<div><dt>Capacity</dt><dd${pos(p.cap) ? "" : ' class="pre"'}>${pos(p.cap) ? p.cap : dash}<small>Ah</small></dd></div></dl>` +
+    `<div><dt>Capacity${au ? " from BMS" : ""}</dt><dd${pos(cap) ? "" : ' class="pre"'}>${pos(cap) ? cap : dash}<small>Ah</small></dd></div></dl>` +
     `<dl class="ps"><dt>Charge ends at</dt><dd>${P.cv_eoc} V on the highest cell</dd>` +
     `<dt>Float voltage</dt><dd>${nOk ? (p.n*P.cv_float).toFixed(2) + " V, " : ""}${P.cv_float} V per cell</dd>` +
-    `<dt>Tail current</dt><dd>${P.tail_c_rate} C${pos(p.cap) ? ` = ${+(p.cap*P.tail_c_rate).toFixed(1)} A` : ""}</dd>` +
+    `<dt>Tail current</dt><dd>${P.tail_c_rate} C${pos(cap) ? ` = ${+(cap*P.tail_c_rate).toFixed(1)} A` : ""}</dd>` +
     `<dt>Recharge after</dt><dd>${P.recharge_dod*100} % of capacity used</dd>${p.more || ""}</dl>`;
 }
 // cell count from pack voltage: a common count (4/8/16) in the typical range, else the count closest to rest
@@ -434,9 +449,8 @@ function prefillCells(){
   const val = est ? String(est.n) : "";
   if (e.value !== val){ e.value = val; $("b-n-ok").checked = false; }
 }
-// charge current from capacity: crate × Ah, at most the controller limit, while the field is untouched
 function prefillCurrent(){
-  const e = $("b-i"), cap = num("b-c"), L = W.dev ? W.dev.lvIMax : NaN;
+  const e = $("b-i"), cap = $("b-ca").checked ? capNow() : num("b-c"), L = W.dev ? W.dev.lvIMax : NaN;
   if (!(e.value === "" || +e.value === W.iEst)) return;
   let i = cap > 0 ? Math.floor(chem().crate * cap) : NaN;
   if (isFinite(L)) i = Math.min(i, L);
@@ -459,7 +473,8 @@ function bHints(){
   h.textContent = t; h.className = k;
   const L = d ? d.lvIMax : NaN;
   $("b-i-lim").textContent = isFinite(L) ? `Controller limit: ${L} A.` : "";
-  plate($("b-plate"), {n, vmax: okN(n) && !/ bad/.test(k) ? voutMaxFor(n, +c.preset.cv_eoc) : null, cap:num("b-c"), ibat:num("b-i")});
+  $("b-c").disabled = $("b-ca").checked;
+  plate($("b-plate"), {n, vmax: okN(n) && !/ bad/.test(k) ? voutMaxFor(n, +c.preset.cv_eoc) : null, cap:$("b-ca").checked ? "auto" : num("b-c"), ibat:num("b-i")});
 }
 
 /* ---------- step checks: "" = ok, else the reason ---------- */
@@ -480,12 +495,29 @@ const CHECK = {
     if (!vmax) return bad("b-n", "No charge voltage found for this cell count.");
     if (!isFinite(d.lvMax)) return "limits.conf has no lv_max: the converter's output limit is unknown.";
     if (+vmax > d.lvMax) return bad("b-n", `${n} cells need ${vmax} V, above this converter's output limit lv_max = ${d.lvMax} V.`);
-    const c = num("b-c"), i = num("b-i");
-    if (!(c > 0)) return bad("b-c", "Enter the battery capacity in Ah.");
+    const au = $("b-ca").checked && d.scan, c = au ? "auto" : num("b-c"), i = num("b-i");
+    if (!au && !(c > 0)) return bad("b-c", "Enter the battery capacity in Ah.");
     if (!(i > 0)) return bad("b-i", "Enter the charge current.");
     if (!isFinite(d.lvIMax)) return "limits.conf has no lv_i_max: the converter's output current limit is unknown.";
     if (i > d.lvIMax) return bad("b-i", `The charge current may be at most ${d.lvIMax} A, this controller's limit.`);
     Object.assign(a, {n, vmax, cap:c, ibat:i});
+    return "";
+  },
+  net(){
+    const s = val("n-ssid");
+    return !s || s === W.wifi ? "" : wifiGo();
+  },
+  async bms(){
+    const b = radio("bms"), a = W.a, d = W.dev;
+    for (const id of ["m-uri", "m-user", "m-pass", ...PICK.map(r => "m-"+r)]){ const w = badValue($(id).value); if (w) return bad(id, w); }
+    if (!b) return bad("bms", "Choose a BMS link.");
+    a.bms = b; a.uri = val("m-uri"); a.user = val("m-user"); a.pass = $("m-pass").value; a.tp = {};
+    for (const r of PICK) a.tp[r] = $(`m-${r}-w`).hidden ? "" : val("m-"+r);
+    a.brk = b === "mqtt" && d.scan;
+    if (a.brk && W.brk !== brkKey()){ await mqttGo(); return true; }
+    if (b === "mqtt" && !a.tp.cell) return bad("m-cell", "Enter the highest cell voltage topic.");
+    if (b === "mqtt" && !a.brk && !/^mqtts?:\/\/\S+/.test(a.uri)) return bad("m-uri", "Enter the broker URI (mqtt://host:port).");
+    if (a.cap === "auto" && !a.tp.cap) return bad(b === "mqtt" ? "m-cap" : "bms", "Without the capacity the charge cannot end by tail current. Choose a capacity topic, or go back and enter the capacity in Ah.");
     return "";
   },
   temp(){
@@ -496,36 +528,123 @@ const CHECK = {
       const w = badValue($("t-topic").value); if (w) return bad("t-topic", w);
       W.a.tempTopic = val("t-topic"); W.a.tempMin = num("t-min");
       if (!W.a.tempTopic) return bad("t-topic", "Enter the temperature topic.");
+      if (W.a.tempTopic.split(",").length > 4) return bad("t-topic", "Choose at most 4 temperature topics.");
+      if (W.a.bms !== "mqtt" && !W.dev.mq) return bad("temp", "Reading the temperature needs MQTT: go back to the BMS step and set up the broker.");
       if (!isFinite(W.a.tempMin) || W.a.tempMin < -20 || W.a.tempMin >= 45) return bad("t-min", "The minimum charge temperature must be between -20 and 45 °C.");
     }
-    return "";
-  },
-  bms(){
-    const b = radio("bms"), a = W.a;
-    for (const id of ["m-cell", "m-ibat", "m-uri", "m-user", "m-pass", "t-topic"]){ const w = badValue($(id).value); if (w) return bad(id, w); }
-    if (!b) return bad("bms", "Choose a BMS link.");
-    a.bms = b; a.cellTopic = val("m-cell"); a.ibatTopic = val("m-ibat");
-    a.uri = val("m-uri"); a.user = val("m-user"); a.pass = $("m-pass").value;
-    if (b === "mqtt" && !a.cellTopic) return bad("m-cell", "Enter the highest cell voltage topic.");
-    if ((b === "mqtt" || a.temp === "mqtt") && !/^mqtts?:\/\/\S+/.test(a.uri)) return bad("m-uri", "Enter the broker URI (mqtt://host:port).");
-    return "";
-  },
-  net(){
-    W.a.ssid = val("n-ssid"); W.a.psk = $("n-psk").value;
-    if (W.a.ssid && /[:\s]/.test(W.a.ssid)) return bad("n-ssid", "This Wi-Fi name cannot be set here (contains ':' or a space).");
     return "";
   },
 };
 
 function syncFields(){
-  const t = radio("temp"), b = radio("bms");
+  const t = radio("temp"), b = radio("bms"), d = W.dev || {};
   $("t-mqtt").hidden = t !== "mqtt";
-  $("m-bms").hidden = b !== "mqtt";
-  $("m-broker").hidden = !(b === "mqtt" || t === "mqtt");
+  $("m-bms").hidden = $("m-broker").hidden = b !== "mqtt";
+  $("m-cap-w").hidden = W.a.cap !== "auto";
+  $("m-go").hidden = !d.scan;
+  if (b === "mqtt" && d.mq && !W.topics && STEPS[W.step] === "bms") mqttGo();
+}
+
+/* ---------- Wi-Fi and broker: written at once ---------- */
+const topics = ls => ls.map(l => l.match(/mqtt-scan: (\S+) = (.*)$/)).filter(Boolean).map(m => ({t:m[1], v:m[2].trim()}));
+async function getIp(){
+  const m = (await link.command("ip", {timeout:T.cmd})).lines.join("\n").match(/Address: ([\d.]+)/);
+  return m && m[1] !== "0.0.0.0" ? m[1] : "";
+}
+async function wifiGo(){
+  const s = val("n-ssid"), h = $("n-st");
+  if (W.busy) return true;
+  if (/[:\s]/.test(s) || !s) return bad("n-ssid", s ? "This Wi-Fi name cannot be set here (contains ':' or a space)." : "Enter the Wi-Fi name.");
+  W.busy = true; renderSteps(); h.className = "hint"; h.textContent = "Connecting …";
+  try {
+    const r = await link.command(`wifi-add ${s}:${$("n-psk").value}`, {timeout:T.cmd});
+    if (!r.ok){ h.textContent = ""; return bad("n-ssid", "Wi-Fi network not added: " + r.err); }
+    W.wifi = s;
+    let ip; const end = Date.now() + T.mq;
+    while (!(ip = await getIp()) && Date.now() < end) await sleep(T.poll);
+    h.className = ip ? "hint ok" : "hint bad";
+    h.textContent = ip ? `Connected, IP ${ip}.` : "Network added, not connected yet. Check the name and password, or continue: the controller keeps trying.";
+    return ip ? "" : true;
+  } finally { W.busy = false; renderSteps(); }
+}
+const brkKey = () => [val("m-uri"), val("m-user"), $("m-pass").value].join("\n");
+// write changed broker keys, restart MQTT, mqtt-scan until connected
+async function mqttGo(){
+  const d = W.dev, h = $("m-st");
+  if (W.busy || !d || !d.scan) return;
+  for (const id of ["m-uri", "m-user", "m-pass"]){ const w = badValue($(id).value); if (w) return say(w, true); }
+  const uri = val("m-uri"), q = d["mqtt.conf"];
+  if (!/^mqtts?:\/\/\S+/.test(uri)) return say("Enter the broker URI (mqtt://host:port).", true);
+  W.busy = true; W.brk = null; renderSteps(); say(""); h.className = "hint"; h.textContent = "Connecting to the broker …";
+  try {
+    const ch = [["broker_uri", uri], ["username", val("m-user")], ["password", $("m-pass").value]].filter(([k, v]) => v && v !== q[k]);
+    for (const [k, v] of ch){
+      const r = await link.command(`set-config mqtt.conf ${k} ${v}`, {timeout:T.cmd});
+      if (!r.ok) throw new Error(`mqtt.conf ${k} was refused (${r.err}).`);
+      q[k] = masked(k, v) ? "***" : v;
+    }
+    if (ch.length || !d.mq) if (!(await link.command("svc rs mqtt", {timeout:T.cmd})).ok) await link.command("svc on mqtt", {timeout:T.cmd});
+    let r; const end = Date.now() + T.mq;
+    while (!(r = await link.command("mqtt-scan " + T.scan, {timeout:T.cmd + T.scan*1000})).ok && Date.now() < end) await sleep(T.poll);
+    if (!r.ok) throw new Error(`No connection to the MQTT broker (${r.err}). Check the URI, user name, password and the Wi-Fi.`);
+    d.mq = true; W.topics = topics(r.lines); W.brk = brkKey();
+    h.className = "hint ok"; h.textContent = `Connected. ${W.topics.length} topics found.`;
+    $("m-go").textContent = "Find topics again";
+    renderPick();
+  } catch(e){ h.textContent = ""; say(e.message, true); }
+  finally { W.busy = false; renderSteps(); }
+}
+
+/* ---------- topic picker ---------- */
+function cand(r){
+  const [, lo, hi, re] = ROLES[r], v = W.dev && W.dev.vout, out = [];
+  for (const o of W.topics || W.dev && W.dev.topics || []){
+    const x = parseFloat(o.v), s = re.findIndex(e => e.test(o.t));
+    if (s < 0 || !(x >= lo && x <= hi) || W.pre && !o.t.startsWith(W.pre + "/")) continue;
+    if (r === "vbat" && Math.abs(x - v) > Math.max(2, v*.15)) continue;
+    out.push({...o, x, s});
+  }
+  return out.sort((a, b) => a.s - b.s);
+}
+function capNow(){
+  const t = W.a.tp && W.a.tp.cap, c = cand("cap"), o = t ? c.find(o => o.t === t) : c[0];
+  return o ? o.x : NaN;
+}
+function renderPick(){
+  const e = $("m-dev"), keep = e.value;
+  W.pre = null;
+  const devs = [...new Set(cand("cell").map(o => o.t.split("/")[0]))];
+  W.pre = devs.includes(keep) ? keep : devs[0] || null;
+  e.innerHTML = devs.map(p => `<option>${esc(p)}</option>`).join(""); e.value = W.pre;
+  $("m-devw").hidden = devs.length < 2;
+  for (const r of PICK){
+    const c = cand(r), opt = r !== "cell" && r !== "cap", s = $(`m-${r}-s`);
+    if (r === "chg" || r === "vbat") $(`m-${r}-w`).hidden = !c.length;
+    s.hidden = false;
+    s.innerHTML = c.map(o => `<option value="${esc(o.t)}">${esc(W.pre ? o.t.slice(W.pre.length + 1) : o.t)} = ${esc(o.v)}</option>`).join("") +
+      (opt ? `<option value="">None</option>` : "") + `<option value="*">Enter a topic …</option>`;
+    s.value = c.length ? c[0].t : opt ? "" : "*";
+    pickSync(r);
+  }
+  bHints();
+}
+function pickSync(r){
+  const s = $(`m-${r}-s`), i = $("m-"+r), m = s.hidden || s.value === "*";
+  if (!m) i.value = s.value;
+  i.hidden = !m;
+  s.previousElementSibling.htmlFor = m ? i.id : s.id;
+}
+function renderTemp(){
+  const c = cand("temp"), e = $("t-topic"), all = c.map(o => o.t);
+  if (!e.value && c.length) e.value = c.filter(o => o.s === c[0].s).slice(0, 4).map(o => o.t).join(",");
+  const on = e.value.split(",");
+  $("t-pick").innerHTML = c.map(o => `<label class="opt"><input type="checkbox" value="${esc(o.t)}"${on.includes(o.t) ? " checked" : ""}> <span><b>${esc(o.t)}</b><small>${esc(o.v)} °C now</small></span></label>`).join("");
+  $("t-pick").onchange = () => {
+    e.value = [...e.value.split(",").filter(t => t && !all.includes(t)), ...[...$("t-pick").querySelectorAll(":checked")].map(x => x.value)].join(",");
+  };
 }
 
 /* ---------- plan ---------- */
-// The resulting key set: ops are staged in order; rows: per file every key with set / delete / keep and the reason.
 function buildPlan(a, d, keep = {}){
   const ops = [], rows = {};
   const cur = f => d[f] || {};
@@ -534,19 +653,22 @@ function buildPlan(a, d, keep = {}){
   set("charger.conf", "vout_max", a.vmax, `${a.n} cells × cv_eoc`);
   const c = chem();
   for (const k in c.preset) set("charger.conf", k, c.preset[k], c.short + " preset");
-  set("charger.conf", "bat_c", a.cap, "capacity");
+  const now = capNow();
+  set("charger.conf", "bat_c", a.cap, a.cap === "auto" ? "from BMS" + (now ? `, ${now} Ah now` : "") : "capacity");
   set("charger.conf", "ibat_max", a.ibat, "charge current");
   for (const k in TEMP_KEYS)
     if (a.temp === "mqtt") set("charger.conf", k, k === "bat_temp_min" ? a.tempMin : TEMP_KEYS[k], "temperature source");
     else del("charger.conf", k, "no temperature source");
-  const mq = a.bms === "mqtt" || a.temp === "mqtt";
   if (a.bms === "mqtt"){
-    set("mqtt.conf", "cell_voltages_max_topic", a.cellTopic, "BMS");
-    if (a.ibatTopic) set("mqtt.conf", "ibat_topic", a.ibatTopic, "BMS"); else del("mqtt.conf", "ibat_topic", "no current topic");
+    for (const r of PICK){
+      const k = ROLES[r][0], v = a.tp[r];
+      if (r === "cap" && a.cap !== "auto") del("mqtt.conf", k, "capacity entered");
+      else if (v) set("mqtt.conf", k, v, "BMS"); else if (r === "ibat") del("mqtt.conf", k, "no current topic");
+    }
   } else for (const k of BMS_TOPICS) del("mqtt.conf", k, "no BMS");
   if (a.temp === "mqtt") set("mqtt.conf", "bat_temp_topic", a.tempTopic, "temperature source");
   else del("mqtt.conf", "bat_temp_topic", "no temperature source");
-  if (mq){
+  if (a.bms === "mqtt" && !a.brk){
     set("mqtt.conf", "broker_uri", a.uri, "MQTT link");
     if (a.user) set("mqtt.conf", "username", a.user, "MQTT link");
     if (a.pass) set("mqtt.conf", "password", a.pass, "MQTT link");
@@ -556,7 +678,7 @@ function buildPlan(a, d, keep = {}){
     const r = rows[f] = [], c = cur(f), mine = ops.filter(o => o.file === f);
     for (const o of mine) r.push({key:o.key, act:o.act, value:o.value, was:c[o.key], why:o.why});
     for (const k in c) if (!mine.some(o => o.key === k))
-      r.push({key:k, act:"keep", was:c[k], why:RETIRE.some(([rf, rk]) => rf === f && rk === k) ? "kept by you" : "not changed by the wizard"});
+      r.push({key:k, act:"keep", was:c[k], why:RETIRE.some(([rf, rk]) => rf === f && rk === k) ? "kept by you" : a.brk && /^(broker_uri|username|password)$/.test(k) ? "already written" : "not changed by the wizard"});
   }
   return {ops, rows, files:[...new Set(ops.map(o => o.file))]};
 }
@@ -570,8 +692,9 @@ function renderReview(){
   const tm = a.temp === "mqtt" ? `${a.tempMin} °C, from the BMS` : "BMS blocks cold charging";
   plate($("r-plate"), {n:a.n, vmax:a.vmax, cap:a.cap, ibat:a.ibat,
     more:`<dt>Low temp. cut-off</dt><dd>${esc(tm)}</dd><dt>BMS connection</dt><dd>${a.bms === "mqtt" ? "MQTT, highest cell voltage" : "none, pack voltage only"}</dd>`});
+  const ok = [W.wifi && `Wi-Fi network <code>${esc(W.wifi)}</code>`, a.brk && `MQTT broker <code>${esc(a.uri.replace(/\/\/[^@/]*@/, "//***@"))}</code>`].filter(Boolean);
   const show = (k, v) => v === undefined ? "" : FuguLink.isSecretKey(k) ? "***" : esc(v);
-  const unit = (k, v) => v && LBL[k] && LBL[k][1] && !FuguLink.isSecretKey(k) ? " " + LBL[k][1] : "";
+  const unit = (k, v) => v && isFinite(v) && LBL[k] && LBL[k][1] && !FuguLink.isSecretKey(k) ? " " + LBL[k][1] : "";
   const row = r => `<tr class="a-${r.act}"><td class="k"><span class="lb">${(LBL[r.key] || [""])[0]}</span><code>${r.key}</code></td>` +
     `<td class="act"><span>${{set:"set", del:"reset to default", keep:"keep"}[r.act]}</span></td>` +
     `<td class="v">${r.act === "set" ? show(r.key, r.value) + unit(r.key, r.value) : ""}</td><td class="w">${show(r.key, r.was)}</td><td class="y">${esc(r.why)}</td></tr>`;
@@ -583,7 +706,7 @@ function renderReview(){
     h += ch.length ? `<table class="rt">${head}<tbody>${ch.map(row).join("")}</tbody></table>` : `<p class="note">No changes.</p>`;
     if (kp.length) h += `<details><summary>${kp.length} other ${kp.length > 1 ? "settings stay" : "setting stays"} as they are</summary><table class="rt">${head}<tbody>${kp.map(row).join("")}</tbody></table></details>`;
   }
-  if (a.ssid) h += `<p>Wi-Fi: add network <code>${esc(a.ssid)}</code>.</p>`;
+  if (ok.length) h += `<h3>Already written</h3><p>${ok.join(", ")}. These do not change charging.</p>`;
   h += `<p class="note">The controller restarts after writing, then the wizard reconnects and checks the result.</p>`;
   $("r-tab").innerHTML = h;
 }
@@ -609,7 +732,7 @@ async function applyPlan(plan, a){
   if (c.timeout || c.error) throw new Error("No answer to conf-commit: the configuration may or may not be applied. Reconnect and check it before restarting.");
   if (!c.ok){
     await link.command("conf-abort", {timeout:T.cmd});
-    throw new Error(`The device rejected the configuration (${c.err}). Nothing was applied.`);
+    throw new Error(`The device rejected the configuration (${c.err}).${a.cap === "auto" ? " This firmware may not take the capacity from the BMS: go back and enter it in Ah." : ""} Nothing was applied.`);
   }
   log("committed");
   for (const f of plan.files){
@@ -620,10 +743,6 @@ async function applyPlan(plan, a){
     }
   }
   log("read back ok");
-  if (a.ssid){
-    const r = await link.command(`wifi-add ${a.ssid}:${a.psk}`, {timeout:T.cmd});
-    log(r.ok ? "Wi-Fi network added" : "Wi-Fi network not added: " + r.err);
-  }
   log("restarting …");
   const t0 = Date.now();
   await link.command("restart", {timeout:T.restart, onRx:ln => /Rebooting/i.test(ln) || undefined});
@@ -661,7 +780,6 @@ async function reconnect(){
   throw new Error("Applied, but the device did not come back after the restart" + (last ? " (" + last.message + ")" : "") + ". Reconnect and check `status`.");
 }
 
-// "" when the status shows the intended setup; retry: worth asking again (BMS data not there yet).
 function statusProblem(s, a){
   if (s.setupFailed) return {why:"setup FAILED: " + s.setupFailed};
   if (s.nCells !== a.n) return {why:`the device counts ${s.nCells === undefined ? "no" : s.nCells} cells, not ${a.n}`};
@@ -669,7 +787,7 @@ function statusProblem(s, a){
   if (a.bms === "mqtt"){
     if (s.cellAge === "never" || s.cellAge === undefined) return {why:"no cell voltage from the BMS yet", retry:true};
     if (!(s.cellAge < 180)) return {why:`the BMS cell voltage is ${s.cellAge} s old`, retry:true};
-    if (a.ibatTopic && s.ibat !== "ok") return {why:`the battery current from the BMS is ${s.ibat || "missing"}`, retry:true};
+    if (a.tp.ibat && s.ibat !== "ok") return {why:`the battery current from the BMS is ${s.ibat || "missing"}`, retry:true};
   }
   return null;
 }
@@ -679,7 +797,7 @@ async function verify(a){
   for (;;){
     const r = await link.command("status", {timeout:T.cmd});
     const s = parseStatus(r.lines), p = r.ok ? statusProblem(s, a) : {why:"no status reply", retry:true};
-    if (!p) return s;
+    if (!p){ if (s.cbat) log("battery capacity " + s.cbat); return s; }
     if (!p.retry || Date.now() >= end) throw new Error("Applied, but the check failed: " + p.why + ".");
     log(p.why + ", waiting …");
     await sleep(T.poll);
@@ -691,8 +809,9 @@ async function wizNext(){
   if (W.busy) return;
   if (CHECK[st]){
     W.badId = null;
-    const why = CHECK[st]();
+    const why = await CHECK[st]();
     if (why){
+      if (why === true) return;
       say(why, true);
       const e = W.badId && ($(W.badId) || document.querySelector(`input[name=${W.badId}]`));
       if (e){ if (W.badId !== "temp" && W.badId !== "bms") e.setAttribute("aria-invalid", "true"); e.focus(); }
@@ -716,12 +835,20 @@ async function wizNext(){
   } finally { W.busy = false; renderSteps(); }
 }
 
+$("m-roles").innerHTML = PICK.map(r => `<div id="m-${r}-w"><label class="f" for="m-${r}">${LBL[ROLES[r][0]][0].slice(4).replace(/./, c => c.toUpperCase())}<small>${r === "cap" ?
+  "Needed to end the charge by tail current" : r === "cell" ? "" : "Optional"}</small></label>` +
+  `<select id="m-${r}-s" hidden></select><input type="text" id="m-${r}" autocapitalize="off" spellcheck="false"></div>`).join("");
+$("m-roles").onchange = e => { const m = e.target.id.match(/^m-(\w+)-s$/); if (m) pickSync(m[1]); };
+$("m-dev").onchange = renderPick;
+$("n-go").onclick = async () => { const w = await wifiGo(); if (w && w !== true) say(w, true); };
+$("m-go").onclick = mqttGo;
 $("c-usb").onclick = () => wizConnect("serial");
 $("c-ble").onclick = () => wizConnect("ble");
 $("next").onclick = wizNext;
 $("back").onclick = () => { if (!W.busy && W.step > 0) go(W.step - 1); };
 document.querySelectorAll("input[type=radio]").forEach(e => { e.onchange = syncFields; });
 document.querySelector("section[data-step=battery]").oninput = bHints;
+$("b-ca").onchange = bHints;
 link.onDisconnect(why => { if (!W.busy && W.step > 0 && STEPS[W.step] !== "apply") say("Connection lost (" + why + "). Go back to step 1 and connect again.", true); });
 $("b-chem").innerHTML = Object.entries(CHEMS).map(([k, c]) => `<option value="${k}">${c.name}</option>`).join("");
 function syncChem(){

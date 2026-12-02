@@ -88,10 +88,22 @@ function fakeBluetooth(devices, { getDevices = true } = {}) {
 
 // Fake firmware for setup.html: get-config, uptime, status (n_cells and Vbat_max from charger.conf as the firmware
 // computes them in float32), the staged conf transaction (conf-stage / conf-stage-del / conf-commit / conf-abort),
-// wifi-add and restart. opts: errOn (RegExp: conf-stage commands answered ERR), commitErr (reason), cellAge
-// (seconds or 'never', with cell_voltages_max_topic set), ibat ('ok', 'warmup 3/8', …), vout, setupFailed.
+// wifi-add, ip, set-config, svc rs|on|list mqtt, mqtt-scan and restart. opts: errOn (RegExp: conf-stage commands
+// answered ERR), commitErr (reason), cellAge (seconds or 'never', with cell_voltages_max_topic set), ibat ('ok',
+// 'warmup 3/8', …), vout, setupFailed, old (no mqtt-scan), mq (MQTT connected at start), brokerOk (RegExp: broker_uri
+// values that connect after `svc rs mqtt`, default /broker/), topics ({topic: payload}, default SCAN), wifi (online),
+// cbat (the status Cbat= text).
+const SCAN = {
+  'bat_caravan/cell_voltages/max': '3.312', 'bat_caravan/cell_voltages/min': '3.298', 'bat_caravan/cell_voltages/delta': '0.014',
+  'bat_caravan/soc/current': '12.4', 'bat_caravan/soc/total_voltage': '26.45', 'bat_caravan/soc/soc_percent': '71',
+  'bat_caravan/soc/capacity': '280', 'bat_caravan/soc/aged_capacity': '271.4', 'bat_caravan/mosfet_status/capacity_ah': '192.7',
+  'bat_caravan/temperatures/1': '18.5', 'bat_caravan/temperatures/2': '19.1',
+  'bat_house/cell_voltages/max': '3.340', 'bat_house/soc/current': '-3.1', 'bat_house/soc/capacity': '100',
+  'bat_house/temperatures/1': '21.0', 'homeassistant/status': 'online',
+};
 function setupFirmware(host, conf, opts = {}) {
   const live = JSON.parse(JSON.stringify(conf)), sent = [], f = Math.fround;
+  let mq = !!opts.mq, wifi = !!opts.wifi;
   let bootAt = Date.now() - 12000;
   const copy = o => JSON.parse(JSON.stringify(o || {}));
   let stage = {};
@@ -116,6 +128,7 @@ function setupFirmware(host, conf, opts = {}) {
       const ib = q.ibat_topic ? (opts.ibat || 'ok') : 'stale/na';
       say(`  BMS vcell_high=${nv ? '0.000' : '3.300'}V (${nv ? 'stale/na' : 'ok'}, ${nv ? 'never' : age + 's ago'})  ` +
         `ibat=1.00A (${ib}, ${q.ibat_topic ? '2s ago' : 'never'})  ahSinceFull=0.00Ah (ibat)  vout_avg=${(opts.vout ?? 26.4).toFixed(2)}V`);
+      if (!opts.old) say(`  Cbat=${opts.cbat || (c.bat_c === 'auto' ? '271.4Ah (bms)' : (c.bat_c || '0') + 'Ah (conf)')}`);
       return ok(say, cmd);
     }
     if ((m = cmd.match(/^conf-stage (\S+) (\S+) (.*)$/))) {
@@ -143,11 +156,22 @@ function setupFirmware(host, conf, opts = {}) {
       return ok(say, cmd);
     }
     if (cmd === 'conf-abort') { stage = {}; return ok(say, cmd); }
-    if (/^wifi-add \S+:/.test(cmd)) return ok(say, cmd);
+    if (/^wifi-add \S+:/.test(cmd)) { wifi = true; return ok(say, cmd); }
+    if (cmd === 'ip') { say(`Local IP Address: ${wifi ? '192.168.1.50' : '0.0.0.0'}`); return ok(say, cmd); }
+    if ((m = cmd.match(/^set-config (\S+) (\S+) (.*)$/))) { (live[m[1]] ||= {})[m[2]] = m[3]; return ok(say, cmd); }
+    if (cmd === 'svc rs mqtt' || cmd === 'svc on mqtt') { mq = (opts.brokerOk || /broker/).test((live['mqtt.conf'] || {}).broker_uri || ''); return ok(say, cmd); }
+    if (cmd === 'svc list') { say('NAME       STATE    LOG    ENABLED  DETAIL'); say(`mqtt       ${mq ? 'Running' : 'Failed '}  warn   yes`); return ok(say, cmd); }
+    if (!opts.old && (m = cmd.match(/^mqtt-scan(?: (\d+))?(?: (\S+))?$/))) {
+      if (!mq) { say('mqtt-scan: mqtt not connected'); say('ERR: ' + cmd); return; }
+      const t = Object.entries(opts.topics || SCAN);
+      for (const [k, v] of t) say(`mqtt-scan: ${k} = ${v}`);
+      say(`mqtt-scan: ${t.length} topics`);
+      return ok(say, cmd);
+    }
     if (cmd === 'restart') { if (opts.noRestart) { say('ERR: restart'); return; } stage = {}; bootAt = Date.now(); say('Rebooting...'); return; }
-    say('ERR: ' + cmd);
+    say(`E (7) main: Unknown command [${cmd}]`); say('ERR: ' + cmd);
   };
   return { handler, sent, live, get stage() { return stage; } };
 }
 
-module.exports = { STATUS, CONF, firmware, mqttHook, bleDevice, fakeBluetooth, setupFirmware };
+module.exports = { STATUS, CONF, SCAN, firmware, mqttHook, bleDevice, fakeBluetooth, setupFirmware };

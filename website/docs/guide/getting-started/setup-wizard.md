@@ -6,7 +6,7 @@ sidebar_position: 5
 # Setup wizard
 
 The [setup wizard](pathname:///tools/setup.html) configures battery charging on a provisioned buck converter from a
-browser. It sets the LFP charge parameters, the BMS link and the battery temperature source, then checks the
+browser. It sets the LFP charge parameters, Wi-Fi, the BMS link and the battery temperature source, then checks the
 result on the device. For the other settings use the [config editor](../../reference/config-editor.md).
 
 ## Requirements
@@ -16,7 +16,8 @@ result on the device. For the other settings use the [config editor](../../refer
 - A converter with its board configuration [provisioned](provisioning.md) and the `topo` key in
   [`converter.conf`](../../reference/config/converter.md) set to `buck`. The wizard stops on a boost converter.
 - The battery connected, so the wizard can check the measured voltage against the cell count.
-- Firmware with the staged configuration commands (`conf-stage`, `conf-commit`).
+- Firmware with the staged configuration commands (`conf-stage`, `conf-commit`). The topic picker and a capacity
+  taken from the BMS also need the `mqtt-scan` command; without it the wizard asks for the topics as text.
 
 ## Connection
 
@@ -34,11 +35,15 @@ After the connection, the wizard goes through these steps:
 |---|---|
 | Device | Reads the name, the firmware version, `topo`, [`limits.conf`](../../reference/config/limits.md) and `status` |
 | Battery | Battery type (LFP only for now), cell count, capacity, max charge current |
-| Temp. | Low temperature cut-off: pack temperature source, or a statement that the BMS blocks cold charging |
-| BMS | None, or MQTT topics; a Bluetooth BMS is not available yet |
-| Wi-Fi | Optional: adds a Wi-Fi network with `wifi-add` |
+| Wi-Fi | Optional: adds a Wi-Fi network with `wifi-add`, at once |
+| BMS | None, or MQTT: writes the broker at once, then offers the topics found on it; a Bluetooth BMS is not available yet |
+| Temp. | Low temperature cut-off: pack temperature topics, or a statement that the BMS blocks cold charging |
 | Review | The charge settings, then every key of `charger.conf` and `mqtt.conf` with the action and the reason |
 | Apply | Writes the keys as one transaction, restarts and checks `status` |
+
+The wizard writes Wi-Fi and the MQTT broker during their own steps: the BMS step needs the controller online to
+list the broker's topics. Neither setting changes how the battery is charged. All battery and charge keys, including the
+BMS topics, are written only at the end, after the review.
 
 ### Battery
 
@@ -50,6 +55,10 @@ measured battery voltage. The estimate prefers 4, 8 or 16 cells and names other 
 count against the pack label or the cell count the BMS shows; the confirmation is never pre-ticked. The measured
 voltage is only a plausibility check; the page shows next to the field whether it fits. The wizard refuses to continue when no voltage is measured, when the voltage
 is still changing, or when it lies outside N × 2.5 V to N × 3.65 V.
+
+If the capacity is not known, tick **I don't know the capacity**. The controller then takes it from the BMS:
+the wizard writes `bat_c=auto` and asks for a capacity topic in the BMS step. This option needs firmware with
+`mqtt-scan`.
 
 The max charge current limits this converter's output current. It is pre-filled with 0.5 C of the capacity and
 must not exceed the converter's output current limit (`lv_i_max`). Choose it no higher than the cable, the fuse and
@@ -67,7 +76,7 @@ The wizard writes these [`charger.conf`](../../reference/config/charger.md) keys
 | `tail_c_rate` | 0.05 |
 | `recharge_dod` | 0.2 |
 | `vout_max` | N × `cv_eoc` |
-| `bat_c` | capacity in Ah |
+| `bat_c` | capacity in Ah, or `auto` |
 | `ibat_max` | charge current |
 
 [Termination](../charging/termination.md) explains how the charger uses `cv_eoc`, `cv_float`, `tail_c_rate` and
@@ -77,28 +86,59 @@ The firmware derives the cell count as ⌊`vout_max` / `cv_eoc`⌋ in single pre
 rounds down to N − 1 (for example 3 × 3.65 V), the wizard raises the last decimal of `vout_max` by at most 5 mV.
 The wizard refuses a cell count whose `vout_max` exceeds the converter's output voltage limit (`lv_max`).
 
+### Wi-Fi
+
+**Connect now** sends `wifi-add` and waits up to 20 s for an IP address (`ip`). Next does the same when a
+network is entered but not yet added. A network that does not connect in time stays stored; the controller keeps
+trying. Leave both fields empty to skip the step.
+
+### BMS
+
+With MQTT, enter the broker URI and, if needed, the user name and password. An empty password field keeps the
+stored password. **Connect and find topics** writes the broker keys that changed with `set-config`, restarts the
+MQTT service (`svc rs mqtt`) and repeats `mqtt-scan 5` for up to 20 s until the controller is connected. A broker
+that is already configured and connected is not written again; the wizard lists its topics as soon as you choose
+MQTT.
+
+The wizard then offers the topics it found for each setting, with their current value, best match first:
+
+| Setting | Key in [`mqtt.conf`](../../reference/config/mqtt.md) | Topic names (batmon-ha first) | Plausible values |
+|---|---|---|---|
+| Highest cell voltage | `cell_voltages_max_topic` | `<dev>/cell_voltages/max`, other `max_cell`, `cell…max` | 2.0 to 4.5 V |
+| Battery current | `ibat_topic` | `<dev>/soc/current`, other `current` | −500 to 500 A |
+| Battery capacity | `bat_capacity_topic` | `<dev>/soc/aged_capacity`, `<dev>/soc/capacity` | 1 to 10000 Ah |
+| Remaining charge | `bat_charge_topic` | `<dev>/mosfet_status/capacity_ah`, `soc/charge` | 0 to 10000 Ah |
+| Pack voltage | `bat_voltage_topic` | `<dev>/soc/total_voltage` | within 15 % of the measured voltage |
+
+The wizard asks for a capacity topic only when the capacity is unknown. Without one the charge cannot end on the
+tail current, so the wizard does not continue. Remaining charge and pack voltage appear only when the broker has
+such a topic.
+
+When several BMS devices publish on the broker, choose the device first; the lists then show that device's
+topics. **Enter a topic …** in each list switches to manual entry.
+
+Firmware without `mqtt-scan` shows text fields only and writes the broker with the other keys at the end.
+
+Topics, the URI, the user name and the password can't contain `#`, `"`, or leading, trailing or double spaces.
+See [BMS integration](../charging/bms-integration.md) for the topics.
+
+With no BMS, the wizard removes `cell_voltages_max_topic`, `ibat_topic`, `bat_charge_topic`, `bat_voltage_topic`,
+`bat_capacity_topic` and `cell_voltages_delta_topic`. The charger then works from the pack voltage alone, as
+described in [LFP charging](../charging/lfp-charging.md).
+
 ### Temperature
 
 LFP cells must not be charged below 0 °C. Choose one:
 
-- MQTT: the BMS publishes the pack temperature. The wizard sets `bat_temp_topic` in
-  [`mqtt.conf`](../../reference/config/mqtt.md) and `bat_temp_min`, `bat_temp_derate` and `bat_temp_max` in
-  `charger.conf`.
+- MQTT: the BMS publishes the pack temperature. The wizard offers the temperature topics it found
+  (`<dev>/temperatures/<n>` first, −30 to 90 °C) as checkboxes, up to 4, and pre-ticks the best matches. It sets
+  `bat_temp_topic` in `mqtt.conf` and `bat_temp_min`, `bat_temp_derate` and `bat_temp_max` in `charger.conf`.
+  This choice needs the MQTT broker from the BMS step.
 - No source: you confirm that the BMS blocks charging below 0 °C itself. The wizard removes the
-  `bat_temp_*` keys.
+  `bat_temp_*` keys and `bat_temp_topic`.
 
 The second choice leaves the converter with no pack temperature telemetry. The pack can still be protected, but
 the cold protection then comes from the BMS alone.
-
-### BMS
-
-With MQTT, the wizard sets `cell_voltages_max_topic`, optionally `ibat_topic`, and the broker in `mqtt.conf`. An
-empty password field keeps the stored password. Topics, the URI, the user name and the password can't contain `#`,
-`"`, or leading, trailing or double spaces. See [BMS integration](../charging/bms-integration.md) for the topics.
-
-With no BMS, the wizard removes `cell_voltages_max_topic`, `ibat_topic`, `bat_charge_topic`, `bat_voltage_topic`
-and `cell_voltages_delta_topic`, and `bat_temp_topic` unless it is the temperature source. The charger then works
-from the pack voltage alone, as described in [LFP charging](../charging/lfp-charging.md).
 
 ### Review
 
@@ -109,7 +149,9 @@ The review lists every key of `charger.conf` and `mqtt.conf` with one of three a
 - **keep:** the key stays as it is. These rows are collapsed under "other settings stay as they are".
 
 Each row names the setting in installer terms, such as "Absorption voltage, pack", with the key below it.
-The same preview as in the Battery step sits above the table, with the temperature source and the BMS link.
+The same preview as in the Battery step sits above the table, with the temperature source and the BMS link. With
+the capacity from the BMS, the preview shows the capacity topic's current value. The Wi-Fi network and the broker
+are listed as already written.
 
 Three keys override the preset and are deleted unless you tick **Keep**: `cv_ceiling` and `vout_max_fallback` in
 `charger.conf`, and `ibat_lim_topic` in `mqtt.conf`. Keys the wizard does not handle, such as `partial_charge`,
@@ -123,12 +165,12 @@ Select **Write to controller** on the Review step to start.
    `conf-stage` or `conf-stage-del`. Staged files are copies; the live files stay unchanged.
 2. `conf-commit` validates all staged files and replaces the live ones.
 3. The wizard reads the files back with `get-config` and compares them with the plan.
-4. If you entered a Wi-Fi network, it sends `wifi-add`.
-5. It sends `restart`, reconnects to the device with the same name, checks with `uptime` that it rebooted, and
+4. It sends `restart`, reconnects to the device with the same name, checks with `uptime` that it rebooted, and
    polls `status`.
 
 When a staged key or the commit is refused, the wizard sends `conf-abort`, names the key or the reason, and
-applies nothing. When `conf-commit` gets no answer, the result is unknown: reconnect and check the files before
+applies nothing. Firmware that does not support `bat_c=auto` rejects it at the commit; enter the capacity in Ah
+then. When `conf-commit` gets no answer, the result is unknown: reconnect and check the files before
 restarting.
 
 The check after the restart passes when all of these hold:
@@ -138,5 +180,6 @@ The check after the restart passes when all of these hold:
 - with a BMS, the cell voltage age is a number below 180 s (`never` fails) and, with `ibat_topic`, the battery
   current is past its warm-up.
 
-The wizard waits up to 90 s for the BMS data. When the check fails, the new configuration is in place but needs
+With the capacity from the BMS, the wizard shows the `Cbat` line of `status` but does not check it: right after the
+restart the capacity may not have arrived yet. The wizard waits up to 90 s for the BMS data. When the check fails, the new configuration is in place but needs
 attention. Fix the cause in the [config editor](../../reference/config-editor.md) or on the console.
