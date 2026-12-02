@@ -179,6 +179,19 @@ test('BLE enable sequence asks for status; charging colour class; more info carr
   Dash.ingest(Dash.devices.get('fbuck'), { fields: { P: 400 }, ts: 0 }, 'test'); Dash.flush();
   assert.equal(card(window, 'fbuck').querySelector('.cstate').textContent, 'cv hold (312s, ilim 12.5A)');
   assert.equal(card(window, 'fbuck').querySelector('.cstate').className, 'cstate s-cvhold');
+  // the qualifier between the state and its parenthesis is kept; a stale pause is flagged
+  Dash.devices.get('fbuck').chg = Dash.parseChargerStatus(['Charger: CV HOLD paused, BMS stale (95s, ilim 40.0A)']);
+  Dash.ingest(Dash.devices.get('fbuck'), { fields: { P: 0 }, ts: 0 }, 'test'); Dash.flush();
+  assert.equal(card(window, 'fbuck').querySelector('.cstate').textContent, 'cv hold paused, BMS stale (95s, ilim 40.0A)');
+  assert.equal(card(window, 'fbuck').querySelector('.cstate').className, 'cstate s-cvhold paused');
+  // a log line glued after the parenthesis (interleaved MQTT log chunks) keeps the parse
+  const g = Dash.parseChargerStatus(['Charger: CV HOLD paused, BMS stale (95s, ilim 40.0A)I (5) wifi: x']);
+  assert.equal(g.state, 'cvhold'); assert.equal(g.sub, 'paused, BMS stale'); assert.equal(g.detail, '95s, ilim 40.0A');
+  assert.equal(Dash.parseChargerStatus(['Charger: charging']).sub, undefined);
+  Dash.devices.get('fbuck').chg = Dash.parseChargerStatus(['Charger: CV HOLD balance (120/1800s, ilim 9.0A)']);
+  Dash.ingest(Dash.devices.get('fbuck'), { fields: { P: 300 }, ts: 0 }, 'test'); Dash.flush();
+  assert.equal(card(window, 'fbuck').querySelector('.cstate').textContent, 'cv hold balance (120/1800s, ilim 9.0A)');
+  assert.equal(card(window, 'fbuck').querySelector('.cstate').className, 'cstate s-cvhold');
 });
 
 test('snapshot: dev.chg round trip, restored as stale until a fresh reply', async () => {

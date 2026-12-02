@@ -78,7 +78,7 @@
   .card .s-terminated { color:var(--accent); }
   .card .s-charging { color:var(--accent2); }
   .card .s-hold, .card .s-cvhold { color:var(--unit); }
-  .card .s-blocked { color:var(--warn); }
+  .card .s-blocked, .card .cstate.paused { color:var(--warn); }
   .card .s-idle { color:var(--muted); }
   .more .chg { color:var(--muted); font-variant-numeric:tabular-nums; }
   .more .chg .dim, .more .chg.stale, .card.stale .more .chg, .card .cstate.stale { opacity:.5; }
@@ -614,7 +614,7 @@ function finishCurveReq(dev){
 // `status` reply (src/console/cli.cpp cmdStatus) -> charger snapshot; unmatched fields stay undefined.
 const CHG_STATES = ["terminated", "charging", "blocked", "hold", "cvhold"];
 const CHG_RE = {
-  state:   /Charger: (TERMINATED|charging|BLOCKED|PARTIAL HOLD|CV HOLD)\b(?: \(([^)]*)\))?/,
+  state:   /Charger: (TERMINATED|charging|BLOCKED|PARTIAL HOLD|CV HOLD)\b(?: ([^(]*?))?(?: \(([^)]*)\)|\s*$)/,
   limits:  /Vbat_max=(\S+?)V Vout_max=(\S+?)V\s+Ibat_lim=(\S+?)A Iout_max=(\S+?)A/,
   bms:     /BMS vcell_high=(\S+?)V \(([^,]+), (?:(\d+)s ago|never)\)\s+ibat=(\S+?)A \(([^,]+), (?:(\d+)s ago|never)\)/,
   dod:     /DoD since full: (\S+?)% \/ (\S+?)% to recharge/,
@@ -632,7 +632,8 @@ function parseChargerStatus(lines){
   let m;
   if ((m = find(CHG_RE.state))){
     c.state = { TERMINATED:"terminated", charging:"charging", BLOCKED:"blocked", "PARTIAL HOLD":"hold", "CV HOLD":"cvhold" }[m[1]];
-    if (m[2]) c.detail = m[2];
+    if (m[2]) c.sub = m[2];
+    if (m[3]) c.detail = m[3];
   }
   if ((m = find(CHG_RE.limits))){ c.vbatMax = num(m[1]); c.voutMax = num(m[2]); c.ibatLim = num(m[3]); c.ioutMax = num(m[4]); }
   if ((m = find(CHG_RE.bms))){
@@ -1495,8 +1496,8 @@ function renderChg(dev){
   let title = "charger status " + fmtAge(age) + (dev.chgRestored ? " (saved)" : ""), word = c.state;
   // the firmware says "charging" for "not terminated"; without input power that is idle
   if (word === "charging" && Number.isFinite(dev.tele.P) && dev.tele.P < CFG.chargingMinW){ word = "idle"; title += " · not terminated, no input power"; }
-  h.textContent = (word === "cvhold" ? "cv hold" : word) + (c.detail ? " (" + c.detail + ")" : "");
-  h.className = "cstate s-" + word + (stale ? " stale" : "");
+  h.textContent = (word === "cvhold" ? "cv hold" : word) + (c.sub ? " " + c.sub : "") + (c.detail ? " (" + c.detail + ")" : "");
+  h.className = "cstate s-" + word + (/^paused/.test(c.sub || "") ? " paused" : "") + (stale ? " stale" : "");
   h.title = e.title = title;
   e.classList.toggle("stale", stale);
   const out = [];
