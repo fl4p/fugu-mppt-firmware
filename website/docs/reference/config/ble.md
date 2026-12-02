@@ -59,18 +59,23 @@ With `justworks` the first bond needs no passkey, and every later one needs the 
 | No bond kept yet (first-bond state) | Just Works, no passkey |
 | A bond was kept | Passkey entry: the client types the setup code; a Just Works request is refused |
 
-The device leaves the first-bond state when it keeps its first bond and records that in NVS, so emptying the bond
-table with `ble unpair <address>` of the last bond does not return it to Just Works. Only
-`ble unpair all` does; it deletes every bond and the record. If the bond table or the record cannot be read, new
-bonds keep needing the setup code.
+The device leaves the first-bond state when it keeps its first bond, and records that in NVS. Removing the last bond
+with `ble unpair <address>` empties the table but does not return the device to Just Works. Only `ble unpair all`
+does; it deletes every bond and the record. If the bond table or the record cannot be read, new bonds keep needing
+the setup code.
 
 Outside the first-bond state the device refuses a pairing request without the MITM or the Secure Connections flag
-before any keys are exchanged, so legacy passkey pairing, which a recorded exchange reveals, is never used. Every new
-encrypted link is checked when encryption starts. Only a peer that re-encrypts with a bond it already had at connect
-passes unchecked; any other link, with or without bonding, must have paired inside the window and, where a passkey is
-needed, be authenticated. A link that fails is dropped, together with any bond it stored. Until the check passes the
-device ignores console, Improv and firmware writes and sends no console or log output. Bonds made by Just Works in
-the first-bond state keep working.
+before any keys are exchanged. Legacy passkey pairing, which a recorded exchange reveals, is therefore never used.
+
+The device checks every new encrypted link when encryption starts:
+
+- A peer that re-encrypts with a bond it already had at connect passes unchecked.
+- Any other link, with or without bonding, must have paired inside the window and, where a passkey is needed, be
+  authenticated.
+- A link that fails is dropped, together with any bond it stored.
+
+Until the check passes the device ignores console, Improv and firmware writes and sends no console or log output.
+Bonds made by Just Works in the first-bond state keep working.
 
 With `passkey`, every new bond needs passkey entry of `ble_passkey`, or of the setup code when `ble_passkey` is
 not set. The same flag requirement, link check and attempt limit apply.
@@ -82,7 +87,7 @@ a passkey is needed.
 
 Each wrong passkey tells the client a few bits of a fixed passkey, so the device counts the pairings that failed on
 the passkey comparison (a passkey round or the DHKey check after one). Other failures, such as a refused request,
-do not count. After 3, it refuses every pairing that needs a passkey and logs an error.
+do not count. After 3 such failures, the device refuses every pairing that needs a passkey and logs an error.
 
 The count belongs to the passkey it was made against and is kept in NVS (`ble_pkfail`, `ble_pkhash`), so a reboot
 does not reset it. Only a new passkey clears it:
@@ -92,8 +97,10 @@ does not reset it. Only a new passkey clears it:
 | Setup code | `ble pair` from a trusted console, or a new bond after failed attempts, replaces the setup code and logs that it changed (not the code); read the new one with `setup-code`. `setup-code new` does the same. |
 | `ble_passkey` | Only a changed `ble_passkey` (after `restart`). `ble pair` and new bonds leave the count as it is. |
 
-A count that cannot be read, or cannot be stored, also refuses passkey pairing. The device retries the write every
-minute and on `ble pair`. A new bond with no failed attempts keeps the code.
+A new bond with no failed attempts keeps the setup code.
+
+When the count cannot be read or stored, the device also refuses passkey pairing. It retries the write every minute
+and on `ble pair`.
 
 ## Setup code
 

@@ -45,9 +45,10 @@ After the connection, the wizard goes through these steps:
 Choose the cell chemistry; LFP is the only one offered so far. Its per-cell charge voltages come from a
 fixed preset.
 
-Enter the number of cells in series yourself (4 for a 12 V pack, 8 for 24 V, 16 for 48 V) and confirm it against the pack label or the cell count the BMS
-shows. The measured battery voltage is only a plausibility check; the page shows next to the field whether it fits. The wizard refuses to continue when no voltage
-is measured, when the voltage is still changing, or when it lies outside N × 2.5 V to N × 3.65 V.
+Enter the number of cells in series yourself (4 for a 12 V pack, 8 for 24 V, 16 for 48 V) and confirm it against
+the pack label or the cell count the BMS shows. The measured battery voltage is only a plausibility check; the page
+shows next to the field whether it fits. The wizard refuses to continue when no voltage is measured, when the voltage
+is still changing, or when it lies outside N × 2.5 V to N × 3.65 V.
 
 The charge current must not exceed the converter's output current limit (`lv_i_max`) or the lowest rating you
 enter for cable, fuse, battery charge limit and all chargers on the same pack together.
@@ -67,7 +68,8 @@ The wizard writes these [`charger.conf`](../../reference/config/charger.md) keys
 | `bat_c` | capacity in Ah |
 | `ibat_max` | charge current |
 
-[Termination](../charging/termination.md) explains how the charger uses `cv_eoc`, `cv_float`, `tail_c_rate` and `recharge_dod`.
+[Termination](../charging/termination.md) explains how the charger uses `cv_eoc`, `cv_float`, `tail_c_rate` and
+`recharge_dod`.
 
 The firmware derives the cell count as ⌊`vout_max` / `cv_eoc`⌋ in single precision. Where the plain product
 rounds down to N − 1 (for example 3 × 3.65 V), the wizard raises the last decimal of `vout_max` by at most 5 mV.
@@ -83,14 +85,14 @@ LFP cells must not be charged below 0 °C. Choose one:
 - No source: you confirm that the BMS blocks charging below 0 °C itself. The wizard removes the
   `bat_temp_*` keys.
 
-Without a temperature source the converter has no pack temperature telemetry. The pack can still be protected,
-but the cold protection then comes from the BMS alone.
+The second choice leaves the converter with no pack temperature telemetry. The pack can still be protected, but
+the cold protection then comes from the BMS alone.
 
 ### BMS
 
-With MQTT, the wizard sets `cell_voltages_max_topic`, optionally `ibat_topic`, and the broker in `mqtt.conf`. An empty
-password field keeps the stored password. Topics, the URI, the user name and the password can't contain `#`, `"`,
-leading, trailing or double spaces. See [BMS integration](../charging/bms-integration.md) for the topics.
+With MQTT, the wizard sets `cell_voltages_max_topic`, optionally `ibat_topic`, and the broker in `mqtt.conf`. An
+empty password field keeps the stored password. Topics, the URI, the user name and the password can't contain `#`,
+`"`, or leading, trailing or double spaces. See [BMS integration](../charging/bms-integration.md) for the topics.
 
 With no BMS, the wizard removes `cell_voltages_max_topic`, `ibat_topic`, `bat_charge_topic`, `bat_voltage_topic`
 and `cell_voltages_delta_topic`, and `bat_temp_topic` unless it is the temperature source. The charger then works
@@ -113,7 +115,7 @@ stay as they are.
 
 ## Apply
 
-**Write to controller** on the Review step starts the apply.
+Select **Write to controller** on the Review step to start.
 
 1. The wizard sends `conf-abort` to drop staged files an interrupted run left, then stages each key with
    `conf-stage` or `conf-stage-del`. Staged files are copies; the live files stay unchanged.
