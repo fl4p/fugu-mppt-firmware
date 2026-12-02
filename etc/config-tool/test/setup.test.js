@@ -432,6 +432,7 @@ test('old firmware without mqtt-scan: manual topics, broker staged, no capacity 
   await fill(t, { ...ANS, temp: '' });
   assert.equal(step(t.w), 5, t.$('msg').textContent);
   assert.equal(t.$('m-go').hidden, true);
+  assert.match(t.$('m-st').textContent, /cannot list the broker's topics/);
   assert.equal(t.$('m-cell-s').hidden, true);
   assert.equal(t.$('m-cell').hidden, false);
   assert.ok(!t.fw.sent.some(c => /^(set-config|svc )/.test(c)));

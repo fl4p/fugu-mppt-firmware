@@ -556,6 +556,7 @@ function syncFields(){
   $("m-cap-w").hidden = W.a.cap !== "auto";
   $("m-go").hidden = !d.scan;
   $("m-pm-w").hidden = !d.scan;
+  if (W.dev && !d.scan) $("m-st").textContent = "This firmware cannot list the broker's topics: type them, or update the firmware to pick them from a list.";
   if (b === "mqtt" && d.mq && !W.topics && STEPS[W.step] === "bms") mqttGo();
 }
 
