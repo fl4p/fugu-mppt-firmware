@@ -2315,6 +2315,7 @@ static coilfit::Result simMeasureL0Boost(int steps, uint32_t dwellMs, double &se
                 printf("  measure: TRIP Vout %.2f Iin %.2f\n", sensors.Vout->med3.get(), sensors.Iin->med3.get());
                 break;
             }
+            if (mppt.mcBfZero.load() == INFINITY) return false;
             if (tNow() >= dl) return true;
             run(0.01, 0);
         }
@@ -2362,8 +2363,8 @@ static coilfit::Result simMeasureL0Boost(int steps, uint32_t dwellMs, double &se
             }
         }
         mppt.setManualTarget(0);
-        for (const double kd = tNow() + 1; !up() && tNow() < kd && wait(0.02);) {}
-        mppt.mcBfZero.store(NAN);
+        for (const double kd = tNow() + 1; (!up() || !converter.disabled()) && tNow() < kd && wait(0.02);) {}
+        if (float z = -INFINITY; !mppt.mcBfZero.compare_exchange_strong(z, NAN)) tripped = true; // shutdown
     }
     g_tickHook = nullptr;
     g_mcPreS = tNow() - tPre;

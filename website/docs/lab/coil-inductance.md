@@ -419,10 +419,11 @@ The run:
    1/8 of the maximum at the normal manual ramp rate (about 0.1 s). The step matters. On one board a slow
    ramp in 1.5 s steps up to 17 % settled with the switch barely on, and even a 12 s hold at 18 % never
    closed it. A step to 7, 12 or 17 % closed it within 0.3 s every time. Once the switch conducts, `Vout`
-   rises in about 0.1 s, faster than the duty ramps down. Left switching, it overshoots past the
-   over-voltage trip that the battery limit sets for this side (about 30 V for an 8-cell LFP pack). The real-time loop therefore stops the
-   converter as soon as `Vout` reaches `Vin` − 3 V. A step that does not get there within 2 s is ramped
-   down and retried, up to 3 times. After that, or when a protection shutdown opens the switch, the
+   rises in about 0.1 s, faster than the duty ramps down. Left switching, the converter keeps boosting the
+   unloaded output; a manual `dc` step on an 8-cell LFP pack went past the 30 V over-voltage trip of normal
+   operation. The real-time loop therefore stops the converter as soon as `Vout` reaches `Vin` − 3 V and
+   keeps it off while `Vout` stays there. A step that does not get there within 2 s is ramped down (up to
+   1 s) and retried, up to 3 times. After that, or when a protection shutdown ends the precharge, the
    command takes the switch as not conducting and aborts. The log reports the number of steps and the
    time.
 2. It reads the `Iin` zero, then raises the duty until `Vout` is 2 V above `Vin`. Below that the

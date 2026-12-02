@@ -556,9 +556,9 @@ void MpptController::updateManual() {
 
     if (bfTest.mode.load(std::memory_order_relaxed)) bfTestRt();
     // measure-coil boost precharge: off at once when Vout reaches the battery (the ramp-down is slower than Vout rises)
-    if (mcZ == -INFINITY && !converter.disabled() && sensors.Vout->med3.get() > sensors.Vin->ewm.avg.get() - 3.f) {
+    if (mcZ == -INFINITY && sensors.Vout->med3.get() > sensors.Vin->ewm.avg.get() - 3.f) { // also blocks a restart
         manualTarget.store(0, std::memory_order_relaxed);
-        converter.disable();
+        if (!converter.disabled()) converter.disable();
         return;
     }
     const uint16_t target = mcZ == INFINITY ? 0 : manualTarget.load(std::memory_order_relaxed);
@@ -1298,7 +1298,7 @@ void MpptController::shutdownDcdc(const char *who, uint32_t backoffSec) {
     _limitPert = 0;
     lvPgood.release();
     for (float z = mcBfZero.load(std::memory_order_relaxed);
-         std::isfinite(z) && !mcBfZero.compare_exchange_weak(z, INFINITY, std::memory_order_relaxed);) {}
+         z == z && z != INFINITY && !mcBfZero.compare_exchange_weak(z, INFINITY, std::memory_order_relaxed);) {}
 #ifdef FUGU_HOST_SIM
     if (g_simShutdownSeam) g_simShutdownSeam();
 #endif

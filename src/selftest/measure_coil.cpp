@@ -197,7 +197,7 @@ static float sweepL0(const MeasArgs &a) {
         // the battery: a slow duty ramp settles with the switch barely on (fry 11-30 and 12-02: 12 s at 18 % never closed
         // it), a fast step to 7-17 % closed it every time (12-02). So: steps to 1/8 of the max, up to 3 tries. The RT
         // stops the converter once Vout reaches Vin - 3 (mcBfZero -INFINITY): Vout then rises in ~0.1 s, faster than the
-        // ramp-down, and at a held duty overshoots the Vout-OV threshold (~30 V on fry).
+        // ramp-down, and a held duty keeps boosting the unloaded output (manual `dc` went past ~30 V on fry).
         mppt.bflow.enable(true);
         const int hKick = converter.pwmCtrlMax / 8;
         auto up = [] { return sensors.Vout->ewm.avg.get() > sensors.Vin->ewm.avg.get() - 3.0f; };
@@ -214,8 +214,12 @@ static float sweepL0(const MeasArgs &a) {
             }
         }
         mppt.setManualTarget(0);
-        for (const time_ms kd = wallClockMs() + 1000; !up() && wallClockMs() < kd && waitMs(20);) {} // ewm catches up
-        mppt.mcBfZero.store(NAN);
+        for (const time_ms kd = wallClockMs() + 1000; (!up() || !converter.disabled()) && wallClockMs() < kd &&
+                                                      waitMs(20);) {} // off, ewm catches up; RT stop armed till then
+        if (float z = -INFINITY; !mppt.mcBfZero.compare_exchange_strong(z, NAN)) {
+            UART_LOG("measure-coil: shutdown during the precharge");
+            return NAN;
+        }
         vout0 = sensors.Vout->ewm.avg.get();
         if (!up() || s_tripped || !mppt.bflow.state()) {
             UART_LOG("measure-coil: Vout %.2f did not follow Vin %.2f with the backflow switch %s, %d steps to duty %d; "
