@@ -124,6 +124,20 @@ tr.a-keep .act span{border-color:var(--ln);color:var(--mu);font-weight:400}
 .busy::before{content:"";width:22px;height:22px;flex:none;border-radius:50%;border:3px solid var(--ink);border-right-color:transparent;animation:sp 1s linear infinite}
 @keyframes sp{to{transform:rotate(1turn)}}
 @media (prefers-reduced-motion:reduce){.busy::before{animation:none;border-right-color:var(--ink)}}
+#n-list{min-width:0}
+.nets{margin:12px 0 0;border:2px solid var(--ln);border-radius:8px;max-height:min(50vh,21rem);overflow:auto}
+.net{display:flex;gap:10px;align-items:center;padding:8px 12px;min-height:48px;cursor:pointer;border-top:1px solid var(--ln)}
+.net:first-child{border-top:0}
+.net:has(input:checked){background:color-mix(in srgb,var(--sig) 14%,var(--sf))}
+.net input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--ink)}
+.net .s{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.net .cn{flex:none;color:var(--ok);font-size:.8rem;font-weight:600}
+.net svg{width:15px;height:15px;flex:none;color:var(--mu)}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:15px;flex:none}
+.bars b{width:4px;border-radius:1px;background:var(--ln)}
+.bars b:nth-child(1){height:30%}.bars b:nth-child(2){height:55%}.bars b:nth-child(3){height:80%}.bars b:nth-child(4){height:100%}
+.bars[data-n="1"] b:nth-child(-n+1),.bars[data-n="2"] b:nth-child(-n+2),.bars[data-n="3"] b:nth-child(-n+3),.bars[data-n="4"] b{background:var(--ink)}
+#n-scan{margin-top:10px}
 #log{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;max-height:260px;overflow:auto;margin:14px 0 0;padding:10px 12px;
   background:var(--bg);border-radius:6px;border:1px solid var(--ln)}
 #log:empty{display:none}
@@ -201,6 +215,11 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <h2 id="h-net" tabindex="-1">Wi-Fi</h2>
   <p class="lead">For monitoring and the MQTT link to the BMS. Leave empty to skip.</p>
   <p class="note">Wi-Fi and the MQTT broker are written at once; they do not affect charging. Battery and charge settings are written after the review.</p>
+  <p id="n-cur" class="hint ok" hidden></p>
+  <p id="n-busy" class="busy" role="status" hidden>Looking for networks …</p>
+  <fieldset id="n-list" class="grp" hidden><legend class="sr">Nearby networks</legend><div id="n-nets" class="nets"></div></fieldset>
+  <p id="n-sst" class="hint" aria-live="polite" hidden></p>
+  <button id="n-scan" class="b2" hidden>Scan again</button>
   <label class="f" for="n-ssid">Wi-Fi name</label>
   <input type="text" id="n-ssid" autocapitalize="off" spellcheck="false">
   <label class="f" for="n-psk">Wi-Fi password</label>
@@ -273,7 +292,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
 <script src="fugu-link.js"></script>
 <script>
 "use strict";
-const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000, mq:20000, scan:5}, window.WIZ_T || {});
+const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000, mq:20000, scan:5, wscan:15000}, window.WIZ_T || {});
 const CHEMS = {
   lfp: {name:"LiFePO4 (LFP)", short:"LFP", vcell:[2.5, 3.65], typ:[3.0, 3.6], rest:3.3, nom:3.2, crate:0.5,
         preset:{cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"}},   // config/fmetal/conf/charger.conf
@@ -358,10 +377,12 @@ function renderSteps(){
   $("next").disabled = W.busy || (st === "device" && !W.dev);
   $("a-busy").hidden = !(st === "apply" && W.busy);
   $("d-busy").hidden = !(st === "device" && W.busy && !W.dev);
+  $("n-busy").hidden = !(st === "net" && W.nscan);
   document.querySelectorAll(".conn button").forEach(b => { b.disabled = W.busy; });
 }
 function go(i){
   W.step = i; say(""); if (STEPS[i] === "review") renderReview(); if (STEPS[i] === "temp") renderTemp(); renderSteps(); syncFields();
+  if (STEPS[i] === "net" && !W.nets) wifiScan();
   const h = document.querySelector(`section[data-step=${STEPS[i]}] h2`);
   if (h && i){ h.focus({preventScroll:true}); document.documentElement.scrollTop = 0; }
 }
@@ -375,7 +396,8 @@ async function wizConnect(kind, opts = {}){
     if (kind === "ble" && !opts.device && !("bluetooth" in navigator)) throw new Error("This browser cannot open Bluetooth connections. Open this page in Chrome or Edge, with Bluetooth switched on.");
     const h = await link.connect(kind, Object.assign({onRetry:(i, n) => say(`Bluetooth attempt ${i}/${n} failed, retrying …`)}, opts));
     W.conn = {kind, handle:h};
-    W.dev = null; $("dev-info").innerHTML = $("d-v").innerHTML = $("d-vl").textContent = "";
+    W.dev = W.nets = W.wcur = null; renderNets(); $("n-sst").hidden = $("n-scan").hidden = $("n-cur").hidden = true;
+    $("dev-info").innerHTML = $("d-v").innerHTML = $("d-vl").textContent = "";
     go(1);
     W.dev = await readDevice();
     showDevice(W.dev);
@@ -402,10 +424,10 @@ async function readDevice(){
   const v1 = parseStatus(s1.lines).vout;
   d.vout = d.status.vout;
   d.unsettled = isFinite(v1) && isFinite(d.vout) && Math.abs(v1 - d.vout) > Math.max(0.2, 0.01*d.vout);
-  // mqtt-scan: ERR without the "not connected" line = firmware without it
+  // mqtt scan: ERR without the "not connected" line = firmware without it
   prog("Checking MQTT …");
-  const r = await link.command("mqtt-scan 1", {timeout:T.cmd + 1000});
-  d.scan = r.ok || r.lines.some(l => /mqtt-scan: mqtt not connected/.test(l));
+  const r = await link.command("mqtt scan 1", {timeout:T.cmd + 1000});
+  d.scan = r.ok || r.lines.some(l => /mqtt scan: mqtt not connected/.test(l));
   d.mq = r.ok; d.topics = topics(r.lines);
   d.topo = d["converter.conf"].topo || "buck";
   d.lvMax = +d["limits.conf"].lv_max;
@@ -522,7 +544,7 @@ const CHECK = {
   },
   net(){
     const s = val("n-ssid");
-    return !s || s === W.wifi ? "" : wifiGo();
+    return !s || s === W.wifi || s === W.wcur ? "" : wifiGo();
   },
   async bms(){
     const b = radio("bms"), a = W.a, d = W.dev;
@@ -570,7 +592,7 @@ function syncFields(){
 }
 
 /* ---------- Wi-Fi and broker: written at once ---------- */
-const topics = ls => ls.map(l => l.match(/mqtt-scan: (\S+) = (.*)$/)).filter(Boolean).map(m => ({t:m[1], v:m[2].trim()}));
+const topics = ls => ls.map(l => l.match(/mqtt scan: (\S+) = (.*)$/)).filter(Boolean).map(m => ({t:m[1], v:m[2].trim()}));
 async function getIp(){
   const m = (await link.command("ip", {timeout:T.cmd})).lines.join("\n").match(/Address: ([\d.]+)/);
   return m && m[1] !== "0.0.0.0" ? m[1] : "";
@@ -578,10 +600,11 @@ async function getIp(){
 async function wifiGo(){
   const s = val("n-ssid"), h = $("n-st");
   if (W.busy) return true;
-  if (/[:\s]/.test(s) || !s) return bad("n-ssid", s ? "This Wi-Fi name cannot be set here (contains ':' or a space)." : "Enter the Wi-Fi name.");
+  if (s && s === W.wcur){ h.className = "hint ok"; h.textContent = "Already connected."; return ""; }
+  if (/[:"\\]|;;/.test(s) || !s) return bad("n-ssid", s ? "This Wi-Fi name cannot be set here (it contains ':', '\"' or '\\')." : "Enter the Wi-Fi name.");
   W.busy = true; renderSteps(); h.className = "hint"; h.textContent = "Connecting …";
   try {
-    const r = await link.command(`wifi-add ${s}:${$("n-psk").value}`, {timeout:T.cmd});
+    const r = await link.command(`${W.dev.wscan ? "wifi add" : "wifi-add"} ${s}:${$("n-psk").value}`, {timeout:T.cmd});
     if (!r.ok){ h.textContent = ""; return bad("n-ssid", "Wi-Fi network not added: " + r.err); }
     W.wifi = s;
     let ip; const end = Date.now() + T.mq;
@@ -591,8 +614,61 @@ async function wifiGo(){
     return ip ? "" : true;
   } finally { W.busy = false; renderSteps(); }
 }
+// `wifi scan`: no "wifi scan:" line in an ERR reply = firmware without it, keep the plain form
+async function wifiScan(){
+  const d = W.dev, h = $("n-sst");
+  if (W.busy || !d) return;
+  W.busy = W.nscan = true; h.hidden = true; renderSteps();
+  try {
+    await wifiState();
+    if (d.wscan === false) return;
+    const r = await link.command("wifi scan", {timeout:T.wscan});
+    const has = r.ok || r.lines.some(l => /wifi scan: /.test(l));
+    if (!has && !r.timeout && !r.error){ d.wscan = false; return; }
+    if (has) d.wscan = true;
+    W.nets = r.ok ? r.lines.map(l => l.match(/wifi scan: (-\d+) (\S+) (.+)$/)).filter(Boolean).map(m => ({rssi:+m[1], auth:m[2], ssid:m[3]})) : [];
+    h.hidden = !!W.nets.length;
+    h.className = r.ok ? "hint" : "hint bad";
+    h.textContent = r.ok ? "No networks found." : `No network list (${String(r.err).replace(/^wifi scan: /, "")}). Type the name below.`;
+    if (!r.ok) W.nets = null;
+    renderNets();
+  } finally { W.busy = W.nscan = false; $("n-scan").hidden = d.wscan === false; renderSteps(); }
+}
+const SIG = ["weak", "fair", "good", "strong"], bars = r => r >= -55 ? 4 : r >= -67 ? 3 : r >= -75 ? 2 : 1;
+// W.wcur: SSID the controller is connected to ("" = connected, name unknown: older firmware), null = not connected
+async function wifiState(){
+  const r = await link.command("wifi", {timeout:T.cmd}), e = $("n-cur");
+  const m = r.lines.map(l => l.match(/wifi: connected rssi=(-?\d+) ip=(\S+) ssid=(.*)$/)).find(Boolean);
+  let ip = m && m[2];
+  W.wcur = m ? m[3] : null;
+  if (!m && !r.lines.some(l => /wifi: (off|not connected)/.test(l)) && (ip = await getIp())) W.wcur = "";
+  e.hidden = W.wcur === null;
+  e.textContent = W.wcur === null ? "" : `Connected${W.wcur ? " to " + W.wcur : ""} (${m ? `signal ${SIG[bars(+m[1])-1]}, ` : ""}${ip}).`;
+  if (W.wcur && !val("n-ssid")) $("n-ssid").value = W.wcur;
+}
+const LOCK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="2.5" y="7" width="11" height="8.5" rx="1.5" fill="currentColor"/></svg>';
+const openNet = a => a === "NO" || a === "OWE";
+function renderNets(){
+  const ns = W.nets || [], cur = val("n-ssid");
+  $("n-list").hidden = !ns.length;
+  $("n-nets").innerHTML = ns.map((n, i) => {
+    const b = bars(n.rssi);
+    return `<label class="net"><input type="radio" name="net" value="${i}"${n.ssid === cur ? " checked" : ""}><span class="s">${esc(n.ssid)}</span>` +
+      (n.ssid === W.wcur ? '<small class="cn">Connected</small>' : "") +
+      `<span class="sr">, ${openNet(n.auth) ? "open" : "secured"}, signal ${SIG[b-1]}</span>` +
+      (openNet(n.auth) ? "" : LOCK) + `<i class="bars" data-n="${b}" aria-hidden="true"><b></b><b></b><b></b><b></b></i></label>`;
+  }).join("");
+  netPsk();
+}
+// an open network or the connected one needs no password; true then
+function netPsk(){
+  const s = val("n-ssid"), n = (W.nets || []).find(n => n.ssid === s), c = !!W.wcur && s === W.wcur, o = c || !!n && openNet(n.auth), p = $("n-psk");
+  p.disabled = o; p.placeholder = c ? "Already connected" : o ? "Not needed" : "";
+  if (o) p.value = "";
+  return o;
+}
 const brkKey = () => [val("m-uri"), val("m-user"), $("m-pass").value].join("\n");
-// write changed broker keys, restart MQTT, mqtt-scan until connected
+// write changed broker keys, restart MQTT, mqtt scan until connected
 async function mqttGo(){
   const d = W.dev, h = $("m-st");
   if (W.busy || !d || !d.scan) return;
@@ -609,7 +685,7 @@ async function mqttGo(){
     }
     if (ch.length || !d.mq) if (!(await link.command("svc rs mqtt", {timeout:T.cmd})).ok) await link.command("svc on mqtt", {timeout:T.cmd});
     let r; const end = Date.now() + T.mq;
-    while (!(r = await link.command("mqtt-scan " + T.scan, {timeout:T.cmd + T.scan*1000})).ok && Date.now() < end) await sleep(T.poll);
+    while (!(r = await link.command("mqtt scan " + T.scan, {timeout:T.cmd + T.scan*1000})).ok && Date.now() < end) await sleep(T.poll);
     if (!r.ok) throw new Error(`No connection to the MQTT broker (${r.err}). Check the URI, user name, password and the Wi-Fi.`);
     d.mq = true; W.topics = topics(r.lines); W.brk = brkKey();
     h.className = "hint ok"; h.textContent = `Connected. ${W.topics.length} topics found.`;
@@ -679,7 +755,7 @@ function buildPlan(a, d, keep = {}){
   for (const k in c.preset) set("charger.conf", k, c.preset[k], c.short + " preset");
   const now = capNow();
   set("charger.conf", "bat_c", a.cap, a.cap === "auto" ? "from BMS" + (now ? `, ${now} Ah now` : "") : "capacity");
-  // firmware with mqtt-scan reads iout_max (ibat_max: its old name, both set fails setup); older firmware ibat_max only
+  // firmware with mqtt scan reads iout_max (ibat_max: its old name, both set fails setup); older firmware ibat_max only
   if (d.scan){ set("charger.conf", "iout_max", a.ibat, "charge current"); del("charger.conf", "ibat_max", "renamed iout_max"); }
   else set("charger.conf", "ibat_max", a.ibat, "charge current");
   if (d.scan){
@@ -871,6 +947,14 @@ $("m-roles").innerHTML = PICK.map(r => `<div id="m-${r}-w"><label class="f" for=
   `<select id="m-${r}-s" hidden></select><input type="text" id="m-${r}" autocapitalize="off" spellcheck="false"></div>`).join("");
 $("m-roles").onchange = e => { const m = e.target.id.match(/^m-(\w+)-s$/); if (m) pickSync(m[1]); };
 $("m-dev").onchange = renderPick;
+$("n-nets").onchange = e => {
+  const n = W.nets[+e.target.value];
+  $("n-ssid").value = n.ssid; $("n-ssid").removeAttribute("aria-invalid");
+  const o = netPsk();
+  $(n.ssid === W.wcur ? "next" : o ? "n-go" : "n-psk").focus();
+};
+$("n-ssid").oninput = () => { const s = val("n-ssid"); document.querySelectorAll("#n-nets input").forEach(e => { e.checked = W.nets[+e.value].ssid === s; }); netPsk(); };
+$("n-scan").onclick = wifiScan;
 $("n-go").onclick = async () => { const w = await wifiGo(); if (w && w !== true) say(w, true); };
 $("m-go").onclick = mqttGo;
 $("c-usb").onclick = () => wizConnect("serial");

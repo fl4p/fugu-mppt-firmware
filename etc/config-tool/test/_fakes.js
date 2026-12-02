@@ -88,11 +88,12 @@ function fakeBluetooth(devices, { getDevices = true } = {}) {
 
 // Fake firmware for setup.html: get-config, uptime, status (n_cells and Vbat_max from charger.conf as the firmware
 // computes them in float32), the staged conf transaction (conf-stage / conf-stage-del / conf-commit / conf-abort),
-// wifi-add, ip, set-config, svc rs|on|list mqtt, mqtt-scan and restart. opts: errOn (RegExp: conf-stage commands
+// wifi scan, wifi add / wifi-add, ip, set-config, svc rs|on|list mqtt, mqtt scan and restart. opts: errOn (RegExp: conf-stage commands
 // answered ERR), commitErr (reason), cellAge (seconds or 'never', with cell_voltages_max_topic set), ibat ('ok',
-// 'warmup 3/8', …), vout, setupFailed, old (no mqtt-scan), mq (MQTT connected at start), brokerOk (RegExp: broker_uri
+// 'warmup 3/8', …), vout, setupFailed, old (no mqtt scan, no wifi scan), mq (MQTT connected at start), brokerOk (RegExp: broker_uri
 // values that connect after `svc rs mqtt`, default /broker/), topics ({topic: payload}, default SCAN), wifi (online),
-// cbat (the status Cbat= text).
+// ssid (the network it is connected to with wifi, default van), cbat (the status Cbat= text), nets ([[rssi, auth, ssid]], default NETS), wscan ('unknown': no `wifi` command,
+// 'old': `wifi` without scan, 'fail': the scan fails, 'slow': answers after 300 ms).
 const SCAN = {
   'bat_caravan/cell_voltages/max': '3.312', 'bat_caravan/cell_voltages/min': '3.298', 'bat_caravan/cell_voltages/delta': '0.014',
   'bat_caravan/soc/current': '12.4', 'bat_caravan/soc/total_voltage': '26.45', 'bat_caravan/soc/soc_percent': '71',
@@ -101,13 +102,15 @@ const SCAN = {
   'bat_house/cell_voltages/max': '3.340', 'bat_house/soc/current': '-3.1', 'bat_house/soc/capacity': '100',
   'bat_house/temperatures/1': '21.0', 'homeassistant/status': 'online',
 };
+const NETS = [[-48, 'WPA2', 'van'], [-63, 'WPA2/WPA3', 'Camping Platz 3'], [-71, 'NO', 'Free WiFi'],
+  [-84, 'WPA2', 'a-network-name-of-32-characters!']];
 function setupFirmware(host, conf, opts = {}) {
   const live = JSON.parse(JSON.stringify(conf)), sent = [], f = Math.fround;
-  let mq = !!opts.mq, wifi = !!opts.wifi;
+  let mq = !!opts.mq, wifi = !!opts.wifi, ssid = opts.ssid || 'van';
   let bootAt = Date.now() - 12000;
   const copy = o => JSON.parse(JSON.stringify(o || {}));
   let stage = {};
-  const ok = (say, cmd) => say('OK: ' + cmd.replace(/^(wifi-add [^:]*:).*/, '$1***').replace(/( password ).*/, '$1***'));
+  const ok = (say, cmd) => say('OK: ' + cmd.replace(/^(wifi(?:-| +)add [^:]*:).*/, '$1***').replace(/( password ).*/, '$1***'));
   const handler = (cmd, say) => {
     sent.push(cmd);
     let m;
@@ -156,16 +159,35 @@ function setupFirmware(host, conf, opts = {}) {
       return ok(say, cmd);
     }
     if (cmd === 'conf-abort') { stage = {}; return ok(say, cmd); }
-    if (/^wifi-add \S+:/.test(cmd)) { wifi = true; return ok(say, cmd); }
+    const oldWifi = opts.old || opts.wscan === 'old' || opts.wscan === 'unknown';
+    if ((m = cmd.match(/^wifi(-| )add ([^:]+):/)) && (m[1] === '-' || !oldWifi)) { wifi = true; ssid = m[2]; return ok(say, cmd); }
+    if (cmd === 'wifi' && opts.wscan !== 'unknown') {
+      if (oldWifi) { say('W (7) main: wifi: expected on|off [minutes]'); say('ERR: ' + cmd); return; }
+      say(wifi ? `wifi: connected rssi=-61 ip=192.168.1.50 ssid=${ssid}` : 'wifi: not connected, no network stored');
+      return ok(say, cmd);
+    }
+    if (cmd === 'wifi scan' && opts.wscan !== 'unknown') {
+      const ws = opts.wscan || (opts.old && 'old');
+      if (ws === 'old') { say('W (7) main: wifi: expected on|off [minutes]'); say('ERR: ' + cmd); return; }
+      if (ws === 'fail') { say('wifi scan: scan failed'); say('ERR: ' + cmd); return; }
+      const reply = () => {
+        const n = opts.nets || NETS;
+        for (const [r, a, s] of n) say(`wifi scan: ${r} ${a} ${s}`);
+        say(`wifi scan: ${n.length} networks`);
+        ok(say, cmd);
+      };
+      if (ws === 'slow') { setTimeout(reply, 300); return; }
+      return reply();
+    }
     if (cmd === 'ip') { say(`Local IP Address: ${wifi ? '192.168.1.50' : '0.0.0.0'}`); return ok(say, cmd); }
     if ((m = cmd.match(/^set-config (\S+) (\S+) (.*)$/))) { (live[m[1]] ||= {})[m[2]] = m[3]; return ok(say, cmd); }
     if (cmd === 'svc rs mqtt' || cmd === 'svc on mqtt') { mq = (opts.brokerOk || /broker/).test((live['mqtt.conf'] || {}).broker_uri || ''); return ok(say, cmd); }
     if (cmd === 'svc list') { say('NAME       STATE    LOG    ENABLED  DETAIL'); say(`mqtt       ${mq ? 'Running' : 'Failed '}  warn   yes`); return ok(say, cmd); }
-    if (!opts.old && (m = cmd.match(/^mqtt-scan(?: (\d+))?(?: (\S+))?$/))) {
-      if (!mq) { say('mqtt-scan: mqtt not connected'); say('ERR: ' + cmd); return; }
+    if (!opts.old && (m = cmd.match(/^mqtt scan(?: (\d+))?(?: (\S+))?$/))) {
+      if (!mq) { say('W (7) main: mqtt scan: mqtt not connected'); say('ERR: ' + cmd); return; }
       const t = Object.entries(opts.topics || SCAN);
-      for (const [k, v] of t) say(`mqtt-scan: ${k} = ${v}`);
-      say(`mqtt-scan: ${t.length} topics`);
+      for (const [k, v] of t) say(`mqtt scan: ${k} = ${v}`);
+      say(`mqtt scan: ${t.length} topics`);
       return ok(say, cmd);
     }
     if (cmd === 'restart') { if (opts.noRestart) { say('ERR: restart'); return; } stage = {}; bootAt = Date.now(); say('Rebooting...'); return; }
@@ -174,4 +196,4 @@ function setupFirmware(host, conf, opts = {}) {
   return { handler, sent, live, get stage() { return stage; } };
 }
 
-module.exports = { STATUS, CONF, SCAN, firmware, mqttHook, bleDevice, fakeBluetooth, setupFirmware };
+module.exports = { STATUS, CONF, SCAN, NETS, firmware, mqttHook, bleDevice, fakeBluetooth, setupFirmware };

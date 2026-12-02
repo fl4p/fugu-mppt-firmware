@@ -34,6 +34,7 @@ async function fill({ w }, a = ANS) {
   if (a.auto) check(w, '#b-ca'); else set(w, 'b-c', a.cap);
   set(w, 'b-i', a.ibat);
   await w.wizNext(); if (step(w) !== 3) return;
+  await idle(w); // the network scan
   set(w, 'n-ssid', a.ssid || '');
   await w.wizNext(); if (step(w) !== 4) return;
   check(w, `input[name=bms][value=${a.bms}]`);
@@ -291,13 +292,13 @@ test('Wi-Fi is added at the Wi-Fi step, before anything is staged', async () => 
   const t = await start();
   await fill(t, { ...ANS, ssid: 'van' });
   assert.equal(step(t.w), 6, t.$('msg').textContent);
-  const s = t.fw.sent, wa = s.findIndex(c => /^wifi-add van:/.test(c));
+  const s = t.fw.sent, wa = s.findIndex(c => /^wifi add van:/.test(c));
   assert.ok(wa > 0 && !s.slice(0, wa).some(c => /^conf-/.test(c)));
   assert.match(t.$('n-st').textContent, /Connected, IP 192\.168\.1\.50/);
   assert.match(t.$('r-tab').textContent, /Already written.*Wi-Fi network van/s);
   await t.w.wizNext();
   assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
-  assert.equal(t.fw.sent.filter(c => /^wifi-add/.test(c)).length, 1, 'not added again at apply');
+  assert.equal(t.fw.sent.filter(c => /^wifi(-| )add/.test(c)).length, 1, 'not added again at apply');
 });
 
 test('the broker is written before the scan and not staged again', async () => {
@@ -307,7 +308,7 @@ test('the broker is written before the scan and not staged again', async () => {
   const s = t.fw.sent, i = c => s.indexOf(c);
   assert.ok(i('set-config mqtt.conf broker_uri mqtt://broker:1883') > 0);
   assert.ok(i('set-config mqtt.conf broker_uri mqtt://broker:1883') < i('svc rs mqtt'));
-  assert.ok(i('svc rs mqtt') < i('mqtt-scan 5'));
+  assert.ok(i('svc rs mqtt') < i('mqtt scan 5'));
   assert.ok(!s.some(c => /^set-config mqtt\.conf password/.test(c)), 'an empty password keeps the stored one');
   assert.ok(!t.w.wizState.plan.ops.some(o => /^(broker_uri|username|password)$/.test(o.key)));
   assert.match(t.$('r-tab').textContent, /MQTT broker mqtt:\/\/broker:1883/);
@@ -327,7 +328,7 @@ test('a broker that is already connected is scanned without writing it again', a
   await fill(t, { ...ANS, uri: undefined, cell: undefined, ibatTopic: undefined });
   assert.equal(step(t.w), 6, t.$('msg').textContent);
   assert.ok(!t.fw.sent.some(c => /^(set-config|svc )/.test(c)));
-  assert.ok(t.fw.sent.includes('mqtt-scan 5'));
+  assert.ok(t.fw.sent.includes('mqtt scan 5'));
 });
 
 test('the picker pre-selects the best topic per role and shows its value', async () => {
@@ -439,7 +440,7 @@ test('a rejected bat_c=auto names the capacity in the commit failure', async () 
   assert.ok(!t.fw.sent.includes('restart'));
 });
 
-test('old firmware without mqtt-scan: manual topics, broker staged, no capacity from the BMS', async () => {
+test('old firmware without mqtt scan: manual topics, broker staged, no capacity from the BMS', async () => {
   const t = await start({ old: true });
   assert.equal(t.w.wizState.dev.scan, false);
   await t.w.wizNext();
@@ -532,4 +533,120 @@ test('old firmware: no total charge current field, ibat_pack_max left alone', as
   await t.w.wizNext();
   assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
   assert.ok(!t.fw.sent.some(c => /ibat_pack_max/.test(c)));
+});
+
+// ---------- Wi-Fi step: network list ----------
+async function toWifi(fwOpts = {}) {
+  const t = await start(fwOpts);
+  await t.w.wizNext();
+  set(t.w, 'b-n', 8); set(t.w, 'b-c', 280); set(t.w, 'b-i', 30);
+  await t.w.wizNext();
+  assert.equal(step(t.w), 3, t.$('msg').textContent);
+  return t;
+}
+const rows = t => [...t.w.document.querySelectorAll('#n-nets .net')];
+const pickNet = (t, ssid) => {
+  const r = rows(t).find(e => e.querySelector('.s').textContent === ssid).querySelector('input');
+  r.checked = true; r.dispatchEvent(new t.w.Event('change', { bubbles: true }));
+};
+
+test('Wi-Fi step: a spinner while scanning, then the networks strongest first with lock and signal', async () => {
+  const t = await toWifi({ wscan: 'slow' });
+  assert.ok(t.w.wizState.busy && !t.$('n-busy').hidden, 'spinner while the scan runs');
+  assert.match(t.$('n-busy').textContent, /Looking for networks/);
+  assert.ok(t.$('next').disabled);
+  await idle(t.w);
+  assert.ok(t.$('n-busy').hidden);
+  assert.ok(t.fw.sent.includes('wifi scan'));
+  assert.deepEqual(rows(t).map(e => e.querySelector('.s').textContent), ['van', 'Camping Platz 3', 'Free WiFi', 'a-network-name-of-32-characters!']);
+  assert.deepEqual(rows(t).map(e => !!e.querySelector('svg')), [true, true, false, true], 'lock on secured networks only');
+  assert.deepEqual(rows(t).map(e => e.querySelector('.bars').dataset.n), ['4', '3', '2', '1']);
+  assert.match(rows(t)[2].textContent, /open, signal fair/);
+  assert.ok(!t.$('n-scan').hidden && t.$('n-sst').hidden && t.$('n-cur').hidden);
+  assert.ok(!t.$('n-ssid').hidden, 'the name field stays for hidden networks');
+});
+
+test('Wi-Fi step: picking a network fills the name and focuses the password; Next adds it with wifi add', async () => {
+  const t = await toWifi();
+  await idle(t.w);
+  pickNet(t, 'Camping Platz 3');
+  assert.equal(t.$('n-ssid').value, 'Camping Platz 3');
+  assert.equal(t.w.document.activeElement.id, 'n-psk');
+  assert.equal(t.$('n-psk').disabled, false);
+  set(t.w, 'n-psk', 'pw 1');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 4, t.$('msg').textContent);
+  assert.ok(t.fw.sent.includes('wifi add Camping Platz 3:pw 1'));
+  assert.ok(!t.fw.sent.some(c => /^wifi-add/.test(c)));
+});
+
+test('Wi-Fi step: an open network needs no password', async () => {
+  const t = await toWifi();
+  await idle(t.w);
+  set(t.w, 'n-psk', 'stale');
+  pickNet(t, 'Free WiFi');
+  assert.equal(t.$('n-psk').disabled, true);
+  assert.equal(t.$('n-psk').value, '');
+  assert.equal(t.w.document.activeElement.id, 'n-go');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 4, t.$('msg').textContent);
+  assert.ok(t.fw.sent.includes('wifi add Free WiFi:'));
+  t.$('back').click();
+  set(t.w, 'n-ssid', 'van'); t.$('n-ssid').dispatchEvent(new t.w.Event('input'));
+  assert.equal(t.$('n-psk').disabled, false, 'typing another name asks for its password again');
+  assert.deepEqual(rows(t).map(e => e.querySelector('input').checked), [true, false, false, false]);
+});
+
+for (const ws of ['old', 'unknown'])
+  test(`Wi-Fi step: firmware without wifi scan (${ws}) keeps the plain form and uses wifi-add`, async () => {
+    const t = await toWifi({ wscan: ws });
+    await idle(t.w);
+    assert.ok(t.fw.sent.includes('wifi scan'));
+    assert.ok(t.$('n-list').hidden && t.$('n-sst').hidden && t.$('n-scan').hidden && t.$('n-cur').hidden);
+    assert.equal(t.$('msg').textContent, '');
+    set(t.w, 'n-ssid', 'van'); set(t.w, 'n-psk', 'pw');
+    await t.w.wizNext();
+    assert.equal(step(t.w), 4, t.$('msg').textContent);
+    assert.ok(t.fw.sent.includes('wifi-add van:pw'));
+    t.$('back').click(); await idle(t.w);
+    assert.equal(t.fw.sent.filter(c => c === 'wifi scan').length, 1, 'not asked again');
+  });
+
+test('Wi-Fi step: a failed scan shows a short hint and keeps the form usable', async () => {
+  const t = await toWifi({ wscan: 'fail' });
+  await idle(t.w);
+  assert.ok(t.$('n-list').hidden);
+  assert.ok(!t.$('n-sst').hidden);
+  assert.equal(t.$('n-sst').textContent, 'No network list (scan failed). Type the name below.');
+  assert.ok(!t.$('n-scan').hidden && !t.$('n-scan').disabled, 'Scan again offered');
+  t.$('n-scan').click(); await idle(t.w);
+  assert.equal(t.fw.sent.filter(c => c === 'wifi scan').length, 2);
+  set(t.w, 'n-ssid', 'hidden-net'); set(t.w, 'n-psk', 'pw');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 4, t.$('msg').textContent);
+  assert.ok(t.fw.sent.includes('wifi add hidden-net:pw'));
+});
+
+test('Wi-Fi step: a connected controller shows its network, and Next keeps it without wifi add', async () => {
+  const t = await toWifi({ wifi: true });
+  await idle(t.w);
+  assert.ok(!t.$('n-cur').hidden);
+  assert.equal(t.$('n-cur').textContent, 'Connected to van (signal good, 192.168.1.50).');
+  assert.equal(t.$('n-ssid').value, 'van');
+  assert.match(rows(t)[0].textContent, /Connected/);
+  assert.ok(rows(t)[0].querySelector('input').checked);
+  assert.equal(t.$('n-psk').disabled, true);
+  await t.w.wizNext();
+  assert.equal(step(t.w), 4, t.$('msg').textContent);
+  assert.ok(!t.fw.sent.some(c => /^wifi(-| )add/.test(c)));
+});
+
+test('Wi-Fi step: older firmware that is connected shows its address from ip', async () => {
+  const t = await toWifi({ wifi: true, wscan: 'old' });
+  await idle(t.w);
+  assert.equal(t.$('n-cur').textContent, 'Connected (192.168.1.50).');
+  assert.equal(t.$('n-ssid').value, '');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 4, t.$('msg').textContent);
+  assert.ok(!t.fw.sent.some(c => /^wifi(-| )add/.test(c)));
 });

@@ -40,7 +40,18 @@ for (const [w, h] of [[390, 844], [1280, 900]]) {
     await page.fill('#b-n', '8'); await page.fill('#b-c', '280');
     await page.click('#next');
     await expect(page.locator('#steps li.on')).toContainText('Wi-Fi');
-    await page.fill('#n-ssid', 'van'); await page.click('#n-go');
+    await expect(page.locator('#n-nets .net')).toHaveCount(4);
+    const fit = await page.evaluate(() => {
+      const cw = document.documentElement.clientWidth, list = document.getElementById('n-nets');
+      return { page: document.documentElement.scrollWidth <= cw, list: list.scrollWidth <= list.clientWidth,
+        out: [...list.querySelectorAll('.net, .net > *')].filter(e => e.getBoundingClientRect().right > list.getBoundingClientRect().right + 0.5).length,
+        clipped: (e => e.scrollWidth > e.clientWidth)(list.querySelectorAll('.net .s')[3]) };
+    });
+    expect(fit).toEqual({ page: true, list: true, out: 0, clipped: w < 600 });
+    await page.click('#n-nets .net >> nth=0');
+    await expect(page.locator('#n-ssid')).toHaveValue('van');
+    await expect(page.locator('#n-psk')).toBeFocused();
+    await page.click('#n-go');
     await expect(page.locator('#n-st')).toHaveText(/Connected, IP/);
     await page.click('#next');
     await page.check('input[name=bms][value=mqtt]');

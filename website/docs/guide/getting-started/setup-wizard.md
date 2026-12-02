@@ -17,7 +17,8 @@ result on the device. For the other settings use the [config editor](../../refer
   [`converter.conf`](../../reference/config/converter.md) set to `buck`. The wizard stops on a boost converter.
 - The battery connected, so the wizard can check the measured voltage against the cell count.
 - Firmware with the staged configuration commands (`conf-stage`, `conf-commit`). The topic picker and a capacity
-  taken from the BMS also need the `mqtt-scan` command; without it the wizard asks for the topics as text.
+  taken from the BMS also need the `mqtt scan` command; without it the wizard asks for the topics as text. The
+  network list in the Wi-Fi step needs `wifi scan`; without it the wizard shows the plain form.
 
 ## Connection
 
@@ -35,7 +36,7 @@ After the connection, the wizard goes through these steps:
 |---|---|
 | Device | Reads the name, the firmware version, `topo`, [`limits.conf`](../../reference/config/limits.md) and `status` |
 | Battery | Battery type (LFP only for now), cell count, capacity, max charge current |
-| Wi-Fi | Optional: adds a Wi-Fi network with `wifi-add`, at once |
+| Wi-Fi | Optional: shows the current network and nearby ones, adds a network with `wifi add`, at once |
 | BMS | None, or MQTT: writes the broker at once, then offers the topics found on it; a Bluetooth BMS is not available yet |
 | Temp. | Low temperature cut-off: pack temperature topics, or a statement that the BMS blocks cold charging |
 | Review | The charge settings, then every key of `charger.conf` and `mqtt.conf` with the action and the reason |
@@ -58,7 +59,7 @@ is still changing, or when it lies outside N × 2.5 V to N × 3.65 V.
 
 If the capacity is not known, tick **I don't know the capacity**. The controller then takes it from the BMS:
 the wizard writes `bat_c=auto` and asks for a capacity topic in the BMS step. This option needs firmware with
-`mqtt-scan`.
+`mqtt scan`.
 
 The max charge current limits this converter's output current. It is pre-filled with 0.5 C of the capacity and
 must not exceed the converter's output current limit (`lv_i_max`). Choose it no higher than the cable, the fuse and
@@ -77,7 +78,7 @@ The wizard writes these [`charger.conf`](../../reference/config/charger.md) keys
 | `recharge_dod` | 0.2 |
 | `vout_max` | N × `cv_eoc` |
 | `bat_c` | capacity in Ah, or `auto` |
-| `iout_max` | charge current (firmware without `mqtt-scan`: `ibat_max`, its old name) |
+| `iout_max` | charge current (firmware without `mqtt scan`: `ibat_max`, its old name) |
 
 [Termination](../charging/termination.md) explains how the charger uses `cv_eoc`, `cv_float`, `tail_c_rate` and
 `recharge_dod`.
@@ -88,15 +89,27 @@ The wizard refuses a cell count whose `vout_max` exceeds the converter's output 
 
 ### Wi-Fi
 
-**Connect now** sends `wifi-add` and waits up to 20 s for an IP address (`ip`). Next does the same when a
+On entering the step, the wizard reads the Wi-Fi state (`wifi`) and scans for networks (`wifi scan`, a few
+seconds).
+
+- **Current network:** when the controller is connected, the step names the network, its signal and the IP address,
+  and pre-fills its name. Next keeps it without sending the password again.
+- **Network list:** nearby networks, strongest first, with a signal indicator and a lock for secured ones. Choosing
+  one fills in its name. An open network needs no password. **Scan again** repeats the scan.
+- **Hidden network:** type its name in the name field.
+
+**Connect now** sends `wifi add` and waits up to 20 s for an IP address (`ip`). Next does the same when a
 network is entered but not yet added. A network that does not connect in time stays stored; the controller keeps
-trying. Leave both fields empty to skip the step.
+trying. Leave both fields empty to skip the step. A name can't contain `:`, `"` or `\`.
+
+Firmware without `wifi scan` shows the plain form and gets `wifi-add`; when it is connected, the step shows its IP
+address.
 
 ### BMS
 
 With MQTT, enter the broker URI and, if needed, the user name and password. An empty password field keeps the
 stored password. **Connect and find topics** writes the broker keys that changed with `set-config`, restarts the
-MQTT service (`svc rs mqtt`) and repeats `mqtt-scan 5` for up to 20 s until the controller is connected. A broker
+MQTT service (`svc rs mqtt`) and repeats `mqtt scan 5` for up to 20 s until the controller is connected. A broker
 that is already configured and connected is not written again; the wizard lists its topics as soon as you choose
 MQTT.
 
@@ -122,7 +135,7 @@ topics. **Enter a topic …** in each list switches to manual entry.
 [Total charge current](../../reference/config/charger.md#total-charge-current). An empty field removes the key; the
 review shows the value.
 
-Firmware without `mqtt-scan` shows text fields only and writes the broker with the other keys at the end. It has no
+Firmware without `mqtt scan` shows text fields only and writes the broker with the other keys at the end. It has no
 total charge current field and leaves `ibat_pack_max` as it is.
 
 Topics, the URI, the user name and the password can't contain `#`, `"`, or leading, trailing or double spaces.
