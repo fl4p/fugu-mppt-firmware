@@ -990,3 +990,24 @@ The heating rule fired in the field: 14 scans carried `, heat` (fry 6, flat 8) o
   far one read x1.01-1.03 every minute, then moves 44 -> 68 -> 56 -> 68 V). Power before and after each move was about
   equal, so the churn cost nothing visible; the near-miss retry (one scan a minute) explains the count.
 * Not enough heat moves to put a number on the gain. Log source: havan console log, scan-field-report 3f8972bd.
+
+## Field check to 12-02 (fry, flat, 11-29..12-02)
+
+Totals from `scan-field-report.py --days 7` (no partial days marked; 12-01 had only 5-7 sweeps per device):
+
+| device | scans | moves | near misses | heat scans | heat moves |
+|---|---|---|---|---|---|
+| fry | 191 | 16 | 15 | 11 | 1 |
+| flat | 74 | 4 | 0 | 9 | 1 |
+
+* Heat moves, both 11-30, both held. fry 14:49 (54.2 -> 66.0 V, x1.071): the next four scans read the 54.5 V peak at
+  x0.877, 0.867, 0.863, 0.852, and the 15:14 sweep put the MPP at 68.7 V (136.8 W). fry/flat power ratio 0.73-0.76
+  before and after (1-min means, InfluxDB). flat 16:33 (53.9 -> 35.9 V, x1.116, settled at 40.9-43.4 V): later scans
+  read the 50 V peak at x0.659 and x0.581; flat/fry ratio rose from 4.2 to 5.1-5.4.
+* No heat move to a lower peak. The other 18 heat scans found no better candidate (best x0.36-0.99); fry 12-01
+  10:14-10:29 read the 53 V peak at x0.89 four times at 463-493 W.
+* No day passed 10 near misses per device (fry 11-30: 10, 12-02: 3). The near misses delayed moves that gained power:
+  fry/flat rose 0.571 -> 0.598-0.625 at the 09:02 move, 0.716 -> 0.736-0.756 at 09:10-09:11, 0.747 -> 0.776-0.787 at
+  09:17 (11-30). Sitting x1.01-1.03 below the other peak for up to 5 min cost about 1-2.5 % in those minutes; no
+  back-and-forth loss.
+* Every move in the four days went to a higher candidate (x1.031-1.568).
