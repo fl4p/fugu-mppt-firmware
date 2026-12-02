@@ -8,6 +8,13 @@
 on its local maximum (−0.13 V, 90 % CI −0.35..+0.06 V, 495 windows over 23 days); the ~22 Wh/day below is most
 likely the sweep-curve voltage bias, not a tracking loss. See `2026-11-26-dither-vertex.md`.
 
+**Update 2026-12-02:** with 28 clean flat samples at ≥300 W the offset is confirmed on flat: +2 V median 1.015,
+16 of 28 above 1.01 (fry 0 of 136). See "update 2026-12-02" below.
+
+**Update 2026-11-30:** near-probe archive, 5 clean flat samples at ≥300 W: +2 V median 0.954, none above
+1.01, mixed (2 of 5 with both sides < 1). No sign of a consistent below-Vmpp offset, but too few samples
+to close. See "Near-point probes v2" below.
+
 Open for bright conditions. The identified mechanisms below ~300 W total a few Wh per
 converter per day (≤0.5 %). The largest item from the 30-day study
 (`2026-11-21-mppt-vs-fixed-voltage.md`), flat sitting 1.5–5 V below the sweep-curve Vmpp,
@@ -50,6 +57,60 @@ its peak:
   flat's energy is. A scan, and with it the near probe, is skipped when no other peak could
   beat the operating point (`src/control/peak_scan.h`, `if (!nc)`), which is the normal case with the
   full string conducting in bright light.
+
+## Near-point probes v2 at ≥300 W (archive 11-27..11-30)
+
+Source: `fugu-near-collector` archive on havan (`~/pv/near/*.jsonl`), 297 probes. UTC days covered:
+fry 11-27 (from 15:24) to 11-30, flat 11-28 to 11-30 (none on 11-27). Clean = `min(ref_before, ref_after)
+≥ 300 W` and no `drift`.
+
+| Converter | Clean n | Both sides < 1 | +2 V > 1.005 | +2 V > 1.01 | −2 V > 1.005 | Median +2 V / −2 V |
+|---|---|---|---|---|---|---|
+| flat | 5 (1 on 11-28, 4 on 11-30) | 2 | 2 | 0 | 1 | 0.954 / 0.983 |
+| fry (control) | 69 | 62 | 1 | 0 | 2 | 0.977 / 0.990 |
+
+flat's five clean samples, +2 V ratios: 1.009 (446 W), 0.942, 0.954, 0.889, 1.006. The two above 1 are
+below the unit-test calibration point (3 V below Vmpp gives x1.013), so flat sat at most ~2–3 V low in
+those two. The 0.889 sample had −2 V x1.021: flat was *above* its peak there.
+
+- The decision rule for "offset real" (+2 V > 1 in most samples, median ≥ ~1.005) is not met: median 0.954,
+  0 of 5 above 1.01.
+- The rule for "at the peak" (both sides < 1 in most samples) is not met either: 2 of 5. Mixed, n=5, so the
+  question stays open.
+- Size bound: mean below-Vmpp gain over the five, `mean(max(0, +2V − 1))`, is 0.3 % (~1 W at the mean
+  362 W reference). The ~22 Wh/day would need well over 1 % at ≥300 W. The data so far do not support it,
+  consistent with the 11-26 dither-vertex result.
+- fry is at its peak: both sides < 1 in 62 of 69.
+- Drift: flat 1 of 6 bright samples, fry 8 of 77; overall 9/90 and 35/207. The 1 % threshold does not
+  discard most bright samples.
+- `near only`: flat 15 of 90 probes (3 of 6 bright), fry 47 of 207 (44 of 77 bright).
+- Probe cost: mean dip at the two probe points 2.8 % (flat) and 1.6 % (fry) for ~0.6 s per 300 s, i.e.
+  ~0.006 % of energy (~0.02 W). Not measurable against weather in daily yield.
+- Rate: flat's clean ≥300 W count went from 1 (11-28) and 0 (11-29) to 4 on 11-30, when it logged 66
+  probes over the whole day versus 9 and 15 before. Another ~7 clean samples (n ≈ 12) take 2–3 clear days
+  at the 11-30 rate, about two weeks at the 11-28/29 rate.
+
+## Near-point probes at ≥300 W, update 2026-12-02: offset on flat confirmed
+
+Same archive and filter, now covering 11-27..12-02. flat logged far more probes on 12-02 (every minute until 10:53
+UTC, every 5 min from 15:19 on firmware 1374/1378, where its periodic scans no longer abort).
+
+| Converter | Clean n | +2 V > 1.005 | +2 V > 1.01 | −2 V > 1.005 | Median +2 V / −2 V |
+|---|---|---|---|---|---|
+| flat | 28 (23 on 12-02) | 18 | 16 | 1 | **1.015** / 0.949 |
+| fry (control) | 137 | 1 | 0 | 2 | 0.980 / 0.988 |
+
+- 12-02 10:40–10:53 UTC: flat at v0 ≈ 46.7 V and ~510 W while the sweep MPP sat near 54 V; +2 V x1.018–1.039 in
+  13 of 14 probes, x0.997 in the other. The tracker did not move for at least 13 minutes.
+- 12-02 15:49–16:09: v0 ≈ 55 V, 300–375 W, +2 V x1.012–1.032. 15:19–15:39 at the same voltage: neutral
+  (0.996–1.003).
+- The decision rule for "offset real" (+2 V > 1 in most samples, median ≥ ~1.005, flat only) is met: median 1.015,
+  16 of 28 above 1.01, fry 0 of 136.
+- Caveat: the move to the +2 V probe lowers the duty and can drop the LS to its minimum, which shifts flat's
+  unfiltered sense readings (`plans/vout-droop.md`, 12-02 update). That could bias the +2 V ratio. The 46.7 V vs ~54 V
+  morning case, held for over 13 minutes, is a real offset either way.
+- Size: 2–4 % at ~510 W is ~10–20 W while it lasts. Wh/day and the mechanism (why P&O does not climb) are being
+  worked out next, with a sim-tested fix (`plans/scan-near-probe-data-check.md`).
 
 ## 30-day study band loss
 

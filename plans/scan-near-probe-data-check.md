@@ -1,6 +1,6 @@
 *this document is an LLM generated placeholder*
 
-# Near-point probe: field data check (open, from 2026-11-24)
+# Near-point probe: field data check (decided 2026-12-02: offset real on flat; fix in progress)
 
 ## Question
 
@@ -44,6 +44,17 @@ question disagree. The archive is durable and is now the source of truth.
   because its probes ride the return pass after a sweep (it is CV-limited); fry's ride the ordinary periodic scan.
   flat had **0** clean ≥300 W samples in that window. Expect the clean ≥300 W count to grow by roughly one every few
   clear days, not one per day — a run that finds one or two is not a broken check.
+
+- **11-30 run (archive 11-27..11-30, 297 probes):** flat 5 clean ≥300 W samples (1 on 11-28, 4 on 11-30),
+  +2V 1.009, 0.942, 0.954, 0.889, 1.006: median 0.954, 0 > 1.01, both sides < 1 in 2 of 5. Mixed → wait.
+  fry control: 62 of 69 both < 1. Drift and probe cost are not a problem. Details in the research note.
+  Next run: when flat has ≥ ~12 clean samples; it needs a sweep or normal tracking to probe (step 5).
+
+- **12-02 run (archive 11-27..12-02):** flat 28 clean ≥300 W samples (23 on 12-02), +2V median 1.015, 18 > 1.005,
+  16 > 1.01, −2V median 0.949; fry 137, +2V median 0.980, 0 > 1.01. **Decision: offset real on flat.** Morning case:
+  v0 46.7 V at ~510 W vs sweep MPP ~54 V, +2V x1.02–1.04 for 13+ min. Caveat: the +2V move can reset the LS and
+  bias flat's readings (vout-droop.md). Next (in progress): tracker mechanism in `src/control/tracker.h`, Wh/day,
+  sim-tested fix (candidate: the scan acts on a consistent near-probe gain). Results go to the research note.
 
 ## Check (after 3+ clear days of archive)
 
