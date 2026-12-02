@@ -1192,15 +1192,17 @@ void MpptController::scanSave() {
 void MpptController::modeTimeLf(uint32_t nowMs) {
     const uint32_t dt = _modeLastMs ? nowMs - _modeLastMs : 0;
     _modeLastMs = nowMs;
-    const bool day = meter.dailyEnergyMeter.today.energyYield > 0;
-    if (day && !_modeDay) std::fill(std::begin(_modeMs), std::end(_modeMs), 0);
-    _modeDay = day;
-    if (!day || dt > 60000 || g_app.manualPwm() || g_app.psuMode()) return;
+    const bool pv = converter.boost() ? sensors.Vin->ewm.avg.get() > limits.Vin_min : vinStartOk();
+    if (converter.disabled() && !_sweeping && !pv) return;
+    if (!_modePvMs || nowMs - (_modePvMs & ~1u) > 4 * 3600 * 1000u)
+        std::fill(std::begin(_modeMs), std::end(_modeMs), 0);
+    _modePvMs = nowMs | 1;
+    if (dt > 60000 || g_app.manualPwm() || g_app.psuMode()) return;
     const uint8_t chg = charger.state();
     ModeBucket b;
     if (_sweeping) b = MtSweep;
     else if (converter.disabled()) b = chg == 5 ? MtFloat : MtOff;
-    else if (!ctrlState._limiting) b = MtMppt;
+    else if (!ctrlState._limiting) b = chg == 5 ? MtFloat : MtMppt;
     else switch (ctrlState.limIdx) {
         case 0: b = MtLow; break;
         case 1: b = chg == 5 ? MtFloat : MtCv; break;
@@ -1302,11 +1304,7 @@ const char *MpptController::startBlockReason() const {
     if (inBackoff()) return "backoff";
     if (charger.wireTripped()) return "wire-trip";
     if (const char *t = tempStartBlock()) return t;
-    if (!g_app.psuMode() &&
-        !(converter.boost()
-              ? sensors.Vin->ewm.avg.get() < sensors.Vout->ewm.avg.get() + 1
-              : vinStart() > sensors.Vout->ewm.avg.get() + 1))
-        return "Vin-Vout";
+    if (!g_app.psuMode() && !vinStartOk()) return "Vin-Vout";
     if (minPulseStartBlocked(std::max(sensors.Vout->ewm.avg.get(), g_app.psuMode() ? psuVsetpoint : 0.f)))
         return "minpulse-M";
     if (g_app.psuMode() && sensors.Vout && sensors.Vout->last > computeOvThreshold() * 0.98f)

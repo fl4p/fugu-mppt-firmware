@@ -224,11 +224,13 @@ missing or has gone stale, and when the BMS remaining charge is not live once
 `ibat` is fresh.
 
 A restored latch blocks the start-up sweep like any other latch while the BMS
-data is fresh. While the latch is pending, the boot sweep waits for the BMS
+data is fresh (see [Start while full](#start-while-full) for the exception).
+While the latch is pending, the boot sweep waits for the BMS
 data, as a start after a shutdown does. When the first cell frame arrives after
 that 12 s wait, the converter may already run, and the restore then stops it.
 The control loop stops any start while a restored latch holds with fresh cell
-data, so the converter stays off until the latch releases. The sweep would
+data and the pack is not discharging, so the converter stays off until the latch
+releases or a start while full is allowed. The sweep would
 stop at the float cap, but a Vout reading that is low while converting would put
 the real bus above float and charge the full pack.
 
@@ -262,6 +264,37 @@ does not build up a higher setpoint.
 
 Set `bat_charge_topic` so that all chargers leave termination together (see
 [Recharge hysteresis](#recharge-hysteresis-dod-based-release)).
+
+## Start while full
+
+A terminated pack with fresh cell data blocks the start-up sweep of a stopped
+converter, for example at dawn, because the sweep would push a charge pulse into
+the full pack.
+
+The converter starts anyway while the BMS reports the pack discharging, with the
+[join](#parallel-chargers-on-one-pack) thresholds (below −1 A, back above
++0.5 A), and the highest cell is below `cv_float`. A pack still above float
+after a full charge discharges toward it first.
+
+While joined, an output-current limit steers the pack current toward 0 A, so the
+converter covers the load. Until the first BMS frames correct it, a start can
+briefly charge the pack by up to 2 A per converter.
+
+The current limit works as follows:
+
+- it is in place before the converter may start, at the converter's own output
+  current plus 2 A, which also caps the start-up sweep;
+- each BMS current frame moves it by −0.25 × the pack current, never more than
+  2 A above the own output current and never below 0.25 A;
+- it drops to 0.25 A while the BMS current is stale and the cell data fresh;
+- it stays after the pack stops discharging (a stopped converter then stays
+  off), and ends when termination releases or the cell data goes stale (then the
+  [stale-BMS](#stale-cell-data) float target applies).
+
+The limit works on the BMS current, so it holds also when the converter's Vout
+reads low and the float target (`vout_max_fallback`) would let current into the
+pack. Once running, the converter stays on until low light or a protection trip
+stops it.
 
 ## Related parameters
 

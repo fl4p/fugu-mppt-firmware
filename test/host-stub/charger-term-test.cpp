@@ -81,6 +81,103 @@ static void test_discharging_pack_joins_with_hysteresis() {
     CHECK((bool) c.termCond, "still terminated");
 }
 
+// the start gate: a full pack holds a stopped converter off unless it discharges (the join, with its hysteresis) with
+// the cell below float; stale ibat holds it off again
+static void test_full_holds_off_unless_discharging() {
+    BatteryCharger c; c.params = params(); setWallClockUs(1'000'000ULL);
+    latch(c, true);
+    frames(c, 3.34f, 0.1f, 5, false);
+    CHECK(c.fullHoldsOff(), "full at ~0 A: held off");
+    frames(c, 3.40f, -2.f, 5, false);
+    CHECK(c.fullHoldsOff(), "discharging 2 A, cell above float: held off");
+    frames(c, 3.33f, -2.f, 5, false);
+    CHECK(!c.fullHoldsOff(), "discharging 2 A, cell below float: may start");
+    frames(c, 3.33f, 0.3f, 5, true); // started: authority, inside the hysteresis band
+    CHECK(!c.fullHoldsOff(), "running at float: still may run");
+    frames(c, 3.34f, 0.3f, 5, false);
+    CHECK(!c.fullHoldsOff(), "stopped inside the hysteresis band: may start");
+    frames(c, 3.34f, 1.f, 5, false);
+    CHECK(c.fullHoldsOff(), "pack charging 1 A: held off");
+    frames(c, 3.33f, -2.f, 8, false);
+    CHECK(!c.fullHoldsOff(), "precondition: discharging");
+    for (int i = 0; i < 60; ++i) { // ibat stops for 240 s
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        c.batSt.setVcellHigh(3.33f);
+        c.update(26.7f, 0.f, false);
+    }
+    CHECK(c.fullHoldsOff(), "stale ibat: held off");
+    CHECK((bool) c.termCond, "still terminated");
+}
+
+// joined on a discharging pack: the output-current limit caps the start (own iout + 2 A) and integrates -0.25 ibat per
+// ibat frame; it ends when the pack is no longer full
+static void test_join_current_limit() {
+    BatteryCharger c; c.params = params(); setWallClockUs(1'000'000ULL);
+    latch(c, true);
+    frames(c, 3.33f, -2.f, 5, false);
+    CHECK(c.Iout_max() <= 2.f + 1e-3f, "off, joined: start capped at 2 A, got %.2f", c.Iout_max());
+    auto run = [&](float ibat, float iout, int n) {
+        for (int i = 0; i < n; ++i) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            c.batSt.setVcellHigh(3.33f);
+            c.batSt.updateBatCurrent(ibat);
+            c.update(26.7f, iout, true);
+        }
+    };
+    run(2.f, 4.f, 1);
+    const float a = c.Iout_max();
+    run(2.f, 4.f, 2);
+    CHECK(std::fabs(c.Iout_max() - (a - 1.f)) < 1e-3f, "charging 2 A: limit falls 0.5 A per frame, %.2f -> %.2f", a,
+          c.Iout_max());
+    run(-1.f, 3.f, 20);
+    CHECK(std::fabs(c.Iout_max() - 5.f) < 1e-3f, "discharging: limit rises to iout + 2 A, got %.2f", c.Iout_max());
+    run(5.f, 3.f, 40);
+    CHECK(std::fabs(c.Iout_max() - 0.25f) < 1e-3f, "floor 0.25 A, got %.2f", c.Iout_max());
+    run(-2.f, 3.f, 20);
+    for (int i = 0; i < 60; ++i) { // running, ibat stops for 240 s, cells stay fresh
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        c.batSt.setVcellHigh(3.33f);
+        c.update(26.7f, 3.f, true);
+    }
+    CHECK(std::fabs(c.Iout_max() - 0.25f) < 1e-3f, "running, stale ibat: limit at the floor, got %.2f", c.Iout_max());
+    c.termCond.reset();
+    run(5.f, 3.f, 1);
+    CHECK(c.Iout_max() > 5.f, "released: no join limit, got %.2f", c.Iout_max());
+
+    // the update that joins must not allow a start before the limit is in place
+    BatteryCharger d; d.params = params(); setWallClockUs(1'000'000ULL);
+    latch(d, true);
+    frames(d, 3.33f, 0.1f, 5, false);
+    for (int i = 0; i < 5; ++i) {
+        frames(d, 3.33f, -2.f, 1, false);
+        CHECK(d.fullHoldsOff() || d.Iout_max() <= 2.f + 1e-3f, "join frame %d: start allowed with limit %.2f", i,
+              d.Iout_max());
+    }
+    CHECK(!d.fullHoldsOff(), "joined: may start");
+    // the pack starts charging: a start allowed on any frame keeps the limit once running
+    bool started = false;
+    for (int i = 0; i < 12 && !started; ++i) {
+        frames(d, 3.33f, 2.f, 1, false);
+        if (d.batSt.ibatSmoothed() <= 0.5f || d.fullHoldsOff()) continue; // the frame that leaves the join
+        started = true;
+        for (int k = 0; k < 3; ++k) { // running, its Vout reads 0.9 V low
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            d.batSt.setVcellHigh(3.33f);
+            d.batSt.updateBatCurrent(2.f);
+            d.update(25.8f, 0.25f, d.chargeHold());
+        }
+        CHECK(d.Iout_max() <= 2.25f + 1e-3f, "started while leaving, frame %d: limit %.2f", i, d.Iout_max());
+    }
+    CHECK(started || d.fullHoldsOff(), "pack charging, stopped: held off again");
+    for (int k = 0; k < 3; ++k) { // a start just before the leave runs on after it: the limit stays
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        d.batSt.setVcellHigh(3.33f);
+        d.batSt.updateBatCurrent(2.f);
+        d.update(25.8f, 0.25f, true);
+    }
+    CHECK(d.Iout_max() <= 2.25f + 1e-3f, "running after the leave: limit %.2f", d.Iout_max());
+}
+
 static void test_join_never_exceeds_float() {
     // disabled converter at night (no authority), long discharge: the pin must not wind up
     BatteryCharger c; c.params = params(); setWallClockUs(1'000'000ULL);
@@ -2252,6 +2349,8 @@ int main() {
     test_idle_full_pack_yields();
     test_discharging_pack_joins_with_hysteresis();
     test_join_never_exceeds_float();
+    test_full_holds_off_unless_discharging();
+    test_join_current_limit();
     test_stale_ibat_yields();
     test_regain_authority_after_unglided_latch();
     test_not_terminated_releases_high();

@@ -544,6 +544,11 @@ public:
     // Buck start gates: the lower of the EWM and the median, as update() holds Vin with the median and the despike lets
     // the EWM lead it on a step
     [[nodiscard]] float vinStart() const { return std::fmin(sensors.Vin->ewm.avg.get(), sensors.Vin->med3.get()); }
+    // Vin-Vout start gate: buck input above the output, boost input below it
+    [[nodiscard]] bool vinStartOk() const {
+        return converter.boost() ? sensors.Vin->ewm.avg.get() < sensors.Vout->ewm.avg.get() + 1
+                                 : vinStart() > sensors.Vout->ewm.avg.get() + 1;
+    }
 
     // buck: a start at output vOut would run the LS min pulse above the start ratio
     [[nodiscard]] bool minPulseStartBlocked(float vOut) const {
@@ -1057,7 +1062,7 @@ public:
 
     void rectCalLf(); // core 0
     void scanLf(bool flashSafe); // core 0
-    // time per mode in the current solar day (ms), cleared at its first energy; core 0
+    // time per mode in the current solar day (ms): counted while the input is up, cleared after a night; core 0
     enum ModeBucket : uint8_t { MtOff, MtSweep, MtMppt, MtLow, MtIlim, MtDerate, MtCv, MtFloat, MtNum };
     static constexpr const char *modeBucketNames[MtNum]{"off", "sweep", "mppt", "low", "ilim", "derate", "cv", "float"};
     void modeTimeLf(uint32_t nowMs);
@@ -1065,8 +1070,7 @@ public:
     void scanSave();             // core 0, flash write safe
 
 private:
-    uint32_t _modeMs[MtNum]{}, _modeLastMs = 0;
-    bool _modeDay = false;
+    uint32_t _modeMs[MtNum]{}, _modeLastMs = 0, _modePvMs = 0;
 
     // RT: in update() after protect() and the limiters; true while the run holds HS/LS.
     __attribute__((always_inline)) bool rectCalHold(const time_us &nowUs) {

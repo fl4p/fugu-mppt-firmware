@@ -72,22 +72,23 @@ Each converter gets a card, keyed by its hostname:
 ## Mode time
 
 The firmware samples the control state every few seconds and adds the elapsed time to one of eight buckets. It
-counts only during the energy meter's solar day:
+counts while the input is up (buck: the `Vin-Vout` start gate passes; boost: `Vin` above `vin_min`) or the converter runs:
 
-- The buckets are cleared when the day's first energy is counted.
-- They stop counting when the day ends (30 min without power) and keep their values overnight.
+- The buckets are cleared at the first such sample after 4 h without one, so the count starts at dawn even when the
+  converter stays off.
+- They stop counting when the input goes down and keep their values overnight.
 - They live in RAM, so after a reboot the count starts again from the reboot.
 
 | Bucket | Bar label | Condition |
 |--------|-----------|-----------|
-| `mppt` | MPPT | Converting, no limiter active: tracking the maximum power point (bulk), or held at a duty limit |
+| `mppt` | MPPT | Converting, no limiter active, charger not terminated: tracking the maximum power point (bulk), or held at a duty limit |
 | `sweep` | sweep | Global sweep in progress |
 | `ilim` | I limit | `IinCTRL` or `IoutCTRL` limits, charger not in a hold (also while charging is blocked by a cold pack) |
 | `derate` | derate | `PowerCTRL` limits (thermal derating or `P_max`) |
 | `cv` | CV | `VoutCTRL` limits, or `IoutCTRL` while the charger holds (CV hold, balance, partial hold), not terminated |
-| `float` | float | Charger terminated, converter stopped or held by `VoutCTRL` or `IoutCTRL` |
+| `float` | float | Charger terminated: converter stopped (a full pack not discharging, see [Start while full](../guide/charging/termination.md#start-while-full)), converting below the float voltage, or held by `VoutCTRL` or `IoutCTRL` |
 | `low` | low light | `VinCTRL` holds `Vin` at its floor because the panel voltage has sagged to it, mostly at dusk and dawn at about 1 W or less |
-| `off` | off | Converter disabled: low input or backoff after a protection trip |
+| `off` | off | Converter disabled with the input up: backoff after a protection trip or another start block |
 
 Time in manual duty (`dc`) and PSU mode is not counted.
 

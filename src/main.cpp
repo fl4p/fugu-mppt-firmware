@@ -428,7 +428,7 @@ static void loopRTNewData(time_ms nowMs) {
                 // the pack as full when termCond is true AND the BMS data is fresh. The partial and
                 // cold holds don't block the start: their pin regulates the pack current, and the
                 // converter has to run to serve the loads.
-                bool full = bool(mppt.charger.termCond) && bmsFresh;
+                bool full = mppt.charger.fullHoldsOff();
                 // Wait for termCond to actually be evaluated (cell voltage AND warm ibat), not just
                 // for the first cell frame — otherwise the sweep could fire in the gap before ibat
                 // smoothing warms up and termination latches. A fresh->stale edge re-arms the wait

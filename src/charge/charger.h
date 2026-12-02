@@ -526,11 +526,14 @@ class BatteryCharger {
     bool _wasTerminated = false;
     float _staleCap = NAN; // [V] bus cap latched for the cell-data gap that began at _staleCapTicks
     uint32_t _staleCapTicks = 0;
-    bool _termJoin = false; // terminated without authority, joined at float because the pack discharges
+    // terminated without authority, joined at float because the pack discharges; also read on the RT core
+    std::atomic<bool> _termJoin{false};
     uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched
     uint32_t _termRestoreT = 0; // wallClockTicks() of the restore
     bool _wasCvHold = false, _apArm = false; // hold entered without an approach limit: cut pending
     float _cvIlim = NAN, _cvIbat = NAN; // [A] CV hold: output-current limit (NAN = none), pack-current target
+    std::atomic<float> _joinIlim{NAN}; // [A] terminated and joined: output-current limit holding ibat ~0 (NAN = none)
+    uint32_t _joinIbT = 0; // its last ibat frame
     float _cvVprev = NAN, _cvIprev = NAN, _cvRise = NAN; // CV hold, previous cell frame: cell [V], ibat [A], rise [V/s]
     // ibat-frame prediction: ibat paired with the previous and the last cell frame [A], the last cell frame and its
     // rise over the previous one [V], the last ibat frame [A], output-current cap [A], excess cut since that cell
@@ -710,9 +713,17 @@ public:
     [[nodiscard]] uint32_t balanceInBandS() const { return (uint32_t) _balInBandS; }
     // a latch kept across the reset waits for its first cell frame: no boot sweep before it
     [[nodiscard]] bool restorePending() const { return _termRestore == 1; }
-    // a kept latch is back and its cell data fresh: the converter stays off, as the start gate holds a full pack
+    // full with fresh cells: the converter stays off (a start sweeps into the full pack), unless the pack discharges
+    // with its highest cell below float and the join current limit is in place
+    [[nodiscard]] bool fullHoldsOff() const {
+        return bool(termCond) && batSt.haveValidCellVoltage()
+               && !(_termJoin.load(std::memory_order_relaxed) && std::isfinite(_joinIlim.load(std::memory_order_relaxed))
+                    && batSt.vcell_high < params.cv_min);
+    }
+    // a kept latch is back and its cell data fresh: stops a converter that did not start on a discharging pack
     [[nodiscard]] bool restoredFull() const {
-        return _termRestore >= 2 && bool(termCond) && batSt.haveValidCellVoltage();
+        return _termRestore >= 2 && bool(termCond) && batSt.haveValidCellVoltage()
+               && !_termJoin.load(std::memory_order_relaxed);
     }
 
     // console requests, applied on the next update()
@@ -1043,6 +1054,25 @@ public:
         vpack_pin = fminf(fmaxf(vpack_pin + step, floor), params.Vbat_max);
     }
 
+    // Terminated converter joined on a discharging pack (also while off, so its start sweep is capped): on each ibat
+    // frame the output-current limit moves by -G ibat (N units on one BMS: N G < 1), at most HEADROOM_A above the own
+    // iout, so the pack current holds ~0 also when this unit's Vout reads low and the float pin does not cap it.
+    // Once set it stays while terminated, also after leaving the join (a converter started meanwhile keeps it).
+    // Fresh cells without fresh ibat: the floor. Stale cells end it (BMS-stale float path).
+    void _joinStep(bool joined, bool fb, float iout) {
+        constexpr float G = 0.25f;
+        float lim = _joinIlim.load(std::memory_order_relaxed);
+        const float io = std::isfinite(iout) ? fmaxf(iout, 0.f) : 0.f;
+        if (!joined) lim = NAN;
+        else if (!fb) lim = IOUT_LIM_FLOOR;
+        else if (std::isnan(lim)) lim = io + HEADROOM_A, _joinIbT = batSt.ibat_t;
+        else if (batSt.ibat_t != _joinIbT && std::isfinite(batSt.ibat_raw)) {
+            _joinIbT = batSt.ibat_t;
+            lim = fmaxf(fminf(lim - G * batSt.ibat_raw, io + HEADROOM_A), IOUT_LIM_FLOOR);
+        }
+        _joinIlim.store(lim, std::memory_order_relaxed);
+    }
+
     // CV hold, BMS frames only (no Vout reading). Cell frame: pack-current target = measured ibat + K (cv_eoc -
     // vcell_high) / r, r the line's cell resistance; the cell loop gain per frame is K R / r with R the cell's
     // short-term dI->dV, < 1 also with a frame of lag. K_DOWN: R < r / 1.5 (8.3 mOhm at 280 Ah with the defaults; field 2-3 mOhm), fast
@@ -1150,6 +1180,9 @@ public:
         // Vbat_max (a protection ceiling only), so a Vout-sensor error cannot keep power flowing. PSU mode freezes it.
         float ibat = batSt.ibatSmoothed();
         bool cvHold = termCond.cvHold();
+        _joinStep(nowTerm && !cvHold && !psu && batDataOk
+                  && (_termJoin.load(std::memory_order_relaxed) || std::isfinite(_joinIlim.load(std::memory_order_relaxed))),
+                  ibatFresh(), ioutNow);
         // Approach (hold mode): a cell within APPROACH_V of cv_eoc above the tail current overshoots (cell frames
         // seconds apart, steep top of charge). Cut the pack current to the tail current, the line's current at cv_eoc,
         // and let the hold loop take it from there; kept until the hold, a latch, stale data or a discharging pack.
@@ -1282,7 +1315,8 @@ public:
                 // resting full-pack voltage and sits at ~0 current; it re-takes the bus once termination
                 // releases (recharge) via the branch below.
                 // While the pack discharges, nothing covers the load: join at the float target the
-                // sibling holds. A fixed target, so a disabled converter cannot wind it up.
+                // sibling holds, or start a stopped converter (fullHoldsOff). A fixed target, so a disabled
+                // converter cannot wind it up.
                 constexpr float JOIN_A = 1.0f, LEAVE_A = 0.5f;
                 bool fresh = ibatFresh();
                 if (!fresh || ibat > LEAVE_A) _termJoin = false;
@@ -1586,6 +1620,7 @@ public:
 
         if (std::isfinite(ioutLim)) lim = min(lim, ioutLim);
         if (std::isfinite(_cvIlim)) lim = min(lim, _cvIlim);
+        if (const float j = _joinIlim.load(std::memory_order_relaxed); std::isfinite(j)) lim = min(lim, j);
         lim = fminf(lim, _pLim);
 #if CONFIG_FUGU_WITH_WIRE_GUARD
         const float wireCap = wireGuard.ioutCap();
