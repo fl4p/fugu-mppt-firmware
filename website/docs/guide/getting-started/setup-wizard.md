@@ -33,7 +33,7 @@ After the connection, the wizard goes through these steps:
 | Step | What the wizard does |
 |---|---|
 | Device | Reads the name, the firmware version, `topo`, [`limits.conf`](../../reference/config/limits.md) and `status` |
-| Battery | Cell count, capacity, charge current, LFP preset |
+| Battery | Chemistry (LFP only for now), cell count, capacity, charge current |
 | Temperature | Pack temperature source, or a statement that the BMS blocks cold charging |
 | BMS | None, or MQTT topics; a Bluetooth BMS is not available yet |
 | Network | Optional: adds a Wi-Fi network with `wifi-add` |
@@ -42,13 +42,15 @@ After the connection, the wizard goes through these steps:
 
 ### Battery
 
+Choose the cell chemistry; LFP is the only one offered so far. Its per-cell charge voltages come from a
+fixed preset.
+
 Enter the number of cells in series yourself and confirm it against the pack label or the cell count the BMS
 shows. The measured battery voltage is only a plausibility check. The wizard refuses to continue when no voltage
 is measured, when the voltage is still changing, or when it lies outside N × 2.5 V to N × 3.65 V.
 
 The charge current must not exceed the converter's output current limit (`lv_i_max`) or the lowest rating you
-enter for cable, fuse, battery charge limit and all chargers on the same pack together. You confirm that rating
-with a checkbox.
+enter for cable, fuse, battery charge limit and all chargers on the same pack together.
 
 The wizard writes these [`charger.conf`](../../reference/config/charger.md) keys:
 

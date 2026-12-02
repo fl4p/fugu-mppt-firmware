@@ -28,7 +28,7 @@ const step = w => w.wizState.step;
 async function fill({ w }, a = ANS) {
   await w.wizNext();
   set(w, 'b-n', a.n); check(w, '#b-n-ok');
-  set(w, 'b-c', a.cap); set(w, 'b-rate', a.rate); set(w, 'b-i', a.ibat); check(w, '#b-i-ok');
+  set(w, 'b-c', a.cap); set(w, 'b-rate', a.rate); set(w, 'b-i', a.ibat);
   await w.wizNext(); if (step(w) !== 3) return;
   check(w, `input[name=temp][value=${a.temp}]`);
   if (a.temp === 'mqtt') set(w, 't-topic', a.tempTopic);
@@ -38,6 +38,14 @@ async function fill({ w }, a = ANS) {
   await w.wizNext(); if (step(w) !== 5) return;
   await w.wizNext();
 }
+
+test('chemistry drop-down offers LFP only and drives the preset', async () => {
+  const t = await start();
+  const opts = [...t.$('b-chem').options].map(o => o.value);
+  assert.deepEqual(opts, ['lfp']);
+  assert.match(t.$('b-preset').textContent, /cv_eoc=3\.57/);
+  assert.equal(t.w.document.querySelector('.chem').textContent, 'LFP');
+});
 
 test('happy path: stages every key, commits, restarts, reconnects and verifies', async () => {
   const t = await start();

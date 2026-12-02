@@ -16,7 +16,7 @@
   ol#steps li.on { color:var(--fg); font-weight:600; }
   label { display:block; margin:8px 0; }
   label.c { display:flex; gap:8px; align-items:flex-start; }
-  input[type=text], input[type=number], input[type=password] { display:block; width:100%; box-sizing:border-box; padding:6px 8px;
+  input[type=text], input[type=number], input[type=password], select { display:block; width:100%; box-sizing:border-box; padding:6px 8px;
           font:inherit; background:var(--field); color:inherit; border:1px solid var(--line); border-radius:6px; }
   button { font:inherit; padding:8px 16px; border-radius:6px; border:1px solid var(--line); background:var(--field); color:inherit; cursor:pointer; }
   button.p { background:var(--acc); border-color:var(--acc); color:#fff; }
@@ -51,7 +51,8 @@
 </section>
 
 <section data-step="battery" hidden>
-  <h2>Battery (LFP)</h2>
+  <h2>Battery</h2>
+  <label>Chemistry <select id="b-chem"></select></label>
   <label>Number of cells in series
     <input type="number" id="b-n" min="1" max="24" step="1"></label>
   <label class="c"><input type="checkbox" id="b-n-ok"> <span>The cell count matches the pack label or the cell count shown by the BMS.</span></label>
@@ -60,13 +61,13 @@
   <label>Lowest current rating of cable, fuse, battery charge limit and all chargers together on this pack [A]
     <input type="number" id="b-rate" min="0" step="any"></label>
   <label>Charge current [A] <input type="number" id="b-i" min="0" step="any"></label>
-  <label class="c"><input type="checkbox" id="b-i-ok"> <span id="b-i-txt">I confirm the cable, fuse and battery are rated for this current.</span></label>
-  <p class="note">LFP preset: <span id="b-preset"></span></p>
+  <p id="b-i-lim" class="note"></p>
+  <p class="note"><span class="chem"></span> preset: <span id="b-preset"></span></p>
 </section>
 
 <section data-step="temp" hidden>
   <h2>Battery temperature</h2>
-  <p class="note">LFP cells must not be charged below 0 °C. Without a temperature source the converter cannot see the pack
+  <p class="note"><span class="chem"></span> cells must not be charged below 0 °C. Without a temperature source the converter cannot see the pack
     temperature: no temperature telemetry is not the same as no cold protection, but the protection then has to come from the BMS.</p>
   <label class="c"><input type="radio" name="temp" value="mqtt"> <span>The BMS publishes the pack temperature over MQTT.</span></label>
   <div id="t-mqtt" hidden>
@@ -116,7 +117,12 @@
 <script>
 "use strict";
 const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000}, window.WIZ_T || {});
-const PRESET = {cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"};   // config/fmetal/conf/charger.conf
+// per-cell charge settings by chemistry; vcell: plausible resting cell voltage range
+const CHEMS = {
+  lfp: {name:"LFP (LiFePO4)", short:"LFP", vcell:[2.5, 3.65],
+        preset:{cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"}},   // config/fmetal/conf/charger.conf
+};
+const chem = () => CHEMS[$("b-chem").value] || CHEMS.lfp;
 const TEMP_KEYS = {bat_temp_min:"0", bat_temp_derate:"45", bat_temp_max:"55"};
 const BMS_TOPICS = ["cell_voltages_max_topic", "ibat_topic", "bat_charge_topic", "bat_voltage_topic", "cell_voltages_delta_topic"];
 const RETIRE = [["charger.conf", "cv_ceiling"], ["charger.conf", "vout_max_fallback"], ["mqtt.conf", "ibat_lim_topic"]];
@@ -217,7 +223,7 @@ function showDevice(d){
     (d.status.setupFailed ? row("Setup", "FAILED: "+d.status.setupFailed) : "");
   if (d.topo !== "buck"){ W.dev = null; say(`This converter is set up as ${d.topo}. The wizard sets up battery charging on a buck converter only; use the configuration editor.`, true); }
   else say("");
-  if (isFinite(d.lvIMax)) $("b-i-txt").textContent = `I confirm the cable, fuse and battery are rated for this current (converter limit ${d.lvIMax} A).`;
+  $("b-i-lim").textContent = isFinite(d.lvIMax) ? `Converter limit: ${d.lvIMax} A.` : "";
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;"}[c]));
 
@@ -233,8 +239,9 @@ const CHECK = {
     const v = d.vout;
     if (!isFinite(v)) return "No battery voltage measured. Connect the battery, then reconnect.";
     if (d.unsettled) return "The battery voltage is not settled. Wait until it is steady, then reconnect.";
-    if (v < n*2.5 || v > n*3.65) return `${v.toFixed(2)} V does not fit ${n} LFP cells (${(n*2.5).toFixed(1)} to ${(n*3.65).toFixed(1)} V). Check the cell count.`;
-    const vmax = voutMaxFor(n, +PRESET.cv_eoc);
+    const ch = chem(), [lo, hi] = ch.vcell;
+    if (v < n*lo || v > n*hi) return `${v.toFixed(2)} V does not fit ${n} ${ch.short} cells (${(n*lo).toFixed(1)} to ${(n*hi).toFixed(1)} V). Check the cell count.`;
+    const vmax = voutMaxFor(n, +ch.preset.cv_eoc);
     if (!vmax) return "No charge voltage found for this cell count.";
     if (!isFinite(d.lvMax)) return "limits.conf has no lv_max: the converter's output limit is unknown.";
     if (+vmax > d.lvMax) return `${n} cells need ${vmax} V, above this converter's output limit lv_max = ${d.lvMax} V.`;
@@ -245,7 +252,6 @@ const CHECK = {
     if (!isFinite(d.lvIMax)) return "limits.conf has no lv_i_max: the converter's output current limit is unknown.";
     const lim = Math.min(d.lvIMax, rate);
     if (i > lim) return `The charge current may be at most ${lim} A (converter ${d.lvIMax} A, installation ${rate} A).`;
-    if (!$("b-i-ok").checked) return "Confirm the current rating.";
     Object.assign(a, {n, vmax, cap:c, ibat:i});
     return "";
   },
@@ -293,7 +299,8 @@ function buildPlan(a, d, keep = {}){
   const set = (f, k, v, why) => ops.push({file:f, key:k, act:"set", value:String(v), why});
   const del = (f, k, why) => { if (k in cur(f)) ops.push({file:f, key:k, act:"del", why}); };
   set("charger.conf", "vout_max", a.vmax, `${a.n} cells × cv_eoc`);
-  for (const k in PRESET) set("charger.conf", k, PRESET[k], "LFP preset");
+  const c = chem();
+  for (const k in c.preset) set("charger.conf", k, c.preset[k], c.short + " preset");
   set("charger.conf", "bat_c", a.cap, "capacity");
   set("charger.conf", "ibat_max", a.ibat, "confirmed charge current");
   for (const k in TEMP_KEYS)
@@ -462,7 +469,14 @@ $("next").onclick = wizNext;
 $("back").onclick = () => { if (!W.busy && W.step > 0) go(W.step - 1); };
 document.querySelectorAll("input[type=radio]").forEach(e => { e.onchange = syncFields; });
 link.onDisconnect(why => { if (!W.busy && W.step > 0 && STEPS[W.step] !== "apply") say("Connection lost (" + why + "). Reconnect to continue.", true); });
-$("b-preset").textContent = Object.entries(PRESET).map(([k, v]) => k + "=" + v).join(", ");
+$("b-chem").innerHTML = Object.entries(CHEMS).map(([k, c]) => `<option value="${k}">${c.name}</option>`).join("");
+function syncChem(){
+  const c = chem();
+  document.querySelectorAll(".chem").forEach(e => { e.textContent = c.short; });
+  $("b-preset").textContent = Object.entries(c.preset).map(([k, v]) => k + "=" + v).join(", ");
+}
+$("b-chem").onchange = syncChem;
+syncChem();
 renderSteps();
 </script>
 </body>
