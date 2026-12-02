@@ -59,6 +59,26 @@ test('sendCommand resolves true on OK echo and false on ERR echo', async () => {
   assert.equal(await errP, false);
 });
 
+test('a printed payload ending in the marker does not complete a command (whole-line markers)', async () => {
+  const { window } = await loadEditor();
+  window._activeWrite = async () => {};
+  const F = window.FuguLink;
+  const io = { listeners: new Set(), write: async () => {} };
+  const p = F.command(io, 'mqtt scan 5', { timeout: 100 });
+  for (const f of [...io.listeners]) f('mqtt scan: other/device/diagnostic = OK: mqtt scan 5');
+  assert.equal((await p).timeout, true);
+  const q = F.command(io, 'mqtt scan 5', { timeout: 100 });
+  for (const f of [...io.listeners]) f('> > OK: mqtt scan 5');
+  assert.equal((await q).ok, true);
+  const g = F.getConfig(io, 'board.conf', 100);
+  for (const f of [...io.listeners]) f("Conf '/littlefs/conf/board.conf:x' = 'OK: get-config board.conf'");
+  await assert.rejects(g, /timeout/);
+  const s = window.sendCommand('conf-commit');
+  window._dispatchLine('mqtt scan: t = OK: conf-commit');
+  window._dispatchLine('OK: conf-commit');
+  assert.equal(await s, true);
+});
+
 test('sendCommand streams every line to onRx until the marker', async () => {
   const { window } = await loadEditor();
   window._activeWrite = async () => {};

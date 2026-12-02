@@ -563,9 +563,11 @@ async function send(dev, cmd, via){
   throw new Error("not connected");
 }
 
-// "OK: <cmd>" / "ERR: <cmd>" followed by end of line or a non-word character
+// "OK: <cmd>" / "ERR: <cmd>" as the whole line, less a "> " prompt and the "I (<ms>) main: " prefix of older
+// firmware (fugu-link.js markerRe): a printed payload ending in "OK: <cmd>" must not complete the command
 function replyMarker(cmd){
-  return new RegExp("\\b(OK|ERR): " + cmd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=$|\\W)");
+  return new RegExp("^\\s*(?:>\\s*)*(?:[IWE] \\(\\d+\\) )?(?:main: )?(OK|ERR): "
+    + cmd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$");
 }
 
 // Resolves {ok, lines} at the device's "OK: <cmd>" / "ERR: <cmd>" marker; rejects on timeout.

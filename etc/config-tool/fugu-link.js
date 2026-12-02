@@ -61,10 +61,12 @@ function lineSplitter(emit){
   };
 }
 
-// The completion marker of cmd: the whole command up to the line end, plain or masked.
+// The completion marker of cmd, plain or masked: the whole line (after stripAnsi), less a "> " prompt and the
+// "I (<ms>) main: " prefix of older firmware, so a printed payload ending in "OK: <cmd>" never matches.
+const MARK_PRE = "^\\s*(?:>\\s*)*(?:[IWE] \\(\\d+\\) )?(?:main: )?";
 function markerRe(cmd){
   const c = cmd.trim();
-  return new RegExp("(?:^|[^\\w])(OK|ERR): (?:"+escapeRe(c)+"|"+escapeRe(maskSecrets(c))+")\\s*$");
+  return new RegExp(MARK_PRE+"(OK|ERR): (?:"+escapeRe(c)+"|"+escapeRe(maskSecrets(c))+")\\s*$");
 }
 
 // Send cmd; resolve {ok, err, lines, timeout, error} at its OK/ERR marker. lines: every line seen meanwhile.
@@ -90,13 +92,14 @@ function command(io, cmd, {timeout = 4000, onRx} = {}){
 
 // `get-config <file>` → {key: value} (secret values read "***"); rejects on timeout or a failed write.
 function getConfig(io, file, timeout = 3000){
+  const mark = markerRe("get-config "+file);
   return new Promise((resolve, reject) => {
     const kv = {};
     const done = () => { clearTimeout(timer); io.listeners.delete(onLine); };
     const onLine = ln => {
       const m = ln.match(CONF_LINE);
       if (m && m[1] === file){ kv[m[2]] = m[3]; return; }
-      if (ln.includes("OK: get-config "+file)){ done(); resolve(kv); }
+      if ((mark.exec(stripAnsi(ln)) || [])[1] === "OK"){ done(); resolve(kv); }
     };
     const timer = setTimeout(() => { done(); reject(new Error("timeout")); }, timeout);
     io.listeners.add(onLine);

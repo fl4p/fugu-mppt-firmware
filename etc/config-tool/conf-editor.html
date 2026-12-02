@@ -2411,7 +2411,7 @@ async function importFromDevice(sourceLabel, link){
     const m = ln.match(CONF_LINE);
     if (m && FILE_KEYS[m[1]]) { (result[m[1]] || (result[m[1]] = {}))[m[2]] = m[3]; return; }
     if (ln.includes("OK: get-config "))
-      for (const f of allFiles) if (ln.includes("OK: get-config "+f)) { seen.add(f); break; }
+      for (const f of allFiles) if ((FuguLink.markerRe("get-config "+f).exec(FuguLink.stripAnsi(ln)) || [])[1] === "OK") { seen.add(f); break; }
   };
   const waitUntil = async (pred, timeoutMs) => {
     const deadline = performance.now() + timeoutMs;

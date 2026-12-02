@@ -834,7 +834,8 @@ test('sendCommand: reply markers match whole commands only', async () => {
   const dev = Dash.devices.get('fry');
   let done = null;
   const p = Dash.sendCommand(dev, 'tele-mqtt 120', { via: 'mqtt', timeoutMs: 200 }).then(r => { done = r; });
-  log(client, 'fry', ['ERR: tele-mqtt 1200', 'OK: tele-mqtt 120x', 'OK: tele-mqtt 12']);
+  log(client, 'fry', ['ERR: tele-mqtt 1200', 'OK: tele-mqtt 120x', 'OK: tele-mqtt 12',
+    'mqtt scan: a/b = OK: tele-mqtt 120', 'x OK: tele-mqtt 120']);
   await settle(5);
   assert.equal(done, null);
   log(client, 'fry', ['\x1b[0;32mI (5) main: OK: tele-mqtt 120\x1b[0m']);
