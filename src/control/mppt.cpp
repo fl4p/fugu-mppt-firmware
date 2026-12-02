@@ -363,12 +363,17 @@ void MpptController::update() {
             else if (_svPhase == 4) _svPhase = 0;
         }
     }
-    // landing assessment holds the duty; a limiter taking over ends it unevaluated. It also waits for the LS fade-in
-    // (at most 8 s in all): flat's readings stayed ~1.3 V low while it stalled 1/64 short (2026-12-02)
-    if (_svPhase == 2 && ctrlState._limiting) sweepVerdict(nowMs, 0, false);
-    if (_svPhase == 2 && nowMs - _svT > std::clamp(powerSettleMs(), 1500.f, 3000.f) &&
-        (!converter.lsShort() || nowMs - _svT > 8000))
-        sweepVerdict(nowMs, power_smooth, !batteryFull && !ctrlState._limiting && !converter.disabled() && !g_app.psuMode());
+    // landing assessment holds the duty; a limiter taking over ends it unevaluated, a touch (D term, released within
+    // 250 ms) restarts the settle time. It also waits for the LS fade-in (at most 8 s): flat's readings stayed ~1.3 V
+    // low while it stalled 1/64 short, and the fade's reading jump touched its Vout limiter (2026-12-02). 10 s at most.
+    if (_svPhase == 2) {
+        const uint32_t held = nowMs - _svT, t0 = (int32_t) (_limitSinceMs - _svT) > 0 ? _limitSinceMs : _svT;
+        if ((ctrlState._limiting && (ctrlState._limReal || nowMs - _limitSinceMs > 250)) || held > 10000)
+            sweepVerdict(nowMs, 0, false);
+        else if (!ctrlState._limiting && nowMs - t0 > std::clamp(powerSettleMs(), 1500.f, 3000.f) &&
+                 (!converter.lsShort() || held > 8000))
+            sweepVerdict(nowMs, power_smooth, !batteryFull && !converter.disabled() && !g_app.psuMode());
+    }
 
 
     float currentThreshold = limits.reverse_current_paranoia

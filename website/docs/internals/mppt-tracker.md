@@ -62,7 +62,7 @@ stateDiagram-v2
 | ReturnPass → FadeToMPP | timeout | 30 s timeout; fades to the captured duty, no landing |
 | FadeToMPP → Landing | duty reached | Target duty reached |
 | FadeToMPP → Fast | no landing | Stopped by a limiter, or duty reached after a timeout |
-| Landing → Fast | assessed | Power settled (trim, verdict), or a limiter took over (no verdict) |
+| Landing → Fast | assessed | Power settled (trim, verdict), or a limiter took over or 10 s passed (no verdict) |
 | Fast → Slow | stable | P > 2 W, no new MPP for 30 s, last takeover > 30 s ago and reversed since, last reversal < 45 s ago |
 | Slow → Fast | change | New MPP, MPP reset, 45 s without reversal, limiter, or P ≤ 0.5 W |
 | Fast → Sweep | re-sweep | Flagged sweep or Vout-cap re-sweep |
@@ -215,6 +215,10 @@ The verdict compares what the sweep recorded with what the converter measures af
   the low side to its minimum ([cumulative decrease](diode-emulation.md#cumulative-decrease)), and during the hold the
   fade-in runs to the limit. On a board without a filter on its voltage sense inputs the readings stayed about 1.3 V
   low while the fade-in stopped short of it, which read as a landing 3 to 8 % below the MPP.
+
+  A limiter that only touches during this hold (its D term on a reading jump, released within 250 ms) restarts the
+  settle time. A sustained or real limit ends the hold without a verdict, and so does a hold that has not settled
+  after 10 s.
 
 If any of these differs by more than `tracker.conf::sweep_verify` (default 0.10, 0 = off), the sweep is flagged. Both
 passes and the landing agreeing make a clean sweep. The converter stays at the landing point and P&O carries on from
