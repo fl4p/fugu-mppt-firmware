@@ -165,6 +165,11 @@ test('valueProblem follows the firmware number parser (src/conf/conf.h)', async 
   assert.notEqual(window.valueProblem('vout_max', 'Auto', 'conf/charger.conf'), '');
   assert.notEqual(window.valueProblem('vout_max', 'auto', 'conf/converter.conf'), '');
   assert.notEqual(p('vout_max', 'auto'), '');
+  // charger.conf bat_c=auto
+  assert.equal(window.valueProblem('bat_c', 'auto', 'conf/charger.conf'), '');
+  assert.equal(p('bat_c', '280'), '');
+  assert.notEqual(window.valueProblem('bat_c', 'Auto', 'conf/charger.conf'), '');
+  assert.notEqual(window.valueProblem('bat_c', 'auto', 'conf/limits.conf'), '');
 });
 
 test('a folded group shows a marker for changed rows inside it', async () => {

@@ -63,7 +63,7 @@ The following table lists the `charger.conf` keys.
 | `cv_float`           | V         | 0 < `cv_float` ≤ `cv_eoc`          | Float voltage **per cell**, i.e. where the termination line crosses zero current. Typical LFP: 3.37. |
 | `vout_max_fallback`  | V         | > 0                                | Pack-voltage limit used when BMS data is unavailable, and the float target after termination. Default `N_cells × cv_float`. Must be a positive voltage: `0` does **not** disable the converter. A non-positive pin is ignored and the limit returns to `vout_max`, both when the BMS goes stale and during terminated float. |
 | `ibat_max`           | A         | > 0, capped at the `limits.conf` output current limit (`lv_i_max` in a buck, `hv_i_max` in a boost) | Output-current limit of the converter (charge current plus any connected loads). The firmware does not compensate for loads, so with loads the battery receives less than this. Default 20 A. A runtime limit of 0 (`iset 0`, `ibat_lim_topic`) still allows 0.25 A; it is not a stop. |
-| `bat_c`              | Ah        | > 0 (pack-effective)               | Pack capacity. For parallel packs use the summed Ah (e.g. 2P × 280 Ah → 560). Used by both the termination line and the recharge hysteresis. If unset, both features degrade (see below). |
+| `bat_c`              | Ah        | > 0 (pack-effective), or `auto`    | Pack capacity. For parallel packs use the summed Ah (e.g. 2P × 280 Ah → 560). Used by both the termination line and the recharge hysteresis. If unset, both features degrade (see below). `auto` reads it from the BMS. |
 | `tail_c_rate`        | unitless  | > 0                                | Ratio of "fully-charged" tail current to capacity. Default 0.05 (LFP). See the table further down for other chemistries. |
 | `recharge_dod`       | fraction  | 0 < x < 1                          | Depth of discharge below the last full-charge event at which the charger is permitted to recharge. Default 0.20. LFP off-grid typical: 0.10–0.30. |
 
@@ -246,7 +246,8 @@ per-cell EOC feedback are disabled.
 
 Without `bat_c`, the pack floats near `cv_float` per cell and doesn't reach
 full, and the highest cell isn't individually limited. The firmware logs a
-warning on boot if `bat_c` is unset.
+warning on boot if `bat_c` is unset. `bat_c=auto` behaves the same until the BMS has reported the capacity
+([capacity from the BMS](../../reference/config/charger.md#capacity-from-the-bms)).
 
 If `bat_c` isn't configured, the charger behaves as follows:
 

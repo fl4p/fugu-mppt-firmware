@@ -53,6 +53,9 @@ struct BatChargerParams {
     // persistent-OV auto-detect reset must not discard an explicitly commanded setpoint (issue #59).
     bool vbatMaxExplicit = false;
     bool vbatAuto = false; // vout_max=auto: Vbat_max stays NAN until setCells()
+    enum : uint8_t { CbatConf, CbatNone, CbatStored, CbatBms };
+    uint8_t cbatFrom = CbatConf; // bat_c=auto: Cbat stays NAN until a BMS value (or its stored copy) arrives
+    [[nodiscard]] bool cbatAuto() const { return cbatFrom != CbatConf; }
     // The EOC feedback loop drives the highest cell (BMS, accurate) down to its target by lowering vpack_pin;
     // this is how far below the nominal float floor (Vbat_fallback, expressed in this converter's possibly-
     // offset Vout frame) it may pull. Without it a converter that reads Vout high pins a full pack above EOC
@@ -107,10 +110,13 @@ struct BatChargerParams {
         }
 
         Ibat_lim = chargerConf.getFloat("ibat_max", 20.f, true); // note: iout = ibat + iload
-        Cbat = chargerConf.getFloat("bat_c", NAN, true); // larger->"safer" value, doesn't overcharge small bats
+        cbatFrom = chargerConf.getString("bat_c", "") == "auto" ? CbatNone : CbatConf;
+        Cbat = cbatAuto() ? NAN : chargerConf.getFloat("bat_c", NAN, true); // larger->"safer" value, doesn't overcharge small bats
         // Optional: a PSU/non-battery topology omits it. NAN disables termination + DoD recharge
         // (downstream guards isfinite(Cbat)); warn instead of refusing to start.
-        if (!(std::isfinite(Cbat) && Cbat > 0.f))
+        if (cbatAuto())
+            ESP_LOGW("charger", "bat_c=auto: termination + EOC feedback disabled until the BMS reports the capacity");
+        else if (!(std::isfinite(Cbat) && Cbat > 0.f))
             ESP_LOGW("charger", "bat_c missing/invalid -> termination + EOC feedback disabled (Cbat=NAN)");
         tail_c_rate = chargerConf.getFloat("tail_c_rate", 0.05f);
         assert_throw(tail_c_rate > 0.f, "tail_c_rate must be > 0");
@@ -142,7 +148,7 @@ struct BatChargerParams {
         if (partial_charge > 0.f) {
             // the hold releases recharge_dod below the ceiling; that band must stay above 0 % SoC
             assert_throw(recharge_dod > 0.f && recharge_dod < partial_charge, "need 0 < recharge_dod < partial_charge");
-            if (!(std::isfinite(Cbat) && Cbat > 0.f)) {
+            if (!cbatAuto() && !(std::isfinite(Cbat) && Cbat > 0.f)) {
                 ESP_LOGW("charger", "partial_charge needs bat_c, disabled");
                 partial_charge = 0.f;
             }
@@ -157,7 +163,7 @@ struct BatChargerParams {
             assert_throw(std::isfinite(holiday_ibat) && holiday_ibat > 0.f, "holiday_charge needs holiday_ibat > 0 [A]");
             holiday_band = chargerConf.getFloat("holiday_band", 0.1f);
             assert_throw(holiday_band > 0.f && holiday_band < holiday_charge, "need 0 < holiday_band < holiday_charge");
-            if (!(std::isfinite(Cbat) && Cbat > 0.f)) {
+            if (!cbatAuto() && !(std::isfinite(Cbat) && Cbat > 0.f)) {
                 ESP_LOGW("charger", "holiday_charge needs bat_c, disabled");
                 holiday_charge = 0.f;
             }
@@ -582,8 +588,17 @@ class BatteryCharger {
     float _tempMin = NAN, _tempMax = NAN; // over fresh sensors, NAN when none
     uint32_t _wireLastT = 0;
     float _wirePrevI = NAN;
+    // bat_c=auto
+    std::atomic<float> _cbatIn{NAN}; // [Ah] bat_capacity_topic frame for the next update(), -1 unparsable
+    float _cbatSaved = NAN; // [Ah] the NVS copy
+    float _cbatCand = NAN; // [Ah] a rejected value; taken once it persists (a different pack)
+    uint32_t _cbatCandT = 0; // wallClockTicks() of its first frame
+    uint8_t _cbatCandN = 0;
 
     static constexpr float BAT_TEMP_HYST = 2.f; // [°C] cold-block release band
+    static constexpr float CBAT_MIN = 1.f, CBAT_MAX = 10000.f; // [Ah] bat_c=auto: valid capacity
+    static constexpr float CBAT_JUMP = 0.5f; // larger relative change: a glitch until it persists CBAT_CAND_S
+    static constexpr uint32_t CBAT_CAND_S = 900;
     static constexpr time_us TEMP_EXPIRE_US = 3600ULL * 1000000ULL; // policy off without a frame (as without a sensor)
     static constexpr time_us IBAT_EXPIRE_US = 180ULL * 1000000ULL; // like VCELL_EXPIRATION_TIME_SEC
     static constexpr float IOUT_LIM_FLOOR = 0.25f; // the CC limiter normalizes by its setpoint; never 0
@@ -1517,6 +1532,19 @@ public:
                 batSt.vpack_t = static_cast<uint32_t>(wallClockUs());
             });
 
+        // batmon-ha: <dev>/soc/aged_capacity [Ah]; taken by the next update()
+        topic = mqttConf.getString("bat_capacity_topic", "");
+        if (!params.cbatAuto()) {
+            if (!topic.empty()) ESP_LOGI("charger", "bat_capacity_topic unused: bat_c is not auto");
+        } else if (topic.empty()) {
+            ESP_LOGW("charger", "bat_c=auto needs mqtt.conf bat_capacity_topic");
+        } else {
+            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
+                const float ah = strntof(dat, len);
+                _cbatIn.store(std::isfinite(ah) ? ah : -1.f);
+            });
+        }
+
         topic = mqttConf.getString("ibat_lim_topic", "");
         if (!topic.empty())
             MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
@@ -1531,7 +1559,46 @@ public:
             });
     }
 
+    // bat_c=auto: a pack capacity [Ah] from the BMS (stored: its NVS copy at boot). Takes 1..10000 Ah; a value over
+    // 50 % off the current one only once 3+ frames within 5 % of it span CBAT_CAND_S. False when not taken.
+    bool setCapacity(float ah, bool stored = false) {
+        if (!params.cbatAuto()) return false;
+        if (!(ah >= CBAT_MIN && ah <= CBAT_MAX)) {
+            if (!(ah == _cbatCand))
+                ESP_LOGW("charger", "bat capacity %.1f Ah ignored: outside %.0f..%.0f Ah", ah, CBAT_MIN, CBAT_MAX);
+            _cbatCand = ah, _cbatCandN = 0;
+            return false;
+        }
+        const float c = params.Cbat;
+        if (std::isfinite(c) && fabsf(ah - c) > CBAT_JUMP * c) {
+            const uint32_t now = wallClockTicks();
+            if (!(fabsf(ah - _cbatCand) <= 0.05f * ah)) {
+                _cbatCand = ah, _cbatCandT = now, _cbatCandN = 0;
+                ESP_LOGW("charger", "bat capacity %.1f Ah ignored: over 50%% off Cbat %.1f Ah", ah, c);
+            }
+            if (++_cbatCandN < 3 || now - _cbatCandT < secToCoarseTicks(CBAT_CAND_S)) return false;
+            ESP_LOGW("charger", "bat capacity %.1f Ah held %u s, taken", ah, (unsigned) coarseTicksToSec(now - _cbatCandT));
+        }
+        if (!(fabsf(ah - c) <= 0.01f * c))
+            ESP_LOGI("charger", "Cbat=%.1fAh from the %s (was %.1f)", ah, stored ? "stored BMS value" : "BMS", c);
+        _cbatCand = NAN;
+        params.Cbat = ah;
+        params.cbatFrom = stored ? BatChargerParams::CbatStored : BatChargerParams::CbatBms;
+        if (stored) _cbatSaved = ah;
+        return true;
+    }
+
+    // bat_c=auto: the BMS capacity to store (moved over 1 % from the stored copy), else NAN
+    [[nodiscard]] float capacityToSave() const {
+        const float c = params.Cbat;
+        return params.cbatFrom == BatChargerParams::CbatBms && !(fabsf(c - _cbatSaved) <= 0.01f * c) ? c : NAN;
+    }
+
+    void capacitySaved(float ah) { _cbatSaved = ah; }
+
     void update(float vout, float iout, bool voutAuthority = true, bool psu = false, bool sweep = false) {
+        if (params.cbatAuto())
+            if (const float ah = _cbatIn.exchange(NAN); !std::isnan(ah)) setCapacity(ah);
         batSt.update(vout, iout);
         _updateTermination();
         _updateTempLimit();

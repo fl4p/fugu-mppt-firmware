@@ -2430,8 +2430,9 @@ static void cmdStatus(cmd *) {
         UART_LOG("  OV limit=%.2fV (derived from the PSU setpoint)", mppt.computeOvThreshold());
     else
         UART_LOG("  OV limit=derived from Vbat_max%s", p.vbatMaxExplicit ? " (vset locked)" : "");
-    UART_LOG("  v_term=%.3fV cv_float=%.3f cv_eoc=%.3f  Cbat=%.1fAh recharge_dod=%.2f",
-             chg.termCond.v_term(), p.cv_min, p.cv_eoc, p.Cbat, p.recharge_dod);
+    const char *const cbatFrom[]{"conf", "auto, none yet", "bms, stored", "bms"};
+    UART_LOG("  v_term=%.3fV cv_float=%.3f cv_eoc=%.3f  Cbat=%.1fAh (%s) recharge_dod=%.2f",
+             chg.termCond.v_term(), p.cv_min, p.cv_eoc, p.Cbat, cbatFrom[p.cbatFrom], p.recharge_dod);
     char cAge[16] = "never", iAge[16] = "never", iSt[16];
     if (bs.vcell_high > 0) snprintf(cAge, sizeof cAge, "%lus ago", (unsigned long) ageS);
     if (bs.ibat_t) snprintf(iAge, sizeof iAge, "%lus ago", (unsigned long) chg.ibatAgeS());

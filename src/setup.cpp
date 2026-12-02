@@ -224,6 +224,14 @@ static void setupConverterAndMppt(const ConfFile &boardConf, const Limits &lim, 
             converterConf = ConfFile{"/littlefs/conf/converter.conf"};
 
             mppt.charger.begin(chargerConf);
+            if (mppt.charger.params.cbatAuto()) {
+                float c = NAN;
+                nvs.open();
+                const bool have = nvs.readBlob("bat_c", &c, sizeof c);
+                nvs.close();
+                if (!have || !mppt.charger.setCapacity(c, true))
+                    ESP_LOGW("main", "bat_c=auto: no stored capacity, waiting for the BMS");
+            }
             chargerRtcMigrate();
             // resets that keep the RTC domain (and its slow-clock counter)
             auto rr = esp_reset_reason();

@@ -251,6 +251,16 @@ static void lfControl() {
         mppt.batDetectLf();
         if (!mppt.charger.params.awaitingDetect())
             mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping());
+        static time_ms cbatTryMs = 0;
+        if (const float c = mppt.charger.capacityToSave();
+            !std::isnan(c) && (!cbatTryMs || wallClockMs() - cbatTryMs >= 600000)) {
+            cbatTryMs = wallClockMs() | 1;
+            nvs.open();
+            const bool ok = nvs.writeBlob("bat_c", &c, sizeof c) && nvs.tryCommit();
+            nvs.close();
+            if (ok) mppt.charger.capacitySaved(c);
+            else ESP_LOGE("charger", "bat_c save failed");
+        }
         mppt.charger.updateWire(vout, iout, !mppt.converter.disabled() && !g_app.psuMode()); // PSU: Vout is no pack
 #if CONFIG_FUGU_WITH_WIRE_GUARD
         lfWireGuard(iout);

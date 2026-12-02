@@ -50,6 +50,7 @@ example `3.412`. The following table lists the topic keys:
 | `ibat_lim_topic` | charge current limit, A (≥ 0) | overrides `charger.conf::ibat_max` at runtime |
 | `bat_temp_topic` | pack temperature, °C; up to 4 comma-separated topics | `bat_temp_min` / `bat_temp_derate` / `bat_temp_max` policy |
 | `bat_charge_topic` | BMS remaining charge, Ah (≥ 0) | charge deficit since full, shared by all chargers on the BMS; see [recharge hysteresis](termination.md#recharge-hysteresis-dod-based-release) |
+| `bat_capacity_topic` | pack capacity, Ah (1..10000) | `charger.conf::bat_c=auto`, see [capacity from the BMS](../../reference/config/charger.md#capacity-from-the-bms) |
 | `bat_voltage_topic` | pack voltage, V | output wiring resistance fit (with `ibat_topic`); see [wire-fault protection](../../reference/config/limits.md#output-wire-fault-protection) |
 | `cell_voltages_delta_topic` | cell-voltage spread (max − min), V (≥ 0) | early end of a [top-balancing](termination.md#top-balancing) run |
 
@@ -97,7 +98,7 @@ and the same timeout applies to `ibat`. The following table shows the output vol
 | Cell topic configured, no data yet (boot) | `Vbat_fallback` |
 | Cell data goes stale | glides to `Vbat_fallback` over 5 s |
 | Cell data goes stale while charging: highest cell below `cv_float` + 0.05 V, `bat_c` set, not terminated | held at bus voltage + 0.1 V, lowered to `Vbat_fallback` over 600 s |
-| No cell topic, or `bat_c` missing | `Vbat_fallback` |
+| No cell topic, or `bat_c` missing (or `auto` with no capacity yet) | `Vbat_fallback` |
 
 `Vbat_fallback` is `charger.conf::vout_max_fallback`, by default `N_cells × cv_float`. This float voltage does not
 overcharge a full pack. The effective limit is never above `charger.conf::vout_max`. A CV hold at `cv_eoc` pauses

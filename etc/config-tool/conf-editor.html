@@ -896,7 +896,7 @@ const META = {
   cv_ceiling:{unit:"V",desc:"Hard per-cell ceiling: latch termination if highest cell reaches it, regardless of current (backstops cv_eoc on imbalanced packs)",type:"float"},
   vout_max_fallback:{unit:"V",desc:"Max output voltage when BMS data missing, also the float target after termination; must be > 0",type:"float"},
   ibat_max:{unit:"A",desc:"Maximum battery charge current limit",type:"float"},
-  bat_c:{unit:"Ah",desc:"Effective battery pack capacity",type:"float"},
+  bat_c:{unit:"Ah",desc:"Effective battery pack capacity, or auto: from the BMS (mqtt.conf bat_capacity_topic, 1..10000 Ah), kept in NVS; termination off until known",type:"float"},
   tail_c_rate:{unit:"C",desc:"End-of-charge tail current as fraction of capacity",type:"float"},
   cv_hold_max_s:{unit:"s",desc:"CV hold: hold the highest cell at cv_eoc instead of terminating on the line, terminate on the tail current, at most this long; 0 = off",type:"long"},
   tail_hold_s:{unit:"s",desc:"CV hold: pack current below tail_c_rate*bat_c, cell within cv_hold_band of cv_eoc, this long without a break to terminate",type:"long"},
@@ -937,6 +937,7 @@ const META = {
   cell_voltages_delta_topic:{unit:"",desc:"Topic for the BMS cell-voltage spread in V (batmon-ha: <dev>/cell_voltages/delta); top-balancing early finish",type:"string"},
   ibat_lim_topic:{unit:"",desc:"Topic for battery charge current limit",type:"string"},
   bat_voltage_topic:{unit:"",desc:"Topic for the BMS pack voltage (batmon-ha: <dev>/soc/total_voltage); wire resistance fit, telemetry Rc/Rb",type:"string"},
+  bat_capacity_topic:{unit:"",desc:"Topic for the BMS pack capacity in Ah (batmon-ha: <dev>/soc/aged_capacity, else <dev>/soc/capacity); read with charger.conf bat_c=auto",type:"string"},
   bat_charge_topic:{unit:"",desc:"Topic for BMS remaining charge in Ah (batmon-ha: <dev>/mosfet_status/capacity_ah); shared deficit since full for parallel chargers",type:"string"},
   bat_temp_topic:{unit:"",desc:"Up to 4 comma-separated BMS pack temperature topics (batmon-ha: <dev>/temperatures/1,<dev>/temperatures/2)",type:"string"},
   cmd_input:{unit:"",desc:"Accept console commands over MQTT (pv/log/<host>/cmd)",type:"bool"},
@@ -1197,11 +1198,11 @@ const FILE_KEYS = {
     "cv_hold_max_s","full_charge_interval","holiday_band","holiday_charge","holiday_days",
     "holiday_ibat","ibat_max","partial_charge","recharge_dod","recharge_vfloor_band",
     "tail_c_rate","tail_hold_s","vout_max","vout_max_fallback","vout_offset_max"],
-  "tracker.conf":["pv_substrings","scan_interval","scan_near_v","scan_trigger","sweep_pace",
-    "sweep_interval","sweep_speed","sweep_verify","target_duty_cycle"],
-  "mqtt.conf":["bat_charge_topic","bat_temp_topic","bat_voltage_topic","broker_uri","ca_file",
-    "cell_voltages_delta_topic","cell_voltages_max_topic","cmd_input","enabled","ibat_lim_topic",
-    "ibat_topic","log_level","password","username"],
+  "tracker.conf":["pv_substrings","scan_interval","scan_near_v","scan_trigger","sweep_interval",
+    "sweep_pace","sweep_speed","sweep_verify","target_duty_cycle"],
+  "mqtt.conf":["bat_capacity_topic","bat_charge_topic","bat_temp_topic","bat_voltage_topic",
+    "broker_uri","ca_file","cell_voltages_delta_topic","cell_voltages_max_topic","cmd_input",
+    "enabled","ibat_lim_topic","ibat_topic","log_level","password","username"],
   "tele.conf":["adv_ms","binary","ble","enabled","idle_interval_ms","influxdb_host","log_level",
     "pmini"],
   "ftp.conf":["enabled","ftp_pass","ftp_user","log_level","pasv_port"],
@@ -1240,7 +1241,8 @@ const TYPE_KEYS = {
     "cv_hold_max_s","esp32adc1_avg","esp32adc1_sr","fpwm_gate_hold","holiday_days","i2c_freq",
     "i2c_hs_freq","i2c_scl","idle_adv_ms","idle_cpu_mhz","idle_interval_ms","improv_offline_s",
     "ina226_conv_time_us","pair_window_s","pasv_port","pid","pmini","port","pwm_clk","pwm_freq",
-    "rx_pin","scan_interval","sprofiler_hz","sun_seed","sweep_interval","switch_delay","tail_hold_s","tx_pin"]),
+    "rx_pin","scan_interval","sprofiler_hz","sun_seed","sweep_interval","switch_delay",
+    "tail_hold_s","tx_pin"]),
   float: new Set(["L0","balance_delta","balance_interval","bat_c","bat_temp_derate",
     "bat_temp_max","bat_temp_min","boot_refresh_ns","bw","c_in","cloud_depth","cloud_edge_s",
     "cloud_len_s","cloud_rate","ctrl_iin_kd","ctrl_iin_kp","ctrl_iin_td","ctrl_iout_kd",
@@ -1260,11 +1262,12 @@ const TYPE_KEYS = {
     "target_duty_cycle","temp_derate","temp_max","v_bat","vbat_ac_amp","vbat_ac_freq","vin_min",
     "vout_max","vout_max_fallback","vout_offset_max","wire_dr_min","wire_p_derate","wire_p_trip",
     "wire_p_warn","wire_r_max"]),
-  string: new Set(["adc","bat_charge_topic","bat_temp_topic","bat_voltage_topic","ble_security",
-    "broker_uri","bssid","ca_file","cell_voltages_delta_topic","cell_voltages_max_topic",
-    "ftp_pass","ftp_user","ibat_lim_topic","ibat_topic","influxdb_host","log_level","mcu","mode",
-    "password","psk","psk_id","pv_shade","pwm_driver_logic","rect_offset_drv","ripple_filter",
-    "sync_role","topo","username","vout_max"]),
+  string: new Set(["adc","bat_c","bat_capacity_topic","bat_charge_topic","bat_temp_topic",
+    "bat_voltage_topic","ble_security","broker_uri","bssid","ca_file",
+    "cell_voltages_delta_topic","cell_voltages_max_topic","ftp_pass","ftp_user","ibat_lim_topic",
+    "ibat_topic","influxdb_host","log_level","mcu","mode","password","psk","psk_id","pv_shade",
+    "pwm_driver_logic","rect_offset_drv","ripple_filter","sync_role","topo","username",
+    "vout_max"]),
 };
 // SCRAPER:END TYPE_KEYS
 const CHAN_SUFFIX_TYPE = { adc:"string", ch:"byte", rh:"float", rl:"float", factor:"float", midpoint:"float", filt_len:"long", gain:"float", offset:"float" };
@@ -1308,10 +1311,11 @@ const DEFAULTS = {
   "pv_substrings":"0","scan_interval":"300","scan_near_v":"2.0","scan_trigger":"1",
   "sweep_interval":"1800","sweep_pace":"4.0","sweep_speed":"4.0","sweep_verify":"0.1",
   // mqtt.conf
-  "bat_charge_topic":"\"\"","bat_temp_topic":"\"\"","bat_voltage_topic":"\"\"",
-  "broker_uri":"\"\"","ca_file":"\"\"","cell_voltages_delta_topic":"\"\"",
-  "cell_voltages_max_topic":"\"\"","cmd_input":"0","ibat_lim_topic":"\"\"","ibat_topic":"\"\"",
-  "log_level":"\"info\"","password":"\"\"","username":"\"\"",
+  "bat_capacity_topic":"\"\"","bat_charge_topic":"\"\"","bat_temp_topic":"\"\"",
+  "bat_voltage_topic":"\"\"","broker_uri":"\"\"","ca_file":"\"\"",
+  "cell_voltages_delta_topic":"\"\"","cell_voltages_max_topic":"\"\"","cmd_input":"0",
+  "ibat_lim_topic":"\"\"","ibat_topic":"\"\"","log_level":"\"info\"","password":"\"\"",
+  "username":"\"\"",
   // tele.conf
   "adv_ms":"500","binary":"0","ble":"1","idle_interval_ms":"900000","influxdb_host":"\"\"",
   "pmini":"1",
@@ -1721,11 +1725,11 @@ function renderApp(){
 }
 
 // Mirrors ConfFile::getX (src/conf/conf.h) on the trimmed value: what it throws on, or reads unexpectedly. "" = fine.
-// file: the conf file's path or name (charger.conf's vout_max also takes "auto")
+// file: the conf file's path or name (charger.conf's vout_max and bat_c also take "auto")
 function valueProblem(key, v, file){
   v = v.trim();
   if (v==="") return "";
-  if (v==="auto" && key==="vout_max" && /(^|\/)charger\.conf$/.test(file||"")) return "";
+  if (v==="auto" && (key==="vout_max" || key==="bat_c") && /(^|\/)charger\.conf$/.test(file||"")) return "";
   const t = lookupType(key);
   if (t==="float"){
     if (/^[+-]?(inf(inity)?|nan)$/i.test(v)) return "";
