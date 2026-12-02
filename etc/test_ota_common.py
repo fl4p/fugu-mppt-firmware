@@ -116,6 +116,7 @@ class DeviceReplies(unittest.TestCase):
         self.assertFalse(C.is_current('v2', None))
         self.assertFalse(C.is_current(None, None))  # no image version: never "already current"
         self.assertFalse(C.is_current('', ''))
+        self.assertFalse(C.is_current('v1-3-gabc-dirty', 'v1-3-gabc-dirty'))  # rebuilds keep a dirty version
 
     def test_dirty_and_label(self):
         self.assertTrue(C.image_is_dirty('v1-3-gabc-dirty'))

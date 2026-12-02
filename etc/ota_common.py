@@ -229,8 +229,9 @@ def is_pending_verify(bootinfo):
 
 
 def is_current(image_version, device_version):
-    """The device already runs the image's version (nothing to update without --force)."""
-    return bool(image_version) and device_version == image_version
+    """The device already runs the image (nothing to update without --force). A -dirty version names no
+    fixed content (rebuilds keep it, and the descriptor's build time too), so it is never current."""
+    return bool(image_version) and device_version == image_version and not image_is_dirty(image_version)
 
 
 def confirm(prompt, refuse, accept=None, aborted=None):

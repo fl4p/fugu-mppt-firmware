@@ -60,7 +60,8 @@ NAT router), sends `ota <url>` to each, then prints a before/after version table
 - `-m REGEX` / `--match` — target only devices whose hostname matches (e.g. `-m flat` for a single board). **Always
   scope with `-m` when you don't intend to update every discovered device.**
 - `-n` / `--dry-run` — discover + show the version delta and which hosts *would* update, without sending anything.
-- `-f` / `--force` — push even if the device already reports the local build's version.
+- `-f` / `--force` — push even if the device already reports the local build's version (a `-dirty` version
+  never counts as already there: rebuilds keep it and the image's build time).
 
 **Always `-n` first, and `-m <name>` to target, before OTAing `fry`/`flat`** — they're live converters and an OTA
 reboots them into the new image. Confirm versions in the after-table.
