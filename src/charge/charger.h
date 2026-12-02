@@ -512,8 +512,10 @@ private:
 };
 
 class BatteryCharger {
+    static constexpr auto RLX = std::memory_order_relaxed;
     float vpack_pin = NAN;
-    float ioutLim = NAN; // [A] cap from the battery-temperature policy (NAN = none)
+    // Output-current limits [A] (NAN = none, _pLim: INFINITY) written by the LF task, read by Iout_max() on the RT core
+    std::atomic<float> ioutLim{NAN}; // the battery-temperature policy
 
     // Smooths the OV-feedback pin against per-BMS-message noise. LFP's flat
     // discharge curve means mV-level cell-voltage noise gets multiplied by
@@ -540,16 +542,18 @@ class BatteryCharger {
     uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched
     uint32_t _termRestoreT = 0; // wallClockTicks() of the restore
     bool _wasCvHold = false, _apArm = false; // hold entered without an approach limit: cut pending
-    float _cvIlim = NAN, _cvIbat = NAN; // [A] CV hold: output-current limit (NAN = none), pack-current target
+    std::atomic<float> _cvIlim{NAN}; // [A] CV hold: output-current limit (NAN = none)
+    float _cvIbat = NAN; // [A] CV hold: pack-current target
     std::atomic<float> _joinIlim{NAN}; // [A] terminated and joined: output-current limit holding ibat ~0 (NAN = none)
-    float _capIlim = NAN; // [A] ibat_pack_max: output-current limit (NAN = none)
+    std::atomic<float> _capIlim{NAN}; // [A] ibat_pack_max: output-current limit (NAN = none)
     uint32_t _capIbT = 0; // its last ibat frame
     uint32_t _joinIbT = 0; // its last ibat frame
     float _cvVprev = NAN, _cvIprev = NAN, _cvRise = NAN; // CV hold, previous cell frame: cell [V], ibat [A], rise [V/s]
     // ibat-frame prediction: ibat paired with the previous and the last cell frame [A], the last cell frame and its
     // rise over the previous one [V], the last ibat frame [A], output-current cap [A], excess cut since that cell
     // frame [A]
-    float _pI0 = NAN, _pI = NAN, _pV = NAN, _pdV = NAN, _pIl = NAN, _pLim = INFINITY, _pX = 0;
+    float _pI0 = NAN, _pI = NAN, _pV = NAN, _pdV = NAN, _pIl = NAN, _pX = 0;
+    std::atomic<float> _pLim{INFINITY};
     uint32_t _pT = 0, _pIbT = 0; // the last cell frame, the last ibat frame
 
     // Integrator step gate: advance vpack_pin only on a fresh BMS frame so the
@@ -797,7 +801,10 @@ public:
     // holds the pack current at the derated iout_max instead; that regulates the *pack* current even
     // when a sibling converter feeds it too. Without a fresh ibat both fall back to an output limit.
     void _updateTempLimit() {
-        ioutLim = NAN;
+        ioutLim.store(_tempLimit(), RLX);
+    }
+
+    float _tempLimit() {
         _hotScale = NAN;
         time_us now = wallClockUs();
         _tempMin = INFINITY; _tempMax = -INFINITY;
@@ -811,22 +818,22 @@ public:
             _tempMin = _tempMax = NAN;
             if (_coldBlocked) ESP_LOGW("charger", "pack temperature stale, cold block dropped");
             _coldBlocked = false;
-            return;
+            return NAN;
         }
         float release = params.bat_temp_min + BAT_TEMP_HYST;
         if (_tempMin < (_coldBlocked ? release : params.bat_temp_min)) {
             if (!_coldBlocked)
                 ESP_LOGW("charger", "pack %.1f°C < %.1f°C: charging blocked until %.1f°C", _tempMin, params.bat_temp_min, release);
             _coldBlocked = true;
-            if (!ibatFresh()) ioutLim = IOUT_LIM_FLOOR; // no ibat to follow: idle
-            return;
+            return ibatFresh() ? NAN : IOUT_LIM_FLOOR; // no ibat to follow: idle
         }
         if (_coldBlocked) ESP_LOGI("charger", "pack %.1f°C: charging released", _tempMin);
         _coldBlocked = false;
         if (_tempMax > params.bat_temp_derate) {
             _hotScale = fmaxf(0.f, (params.bat_temp_max - _tempMax) / (params.bat_temp_max - params.bat_temp_derate));
-            if (!ibatFresh()) ioutLim = fmaxf(params.Iout_lim * _hotScale, IOUT_LIM_FLOOR); // assumes iload ~ 0
+            if (!ibatFresh()) return fmaxf(params.Iout_lim * _hotScale, IOUT_LIM_FLOOR); // assumes iload ~ 0
         }
+        return NAN;
     }
 
     [[nodiscard]] bool ibatFresh() {
@@ -1110,8 +1117,8 @@ public:
         constexpr uint32_t BLIND_S = 20; // 5 ibat frames
         const uint32_t age = std::max(ibatAgeS(), coarseTicksToSec(batSt.cellAgeTicks()));
         if (step && age > BLIND_S)
-            _cvIlim = fmaxf(fminf(_cvIlim, params.Iout_lim * expf(((float) BLIND_S - (float) age) / BLIND_TAU_S)),
-                            IOUT_LIM_FLOOR);
+            _cvIlim.store(fmaxf(fminf(_cvIlim.load(RLX), params.Iout_lim * expf(((float) BLIND_S - (float) age) / BLIND_TAU_S)),
+                                IOUT_LIM_FLOOR), std::memory_order_relaxed);
         const float ibat = batSt.ibat_raw;
         uint32_t frame = batSt.vcell_high_t;
         if (frame != _lastBmsFrameUs || std::isnan(_cvIbat)) {
@@ -1138,10 +1145,11 @@ public:
         if (frame == _lastIbatFrameUs) return;
         _lastIbatFrameUs = frame;
         if (!step) return;
-        float lim = fminf(fminf(_cvIlim + fminf(G * (_cvIbat - ibat), STEP_UP_A), iout + HEADROOM_A), params.Iout_lim);
+        const float prev = _cvIlim.load(RLX);
+        float lim = fminf(fminf(prev + fminf(G * (_cvIbat - ibat), STEP_UP_A), iout + HEADROOM_A), params.Iout_lim);
         lim = fmaxf(lim, IOUT_LIM_FLOOR);
-        ESP_LOGD("charger", "cv hold: ibat %.2f -> %.2f A, ilim %.2f -> %.2f A", ibat, _cvIbat, _cvIlim, lim);
-        _cvIlim = lim;
+        ESP_LOGD("charger", "cv hold: ibat %.2f -> %.2f A, ilim %.2f -> %.2f A", ibat, _cvIbat, prev, lim);
+        _cvIlim.store(lim, RLX);
         static uint32_t floorT = 0; // wallClockTicks() | 1 of the last floor warning, 0 = condition off
         if (lim > IOUT_LIM_FLOOR || batSt.vcell_high <= params.cv_eoc) floorT = 0;
         else if (batSt.vcell_high > params.cv_eoc + 0.010f
@@ -1161,28 +1169,30 @@ public:
     void _packCapStep(float iout, bool freeze) {
         constexpr float G = 0.25f, STEP_UP_A = 2.f, RELEASE = 0.1f;
         const float cap = params.Ibat_pack_max;
+        const float cl = _capIlim.load(RLX);
         if (!(cap > 0.f) || !ibatFresh()) {
-            if (std::isfinite(_capIlim)) ESP_LOGW("charger", "pack cap off: no fresh ibat, iout_max %.1f A", params.Iout_lim);
-            _capIlim = NAN;
+            if (std::isfinite(cl)) ESP_LOGW("charger", "pack cap off: no fresh ibat, iout_max %.1f A", params.Iout_lim);
+            _capIlim.store(NAN, RLX);
             return;
         }
         if (batSt.ibat_t == _capIbT) return;
         _capIbT = batSt.ibat_t;
         const float ibat = batSt.ibat_raw, io = std::isfinite(iout) ? fmaxf(iout, 0.f) : 0.f;
         if (freeze || !std::isfinite(ibat)) return;
-        if (std::isnan(_capIlim)) {
+        if (std::isnan(cl)) {
             if (!(ibat > cap)) return;
-            _capIlim = fmaxf(fminf(io * cap / ibat, params.Iout_lim), IOUT_LIM_FLOOR);
-            ESP_LOGW("charger", "pack cap: ibat %.1f A > %.1f A, ilim %.1f A", ibat, cap, _capIlim);
+            const float lim = fmaxf(fminf(io * cap / ibat, params.Iout_lim), IOUT_LIM_FLOOR);
+            _capIlim.store(lim, RLX);
+            ESP_LOGW("charger", "pack cap: ibat %.1f A > %.1f A, ilim %.1f A", ibat, cap, lim);
             return;
         }
-        if (_capIlim >= io + 0.75f * HEADROOM_A && ibat < (1.f - RELEASE) * cap) { // iout stays below it: not binding
-            _capIlim = NAN;
+        if (cl >= io + 0.75f * HEADROOM_A && ibat < (1.f - RELEASE) * cap) { // iout stays below it: not binding
+            _capIlim.store(NAN, RLX);
             ESP_LOGI("charger", "pack cap released: ibat %.1f A, iout %.1f A", ibat, io);
             return;
         }
-        const float lim = _capIlim + fminf(G * (cap - ibat), STEP_UP_A);
-        _capIlim = fmaxf(fminf(fminf(lim, io + HEADROOM_A), params.Iout_lim), IOUT_LIM_FLOOR);
+        const float lim = cl + fminf(G * (cap - ibat), STEP_UP_A);
+        _capIlim.store(fmaxf(fminf(fminf(lim, io + HEADROOM_A), params.Iout_lim), IOUT_LIM_FLOOR), RLX);
     }
 
     // Pack-current target of the hold, the strictest of: cold 0 A; hot the derated iout_max; ibat_pack_max; partial
@@ -1254,10 +1264,12 @@ public:
         // gives for that one (counted once). A step of STEP_A or more between two frames gives the cell's rise per
         // ampere (R_OHM..3 R_OHM). A later cell frame relaxes the cap by its room below cv_eoc + PRED_V; a cap above
         // iout + HEADROOM_A ends.
+        float pLim = _pLim.load(RLX);
         const bool newI = batSt.ibat_t != _pIbT, iAfter = (int32_t) (batSt.ibat_t - batSt.vcell_high_t) >= 0;
         const bool pair = newI && iAfter && (batSt.vcell_high_t != _pT || (int32_t) (_pIbT - _pT) < 0);
         if (batSt.vcell_high_t != _pT) {
-            _pLim += fmaxf(params.cv_eoc + PRED_V - batSt.vcell_high, 0.f) / R_OHM;
+            pLim += fmaxf(params.cv_eoc + PRED_V - batSt.vcell_high, 0.f) / R_OHM;
+            _pLim.store(pLim, RLX); // the cut below starts from it
             _pT = batSt.vcell_high_t, _pI0 = _pI, _pI = newI && iAfter ? _pIl : ibatNow;
             _pdV = batSt.vcell_high - _pV, _pV = batSt.vcell_high, _pX = 0;
         }
@@ -1268,62 +1280,65 @@ public:
             const float x = (a <= b ? a : b < a ? b : NAN) - _pX; // NaN: unevaluable
             if (x > 0.f && ioutNow > 0.f && !sweep && !psu && (cvHold || apOk)) {
                 const float lim = fmaxf(fminf(Iout_max(), ioutNow) - x * fminf(ioutNow / ibatNow, 1.f), IOUT_LIM_FLOOR);
-                if (!(_pLim < INFINITY))
+                if (!(pLim < INFINITY))
                     ESP_LOGW("charger", "ibat step: vcHigh %.3f @ iBat %.2f, now %.2f A, ilim %.2f A", batSt.vcell_high,
                              _pI, ibatNow, lim);
-                _pLim = lim, _pX += x; // lim <= _pLim: Iout_max() includes it
+                pLim = lim, _pX += x; // lim <= pLim: Iout_max() includes it
             }
             _pIbT = batSt.ibat_t, _pIl = ibatNow;
         }
-        if (psu || !(cvHold || apOk) || _pLim > ioutNow + HEADROOM_A) _pLim = INFINITY;
-        if (cvHold && !_wasCvHold) _apArm = !std::isfinite(_cvIlim);
-        const bool cut = apOk && (cvHold ? _apArm : !std::isfinite(_cvIlim)) && batSt.vcell_high >= band
+        if (psu || !(cvHold || apOk) || pLim > ioutNow + HEADROOM_A) pLim = INFINITY;
+        _pLim.store(pLim, RLX);
+        float cvI = _cvIlim.load(RLX);
+        if (cvHold && !_wasCvHold) _apArm = !std::isfinite(cvI);
+        const bool cut = apOk && (cvHold ? _apArm : !std::isfinite(cvI)) && batSt.vcell_high >= band
                          && ibatNow > iTail;
         if (cut) {
             const float lim = std::isfinite(ioutNow) && !sweep ? fmaxf(ioutNow * iTail / ibatNow, IOUT_LIM_FLOOR) : iTail;
-            _cvIlim = std::isfinite(_cvIlim) ? fminf(_cvIlim, lim) : lim; // a cut never raises a hold's limit
+            cvI = std::isfinite(cvI) ? fminf(cvI, lim) : lim; // a cut never raises a hold's limit
             _cvIbat = fminf(iTail, _holdIbatTarget());
             _lastBmsFrameUs = batSt.vcell_high_t;
             _lastIbatFrameUs = batSt.ibat_t;
             _cvVprev = batSt.vcell_high, _cvIprev = ibatNow, _cvRise = NAN;
             _apArm = false;
             ESP_LOGW("charger", "cv approach%s: vcHigh %.3f @ iBat %.2f, ilim %.2f A", cvHold ? " (hold)" : "",
-                     batSt.vcell_high, ibatNow, _cvIlim);
+                     batSt.vcell_high, ibatNow, cvI);
         }
         // Boot: cell frames near the top before termination could be evaluated (ibat warm-up): idle. Without an ibat
         // source it ends BOOT_IDLE_US after boot.
         bool boot = !_termDecided && batSt.haveValidCellVoltage()
-                    && (std::isfinite(_cvIlim) || batSt.vcell_high >= band)
+                    && (std::isfinite(cvI) || batSt.vcell_high >= band)
                     && (batSt.ibat_t || nowUs < BOOT_IDLE_US);
         if (boot) {
-            if (!std::isfinite(_cvIlim)) ESP_LOGW("charger", "boot: vcHigh %.3f, idle until the BMS frames", batSt.vcell_high);
-            _cvIlim = IOUT_LIM_FLOOR;
+            if (!std::isfinite(cvI)) ESP_LOGW("charger", "boot: vcHigh %.3f, idle until the BMS frames", batSt.vcell_high);
+            cvI = IOUT_LIM_FLOOR;
             _cvIbat = NAN;
         } else if (!cvHold && !ap) {
-            _cvIlim = NAN;
+            cvI = NAN;
         }
         if (cvHold != _wasCvHold) {
             _wasCvHold = cvHold;
             if (cvHold) {
-                if (!std::isfinite(_cvIlim))
-                    _cvIlim = sweep ? params.tail_c_rate * params.Cbat
+                if (!std::isfinite(cvI))
+                    cvI = sweep ? params.tail_c_rate * params.Cbat
                               : std::isfinite(ioutNow) ? fmaxf(ioutNow, IOUT_LIM_FLOOR) : params.Iout_lim;
                 if (!cut) _lastBmsFrameUs = ~batSt.vcell_high_t, _cvVprev = _cvRise = NAN; // target from this frame
                 if (const uint32_t heldS = termCond.cvHoldS()) // a stale pause's resume keeps the clock
                     ESP_LOGW("charger", "cv hold resumed after %u s: vcHigh %.3f @ iBat %.2f, ilim %.2f A",
-                             (unsigned) heldS, batSt.vcell_high, ibat, _cvIlim);
+                             (unsigned) heldS, batSt.vcell_high, ibat, cvI);
                 else
                     ESP_LOGW("charger", "cv hold: vcHigh %.3f > line %.3f @ iBat %.2f, ilim %.2f A",
-                             batSt.vcell_high, termCond.v_term(), ibat, _cvIlim);
+                             batSt.vcell_high, termCond.v_term(), ibat, cvI);
             } else {
                 // a latch glides to float from the bus as read now: no output step
                 if (nowTerm && std::isfinite(voutNow)) vpack_pin = fminf(voutNow, params.Vbat_max);
-                _cvIlim = NAN;
+                cvI = NAN;
                 ESP_LOGI("charger", "cv hold left (%s), vpPin %.3fV",
                          termCond.stalePaused() ? "paused" : nowTerm ? "terminated" : "charging", vpack_pin);
             }
         }
-        if (cvHold || (ap && !boot && std::isfinite(_cvIlim))) {
+        _cvIlim.store(cvI, RLX);
+        if (cvHold || (ap && !boot && std::isfinite(cvI))) {
             vpack_pin = params.Vbat_max;
             _vPinFilt.reset();
             _fallbackGlide.reset();
@@ -1668,7 +1683,7 @@ public:
     }
 
     [[nodiscard]] bool partialHold() const { return _partialHold; }
-    [[nodiscard]] float packCapIlim() const { return _capIlim; } // NAN: ibat_pack_max not engaged
+    [[nodiscard]] float packCapIlim() const { return _capIlim.load(RLX); } // NAN: ibat_pack_max not engaged
     [[nodiscard]] uint8_t holidayStreak() const { return _hStreak; }
     [[nodiscard]] uint8_t holidayGaps() const { return _hGaps; }
     [[nodiscard]] float holidayDischargeH() const { return _hDisS * (1.f / 3600.f); }
@@ -1728,11 +1743,11 @@ public:
 
         auto lim = params.Iout_lim;
 
-        if (std::isfinite(ioutLim)) lim = min(lim, ioutLim);
-        if (std::isfinite(_cvIlim)) lim = min(lim, _cvIlim);
-        if (std::isfinite(_capIlim)) lim = min(lim, _capIlim);
-        if (const float j = _joinIlim.load(std::memory_order_relaxed); std::isfinite(j)) lim = min(lim, j);
-        lim = fminf(lim, _pLim);
+        if (const float v = ioutLim.load(RLX); std::isfinite(v)) lim = min(lim, v);
+        if (const float v = _cvIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
+        if (const float v = _capIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
+        if (const float v = _joinIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
+        lim = fminf(lim, _pLim.load(RLX));
 #if CONFIG_FUGU_WITH_WIRE_GUARD
         const float wireCap = wireGuard.ioutCap();
         if (std::isfinite(wireCap)) lim = min(lim, wireCap);
