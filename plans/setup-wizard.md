@@ -110,7 +110,8 @@ Steps:
    - Re-read with `get-config`, then `restart`.
    - Verify: no `setup: FAILED`; `n_cells` and `Vbat_max` equal the intended values; with a BMS, cell age is a
      number < 180 s (not `never`) and ibat is warmed up.
-- No mqtt.js on the default path. Target ≤ 20 KB gzipped for phase 3.
+- No mqtt.js on the default path. Target ≤ 20 KB gzipped for the phase 3 embedded bundle, met by a minify step
+  when the bundle is embedded; the hosted source stays unminified (22.5 KB gzipped after the topic picker, 12-02).
 - Hosting: `website/scripts/copy-tools.mjs`, plus a guide page `website/docs/guide/getting-started/setup-wizard.md`
   (doc-polish, `npm run xlink`).
 - Hardening: `gen_presets.mjs` skips `wifi.conf` and `mqtt.conf`.
