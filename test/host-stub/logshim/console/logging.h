@@ -16,12 +16,21 @@ inline void printf_mux(const char *fmt, ...) {
     va_end(ap);
 }
 
+typedef void (*LogCallback)(const char *, unsigned short);
+inline std::atomic<LogCallback> g_stubLogCbs[4] = {};
+inline bool g_stubUartToSinks = false; // UART_LOG also feeds the registered sinks, as in the firmware
+
 inline void UART_LOG(const char *fmt, ...) {
+    char b[256];
     va_list ap;
     va_start(ap, fmt);
-    std::vfprintf(stdout, fmt, ap);
-    std::fputc('\n', stdout);
+    const int n = std::vsnprintf(b, sizeof b - 1, fmt, ap);
     va_end(ap);
+    std::fprintf(stdout, "%s\n", b);
+    if (!g_stubUartToSinks || n < 0) return;
+    const unsigned short len = (unsigned short) (n < (int) sizeof b - 1 ? n : (int) sizeof b - 2);
+    for (auto &c: g_stubLogCbs)
+        if (auto cb = c.load()) cb(b, len);
 }
 
 inline void loggingEnableDefer() {}
@@ -32,9 +41,7 @@ inline void enqueue_task(std::function<void(void)> &&) {}
 typedef void (*RtDeferredFn)(void *ctx, float a, float b);
 inline bool rt_defer(RtDeferredFn, void *, float = 0, float = 0) { return true; }
 
-typedef void (*LogCallback)(const char *, unsigned short);
-// registered sinks, for tests that emit a log line from another thread (g_stubLogCbs)
-inline std::atomic<LogCallback> g_stubLogCbs[4] = {};
+// g_stubLogCbs: registered sinks, for tests that emit a log line from another thread
 // like the firmware, a newly added sink gets the boot log replayed synchronously on the caller's task
 inline const char *g_stubReplay = nullptr;
 inline void addLogCallback(LogCallback cb, bool replay = true) {

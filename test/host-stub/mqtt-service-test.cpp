@@ -558,6 +558,60 @@ void test_scan() {
     assert(!s_scan && g_markOk == 2 && g_markErr == 1 && g_unsubs.back() == "x/#");
 }
 
+// a stop during a scan while a log publish is stuck in the SDK: the scan's ERR must not be mirrored through
+// the client being stopped, so close() stays bounded
+void test_scan_stop_with_stuck_publish() {
+    fresh();
+    LogCallback cb = nullptr;
+    for (auto &c: g_stubLogCbs) if (c.load()) cb = c.load();
+    g_markErr = 0;
+    assert(!MQTT.scanStart(5, "bms/#", "mqtt scan 5 bms/#"));
+    g_pubHold = true;
+    std::thread logger([cb] {
+        t_holdPub = true;
+        cb("I (1) main: line\n", 18);
+    });
+    for (int i = 0; !g_pubInFlight && i < 2000; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    assert(g_pubInFlight);
+    g_stubUartToSinks = true;
+    std::atomic<bool> closed{false};
+    const auto t0 = std::chrono::steady_clock::now();
+    std::thread stopper([&closed] { MQTT.stop(); closed = true; });
+    for (int i = 0; !closed && i < 2500; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    const bool wasClosed = closed;
+    g_pubHold = false;
+    logger.join();
+    stopper.join();
+    g_stubUartToSinks = false;
+    std::printf("scan stop, stuck publish: close returned %d after %lld ms\n", wasClosed, (long long) ms);
+    assert(wasClosed && ms < 2000);
+    assert(!s_scan && g_markErr == 1);
+    MQTT.reapRetired(true);
+    assert(g_live == 0);
+}
+
+// a reconnect during a scan: the scan ends with ERR, the reconnect's retained replay reaches the handlers
+void test_scan_disconnect() {
+    fresh();
+    g_cellCalls = 0;
+    MQTT.subscribeTopic("bms/cell_max", [](const char *, int) { ++g_cellCalls; });
+    g_markOk = g_markErr = 0;
+    assert(!MQTT.scanStart(5, "bms/#", "mqtt scan 5 bms/#"));
+    data("bms/cell_max", "3.401", true); // the scan's replay: already handled
+    assert(g_cellCalls == 0);
+    deliver(MQTT.client, MQTT_EVENT_DISCONNECTED);
+    deliver(MQTT.client, MQTT_EVENT_BEFORE_CONNECT);
+    connect();
+    data("bms/cell_max", "3.402", true); // the reconnect's replay
+    std::printf("scan disconnect: handler calls %d\n", g_cellCalls);
+    assert(g_cellCalls == 1);
+    data("bms/cell_max", "3.402"); // no duplicate filter left
+    assert(g_cellCalls == 2);
+    MQTT.onTick();
+    assert(!s_scan && g_markErr == 1 && g_markOk == 0);
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -579,6 +633,8 @@ int main(int argc, char **argv) {
             {"restart_after_retire", test_restart_after_retire},
             {"retire_during_subscribe", test_retire_during_subscribe},
             {"scan", test_scan},
+            {"scan_stop_with_stuck_publish", test_scan_stop_with_stuck_publish},
+            {"scan_disconnect", test_scan_disconnect},
     };
     for (auto &t: tests)
         if (argc < 2 || std::strstr(t.name, argv[1])) {

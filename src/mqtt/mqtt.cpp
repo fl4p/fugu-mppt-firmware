@@ -63,6 +63,7 @@ struct MqttScan {
     int64_t t0Us = 0, endUs = 0;
     bool own = false; // the filter is one of our subscriptions: never unsubscribed
     bool full = false;
+    std::atomic<bool> lost{false}; // disconnected: ended by the next tick, the reconnect's replay reaches the handlers
     uint8_t n = 0;
     char *e[kScanMax]{}; // payload[kScanPay + 1], then the topic
 
@@ -262,6 +263,10 @@ void MqttService::_handleEvent(esp_event_base_t base, int32_t event_id, void *ev
         case MQTT_EVENT_BEFORE_CONNECT: // also clears a DISCONNECTED event dropped for lack of heap
         case MQTT_EVENT_DISCONNECTED:
             mqttConnected = false;
+            {
+                std::lock_guard<std::mutex> lk(s_scanMux);
+                if (s_scan) s_scan->lost = true;
+            }
             removeLogCallback(mqttLogCallback);
             ESP_LOGI(TAG, "MQTT_EVENT_DISCONNECTED");
             break;
@@ -286,7 +291,7 @@ void MqttService::_handleEvent(esp_event_base_t base, int32_t event_id, void *ev
                 bool scanning, skip = false;
                 {
                     std::lock_guard<std::mutex> lk(s_scanMux);
-                    scanning = s_scan;
+                    scanning = s_scan && !s_scan->lost;
                     if (scanning) {
                         const char *te = event->topic + event->topic_len;
                         const bool hit = event->topic_len && topicMatch(s_scan->filter.c_str(), event->topic, te);
@@ -455,7 +460,7 @@ void MqttService::reapRetired(bool restartOk) {
 }
 
 void MqttService::close() {
-    if (auto *sc = scanDetach()) scanFinish(sc, "mqtt stopped");
+    auto *sc = scanDetach();
     reap();
     if (client) {
         if (quiescePublish(mqttConnected, 100)) destroyIdle(client, mqttConnected);
@@ -475,6 +480,7 @@ void MqttService::close() {
     mqttConnected = false;
     removeLogCallback(mqttLogCallback); // drop the sink; stop may not fire MQTT_EVENT_DISCONNECTED
     if (!s_retired) mqttMsgHandlers.clear(); // onStart/preStart rebuilds subscriptions, so a restart honors conf
+    if (sc) scanFinish(sc, "mqtt stopped"); // after the sink is gone: its publish could block on a stuck client
 }
 
 bool MqttService::onStart() {
@@ -512,9 +518,10 @@ void MqttService::onStop() {
 }
 
 void MqttService::onTick() {
-    if (s_scan && esp_timer_get_time() >= s_scan->endUs) {
+    if (s_scan && (s_scan->lost || esp_timer_get_time() >= s_scan->endUs)) {
+        const bool lost = s_scan->lost;
         scanUnsubscribe(s_scan, mqttConnected);
-        scanFinish(scanDetach(), nullptr);
+        scanFinish(scanDetach(), lost ? "disconnected" : nullptr);
     }
     // Throttled periodic publish (HA power, etc.). The body is wired by main.cpp via tickHook to
     // keep mppt/home-assistant deps out of this TU; haMqttUpdate() itself no-ops until connected.
