@@ -63,8 +63,8 @@ If the capacity is not known, tick **I don't know the capacity**. The controller
 the wizard writes `bat_c=auto` and asks for a capacity topic in the BMS step. The option appears only on firmware
 that supports `bat_c=auto`.
 
-The max charge current limits this converter's output current. It is pre-filled with 0.5 C of the capacity and
-must not exceed the converter's output current limit (`lv_i_max`). Choose it no higher than the cable, the fuse and
+The max charge current limits this converter's output current. It is pre-filled with 0.5 C of the capacity, also
+of a capacity topic chosen later in the BMS step, until you type a current. It must not exceed the converter's output current limit (`lv_i_max`). Choose it no higher than the cable, the fuse and
 the battery's max charge current allow. With several chargers on one pack, their limits add up.
 
 A preview below the fields shows the absorption voltage (the pack charge voltage), the max charge current and
@@ -164,6 +164,8 @@ LFP cells must not be charged below 0 °C. Choose one:
 - MQTT: the BMS publishes the pack temperature. The wizard offers the temperature topics it found
   (`<dev>/temperatures/<n>` first, −30 to 90 °C) as checkboxes, up to 4, and pre-ticks the best matches. It sets
   `bat_temp_topic` in `mqtt.conf` and `bat_temp_min`, `bat_temp_derate` and `bat_temp_max` in `charger.conf`.
+  After another BMS device or broker is chosen, its topics replace the ticked ones; a typed topic stays unless
+  another device on the broker publishes it.
   This choice needs a BMS connection; with **No BMS connection** it is disabled.
 - No source: you confirm that the BMS blocks charging below 0 °C itself. The wizard removes the
   `bat_temp_*` keys and `bat_temp_topic`.
@@ -172,6 +174,9 @@ The second choice leaves the converter with no pack temperature telemetry. The p
 the cold protection then comes from the BMS alone.
 
 ### Review
+
+On the way to the review, and again before writing, the wizard checks every earlier step once more: going back
+and changing an answer can change what a later one derived. The first step that no longer fits opens with the reason.
 
 The review lists every key of `charger.conf` and `mqtt.conf` with one of three actions:
 

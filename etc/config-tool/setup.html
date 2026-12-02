@@ -323,7 +323,7 @@ const LBL = {vout_max:["Absorption voltage, pack", "V"], cv_eoc:["End-of-charge 
   bat_temp_topic:["BMS temperature topic(s)"], bat_charge_topic:["BMS remaining charge topic (Ah)"], bat_voltage_topic:["BMS pack voltage topic"],
   cell_voltages_delta_topic:["BMS cell voltage spread topic"], bat_capacity_topic:["BMS battery capacity topic (Ah)"], broker_uri:["MQTT broker"], username:["MQTT user name"], password:["MQTT password"]};
 const link = FuguLink.create();
-const W = window.wizState = {step:0, conn:null, dev:null, a:{}, keep:{}, plan:null, busy:false, nEst:null, nAlt:[], iEst:null};
+const W = window.wizState = {step:0, conn:null, dev:null, a:{}, keep:{}, plan:null, busy:false, nEst:null, nAlt:[], iEst:null, iMan:false, tPick:new Set()};
 const $ = id => document.getElementById(id);
 const val = id => $(id).value.trim();
 const num = id => { const v = val(id); return v === "" ? NaN : +v; };
@@ -498,7 +498,7 @@ function prefillCells(){
 }
 function prefillCurrent(){
   const e = $("b-i"), cap = $("b-ca").checked ? capNow() : num("b-c"), L = W.dev ? W.dev.lvIMax : NaN;
-  if (!(e.value === "" || +e.value === W.iEst)) return;
+  if (W.iMan || !(e.value === "" || +e.value === W.iEst)) return;
   let i = cap > 0 ? Math.floor(chem().crate * cap) : NaN;
   if (isFinite(L)) i = Math.min(i, L);
   W.iEst = i > 0 ? i : null;
@@ -764,9 +764,14 @@ function pickSync(r){
   i.hidden = !m;
   s.previousElementSibling.htmlFor = m ? i.id : s.id;
 }
+// a picked topic (W.tPick) stays while it is a candidate of the chosen device and broker, a typed one unless
+// another scanned device publishes it
 function renderTemp(){
-  const c = cand("temp"), e = $("t-topic"), all = c.map(o => o.t);
+  const c = cand("temp"), e = $("t-topic"), all = c.map(o => o.t), seen = W.topics || W.dev && W.dev.topics || [];
+  const other = t => !!W.pre && !t.startsWith(W.pre + "/") && seen.some(o => o.t === t);
+  e.value = e.value.split(",").map(t => t.trim()).filter(t => t && (all.includes(t) || !W.tPick.has(t) && !other(t))).join(",");
   if (!e.value && c.length && c[0].s < 99) e.value = c.filter(o => o.s === c[0].s).slice(0, 4).map(o => o.t).join(",");
+  all.forEach(t => { if (e.value.split(",").includes(t)) W.tPick.add(t); });
   const on = e.value.split(",");
   $("t-pick").innerHTML = c.map(o => `<label class="opt"><input type="checkbox" value="${esc(o.t)}"${on.includes(o.t) ? " checked" : ""}> <span><b>${esc(o.t)}</b><small>${esc(o.v)} °C now</small></span></label>`).join("");
   $("t-pick").onchange = () => {
@@ -948,11 +953,15 @@ async function verify(a){
 async function wizNext(){
   const st = STEPS[W.step];
   if (W.busy) return;
-  if (CHECK[st]){
+  // into and out of the review every step's check runs again: a later step may have changed what an earlier one
+  // derived (0.5 C current from a capacity picked later); the first that fails is shown
+  for (const k of st === "temp" || st === "review" ? STEPS.slice(0, W.step + 1) : [st]){
+    if (!CHECK[k]) continue;
     W.badId = null;
-    const why = await CHECK[st]();
+    const why = await CHECK[k]();
     if (why){
       if (why === true) return;
+      if (k !== st) go(STEPS.indexOf(k));
       say(why, true);
       const e = W.badId && ($(W.badId) || document.querySelector(`input[name=${W.badId}]`));
       if (e){ if (W.badId !== "temp" && W.badId !== "bms") e.setAttribute("aria-invalid", "true"); e.focus(); }
@@ -1000,6 +1009,7 @@ $("back").onclick = () => { if (!W.busy && W.step > 0) go(W.step - 1); };
 document.querySelectorAll("input[type=radio]").forEach(e => { e.onchange = syncFields; });
 document.querySelector("section[data-step=battery]").oninput = bHints;
 $("b-ca").onchange = bHints;
+$("b-i").oninput = () => { W.iMan = val("b-i") !== ""; };
 link.onDisconnect(why => { if (!W.busy && W.step > 0 && STEPS[W.step] !== "apply") say("Connection lost (" + why + "). Go back to step 1 and connect again.", true); });
 $("b-chem").innerHTML = Object.entries(CHEMS).map(([k, c]) => `<option value="${k}">${c.name}</option>`).join("");
 function syncChem(){

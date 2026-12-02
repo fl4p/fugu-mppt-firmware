@@ -821,3 +821,79 @@ test('no BMS connection: the BMS temperature option is disabled and a prior choi
   assert.ok(!tm.disabled);
   assert.match(t.$('t-mqtt-h').textContent, /publishes it over MQTT/);
 });
+
+// two packs on one broker: A (280 Ah, 20 °C) and B (20 Ah, -5 °C)
+const TWO = { 'a/cell_voltages/max': '3.3', 'a/soc/current': '5', 'a/soc/aged_capacity': '280', 'a/temperatures/1': '20',
+  'b/cell_voltages/max': '3.3', 'b/soc/current': '5', 'b/soc/aged_capacity': '20', 'b/temperatures/1': '-5' };
+const TWO_CONF = { ...FRESH, 'limits.conf': { lv_max: '60', lv_i_max: '100' }, 'mqtt.conf': { broker_uri: 'mqtt://broker:1883', enabled: '1' } };
+const pickDev = (w, p) => { const e = w.document.getElementById('m-dev'); e.value = p; e.dispatchEvent(new w.Event('change')); };
+
+test('another BMS device after the temperature step: its temperature topic replaces the old pack\'s', async () => {
+  const t = await start({ mq: true, topics: TWO }, TWO_CONF);
+  await t.w.wizNext();
+  set(t.w, 'b-n', 8); set(t.w, 'b-c', 20); set(t.w, 'b-i', 10);
+  await t.w.wizNext(); await idle(t.w); await t.w.wizNext();
+  check(t.w, 'input[name=bms][value=mqtt]'); await idle(t.w);
+  await t.w.wizNext();
+  check(t.w, 'input[name=temp][value=mqtt]');
+  assert.equal(t.$('t-topic').value, 'a/temperatures/1');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 6);
+  t.w.document.querySelector('#steps li[data-i="4"] button').click();
+  pickDev(t.w, 'b');
+  await t.w.wizNext();
+  assert.equal(t.$('t-topic').value, 'b/temperatures/1');
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.a.tempTopic, 'b/temperatures/1');
+  await t.w.wizNext();
+  assert.equal(t.fw.live['mqtt.conf'].bat_temp_topic, 'b/temperatures/1');
+  assert.equal(t.fw.live['mqtt.conf'].cell_voltages_max_topic, 'b/cell_voltages/max');
+});
+
+test('a typed temperature topic stays, one of another scanned device does not', async () => {
+  const t = await start({ mq: true, topics: TWO }, TWO_CONF);
+  await t.w.wizNext();
+  set(t.w, 'b-n', 8); set(t.w, 'b-c', 20); set(t.w, 'b-i', 10);
+  await t.w.wizNext(); await idle(t.w); await t.w.wizNext();
+  check(t.w, 'input[name=bms][value=mqtt]'); await idle(t.w);
+  pickDev(t.w, 'b');
+  await t.w.wizNext();
+  check(t.w, 'input[name=temp][value=mqtt]');
+  set(t.w, 't-topic', 'b/temperatures/1,other/temp,a/temperatures/1');
+  t.w.document.querySelector('#steps li[data-i="4"] button').click();
+  await t.w.wizNext();
+  assert.equal(t.$('t-topic').value, 'b/temperatures/1,other/temp');
+});
+
+test('0.5 C current follows a capacity picked later; a typed current is kept', async () => {
+  for (const typed of [false, true]) {
+    const t = await start({ mq: true, topics: TWO }, TWO_CONF);
+    await t.w.wizNext();
+    check(t.w, '#b-ca'); t.w.bHints();
+    assert.equal(t.$('b-i').value, '100', 'pack A: 140 A capped at lv_i_max');
+    if (typed) { t.$('b-i').value = '100'; t.$('b-i').dispatchEvent(new t.w.Event('input', { bubbles: true })); }
+    await t.w.wizNext(); await idle(t.w); await t.w.wizNext();
+    check(t.w, 'input[name=bms][value=mqtt]'); await idle(t.w);
+    pickDev(t.w, 'b');
+    assert.equal(t.$('b-i').value, typed ? '100' : '10');
+    await t.w.wizNext();
+    check(t.w, 'input[name=temp][value=bms]');
+    await t.w.wizNext();
+    assert.equal(step(t.w), 6, t.$('msg').textContent);
+    assert.equal(t.w.wizState.a.ibat, typed ? 100 : 10);
+    await t.w.wizNext();
+    assert.equal(t.fw.live['charger.conf'].iout_max, typed ? '100' : '10');
+    assert.equal(t.fw.live['mqtt.conf'].bat_capacity_topic, 'b/soc/aged_capacity');
+  }
+});
+
+test('entering the review re-checks the earlier steps and stops at the first that fails', async () => {
+  const t = await start();
+  await fill(t, { ...ANS });
+  assert.equal(step(t.w), 6);
+  t.w.document.querySelector('#steps li[data-i="5"] button').click();
+  set(t.w, 'b-i', 500); // a battery answer gone bad behind the user's back
+  await t.w.wizNext();
+  assert.equal(step(t.w), 2);
+  assert.match(t.$('msg').textContent, /at most 32 A/);
+});
