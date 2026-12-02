@@ -26,6 +26,7 @@ void consoleDispatchAsync(const char *, size_t, const char *) {}
 void logCmdResult(bool, const char *, int64_t) {}
 void consoleFlush() {}
 bool consolePace(size_t, int64_t &) { return true; }
+float strntof(const char *, int) { return 0; }
 void systemRestart() {}
 const std::string &getHostname(bool) { static std::string h{"test"}; return h; }
 

@@ -7,6 +7,7 @@
 #include "../util.h"
 #include "console/console.h"
 
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -60,10 +61,12 @@ namespace {
 constexpr uint8_t kScanMax = 48, kScanTopic = 96, kScanPay = 24;
 constexpr size_t kScanLine = 11 + kScanTopic + 3 + kScanPay + 2; // "mqtt scan: <topic> = <payload>\r\n"
 
+constexpr uint8_t kScanFilters = 4;
+
 struct MqttScan {
-    std::string filter, line;
+    std::string filter, line; // filter: up to kScanFilters, each followed by a NUL
     int64_t t0Us = 0, endUs = 0;
-    bool own = false; // the filter is one of our subscriptions: never unsubscribed
+    uint8_t own = 0; // bit i: filter i is one of our subscriptions, never unsubscribed
     bool full = false;
     uint8_t out = 0; // lines printed
     int64_t waitUs = 0; // consolePace()
@@ -129,6 +132,19 @@ static bool topicMatch(const char *f, const char *t, const char *te) {
     }
 }
 
+// the scan lists value topics: a payload the firmware reads as a number (strntof), not Home Assistant discovery
+static bool scanWanted(const char *t, int tl, const char *d, int dl) {
+    for (const char *p: {"homeassistant/", "$SYS/"})
+        if (tl >= (int) strlen(p) && !memcmp(t, p, strlen(p))) return false;
+    return std::isfinite(strntof(d, dl));
+}
+
+static bool scanHit(const std::string &fs, const char *t, const char *te) {
+    for (const char *f = fs.c_str(); *f; f += strlen(f) + 1)
+        if (topicMatch(f, t, te)) return true;
+    return false;
+}
+
 static bool validFilter(const char *f) {
     const size_t n = strlen(f);
     if (!n || n > kScanTopic) return false;
@@ -151,10 +167,12 @@ static void scanFree(MqttScan *sc) {
     delete sc;
 }
 
-static void scanUnsubscribe(const MqttScan *sc, const std::atomic<bool> &connected) {
+static void scanUnsubscribe(const MqttScan *sc, const std::atomic<bool> &connected, uint8_t upTo = kScanFilters) {
     PubRef ref;
     auto c = s_open.load();
-    if (!sc->own && c && connected) esp_mqtt_client_unsubscribe(c, sc->filter.c_str());
+    uint8_t i = 0;
+    for (const char *f = sc->filter.c_str(); *f && i < upTo; f += strlen(f) + 1, ++i)
+        if (!(sc->own >> i & 1) && c && connected) esp_mqtt_client_unsubscribe(c, f);
 }
 
 // prints why and the ERR marker
@@ -186,12 +204,23 @@ static bool scanPrint(MqttScan *sc) {
 const char *MqttService::scanStart(uint8_t seconds, const char *filter, const char *line) {
     if (!isConnected()) return "mqtt not connected";
     if (s_scan || s_scanOut) return "busy";
-    if (!validFilter(filter)) return "invalid topic filter";
     std::unique_ptr<MqttScan> sc{new(std::nothrow) MqttScan{}};
     if (!sc) return "out of memory";
-    sc->filter = filter;
+    uint8_t nf = 0;
+    for (const char *p = filter; *p;) {
+        const char *e = strchr(p, ' ');
+        const size_t l = e ? e - p : strlen(p);
+        if (l) {
+            const std::string f{p, l};
+            if (nf == kScanFilters || !validFilter(f.c_str())) return "invalid topic filter";
+            sc->own |= mqttMsgHandlers.count(f) << nf++;
+            sc->filter += f;
+            sc->filter += '\0';
+        }
+        p += l + (e ? 1 : 0);
+    }
+    if (!nf) return "invalid topic filter";
     sc->line = line;
-    sc->own = mqttMsgHandlers.count(sc->filter);
     sc->t0Us = esp_timer_get_time();
     sc->endUs = sc->t0Us + seconds * 1000000LL;
     {
@@ -201,10 +230,14 @@ const char *MqttService::scanStart(uint8_t seconds, const char *filter, const ch
     }
     PubRef ref;
     auto c = s_open.load();
-    if (!c || esp_mqtt_client_subscribe(c, filter, 0) < 0) {
-        scanFree(scanDetach());
-        return "subscribe failed";
-    }
+    uint8_t i = 0;
+    for (const char *f = s_scan->filter.c_str(); *f; f += strlen(f) + 1, ++i)
+        if (!c || esp_mqtt_client_subscribe(c, f, 0) < 0) {
+            auto *x = scanDetach();
+            scanUnsubscribe(x, mqttConnected, i);
+            scanFree(x);
+            return "subscribe failed";
+        }
     return nullptr;
 }
 
@@ -309,8 +342,9 @@ void MqttService::_handleEvent(esp_event_base_t base, int32_t event_id, void *ev
                     scanning = s_scan && !s_scan->lost;
                     if (scanning) {
                         const char *te = event->topic + event->topic_len;
-                        const bool hit = event->topic_len && topicMatch(s_scan->filter.c_str(), event->topic, te);
-                        if (hit && !event->current_data_offset)
+                        const bool hit = event->topic_len && scanHit(s_scan->filter, event->topic, te);
+                        if (hit && !event->current_data_offset &&
+                            scanWanted(event->topic, event->topic_len, event->data, event->data_len))
                             s_scan->add(event->topic, event->topic_len, event->data, event->data_len);
                         uint32_t h = 0;
                         if (hit && own) {

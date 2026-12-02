@@ -1177,14 +1177,15 @@ static void cmdTeleMqtt(cmd *c) {
 #endif
 
 #ifdef CONFIG_FUGU_WITH_NETW
-// mqtt scan [seconds 1..15] [filter]: topics seen on a temporary subscription, printed by the MQTT service
+// mqtt scan [seconds 1..15] [filter ...]: topics seen on a temporary subscription, printed by the MQTT service
 static void cmdMqtt(cmd *c) {
     Command cc(c);
     const int n = cc.countArgs();
     int sec = 5;
-    if (!n || cc.getArg(0).getValue() != "scan" || n > 3 || (n > 1 && (!argInt(cc, 1, sec) || sec < 1 || sec > 15)))
-        CMD_FAIL_RETURN("mqtt: expected scan [seconds 1..15] [filter]");
-    const String f = n > 2 ? cc.getArg(2).getValue() : String("#");
+    if (!n || cc.getArg(0).getValue() != "scan" || n > 6 || (n > 1 && (!argInt(cc, 1, sec) || sec < 1 || sec > 15)))
+        CMD_FAIL_RETURN("mqtt: expected scan [seconds 1..15] [filter, up to 4]");
+    String f = n > 2 ? cc.getArg(2).getValue() : String("#");
+    for (int i = 3; i < n; ++i) f += " " + cc.getArg(i).getValue();
     if (const char *err = MQTT.scanStart((uint8_t) sec, f.c_str(), s_cmdLine ? s_cmdLine->c_str() : "mqtt scan"))
         CMD_FAIL_RETURN("mqtt scan: %s", err);
     s_cmdDeferred |= kDeferMqtt;

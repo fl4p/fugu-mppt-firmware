@@ -50,6 +50,16 @@ void logCmdResult(bool ok, const char *c, int64_t) {
 void consoleFlush() {}
 bool consolePace(size_t need, int64_t &) { return !g_out.cap || g_out.cap - g_out.backlog >= need + 256; }
 const std::string &getHostname(bool) { static std::string h{"test"}; return h; }
+float strntof(const char *d, int len) { // src/util.cpp
+    char b[32];
+    if (len <= 0 || len >= (int) sizeof b) return NAN;
+    memcpy(b, d, len), b[len] = 0;
+    char *e;
+    const float f = strtof(b, &e);
+    if (e == b) return NAN;
+    while (isspace((unsigned char) *e)) ++e;
+    return *e ? NAN : f;
+}
 static int g_restarts = 0;
 void systemRestart() { ++g_restarts; }
 
@@ -542,10 +552,13 @@ void test_scan() {
     data("bms/cell_max", "3.403"); // a later frame with the same value
     assert(g_cellCalls == calls + 3);
     data("$SYS/broker/uptime", "1");
-    data("big/payload", "\001abcdefghijklmnopqrstuvwxyz0123456789");
-    data("big/payload", "tail", false, 1024); // a continuation chunk
-    assert(s_scan && s_scan->n == 2 && !std::strcmp(s_scan->e[1], "?abcdefghijklmnopqrstuvw"));
-    for (int i = 0; i < 60; ++i) data(("t/" + std::to_string(i)).c_str(), "x");
+    data("big/payload", "\001abcdefghijklmnopqrstuvwxyz0123456789"); // not a number: left out
+    data("homeassistant/sensor/x/config", "1"); // discovery: left out
+    data("sw/state", "ON");
+    data("num/long", "1234567890.12345678901234");
+    data("num/long", "tail", false, 1024); // a continuation chunk
+    assert(s_scan && s_scan->n == 2 && !std::strcmp(s_scan->e[1], "1234567890.1234567890123"));
+    for (int i = 0; i < 60; ++i) data(("t/" + std::to_string(i)).c_str(), "1");
     assert(s_scan->n == 48 && s_scan->full);
     MQTT.onTick();
     assert(s_scan && !g_markOk); // still running
@@ -569,11 +582,29 @@ void test_scan() {
     MQTT.stop();
     assert(!s_scan && g_markErr == 1 && g_markCmd == "mqtt scan 5 bms/#");
 
+    // up to 4 filters: each subscribed, matched and unsubscribed, an own one kept
+    fresh();
+    g_unsubs.clear();
+    assert(!std::strcmp(MQTT.scanStart(5, "a/# b c d e", "x"), "invalid topic filter"));
+    assert(!std::strcmp(MQTT.scanStart(5, "a/# b/#/c", "x"), "invalid topic filter"));
+    const int subs0 = g_subs;
+    assert(!MQTT.scanStart(5, "+/soc/# bms/cell_max  +/temperatures/+", "mqtt scan 5 +/soc/# bms/cell_max +/temperatures/+"));
+    assert(g_subs == subs0 + 3);
+    data("p/soc/current", "5");
+    data("p/temperatures/1", "20");
+    data("p/cell_voltages/max", "3.3");
+    data("bms/cell_max", "3.4");
+    assert(s_scan->n == 3);
+    g_nowUs += 5000000;
+    MQTT.onTick();
+    while (s_scanOut) MQTT.onTick();
+    assert(g_unsubs.size() == 2 && g_unsubs[0] == "+/soc/#" && g_unsubs[1] == "+/temperatures/+");
+
     // cancelled (another command on the line failed): no marker, unsubscribed
     fresh();
     assert(!MQTT.scanStart(5, "x/#", "mqtt scan 5 x/#;bad"));
     MQTT.scanCancel();
-    assert(!s_scan && g_markOk == 2 && g_markErr == 1 && g_unsubs.back() == "x/#");
+    assert(!s_scan && g_markOk == 3 && g_markErr == 1 && g_unsubs.back() == "x/#");
 }
 
 // the largest result (48 x 96-char topic + 24-char payload) through a 4 KiB (BLE) and a 1 KiB (TLS) output:
@@ -586,7 +617,7 @@ void test_scan_paced() {
         for (int i = 0; i < 50; ++i) {
             char t[97];
             std::snprintf(t, sizeof t, "%02d/%s", i, std::string(93, 'x').c_str());
-            data(t, "abcdefghijklmnopqrstuvwxyz");
+            data(t, "1234567890.1234567890123");
         }
         assert(s_scan->n == 48 && s_scan->full);
         g_out = OutModel{cap};
@@ -611,7 +642,7 @@ void test_scan_paced() {
     fresh();
     g_markOk = g_markErr = 0;
     assert(!MQTT.scanStart(5, "#", "mqtt scan 5"));
-    for (int i = 0; i < 20; ++i) data(("t/" + std::to_string(i)).c_str(), "x");
+    for (int i = 0; i < 20; ++i) data(("t/" + std::to_string(i)).c_str(), "1");
     g_out = OutModel{1024};
     addLogCallback(outSink, false);
     g_stubUartToSinks = true;
