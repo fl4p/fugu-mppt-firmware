@@ -26,10 +26,15 @@ ol#steps{list-style:none;margin:0;padding:14px 18px 0;display:grid;grid-template
 #steps li.done{border-color:var(--ink)}
 #steps li.on{border-color:var(--sig);color:var(--ink);font-weight:600}
 #steps .n{font-variant-numeric:tabular-nums}
+#steps li[data-i]{cursor:pointer}
+#steps button{all:unset;display:flex;gap:5px;min-width:0;color:inherit}
+#steps li[data-i]:hover .t{text-decoration:underline}
+#steps button:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
 #steps li{display:flex;gap:5px}
 #steps .t{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sr,#steps .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:639px){#steps li .t,#steps li .n{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  #steps li{min-height:18px}
   #steps::after{content:attr(data-cap);grid-column:1/-1;font-size:.85rem;color:var(--mu);margin-top:2px}}
 .body{flex:1;padding:4px 18px 24px}
 h2{font:600 1.75rem/1.15 var(--disp);margin:18px 0 6px;letter-spacing:.005em}
@@ -338,8 +343,12 @@ function parseStatus(lines){
 
 function renderSteps(){
   $("steps").dataset.cap = `Step ${W.step+1} of ${NAMES.length}: ${NAMES[W.step]}`;
-  $("steps").innerHTML = NAMES.map((n, i) => `<li class="${i === W.step ? "on" : i < W.step ? "done" : ""}"${i === W.step ? ' aria-current="step"' : ""}>` +
-    `<span class="n">${i+1}</span><span class="sr">. </span><span class="t">${n}</span></li>`).join("");
+  const back = !W.busy && STEPS[W.step] !== "apply";
+  $("steps").innerHTML = NAMES.map((n, i) => {
+    const l = `<span class="n">${i+1}</span><span class="sr">. </span><span class="t">${n}</span>`;
+    return i < W.step && back ? `<li class="done" data-i="${i}"><button type="button">${l}</button></li>`
+      : `<li class="${i === W.step ? "on" : i < W.step ? "done" : ""}"${i === W.step ? ' aria-current="step"' : ""}>${l}</li>`;
+  }).join("");
   document.querySelectorAll("section[data-step]").forEach(s => { s.hidden = s.dataset.step !== STEPS[W.step]; });
   const st = STEPS[W.step];
   document.querySelectorAll(".b2").forEach(b => { b.disabled = W.busy; });
@@ -867,6 +876,7 @@ $("m-go").onclick = mqttGo;
 $("c-usb").onclick = () => wizConnect("serial");
 $("c-ble").onclick = () => wizConnect("ble");
 $("next").onclick = wizNext;
+$("steps").onclick = e => { const li = e.target.closest("li[data-i]"); if (li && !W.busy) go(+li.dataset.i); };
 $("back").onclick = () => { if (!W.busy && W.step > 0) go(W.step - 1); };
 document.querySelectorAll("input[type=radio]").forEach(e => { e.onchange = syncFields; });
 document.querySelector("section[data-step=battery]").oninput = bHints;

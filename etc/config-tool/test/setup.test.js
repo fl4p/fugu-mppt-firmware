@@ -62,6 +62,21 @@ test('the device step shows a progress spinner until the controller is read', as
   assert.match(w.document.getElementById('dev-info').textContent, /fugu-bench/);
 });
 
+test('finished steps in the step bar go back to their panel, later ones do not', async () => {
+  const t = await start();
+  await t.w.wizNext();
+  set(t.w, 'b-n', 8); set(t.w, 'b-c', 280); set(t.w, 'b-i', 30);
+  await t.w.wizNext(); await t.w.wizNext();
+  assert.equal(step(t.w), 4);
+  const li = i => t.w.document.querySelectorAll('#steps li')[i];
+  assert.equal(li(5).dataset.i, undefined);
+  li(5).click(); assert.equal(step(t.w), 4);
+  li(2).querySelector('.t').click();
+  assert.equal(step(t.w), 2);
+  assert.equal(t.$('b-c').value, '280');
+  assert.equal(t.w.document.querySelector('section[data-step=battery]').hidden, false);
+});
+
 test('chemistry drop-down offers LFP only and drives the preset', async () => {
   const t = await start();
   const opts = [...t.$('b-chem').options].map(o => o.value);
