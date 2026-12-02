@@ -11,7 +11,7 @@ like a sensor fault. Their hand-wound inductors:
 
 | board  | core                  | turns | `Al`        | nominal `Al·N²`         | measured (median) |
 |--------|-----------------------|-------|-------------|-------------------------|-------------------|
-| `flat` | 2× stacked KS130-060A | 20–21 | 122 nH/N²   | 48.8 – 53.8 µH          | **50.9 µH** (backflow switch open; 49.5 µH closed, 2026-11-25) |
+| `flat` | 2× stacked KS130-060A-E14 (33.83×19.30×15.0 mm) | 18 (inferred) | 160 nH/N²   | 51.8 µH (18 t)          | **50.9 µH** (backflow switch open; 49.5 µH closed, 2026-11-25) |
 | `fry`  | 2× KDM KS184-125A     | 12 (inferred; 10 in `fisi.py`) | 562 nH/N²   | 80.9 µH (12 t)      | **79.8 µH** (backflow switch open; 76.5 µH closed, 2026-11-25) |
 
 `flat`'s 50.9 µH lands squarely inside its own computed nominal — which *validates* its sensor and
@@ -19,6 +19,9 @@ the DCM method. `fry`'s `~56 µH` was only an unverified documentation figure (t
 off — 80 µH needs ~12 turns at that `Al`); its measured ~80 µH is the better estimate, and an
 independent battery-shunt cross-check finds `fry`'s current gain ≈ 1.0, so its sensor is fine too.
 So the 1.57× is simply two different inductors, not a measurement error on either board.
+
+2026-12-02: `flat`'s cores are the 80 nH/N² (15.0 mm) variant, so the "20–21 t, 48.8–53.8 µH" nominal
+below assumed the wrong part and does not validate the sensor; see Open questions.
 
 A full step-1 duty sweep on each (`measure_coil.py --steps 600 --i-max 6`, ~550 DCM points apiece,
 telnet) gives the real `L` vs `H` (PWM count) below — dashed line is each board's median, points
@@ -98,9 +101,11 @@ indicated for either.
 - Confirm `fry`'s ~77 µH with an LCR meter or scoped CCM-ripple measurement (§2). Turns: 12, from the
   vendor `Al` 281 nH/N² per core (semic.info `ljf-t184-s-125a-bk`) and the measured L (11.7 t;
   owner: "10 or 12", 2026-11-29).
-- `flat`'s core variant: the linked KS130-060A-E14 (semic-shop.fr 258641) is 15.0 mm tall with `Al`
-  80 nH/N² per core → 18 turns for 50 µH; the standard KS130-060A has 61 nH/N² per core (Shinhom
-  sendust table) → the table's 122 nH/N² and 20 turns. Needs the core height (or a turn count).
+- `flat`'s turn count. Core confirmed 2026-12-02 (owner): 2× sendust 33.83×19.30×15.0 mm, `Al` 80 nH/N²
+  each (the KS130-060A-E14 variant, not the 61 nH/N² standard part) → 160 nH/N². 49.5 µH gives N = 17.6:
+  18 t (51.8 µH nominal, `Al` −4.4 %) or 17 t (46.2 µH, `Al` +7 %), both inside a ±8 % `Al` tolerance.
+  17 t would match the shunt hint below (`Iout` ~6–7 % low inflates `L` by as much: 49.5 → ~46.3 µH), so a
+  counted turn number also decides that calibration question. 20–21 t (64–71 µH) is excluded.
 - `fry` buck–boost gap (boost 74.2–74.6, buck 76.2–78.0 µH; battery-side V vs BMS within 0.1 V):
   meter the panel terminals against `Ui`.
 - The shunt cross-check hints `flat` under-reports current ~6–7 % (see
