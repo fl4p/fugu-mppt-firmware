@@ -642,6 +642,10 @@ public:
     [[nodiscard]] bool syncRectEnabled_() const { return syncRectEnabled; }
     // sync rect on, the LS more than T/64 below its target: fading in (after a drop to pwmRectMin, or at start)
     [[nodiscard]] bool lsFading() const { return syncRectEnabled && pwmRect + (driverPwmMax >> 6) < pwmRectMax; }
+    // the LS below its target where the fade, not a manual count, sets it (forced PWM: always)
+    [[nodiscard]] bool lsShort() const {
+        return pwmRect < pwmRectMax && (forcedPwm_() || (syncRectEnabled && !manualRect_()));
+    }
 
     [[nodiscard]] const uint16_t &pwmMaxDriver() const { return driverPwmMax; };
     [[nodiscard]] float getCoilL() const { return coilL0 * InductivityDcBias; } // the model's L (H)
@@ -1482,8 +1486,9 @@ public:
      * Instantly perturbs the integer part and accumulates the remainder in a buffer
      *
      * @param directionFloat
+     * @param fadeAll the zero-step fade runs to the LS limit, not only while it is more than T/64 below (a hold)
      */
-    void pwmPerturbFractional(float directionFloat) {
+    __attribute__((always_inline)) void pwmPerturbFractional(float directionFloat, bool fadeAll = false) {
         if (!(std::abs(directionFloat) <= driverPwmMax)) {
             ESP_LOGE("buck", "perturbation out of range %f", directionFloat);
             //return;
@@ -1496,13 +1501,13 @@ public:
         auto directionInt = (int16_t) (directionFloat);
         if (directionInt != 0)
             pwmPerturb(directionInt);
-        else if (pwmRect < pwmRectMax &&
-                 (forcedPwm_() || lsFading()))
+        else if (pwmRect < pwmRectMax && (forcedPwm_() || lsFading() || (fadeAll && lsShort())))
             // The LS fade lives in pwmPerturb(), and this is the one caller that can stop reaching
             // it: a controller sitting at equilibrium truncates to a zero integer step forever.
             // Manual PWM has main.cpp's per-tick pwmPerturb(0) for this; the automatic modes would
             // otherwise engage forced PWM, or stop after a decrease dropped the LS to its minimum, and
-            // leave the current in the body diode. Zero step, so pwmCtrl does not move.
+            // leave the current in the body diode. Zero step, so pwmCtrl does not move. fadeAll: to the
+            // end, a hold that stops 1/64 short leaves the body diode conducting there (flat's landing hold).
             pwmPerturb(0);
         directionFloatBuffer += directionFloat - (float) directionInt;
     }

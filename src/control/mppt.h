@@ -237,7 +237,7 @@ private:
     } maxPowerPoint; // MPP during sweep
 
     // sweep verdict, RT: landed power vs the sweep MPP once settled
-    uint8_t _svPhase = 0; // 1 landing, 2 settling, 3 return pass
+    uint8_t _svPhase = 0; // 1 landing, 2 settling, 3 return pass, 4 back to a scan's start point
     uint8_t _svLandTrim = 0; // 1: landing trim pending, 2: verdict
     uint8_t _svFlag = 0;  // 0 none, 1 clean, 2 light changed
     struct {
@@ -523,6 +523,7 @@ public:
         ctrlState.limIdx = 15;
         if (ctrlState.mode == MpptControlMode::CV) ctrlState.mode = MpptControlMode::None;
         targetDutyCycle = 0;
+        if (_svPhase == 4) _svPhase = 0;
         clearBackoff();
         return changed;
     }

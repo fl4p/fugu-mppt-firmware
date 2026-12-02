@@ -98,7 +98,9 @@ void MpptController::update() {
     // and ramping duty from 0 would just dump a charge pulse into a full pack (recharge-after-full).
     // Also wait out any pending backoff — a scheduled re-sweep firing into an active trip
     // timer would stall under the same livelock that startCondition() guards against.
-    bool batteryFull = charger.chargeHold() || ctrlState.mode == MpptControlMode::CV;
+    // A limiter's touch (D term on a reading jump, under 250 ms, not past its limit) is no CV hold.
+    const bool limTouch = ctrlState._limiting && !ctrlState._limReal && (uint32_t) (nowUs / 1000) - _limitSinceMs <= 250;
+    bool batteryFull = charger.chargeHold() || (ctrlState.mode == MpptControlMode::CV && !limTouch);
     // the sweep start runs from flash: let a flash op finish first
     // P&O cannot see the MPP in low light (power steps below its thresholds) and drifts toward Vout:
     // re-sweep once power has doubled since a low-power sweep's MPP (< 5 % of p_max)
@@ -345,21 +347,27 @@ void MpptController::update() {
             controlValue = (float) constrain(targetDutyCycle - converter.getCtrlOnPwmCnt(),
                                              -(converter.pwmCounts() / 64) - 1,
                                              converter.pwmCounts() / 128 + 1);
+            // back to a scan's start point: the tracker carries on there, as after a completed scan
+            keepTracker = keepTracker || _svPhase == 4;
             if (std::fabs(controlValue) <= 1) {
                 ESP_LOGI("mppt", "Reached target duty cycle %hu", targetDutyCycle);
                 targetDutyCycle = 0;
                 if (_svPhase == 1) _svPhase = 2, _svT = nowMs;
+                else if (_svPhase == 4) _svPhase = 0, tracker.resume(power);
             }
         } else {
             ESP_LOGI("mppt", "PWM fade to %i stopped at controlMode %s", (int) targetDutyCycle,
                      MpptState2String[(int) controlMode]);
             targetDutyCycle = 0;
             if (_svPhase == 1) sweepVerdict(nowMs, 0, false);
+            else if (_svPhase == 4) _svPhase = 0;
         }
     }
-    // landing assessment holds the duty; a limiter taking over ends it unevaluated
+    // landing assessment holds the duty; a limiter taking over ends it unevaluated. It also waits for the LS fade-in
+    // (at most 8 s in all): flat's readings stayed ~1.3 V low while it stalled 1/64 short (2026-12-02)
     if (_svPhase == 2 && ctrlState._limiting) sweepVerdict(nowMs, 0, false);
-    if (_svPhase == 2 && nowMs - _svT > std::clamp(powerSettleMs(), 1500.f, 3000.f))
+    if (_svPhase == 2 && nowMs - _svT > std::clamp(powerSettleMs(), 1500.f, 3000.f) &&
+        (!converter.lsShort() || nowMs - _svT > 8000))
         sweepVerdict(nowMs, power_smooth, !batteryFull && !ctrlState._limiting && !converter.disabled() && !g_app.psuMode());
 
 
@@ -386,13 +394,17 @@ void MpptController::update() {
                                      (float) (converter.pwmCounts() / 128) + 1);
         } else if (scan.ended) {
             if (scan.ended == 1 || scan.ended == 3) tracker.resume(scan.pRef);
+            else if (scan.ended == 4) targetDutyCycle = scan.d0, _svPhase = 4; // timed out: back to the start point
             else tracker.resetDirection(false, sensors.Vin->ewm.avg.get()), tracker.maxPowerPoint.power = 0; // probed below the peak
-            if (scan.ended == 4) targetDutyCycle = scan.d0;
             scan.ended = 0;
         }
     } else if (scan.active() && !_sweeping && _svPhase != 3) {
-        scan.abort();
-        if (!targetDutyCycle && !g_app.psuMode()) targetDutyCycle = scan.d0;
+        // a limiter's touch (D term, released within 250 ms) pauses the scan; anything else ends it
+        if (ctrlState._limiting && keepTracker) scan.pause(nowMs);
+        else {
+            scan.abort();
+            if (!targetDutyCycle && !g_app.psuMode()) targetDutyCycle = scan.d0, _svPhase = 4;
+        }
     }
 
     if (controlMode == MpptControlMode::None) {
@@ -452,7 +464,10 @@ void MpptController::update() {
         // Upward only - a limiter or the tracker must always be able to back off.
         if (fp > 0 && converter.forcedPwmGateArming()) fp = 0;
         const uint16_t d0 = converter.getCtrlOnPwmCnt();
-        converter.pwmPerturbFractional(fp);
+        // the landing hold and a scan hold the duty with no limiter: the LS fades in fully (a limiter's equilibrium
+        // keeps the 1/64 margin, which the CV hold depends on)
+        converter.pwmPerturbFractional(fp, (_svPhase == 2 || scan.active()) &&
+                                               (controlMode == MpptControlMode::MPPT || controlMode == MpptControlMode::Sweep));
         if (slowEntry)
             ESP_LOGI("mppt", "Slow mode, duty %hu -> %hu (%+.2f, MPP duty %hu, P=%.2f)", d0, converter.getCtrlOnPwmCnt(),
                      fp, tracker.maxPowerPoint.dutyCycle, tracker._curPower);

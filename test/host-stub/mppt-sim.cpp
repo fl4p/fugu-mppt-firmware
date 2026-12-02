@@ -113,6 +113,8 @@
 //     wx-dstep          static P(D): dusk light SIM_GC (0.039), duty SIM_DSTEP=d0,d1,step,dwell up and back, one DSTEP
 //                       line per step (Vin, PV and measured power, LS); manual mode, or SIM_DSTEP_MPPT=1 for MPPT with
 //                       the tracker frozen (diode emulation as in tracking)
+//   SIM_VOUT_GLITCH=t0,dv,ms[,period]  the Vout reading is dv off for ms from t0 [s], again every period [s]: a
+//     limiter D-term touch as flat's Vout sense gave it after an LS drop to its min (2026-12-02), any scenario
 //   SIM_NOISE=fry|flat|<file.fnz>  replay sensor noise measured on a converter (test/host-stub/noise/, made by
 //     noise_profile.py; looped): residuals added to Vin/Vout/Iout, Iout's scaled by Iout/Iout(capture)^SIM_NOISE_EXP (default 1),
 //     x SIM_NOISE_GAIN, starting SIM_NOISE_OFS s into the profile; INA226 LSB quantisation, the boards' filt_len 20, SIM_ADC_HZ defaults to the capture rate
@@ -4879,6 +4881,18 @@ static int simMain(int argc, char **argv) {
         setenv("SIM_CONF", c.c_str(), 1);
     }
     if (const char *n = getenv("SIM_NOISE"); n && *n) noiseLoad(n);
+    if (const char *e = getenv("SIM_VOUT_GLITCH")) {
+        static float (*prev)(uint8_t, float) = g_simSenseHook;
+        static double t0 = 0, ms = 0, per = 0;
+        static float dv = 0;
+        sscanf(e, "%lf,%f,%lf,%lf", &t0, &dv, &ms, &per);
+        g_simSenseHook = [](uint8_t ch, float x) {
+            if (prev) x = prev(ch, x);
+            double t = (double) g_simUs * 1e-6 - t0;
+            if (per > 0 && t > 0) t = std::fmod(t, per);
+            return ch == 1 && t >= 0 && t < ms * 1e-3 ? x + dv : x;
+        };
+    }
     if (const char *f = getenv("SIM_PDUMP")) g_pDump = ::fopen(f, "wb");
     g_liveOffset = sc.rfind("rcal", 0) != 0;
     sc = ringBoardFrom(sc);

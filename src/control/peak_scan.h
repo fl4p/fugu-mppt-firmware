@@ -176,6 +176,9 @@ struct PeakScan {
 
     void abort() { phase = Idle, ret = false; }
 
+    // a limiter touched the duty: travel and measure the current point again
+    void pause(uint32_t now) { settled = false, tPhase = now, acc.clear(); }
+
     // mode change: drop a running scan and the reference, re-reference 5 s into tracking, next scan after the period
     void reset(uint32_t now) { phase = Idle, ended = 0, pRef = -1, tLast = tOff = now, ret = false; }
 

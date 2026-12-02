@@ -160,8 +160,8 @@ capacitance therefore settles with $\tau = C_{in} V_{mp}^2 / (2 P_{mp})$, 0.31 s
 dim light the captured duty lies tens of counts past the MPP. The captured Vin does not: the string's power depends on
 Vin alone, and the recorded power has the discharge term removed.
 
-After the fade reaches the captured duty, the loop holds the duty until the power filter has settled (as for the
-verdict below). P&O is paused meanwhile; the limiters stay in charge, and one that acts ends the assessment
+After the fade reaches the captured duty, the loop holds the duty until the power filter has settled and the low side
+has faded back in (as for the verdict below). P&O is paused meanwhile; the limiters stay in charge, and one that acts ends the assessment
 unverified. If the smoothed Vin then differs from the captured one by more than 3 %, the loop moves the duty once by
 half the difference over the captured Vin slope (at most 1/64 of the duty range), holds and settles again, and then
 gives the verdict. The slope is taken while the caps lag, so the full step tends to overshoot. Afterwards P&O starts
@@ -210,8 +210,11 @@ The verdict compares what the sweep recorded with what the converter measures af
 * After a [return pass](#return-pass): each probe with the down-pass power at that maximum, and the landing with the
   best probe.
 * After a fade: once the fade reaches the captured MPP duty (and the [landing trim](#landing-trim)), the loop waits
-  for the power filter to settle (`powerSettleMs()`, 1.5 to 3 s) and compares the smoothed power with the captured MPP
-  power.
+  for the power filter to settle (`powerSettleMs()`, 1.5 to 3 s) and for the low side to fade back in (at most 8 s in
+  all), then compares the smoothed power with the captured MPP power. The fade back from the end of the sweep drops
+  the low side to its minimum ([cumulative decrease](diode-emulation.md#cumulative-decrease)), and during the hold the
+  fade-in runs to the limit. On a board without a filter on its voltage sense inputs the readings stayed about 1.3 V
+  low while the fade-in stopped short of it, which read as a landing 3 to 8 % below the MPP.
 
 If any of these differs by more than `tracker.conf::sweep_verify` (default 0.10, 0 = off), the sweep is flagged. Both
 passes and the landing agreeing make a clean sweep. The converter stays at the landing point and P&O carries on from
@@ -632,7 +635,9 @@ A scan due during a flash operation starts once it has finished; the scan start 
 A flagged sweep can start a scan as soon as the reference is taken, without a trigger (see
 [Sweep verdict](#sweep-verdict)).
 
-A limiter that becomes active during a scan ends it, and the duty fades back to the start point. A change of
+A limiter that becomes active during a scan ends it, and the duty fades back to the start point; there P&O carries
+on as after a completed scan (as after the 30 s timeout). A limiter that only touches the duty through its D term
+(released within 250 ms, not past its limit) pauses the scan instead: the current probe travels and settles again. A change of
 operating mode (manual, PSU, PV emulator, MPPT) drops a running scan and its reference; PSU and PV emulator mode keep
 their own regulation.
 
