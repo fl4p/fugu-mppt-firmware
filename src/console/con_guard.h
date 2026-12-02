@@ -18,7 +18,7 @@ inline bool isSecretKey(const char *k) { return isSecretKey(k, strlen(k)); }
 static inline bool cgSpace(char c) { return c == ' ' || c == '\t'; }
 
 // Offset where the secret part of a console or conf line starts (print s[0..cut) + "***"), -1 if none.
-// `key=v` with a secret key; `wifi-add ssid:psk`; `scheme://user:pw@`; after a secret-key word (`set-config f psk v`,
+// `key=v` with a secret key; `wifi-add ssid:psk`, `wifi add ssid:psk`; `scheme://user:pw@`; after a secret-key word (`set-config f psk v`,
 // `token=v`).
 // Mirrored in etc/fugu/console.py mask_secrets() and conf-editor.html maskSecrets().
 inline int secretCut(const char *s) {
@@ -31,11 +31,18 @@ inline int secretCut(const char *s) {
     while (cgSpace(*q)) ++q;
     if (*q == '=' && isSecretKey(k, ke - k)) return (int) (q + 1 - s);
 
-    for (const char *p = s; *p; ++p)
-        if (!strncasecmp(p, "wifi-add", 8)) {
-            if (const char *c = strchr(p + 8, ':')) cut = (int) (c + 1 - s);
+    for (const char *p = s; *p; ++p) {
+        const char *a = !strncasecmp(p, "wifi-add", 8) ? p + 8 : nullptr;
+        if (!a && !strncasecmp(p, "wifi", 4) && cgSpace(p[4])) {
+            const char *q = p + 4;
+            while (cgSpace(*q)) ++q;
+            if (!strncasecmp(q, "add", 3) && cgSpace(q[3])) a = q + 3;
+        }
+        if (a) {
+            if (const char *c = strchr(a, ':')) cut = (int) (c + 1 - s);
             break;
         }
+    }
     if (const char *u = strstr(s, "://"))
         if (strchr(u + 3, '@') && (cut < 0 || u + 3 - s < cut)) cut = (int) (u + 3 - s);
 
@@ -84,7 +91,7 @@ inline constexpr const char *kRoCmds[] = {
     "hostname,hn", "ip", "netstat,ifconfig", "service,svc|,list", "coredump|,info", "selftest", "wire", "holiday",
     "balance", "sweep-curve", "rect-cal|status", "dt,deadtime", "pwm-freq,fsw", "pwm-dump", "rtprof",
     "get-config,getc|*", "conf-hash,confhash", "conf-check,confcheck", "conf-staged", "ls|*", "cat|*", "scripts",
-    "ble|,bonds",
+    "ble|,bonds", "wifi|",
 };
 
 // printf args for "%.*s%s": s up to `cut` (secretCut), then "***"

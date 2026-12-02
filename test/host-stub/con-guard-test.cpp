@@ -38,6 +38,11 @@ int main() {
     expectMask("SET-CONFIG mqtt.conf PASSWORD x", "SET-CONFIG mqtt.conf PASSWORD ***");
     expectMask("wifi-add home:hunter2", "wifi-add home:***");
     expectMask("status;;wifi-add home:pw;;mem", "status;;wifi-add home:***");
+    expectMask("wifi add home:hunter2", "wifi add home:***");
+    expectMask("wifi add my home:hunter2 x", "wifi add my home:***");
+    expectMask("WIFI  ADD home:pw", "WIFI  ADD home:***");
+    expectMask("status;;wifi add home:pw;;mem", "status;;wifi add home:***");
+    expectMask("wifi on;;wifi add home:pw", "wifi on;;wifi add home:***");
     expectMask("status;;set-config mqtt.conf password pw", "status;;set-config mqtt.conf password ***");
     expectMask("script-set s set-config mqtt.conf password pw; restart", "script-set s set-config mqtt.conf password ***");
     expectMask("curl -d token=abc http://x", "curl -d token=***");
@@ -56,6 +61,8 @@ int main() {
     expectMask("ssid_home=home", "ssid_home=home");
     expectMask("status", "status");
     expectMask("wifi-add nocolon", "wifi-add nocolon");
+    expectMask("wifi scan", "wifi scan");
+    expectMask("wifi address:x", "wifi address:x");
 
     if (!isSecretKey("password") || !isSecretKey("ssid_x_psk") || isSecretKey("broker_uri") || isSecretKey("cv_eoc")) {
         printf("FAIL isSecretKey\n");
@@ -74,7 +81,7 @@ int main() {
         {"status", 1, "x", false}, {"heap", 1, "check,tasks", false}, {"heap", 1, "check,", false}, {"dt,deadtime", 1, "100", false},
         {"dt,deadtime", 0, "", true}, {"set-config,setc", 3, "mqtt.conf", false}, {"dc", 1, "0", false},
         {"restart,reset,reboot", 0, "", false}, {"ota", 1, "http://x", false}, {"ota-ble", 0, "", false},
-        {"wifi-add", 1, "a:b", false}, {"wifi", 1, "off", false}, {"mppt", 0, "", false}, {"sweep", 0, "", false},
+        {"wifi-add", 1, "a:b", false}, {"wifi", 1, "off", false}, {"wifi", 1, "scan", false}, {"wifi", 1, "", true}, {"wifi", 0, "", true}, {"wifi", 1, "on", false}, {"wifi", 1, "add a:b", false}, {"mqtt", 2, "scan", false}, {"mppt", 0, "", false}, {"sweep", 0, "", false},
         {"bf,panel", 1, "0", false}, {"fan", 1, "1", false}, {"psu", 1, "off", false}, {"peek", 1, "0x0", false},
         {"run", 1, "s", false}, {"log", 2, "*", false}, {"ble", 1, "pair", false}, {"ble", 2, "unpair", false}, {"ble", 1, "bonds", true}, {"status2", 0, "", false},
         {"statu", 0, "", false}, {"hostname", 0, "", false}, {"conf-staged", 0, "", true},

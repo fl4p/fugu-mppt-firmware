@@ -495,7 +495,7 @@ int g_cellCalls = 0;
 
 bool match(const char *f, const char *t) { return topicMatch(f, t, t + std::strlen(t)); }
 
-// mqtt-scan: own handlers keep working (no retained replays, no overlapping duplicates), own filters stay
+// mqtt scan: own handlers keep working (no retained replays, no overlapping duplicates), own filters stay
 void test_scan() {
     assert(match("#", "a/b") && match("a/#", "a") && match("a/#", "a/b/c") && match("a/+/c", "a/b/c"));
     assert(match("+/+", "a/b") && match("a/+", "a/") && match("+", ""));
@@ -505,15 +505,15 @@ void test_scan() {
     for (const char *ok: {"#", "+", "a/+/c", "/a", "a//b", "+/#"}) assert(validFilter(ok));
 
     MQTT.stop();
-    assert(!std::strcmp(MQTT.scanStart(5, "#", "mqtt-scan"), "mqtt not connected"));
+    assert(!std::strcmp(MQTT.scanStart(5, "#", "mqtt scan"), "mqtt not connected"));
     fresh();
     MQTT.subscribeTopic("bms/cell_max", [](const char *, int) { ++g_cellCalls; });
-    assert(!std::strcmp(MQTT.scanStart(5, "a/#/b", "mqtt-scan 5 a/#/b"), "invalid topic filter"));
+    assert(!std::strcmp(MQTT.scanStart(5, "a/#/b", "mqtt scan 5 a/#/b"), "invalid topic filter"));
     g_unsubs.clear();
     g_markOk = g_markErr = 0;
     g_nowUs = 1000000;
-    assert(!MQTT.scanStart(5, "#", "mqtt-scan 5"));
-    assert(!std::strcmp(MQTT.scanStart(5, "#", "mqtt-scan"), "busy"));
+    assert(!MQTT.scanStart(5, "#", "mqtt scan 5"));
+    assert(!std::strcmp(MQTT.scanStart(5, "#", "mqtt scan"), "busy"));
     int calls = g_cellCalls;
     data("bms/cell_max", "3.401", true); // the scan's retained replay
     assert(g_cellCalls == calls);
@@ -535,25 +535,25 @@ void test_scan() {
     assert(s_scan && !g_markOk); // still running
     g_nowUs += 5000000;
     MQTT.onTick();
-    assert(!s_scan && g_markOk == 1 && g_markCmd == "mqtt-scan 5");
+    assert(!s_scan && g_markOk == 1 && g_markCmd == "mqtt scan 5");
     assert(g_unsubs.size() == 1 && g_unsubs[0] == "#");
     data("bms/cell_max", "3.404", true); // a reconnect's replay reaches the handler again
     assert(g_cellCalls == calls + 4);
 
     // the filter is our own topic: stays subscribed
-    assert(!MQTT.scanStart(1, "bms/cell_max", "mqtt-scan 1 bms/cell_max"));
+    assert(!MQTT.scanStart(1, "bms/cell_max", "mqtt scan 1 bms/cell_max"));
     g_nowUs += 1000000;
     MQTT.onTick();
     assert(g_markOk == 2 && g_unsubs.size() == 1);
 
     // the service stops first: ERR
-    assert(!MQTT.scanStart(5, "bms/#", "mqtt-scan 5 bms/#"));
+    assert(!MQTT.scanStart(5, "bms/#", "mqtt scan 5 bms/#"));
     MQTT.stop();
-    assert(!s_scan && g_markErr == 1 && g_markCmd == "mqtt-scan 5 bms/#");
+    assert(!s_scan && g_markErr == 1 && g_markCmd == "mqtt scan 5 bms/#");
 
     // cancelled (another command on the line failed): no marker, unsubscribed
     fresh();
-    assert(!MQTT.scanStart(5, "x/#", "mqtt-scan 5 x/#;bad"));
+    assert(!MQTT.scanStart(5, "x/#", "mqtt scan 5 x/#;bad"));
     MQTT.scanCancel();
     assert(!s_scan && g_markOk == 2 && g_markErr == 1 && g_unsubs.back() == "x/#");
 }

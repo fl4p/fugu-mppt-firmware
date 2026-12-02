@@ -26,8 +26,8 @@ function maskSecrets(s){
   const k = s.replace(/^[#\s]+/, ""), m = k.match(/^([^=\s]*)\s*=/);
   if (m && isSecretKey(m[1])) return s.slice(0, s.length-k.length+m[0].length)+"***";
   let cut = -1;
-  const w = s.toLowerCase().indexOf("wifi-add");
-  if (w >= 0){ const c = s.indexOf(":", w+8); if (c >= 0) cut = c+1; }
+  const w = s.match(/wifi-add|wifi[ \t]+add[ \t]/i);
+  if (w){ const c = s.indexOf(":", w.index+w[0].length); if (c >= 0) cut = c+1; }
   const u = s.indexOf("://");
   if (u >= 0 && s.indexOf("@", u+3) >= 0 && (cut < 0 || u+3 < cut)) cut = u+3;
   const re = /[^ \t]+/g; let t, first = true;

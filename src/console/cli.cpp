@@ -134,7 +134,8 @@ static SimpleCLI cli;
 // SimpleCLI's dispatch API has no return value
 
 static bool s_cmdFailed = false;
-static bool s_cmdDeferred = false; // the handler prints the line's OK/ERR marker later
+enum : uint8_t { kDeferMqtt = 1, kDeferWifi = 2 };
+static uint8_t s_cmdDeferred = 0; // scans started by this line: they print its OK/ERR marker later
 static const String *s_cmdLine = nullptr; // the line handleCommand() runs
 #define CMD_FAIL_RETURN(...) do { ESP_LOGW("main", __VA_ARGS__); s_cmdFailed = true; return; } while (0)
 
@@ -620,12 +621,44 @@ static void cmdResetLag(cmd *c) {
 }
 
 #ifdef CONFIG_FUGU_WITH_NETW
+static void wifiAdd(const String &ssidAndPw) {
+    auto i = ssidAndPw.indexOf(':');
+    if (i <= 0)
+        CMD_FAIL_RETURN("wifi add: expected ssid:password");
+    std::string ssid = ssidAndPw.substring(0, i).c_str();
+    auto psk = ssidAndPw.substring(i + 1);
+    ESP_LOGI("main", "adding wifi network %s", ssid.c_str());
+    if (!add_ap(ssid, psk.c_str()))
+        CMD_FAIL_RETURN("wifi add: not stored (bad chars or write error)");
+}
+
+static void cmdWifiAdd(cmd *c) { wifiAdd(Command(c).getArg(0).getValue()); }
+
+// wifi [on | off [minutes] | scan | add <ssid>:<password>]  (single-arg: `add` keeps the line's spaces like wifi-add)
 static void cmdWifi(cmd *c) {
-    Command cc(c);
-    auto arg = cc.getArg(0).getValue();
+    String arg = Command(c).getArg(0).getValue();
+    arg.trim();
+    const int sp = arg.indexOf(' ');
+    const String verb = sp < 0 ? arg : arg.substring(0, sp);
+    String rest = sp < 0 ? String() : arg.substring(sp + 1);
+    if (verb == "add") {
+        while (rest.length() && rest[0] == ' ') rest.remove(0, 1);
+        return wifiAdd(rest);
+    }
+    if (!arg.length()) {
+        if (g_app.disableWifi) UART_LOG("wifi: off");
+        else wifiPrintStatus();
+        return;
+    }
     if (otaBleActive())
         CMD_FAIL_RETURN("wifi: BLE OTA in progress, WiFi stays off until its reboot");
-    if (arg == "on") {
+    if (verb == "scan" && sp < 0) {
+        if (g_app.disableWifi)
+            CMD_FAIL_RETURN("wifi scan: wifi off");
+        if (const char *err = wifiScanStart(s_cmdLine ? s_cmdLine->c_str() : "wifi scan"))
+            CMD_FAIL_RETURN("wifi scan: %s", err);
+        s_cmdDeferred |= kDeferWifi;
+    } else if (verb == "on" && sp < 0) {
         g_app.wifiReenableMs = 0;
         g_app.disableWifi = false;
         nvs.open();
@@ -633,13 +666,13 @@ static void cmdWifi(cmd *c) {
             nvs.writeString("wifi_off", "");
         nvs.close();
         connect_wifi_async();
-    } else if (arg == "off") {
+    } else if (verb == "off") {
         // "off <minutes>" disables temporarily and keeps the saved ssid for reconnect;
         // bare "off" disables for good (persisted in nvs, survives reboot) and forgets the sticky ssid.
         // The actual WiFi/netif teardown is deferred to networkLoopTick's WiFi-down edge so it never
         // runs inside this console/telnet input callback: deiniting the netif under the telnet socket
         // the command arrived on frees lwip pbufs out from under the log mirror (InstrFetch UAF).
-        long mins = cc.countArgs() >= 2 ? cc.getArg(1).getValue().toInt() : 0;
+        long mins = rest.toInt();
         g_app.disableWifi = true;
         if (mins > 0) {
             g_app.wifiReenableMs = wallClockMs() + (uint32_t) mins * 60000;
@@ -654,20 +687,8 @@ static void cmdWifi(cmd *c) {
             UART_LOG("WiFi off (persisted, `wifi on` to re-enable)");
         }
     } else {
-        CMD_FAIL_RETURN("wifi: expected on|off [minutes]");
+        CMD_FAIL_RETURN("wifi: expected on|off [minutes]|scan|add <ssid>:<password>");
     }
-}
-
-static void cmdWifiAdd(cmd *c) {
-    auto ssidAndPw = Command(c).getArg(0).getValue();
-    auto i = ssidAndPw.indexOf(':');
-    if (i <= 0)
-        CMD_FAIL_RETURN("wifi-add: expected ssid:password");
-    std::string ssid = ssidAndPw.substring(0, i).c_str();
-    auto psk = ssidAndPw.substring(i + 1);
-    ESP_LOGI("main", "adding wifi network %s", ssid.c_str());
-    if (!add_ap(ssid, psk.c_str()))
-        CMD_FAIL_RETURN("wifi-add: not stored (bad chars or write error)");
 }
 #endif
 
@@ -1156,16 +1177,17 @@ static void cmdTeleMqtt(cmd *c) {
 #endif
 
 #ifdef CONFIG_FUGU_WITH_NETW
-// mqtt-scan [seconds 1..15] [filter]: topics seen on a temporary subscription, printed by the MQTT service
-static void cmdMqttScan(cmd *c) {
+// mqtt scan [seconds 1..15] [filter]: topics seen on a temporary subscription, printed by the MQTT service
+static void cmdMqtt(cmd *c) {
     Command cc(c);
+    const int n = cc.countArgs();
     int sec = 5;
-    if (cc.countArgs() > 2 || (cc.countArgs() && (!argInt(cc, 0, sec) || sec < 1 || sec > 15)))
-        CMD_FAIL_RETURN("mqtt-scan: expected [seconds 1..15] [filter]");
-    const String f = cc.countArgs() > 1 ? cc.getArg(1).getValue() : String("#");
-    if (const char *err = MQTT.scanStart((uint8_t) sec, f.c_str(), s_cmdLine ? s_cmdLine->c_str() : "mqtt-scan"))
-        CMD_FAIL_RETURN("mqtt-scan: %s", err);
-    s_cmdDeferred = true;
+    if (!n || cc.getArg(0).getValue() != "scan" || n > 3 || (n > 1 && (!argInt(cc, 1, sec) || sec < 1 || sec > 15)))
+        CMD_FAIL_RETURN("mqtt: expected scan [seconds 1..15] [filter]");
+    const String f = n > 2 ? cc.getArg(2).getValue() : String("#");
+    if (const char *err = MQTT.scanStart((uint8_t) sec, f.c_str(), s_cmdLine ? s_cmdLine->c_str() : "mqtt scan"))
+        CMD_FAIL_RETURN("mqtt scan: %s", err);
+    s_cmdDeferred |= kDeferMqtt;
 }
 #endif
 
@@ -2840,7 +2862,7 @@ static void cmdRun(cmd *c) {
             const int m = secretCut(p);
             UART_LOG("=== %.*s%s ===", CG_MASKED(p, m));
             bool ok = handleCommand(inp);
-            s_cmdDeferred = false; // its own marker follows later
+            s_cmdDeferred = 0; // its own marker follows later
             consoleFlush();
             if (!ok) {
                 s_scriptDepth--;
@@ -3090,10 +3112,10 @@ void setupCli() {
 #endif
 #endif
 #ifdef CONFIG_FUGU_WITH_NETW
-    cli.addBoundlessCmd("wifi", cmdWifi); // wifi on | off [minutes]
+    cli.addSingleArgCmd("wifi", cmdWifi); // wifi [on | off [minutes] | scan | add <ssid>:<password>]
     cli.addSingleArgCmd("wifi-add", cmdWifiAdd);
     cli.addSingleArgCmd("ota", bfGuarded<cmdOta>);
-    cli.addBoundlessCmd("mqtt-scan", cmdMqttScan); // mqtt-scan [seconds] [filter]
+    cli.addBoundlessCmd("mqtt", cmdMqtt); // mqtt scan [seconds] [filter]
 #endif
 #ifdef CONFIG_FUGU_WITH_NETTOOLS
     cli.addBoundlessCmd("curl", cmdCurl);   // curl [-X M] [-H k:v] [-d data] <url>
@@ -3191,7 +3213,7 @@ static bool roLine(const String &inp) {
 bool cmdDeferred() { return s_cmdDeferred; }
 
 bool handleCommand(const String &inp, const char *ro) {
-    s_cmdDeferred = false;
+    s_cmdDeferred = 0;
     const int m = secretCut(inp.c_str());
     ESP_LOGI("main", "received serial command: '%.*s%s'", CG_MASKED(inp.c_str(), m));
 
@@ -3255,9 +3277,11 @@ bool handleCommand(const String &inp, const char *ro) {
     }
     if (!ok || s_cmdFailed) { // s_cmdFailed: a handler rejected its input (CMD_FAIL)
 #ifdef CONFIG_FUGU_WITH_NETW
-        if (s_cmdDeferred) MQTT.scanCancel(); // this ERR is the line's only marker
+        // this ERR is the line's only marker
+        if (s_cmdDeferred & kDeferMqtt) MQTT.scanCancel();
+        if (s_cmdDeferred & kDeferWifi) wifiScanCancel();
 #endif
-        s_cmdDeferred = false;
+        s_cmdDeferred = 0;
         return false;
     }
 

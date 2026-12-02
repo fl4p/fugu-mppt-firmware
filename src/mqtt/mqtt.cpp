@@ -54,7 +54,7 @@ static bool quiescePublish(std::atomic<bool> &connected, int tries) {
 
 static std::string presenceTopic() { return "pv/dev/" + getHostname(true); }
 
-// mqtt-scan: collected on the client task, started and finished on loopNetwork_task (the only writer of s_scan)
+// mqtt scan: collected on the client task, started and finished on loopNetwork_task (the only writer of s_scan)
 namespace {
 constexpr uint8_t kScanMax = 48, kScanTopic = 96, kScanPay = 24;
 
@@ -153,14 +153,14 @@ static void scanUnsubscribe(const MqttScan *sc, const std::atomic<bool> &connect
 
 // prints the result, or why: ERR
 static void scanFinish(MqttScan *sc, const char *why) {
-    if (why) UART_LOG("mqtt-scan: %s", why);
+    if (why) UART_LOG("mqtt scan: %s", why);
     else {
         for (uint8_t i = 0; i < sc->n; ++i) {
-            UART_LOG("mqtt-scan: %s = %s", sc->e[i] + kScanPay + 1, sc->e[i]);
+            UART_LOG("mqtt scan: %s = %s", sc->e[i] + kScanPay + 1, sc->e[i]);
             if (i % 8 == 7) consoleFlush();
         }
-        UART_LOG("mqtt-scan: %u topics", (unsigned) sc->n);
-        if (sc->full) UART_LOG("mqtt-scan: truncated at %u", (unsigned) sc->n);
+        UART_LOG("mqtt scan: %u topics", (unsigned) sc->n);
+        if (sc->full) UART_LOG("mqtt scan: truncated at %u", (unsigned) sc->n);
     }
     consoleFlush();
     logCmdResult(!why, sc->line.c_str(), sc->t0Us);

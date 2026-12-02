@@ -37,6 +37,16 @@ void wifi_retry_now(); // skip the backoff after a failed attempt
 
 void wifiLoop(bool connect = false);
 
+// `wifi`: one line, "wifi: connected rssi=<dBm> ip=<ip> ssid=<ssid>" or "wifi: not connected, ..."
+void wifiPrintStatus();
+
+// `wifi scan`: starts an async scan (nullptr) or returns why not. A station that is not connected stops
+// connecting until the scan ends. wifiScanTick() prints the result and the line's OK/ERR marker.
+const char *wifiScanStart(const char *line);
+void wifiScanTick(bool wifiOff);
+void wifiScanCancel(); // silently
+bool wifiScanBusy();
+
 
 #include "line_protocol.h"
 

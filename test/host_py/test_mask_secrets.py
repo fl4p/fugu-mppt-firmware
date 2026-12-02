@@ -33,6 +33,16 @@ VECTORS = [
     ("ssid_home=home", "ssid_home=home"),
     ("status", "status"),
     ("wifi-add nocolon", "wifi-add nocolon"),
+    ("wifi scan", "wifi scan"),
+    ("wifi address:x", "wifi address:x"),
+]
+# `wifi add`: masked by the firmware and fugu-link.js; etc/fugu (fl4p/fugu-py) does not mask it yet
+WIFI_ADD = [
+    ("wifi add home:hunter2", "wifi add home:***"),
+    ("wifi add my home:hunter2 x", "wifi add my home:***"),
+    ("WIFI  ADD home:pw", "WIFI  ADD home:***"),
+    ("status;;wifi add home:pw;;mem", "status;;wifi add home:***"),
+    ("wifi on;;wifi add home:pw", "wifi on;;wifi add home:***"),
 ]
 
 
@@ -41,12 +51,17 @@ class MaskSecrets(unittest.TestCase):
         for line, want in VECTORS:
             self.assertEqual(mask_secrets(line), want, line)
 
+    @unittest.expectedFailure  # drop the marker once etc/fugu masks `wifi add`
+    def test_python_wifi_add(self):
+        for line, want in WIFI_ADD:
+            self.assertEqual(mask_secrets(line), want, line)
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_fugu_link(self):
         src = (ROOT / "etc/config-tool/fugu-link.js").read_text()
-        js = src + "\nconsole.log(JSON.stringify(%s.map(FuguLink.maskSecrets)));" % json.dumps([v[0] for v in VECTORS])
+        js = src + "\nconsole.log(JSON.stringify(%s.map(FuguLink.maskSecrets)));" % json.dumps([v[0] for v in VECTORS + WIFI_ADD])
         got = json.loads(subprocess.check_output(["node", "-e", js], text=True))
-        self.assertEqual(got, [v[1] for v in VECTORS])
+        self.assertEqual(got, [v[1] for v in VECTORS + WIFI_ADD])
 
 
 if __name__ == "__main__":

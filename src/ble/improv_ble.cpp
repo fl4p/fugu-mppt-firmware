@@ -17,6 +17,7 @@
 #include <host/ble_gap.h>
 
 #include "tele/telemetry.h"
+#include "net/wifi_auth.h"
 #include "tele/tele_adv.h"
 #include "console_ble.h"
 #include <ota_ble.h>
@@ -90,20 +91,6 @@ static bool addStr(std::string &body, const char *s) {
     return true;
 }
 
-static const char *authName(wifi_auth_mode_t a) {
-    switch (a) {
-        case WIFI_AUTH_OPEN: return "NO";
-        case WIFI_AUTH_WEP: return "WEP";
-        case WIFI_AUTH_WPA_PSK: return "WPA";
-        case WIFI_AUTH_WPA_WPA2_PSK: return "WPA/WPA2";
-        case WIFI_AUTH_WPA2_ENTERPRISE: return "WPA2 EAP";
-        case WIFI_AUTH_WPA3_PSK: return "WPA3";
-        case WIFI_AUTH_WPA2_WPA3_PSK: return "WPA2/WPA3";
-        case WIFI_AUTH_WAPI_PSK: return "WAPI";
-        default: return "WPA2";
-    }
-}
-
 static void scanResult() {
     disconnect_wifi(false); // offline here; a reconnecting station refuses scans
     const int n = WiFi.scanNetworks(false, false, false, 0);
@@ -115,7 +102,7 @@ static void scanResult() {
         if (dup) continue;
         char rssi[8];
         snprintf(rssi, sizeof(rssi), "%d", (int) WiFi.RSSI(i));
-        const char *auth = authName(WiFi.encryptionType(i));
+        const char *auth = wifiAuthName(WiFi.encryptionType(i));
         if (body.size() + 3 + ssid.length() + strlen(rssi) + strlen(auth) > 255) break;
         addStr(body, ssid.c_str());
         addStr(body, rssi);
@@ -164,7 +151,7 @@ static void handleRpc(const uint8_t *p, size_t n) {
         }
         case CMD_SCAN:
             if (state != ST_AUTHORIZED) return setErr(E_NOT_AUTHORIZED);
-            if (otaBleActive()) return setErr(E_UNKNOWN);
+            if (otaBleActive() || wifiScanBusy()) return setErr(E_UNKNOWN);
             return scanResult();
         default:
             return setErr(E_UNKNOWN_RPC);

@@ -115,6 +115,7 @@ void wifiRelease() {
 // temp-gated wifiLoop, and self-healing network services on the WiFi-up edge.
 void networkLoopTick() {
 #ifdef CONFIG_FUGU_WITH_NETW
+    wifiScanTick(g_app.disableWifi);
     if (g_app.disableWifi && g_app.wifiReenableMs && !otaBleActive()
         && (int32_t) (wallClockMs() - g_app.wifiReenableMs) >= 0) {
         g_app.wifiReenableMs = 0;

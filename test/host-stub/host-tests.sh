@@ -56,6 +56,7 @@ TESTS=(
   "vedirect-test|-std=gnu++20||"
   "vfat-test|-std=gnu++20 -I components/virtual-fat12/include -I src|components/virtual-fat12/src/vfat.cpp|"
   "vfat-core-test|-std=gnu++20 -I components/virtual-fat12/include|components/virtual-fat12/src/vfat.cpp||components/virtual-fat12/test/test_vfat.cpp"
+  "wifi-scan-test|-std=gnu++20 -I src||"
   "wire-guard-test|-std=gnu++20 -O2 -fexceptions -I src||"
 )
 

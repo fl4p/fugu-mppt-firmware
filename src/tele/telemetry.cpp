@@ -30,6 +30,12 @@
 #include "conf/conf.h"
 #include "tele_core.h"
 #include "sys/idle_profile.h"
+#include "net/wifi_auth.h"
+#include "net/wifi_scan_list.h"
+#include "console/console.h"
+#include "console/logging.h"
+#include <esp_wifi.h>
+#include <esp_timer.h>
 #ifdef CONFIG_FUGU_WITH_TELE_PMINI
 #include "tele_packet.h"
 #include <memory>
@@ -91,6 +97,94 @@ static wl_status_t wifiRun() {
     WiFi.scanDelete();
     return (wl_status_t) WiFi.waitForConnectResult(5000);
 }
+extern bool noSsid;
+
+void wifiPrintStatus() {
+    char ssid[33];
+    if (WiFi.isConnected()) {
+        wifiSsidPrintable(ssid, WiFi.SSID().c_str());
+        UART_LOG("wifi: connected rssi=%d ip=%s ssid=%s", (int) WiFi.RSSI(), WiFi.localIP().toString().c_str(), ssid);
+    } else if (noSsid) UART_LOG("wifi: not connected, no network stored");
+    else {
+        String s = WiFi.SSID();
+        wifiSsidPrintable(ssid, s.isEmpty() && !s_aps.empty() ? s_aps.front().first.c_str() : s.c_str());
+        UART_LOG("wifi: not connected, trying ssid=%s", ssid);
+    }
+}
+
+// `wifi scan`: async on loopNetwork_task, which also runs wait_for_wifi(); wifiLoop skips connecting meanwhile
+namespace {
+struct WifiScan {
+    std::string line;
+    int64_t t0Us;
+    bool held, autoRe; // a station not connected: reconnects paused, auto-reconnect state to restore
+};
+}
+static WifiScan *s_wscan = nullptr;
+static constexpr int64_t kWifiScanTimeoutUs = 10000000;
+static constexpr uint8_t kWifiScanMax = 20;
+
+bool wifiScanBusy() { return s_wscan; }
+
+static void wifiScanEnd() {
+    if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) esp_wifi_scan_stop();
+    WiFi.scanDelete();
+    if (s_wscan->held) {
+        WiFi.setAutoReconnect(s_wscan->autoRe);
+        wifi_retry_now();
+    }
+    delete s_wscan;
+    s_wscan = nullptr;
+}
+
+const char *wifiScanStart(const char *line) {
+    if (s_wscan) return "busy";
+    auto *sc = new(std::nothrow) WifiScan{line, esp_timer_get_time(), !WiFi.isConnected(), false};
+    if (!sc) return "out of memory";
+    s_wscan = sc;
+    if (sc->held) { // a connecting station refuses scans
+        sc->autoRe = WiFi.getAutoReconnect();
+        WiFi.setAutoReconnect(false);
+        if (WiFi.getMode() & WIFI_MODE_STA) disconnect_wifi(false);
+    }
+    WiFi.setScanActiveMinTime(0);
+    if (WiFi.scanNetworks(true, false, false, 0) != WIFI_SCAN_RUNNING) {
+        wifiScanEnd();
+        return "scan failed";
+    }
+    return nullptr;
+}
+
+void wifiScanCancel() {
+    if (s_wscan) wifiScanEnd();
+}
+
+void wifiScanTick(bool wifiOff) {
+    if (!s_wscan) return;
+    const int n = WiFi.scanComplete();
+    const bool late = esp_timer_get_time() - s_wscan->t0Us > kWifiScanTimeoutUs;
+    if (n == WIFI_SCAN_RUNNING && !late && !wifiOff) return;
+    const char *why = wifiOff ? "wifi off" : n == WIFI_SCAN_RUNNING ? "timeout" : n < 0 ? "scan failed" : nullptr;
+    if (why) UART_LOG("wifi scan: %s", why);
+    else {
+        uint8_t idx[kWifiScanMax];
+        auto rec = [](int i) { return (const wifi_ap_record_t *) WiFi.getScanInfoByIndex(i); };
+        const uint8_t k = wifiScanPick(n, [&](int i) { return (const char *) rec(i)->ssid; },
+                                       [&](int i) { return (int) rec(i)->rssi; }, idx, kWifiScanMax);
+        char ssid[33];
+        for (uint8_t i = 0; i < k; ++i) {
+            const auto *r = rec(idx[i]);
+            wifiSsidPrintable(ssid, (const char *) r->ssid);
+            UART_LOG("wifi scan: %d %s %s", (int) r->rssi, wifiAuthName(r->authmode), ssid);
+            if (i % 8 == 7) consoleFlush();
+        }
+        UART_LOG("wifi scan: %u networks", (unsigned) k);
+    }
+    consoleFlush();
+    logCmdResult(!why, s_wscan->line.c_str(), s_wscan->t0Us);
+    wifiScanEnd();
+}
+
 // BSD socket, not AsyncUDP: its writeTo() calls udp_new() off the tcpip thread
 static int s_udpSock = -1;
 
@@ -263,7 +357,7 @@ void wifiLoop(bool connect) {
     //static bool initialized = false;
     if (noSsid) return;
 
-    if (connect && !WiFi.isConnected()) {
+    if (connect && !s_wscan && !WiFi.isConnected()) {
         wait_for_wifi();
     }
 
