@@ -101,11 +101,11 @@ indicated for either.
 - Confirm `fry`'s ~77 µH with an LCR meter or scoped CCM-ripple measurement (§2). Turns: 12, from the
   vendor `Al` 281 nH/N² per core (semic.info `ljf-t184-s-125a-bk`) and the measured L (11.7 t;
   owner: "10 or 12", 2026-11-29).
-- `flat`'s turn count. Core confirmed 2026-12-02 (owner): 2× sendust 33.83×19.30×15.0 mm, `Al` 80 nH/N²
-  each (the KS130-060A-E14 variant, not the 61 nH/N² standard part) → 160 nH/N². 49.5 µH gives N = 17.6:
-  18 t (51.8 µH nominal, `Al` −4.4 %) or 17 t (46.2 µH, `Al` +7 %), both inside a ±8 % `Al` tolerance.
-  17 t would match the shunt hint below (`Iout` ~6–7 % low inflates `L` by as much: 49.5 → ~46.3 µH), so a
-  counted turn number also decides that calibration question. 20–21 t (64–71 µH) is excluded.
+- `flat`'s turn count: the owner counted 18-20 (2026-12-02). Core: 2× sendust 33.83×19.30×15.0 mm, `Al` 80 nH/N²
+  each → 160 nH/N². Against 49.5 µH: 18 t is 51.8 µH nominal (`Al` −4.4 %), 19 t 57.8 µH (−14 %), 20 t 64 µH (−23 %),
+  so 18 t unless the cores sit far outside a ±8 % `Al` tolerance. 19-20 t would need `Iout` to read 16-30 % high,
+  the opposite of the shunt hint below; with 18 t that hint (`Iout` 6-7 % low, true L ~46.3 µH) needs `Al` −11 %,
+  so the turn count does not support it.
 - `fry` buck–boost gap (boost 74.2–74.6, buck 76.2–78.0 µH; battery-side V vs BMS within 0.1 V):
   meter the panel terminals against `Ui`.
 - The shunt cross-check hints `flat` under-reports current ~6–7 % (see
