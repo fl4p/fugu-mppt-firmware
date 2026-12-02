@@ -89,13 +89,12 @@ Each wrong passkey tells the client a few bits of a fixed passkey, so the device
 the passkey comparison (a passkey round or the DHKey check after one). Other failures, such as a refused request,
 do not count. After 3 such failures, the device refuses every pairing that needs a passkey and logs an error.
 
-The count belongs to the passkey it was made against and is kept in NVS (`ble_pkfail`, `ble_pkhash`), so a reboot
-does not reset it. Only a new passkey clears it:
+The count belongs to the passkey it was made against and is kept in NVS (`ble_pkfail`, `ble_pkhash`):
 
 | Passkey | How the count clears |
 |---|---|
-| Setup code | `ble pair` from a trusted console, or a new bond after failed attempts, replaces the setup code and logs that it changed (not the code); read the new one with `setup-code`. `setup-code new` does the same. |
-| `ble_passkey` | Only a changed `ble_passkey` (after `restart`). `ble pair` and new bonds leave the count as it is. |
+| Setup code | A reboot, `ble pair` from a trusted console, or a new bond after failed attempts replaces the setup code and logs that it changed (not the code); read the new one with `setup-code`. `setup-code new` does the same. |
+| `ble_passkey` | A reboot clears the count and keeps the passkey, so each boot allows 3 more attempts against it. A changed `ble_passkey` (after `restart`) also clears it. `ble pair` and new bonds leave the count as it is. |
 
 A new bond with no failed attempts keeps the setup code.
 

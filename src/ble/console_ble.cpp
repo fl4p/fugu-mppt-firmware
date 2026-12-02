@@ -727,6 +727,14 @@ void bleConsoleBegin(const std::string &deviceName, const std::string &security,
         // unreadable: locked; a count made against another passkey is void
         pkFails = rn < 0 || rh < 0 ? PK_FAIL_MAX : rh == 1 && h != pkHash(pkCur) ? 0 : n;
     }
+    // a reboot unlocks: the setup code is replaced, an explicit ble_passkey only gets its count cleared
+    if (pkFails) {
+        if (pkRotate()) ESP_LOGW(TAG, "setup code replaced after failed pairings: read the new one with `setup-code`");
+        else if (pkExplicit) {
+            pkFailSet(0);
+            ESP_LOGW(TAG, "failed pairings cleared at boot, ble_passkey unchanged");
+        }
+    }
     if (security == "passkey") {
         sec->setCapability(ESP_IO_CAP_OUT);            // device displays the passkey
         sec->setAuthenticationMode(true, true, true);  // bond + MITM + secure-connections
