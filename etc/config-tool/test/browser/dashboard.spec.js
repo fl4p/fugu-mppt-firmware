@@ -35,7 +35,7 @@ test('ingestTele renders a card with KPIs, the live dot and a sweep curve', asyn
   await expect(card.locator('.mode')).toHaveText('MPPT');
   await expect(card.locator('circle.live')).toHaveAttribute('visibility', 'visible');
   await expect(card.locator('svg.vinchart path.vin')).toHaveAttribute('d', /^M[\d. ]+$/);
-  await expect(card.locator('.vinbar .vinv')).toHaveText('37.2 V');
+  await expect(card.locator('.vinbar .vinv')).toHaveText('37.2 V · 188 W');
 
   await page.evaluate((t) => {
     const dev = window.Dash.getDevice('demo');

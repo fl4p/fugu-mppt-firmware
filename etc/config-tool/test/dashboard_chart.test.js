@@ -296,16 +296,16 @@ test('vin chart: last 30 s of Vin, <= 301 vertices, hidden without telemetry', a
   assert.equal(c.querySelector('.vinwrap').style.display, '');
   const v = [...path.getAttribute('d').matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map(m => [+m[1], +m[2]]);
   assert.ok(v.length <= 301 && v.length >= 290, String(v.length));
-  // x: left edge 34 = -30 s, right edge 310 = newest; the first vertex sits at ~-30 s
+  // x: left edge 34 = -30 s, right edge 290 = newest (the P axis labels sit right of it); the first vertex at ~-30 s
   assert.ok(Math.abs(v[0][0] - 34) < 2, String(v[0][0]));
-  assert.ok(Math.abs(v.at(-1)[0] - 310) < 0.1, String(v.at(-1)[0]));
+  assert.ok(Math.abs(v.at(-1)[0] - 290) < 0.1, String(v.at(-1)[0]));
   // Vin over the window: 30 + 100*0.025 = 32.5 .. 39.975
   const yl = [...c.querySelectorAll('svg.vinchart g.ylab text')].map(e => parseFloat(e.textContent));
   assert.ok(yl[0] <= 32.5 && yl.at(-1) >= 39.975, yl.join());
   assert.match([...c.querySelectorAll('svg.vinchart g.ylab text')].at(-1).textContent, / V$/);
   assert.deepEqual(plain([...c.querySelectorAll('svg.vinchart g.xlab text')].map(e => e.textContent)), ['-30 s', '-20 s', '-10 s', '0']);
   assert.equal(c.querySelector('.vinbar .vincap').textContent, 'Vin · last 30 s');
-  assert.equal(c.querySelector('.vinbar .vinv').textContent, '40.0 V');
+  assert.equal(c.querySelector('.vinbar .vinv').textContent, '40.0 V · 100 W');
   assert.equal(card(window, 'nopts').querySelector('path.vin'), null);
   assert.equal(card(window, 'nopts').querySelector('.vinwrap').style.display, 'none');
 
@@ -325,6 +325,37 @@ test('vin chart: last 30 s of Vin, <= 301 vertices, hidden without telemetry', a
   assert.ok(yn.at(-1) - yn[0] >= 1 && yn[0] <= 36 && yn.at(-1) >= 36.1, yn.join());
   const ys = [...cn.querySelector('svg.vinchart path.vin').getAttribute('d').matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => +m[1]);
   assert.ok(Math.max(...ys) - Math.min(...ys) < 0.15 * (60 - 5 - 14), ys.join());
+});
+
+test('vin chart: P on the right axis, toggled off and on by the P button, remembered', async () => {
+  const { window, Dash, client } = await withBroker();
+  let t = 1_763_400_000_000;
+  window.Date.now = () => t;
+  const st = { syms: new Map() };
+  for (let i = 0; i < 100; i++){ t += 100; client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 200 + i, Ui: 40 }, ts: t }], st)); }
+  Dash.flush();
+  const c = card(window, 'fry');
+  const pl = () => [...c.querySelectorAll('svg.vinchart g.plab text')].map(e => e.textContent);
+  const btn = c.querySelector('.vinbar button.ptog');
+  assert.equal(btn.getAttribute('aria-pressed'), 'true');
+  const pw = c.querySelector('svg.vinchart path.pw');
+  assert.ok(pw && pw.getAttribute('d').length > 100, 'P path drawn');
+  assert.match(pl().at(-1), / W$/);
+  assert.equal(parseFloat(pl()[0]), 0);
+  assert.ok(parseFloat(pl().at(-1)) >= 299, pl().join());
+  // P rises left to right: the newest vertex sits higher (smaller y) than the first
+  const ys = [...pw.getAttribute('d').matchAll(/[ML][\d.]+ ([\d.]+)/g)].map(m => +m[1]);
+  assert.ok(ys.at(-1) < ys[0], ys[0] + ' ' + ys.at(-1));
+  assert.equal(c.querySelector('.vinbar .vinv').textContent, '40.0 V · 299 W');
+  btn.click(); Dash.flush();
+  assert.equal(btn.getAttribute('aria-pressed'), 'false');
+  assert.equal(c.querySelector('svg.vinchart path.pw'), null);
+  assert.equal(pl().length, 0);
+  assert.equal(c.querySelector('.vinbar .vinv').textContent, '40.0 V');
+  assert.equal(window.localStorage.getItem('vin-p'), '0');
+  btn.click(); Dash.flush();
+  assert.ok(c.querySelector('svg.vinchart path.pw'), 'P back');
+  assert.equal(window.localStorage.getItem('vin-p'), '1');
 });
 
 test('vin chart: the y axis holds while Vin wobbles inside it and moves once Vin leaves it', async () => {

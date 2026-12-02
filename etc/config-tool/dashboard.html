@@ -150,6 +150,14 @@
   .vinwrap { margin-top:6px; }
   .vinwrap .vinv { color:var(--fg); font-variant-numeric:tabular-nums; }
   svg.vinchart path.vin { fill:none; stroke:var(--series-3); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; }
+  svg.vinchart path.pw { fill:none; stroke:var(--series-1); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; }
+  .vinbar .key { display:inline-flex; align-items:center; gap:4px; }
+  .vinbar .key i { display:inline-block; width:12px; height:2px; border-radius:1px; }
+  .vinbar .k-vin i { background:var(--series-3); }
+  .vinbar button.ptog { padding:0 6px; font-size:11px; flex:none; display:inline-flex; align-items:center; gap:4px; }
+  .vinbar button.ptog i { display:inline-block; width:12px; height:2px; border-radius:1px; background:var(--series-1); }
+  .vinbar button.ptog[aria-pressed="false"] { opacity:.5; }
+  .vinbar button.ptog[aria-pressed="false"] i { background:var(--muted); }
 </style>
 </head>
 <body>
@@ -1664,15 +1672,25 @@ function createChart(dev){
   return w;
 }
 
-/* Vin over the last VIN.span ms, newest sample at the right edge; last sample per VIN.slot ms */
-const VIN = { w:320, h:60, l:34, r:10, t:5, b:14, span:30000, slot:100, minV:1 };
+/* Vin (left axis) and optionally P (right axis) over the last VIN.span ms, newest sample at the right edge;
+   last sample per VIN.slot ms */
+const VIN = { w:320, h:60, l:34, r:30, t:5, b:14, span:30000, slot:100, minV:1, minP:10 };
+const vinShowP = () => lsGet("vin-p") !== "0";
 
 function createVinChart(){
   const w = el("div", "vinwrap");
   const bar = el("div", "vinbar");
-  bar.append(el("span", "vincap", "Vin · last 30 s"), el("span", "spacer"), el("span", "vinv"));
-  const svg = svgEl("svg", { viewBox:`0 0 ${VIN.w} ${VIN.h}`, role:"img", "aria-label":"input voltage, last 30 seconds" }, "vinchart");
-  svg.append(svgEl("g", {}, "grid"), svgEl("line", {}, "base"), svgEl("g", {}, "ylab"), svgEl("g", {}, "xlab"));
+  const kv = el("span", "key k-vin"); kv.append(el("i"), document.createTextNode("Vin"));
+  const pb = el("button", "ptog"); pb.append(el("i"), document.createTextNode("P"));
+  pb.title = "show output power on a second axis (right)";
+  pb.setAttribute("aria-pressed", String(vinShowP()));
+  pb.onclick = () => {
+    lsSet("vin-p", vinShowP() ? "0" : "1");
+    for (const d of devices.values()){ d.vinDrawn = d.vinKey = undefined; scheduleRender(d); }
+  };
+  bar.append(el("span", "vincap", "Vin · last 30 s"), kv, pb, el("span", "spacer"), el("span", "vinv"));
+  const svg = svgEl("svg", { viewBox:`0 0 ${VIN.w} ${VIN.h}`, role:"img", "aria-label":"input voltage and power, last 30 seconds" }, "vinchart");
+  svg.append(svgEl("g", {}, "grid"), svgEl("line", {}, "base"), svgEl("g", {}, "ylab"), svgEl("g", {}, "plab"), svgEl("g", {}, "xlab"));
   w.append(bar, svg);
   w.style.display = "none";
   return w;
@@ -1687,10 +1705,12 @@ function renderVin(dev){
     const p = a[i];
     if (!Number.isFinite(p.Ui) || p.ts > end) continue;
     const s = Math.floor((p.ts - t0) / VIN.slot);
-    if (!pts.length || s < pts[pts.length - 1].s) pts.push({ s, ts:p.ts, V:p.Ui });
+    if (!pts.length || s < pts[pts.length - 1].s) pts.push({ s, ts:p.ts, V:p.Ui, P:p.P });
   }
-  const svg = w.querySelector("svg"), old = svg.querySelector("path.vin");
-  if (!pts.length){ w.style.display = "none"; if (old) old.remove(); return; }
+  const svg = w.querySelector("svg"), old = svg.querySelector("path.vin"), oldP = svg.querySelector("path.pw");
+  const showP = vinShowP();
+  w.querySelector("button.ptog").setAttribute("aria-pressed", String(showP));
+  if (!pts.length){ w.style.display = "none"; if (old) old.remove(); if (oldP) oldP.remove(); return; }
   w.style.display = "";
   pts.reverse();
   let lo = Infinity, hi = -Infinity;
@@ -1702,13 +1722,32 @@ function renderVin(dev){
     const m = (hi - lo) * 0.25 + (sp - (hi - lo)) / 2;
     yd = dev.vinAx = niceTicks(lo - m, hi + m, 3);
   }
+  // P axis from 0 (or the lowest P), same hysteresis
+  let pd = null;
+  if (showP){
+    let plo = 0, phi = -Infinity;
+    for (const p of pts) if (Number.isFinite(p.P)){ plo = Math.min(plo, p.P); phi = Math.max(phi, p.P); }
+    if (phi > -Infinity){
+      pd = dev.pAx;
+      const psp = Math.max(phi - plo, VIN.minP);
+      if (!pd || plo < pd.lo || phi > pd.hi || pd.hi - pd.lo > 4 * psp)
+        pd = dev.pAx = niceTicks(plo, plo + Math.max((phi - plo) * 1.25, VIN.minP), 3);
+    }
+  }
   const X = (ts) => VIN.l + (ts - t0) / VIN.span * (VIN.w - VIN.l - VIN.r);
   const Y = (v) => VIN.h - VIN.b - (v - yd.lo) / (yd.hi - yd.lo) * (VIN.h - VIN.t - VIN.b);
-  const key = yd.lo + "," + yd.hi;
+  const P = pd ? (v) => VIN.h - VIN.b - (v - pd.lo) / (pd.hi - pd.lo) * (VIN.h - VIN.t - VIN.b) : null;
+  const key = yd.lo + "," + yd.hi + (pd ? "," + pd.lo + "," + pd.hi : "");
   if (key !== dev.vinKey){
     dev.vinKey = key;
     const grid = svg.querySelector("g.grid"), yl = svg.querySelector("g.ylab"), xl = svg.querySelector("g.xlab");
-    grid.replaceChildren(); yl.replaceChildren(); xl.replaceChildren();
+    const pl = svg.querySelector("g.plab");
+    grid.replaceChildren(); yl.replaceChildren(); xl.replaceChildren(); pl.replaceChildren();
+    if (pd) for (const v of pd.ticks){
+      const tx = svgEl("text", { x:VIN.w - VIN.r + 4, y:P(v) + 3, "text-anchor":"start" });
+      tx.textContent = v === pd.hi ? v + " W" : String(v);
+      pl.append(tx);
+    }
     for (const v of yd.ticks){
       if (v > yd.lo) grid.append(svgEl("line", { x1:VIN.l, x2:VIN.w - VIN.r, y1:Y(v), y2:Y(v) }));
       const tx = svgEl("text", { x:VIN.l - 4, y:Y(v) + 3, "text-anchor":"end" });
@@ -1726,7 +1765,17 @@ function renderVin(dev){
   }
   const path = old || svg.appendChild(svgEl("path", {}, "vin"));
   path.setAttribute("d", pts.map((p, i) => (i ? "L" : "M") + X(p.ts).toFixed(1) + " " + Y(p.V).toFixed(1)).join(""));
-  q(dev, ".vinv").textContent = fmt(pts[pts.length - 1].V, 1) + " V";
+  const lp = pts[pts.length - 1];
+  if (pd){
+    const pp = oldP || svg.insertBefore(svgEl("path", {}, "pw"), path);
+    let d = "", pen = false;
+    for (const p of pts){
+      if (!Number.isFinite(p.P)){ pen = false; continue; }
+      d += (pen ? "L" : "M") + X(p.ts).toFixed(1) + " " + P(p.P).toFixed(1); pen = true;
+    }
+    pp.setAttribute("d", d);
+  } else if (oldP) oldP.remove();
+  q(dev, ".vinv").textContent = fmt(lp.V, 1) + " V" + (pd && Number.isFinite(lp.P) ? " · " + fmt(lp.P, 0) + " W" : "");
 }
 
 const show = (e, on) => e.setAttribute("visibility", on ? "visible" : "hidden");
