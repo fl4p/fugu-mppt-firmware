@@ -181,6 +181,8 @@
 //     cv-hold-pair-phase0 the same fixture with the cell frame at phase 0 (normal, current not lagged)
 //     cv-hold-offset   unit 2's Vout reads 0 / -0.15 / -0.9 V idle / both converting / alone, 90 min
 //     cv-hold-gap      no BMS frames 1800..2000 s: both units pause on the stale data and run again within 60 s
+//     cv-hold-gap-plain  no balance run, no BMS frames for 200 s from 60 s after both entered the hold (field 12-01):
+//                      both pause, run again within 60 s and latch on the tail (marked full) after the gap
 //     cv-hold-load     900 W on 30 s / off 30 s from 1200 s: cell <= cv_eoc + 15 mV
 //     cv-hold-reboot   unit 2 restarts at 1200 s
 //     cv-hold-reboot-full  fry/flat 11-27 12:15: cv_hold_max_s 180, no balance run, bat_c 245, unit 2's Vout -0.9 V alone;
@@ -4292,7 +4294,7 @@ static const char *topState(const BatteryCharger *c) {
 
 static int runCvHold(const std::string &name, const std::string &sc) {
     if (sc != "cv-hold-pair" && sc != "cv-hold-pair-lag" && sc != "cv-hold-pair-phase0" && sc != "cv-hold-offset" &&
-        sc != "cv-hold-gap" &&
+        sc != "cv-hold-gap" && sc != "cv-hold-gap-plain" &&
         sc != "cv-hold-load" && sc != "cv-hold-reboot" && sc != "cv-hold-mask" && sc != "cv-hold-day" &&
         sc != "cv-hold-regap" && sc != "cv-hold-recloud" && sc != "cv-hold-recloud-early" && sc != "cv-hold-reboot-full" &&
         sc != "cv-hold-reboot-late" && sc != "cv-hold-restore-late" && sc != "cv-hold-restore-race" &&
@@ -4319,6 +4321,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     double tEnd = 3600, rebootAt = -1;
     if (sc == "cv-hold-offset") tEnd = 5400, T.err[1] = {0, -0.15f, -0.9f};
     if (sc == "cv-hold-gap") T.gap[0] = 1800, T.gap[1] = 200;
+    const bool gapPlain = sc == "cv-hold-gap-plain";
+    if (gapPlain) T.bal = false;
     if (sc == "cv-hold-load") T.load[0] = 900, T.load[3] = 1200;
     if (sc == "cv-hold-reboot") rebootAt = 1200;
     const bool full2 = sc == "cv-hold-reboot-full" || sc == "cv-hold-reboot-late";
@@ -4577,10 +4581,12 @@ static int runCvHold(const std::string &name, const std::string &sc) {
             if (tb >= tEnd - 600) dawnSum += T.ibat, ++dawnN, dawnTerm += (bool) mppt.charger.termCond;
         }
         if (holdAt < 0 && (solo || u[1]) && u[0]->termCond.cvHold() && (solo || u[1]->termCond.cvHold())) holdAt = tb;
+        if (gapPlain && holdAt >= 0 && T.gap[0] < 0) T.gap[0] = holdAt + 60, T.gap[1] = 200, gapEnd = T.gap[0] + 200;
         if (holdAt >= 0 && tb >= holdAt + 300) i1Sum += g_vconv.getIoutAvg(), i2Sum += T.i2, ++iN;
         if (firstHold >= 0) peakHold = std::max(peakHold, T.vcell);
         if (day && endAt < 0 && u[1] && (bool) u[0]->termCond && (bool) u[1]->termCond) endAt = tb + 300;
-        if (gapEnd >= 0 && resumeAt < 0 && tb >= gapEnd && u[1] && u[0]->balanceRunning() && u[1]->balanceRunning())
+        if (gapEnd >= 0 && resumeAt < 0 && tb >= gapEnd && u[1] && (T.bal ? u[0]->balanceRunning() && u[1]->balanceRunning()
+                                                                    : u[0]->termCond.cvHold() && u[1]->termCond.cvHold()))
             resumeAt = tb;
         if (T.vcell > peak) peakAt = tb;
         peak = std::max(peak, T.vcell);
@@ -4722,6 +4728,13 @@ static int runCvHold(const std::string &name, const std::string &sc) {
                T.gap[0], gapEnd, (int) paused[0], (int) paused[1], resumeAt);
         need(paused[0] && paused[1], "no stale pause");
         need(resumeAt >= 0 && resumeAt < gapEnd + 60, "no resume within 60 s");
+    }
+    if (gapPlain) {
+        const BatteryCharger *c2 = T.u2 ? &*T.u2 : nullptr;
+        const double f1 = mppt.charger.lastFullUs() * 1e-6, f2 = c2 ? c2->lastFullUs() * 1e-6 : 0;
+        printf("== CVHOLD %s: marked full at %.0f / %.0f s, end %s/%s\n", name.c_str(), f1, f2, topState(&mppt.charger),
+               topState(c2));
+        need(f1 > gapEnd && f2 > gapEnd, "no tail latch after the gap");
     }
     printf("== CVHOLD %s: %s%s%s\n", name.c_str(), ok ? "PASS" : "FAIL", ok ? "" : ": ", why.c_str());
     return ok ? 0 : 1;

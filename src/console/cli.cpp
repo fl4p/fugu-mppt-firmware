@@ -2263,7 +2263,8 @@ static void cmdStatus(cmd *) {
         snprintf(hold, sizeof(hold), "CV HOLD balance (%u/%lus, ilim %.1fA)", (unsigned) chg.balanceInBandS(),
                  (unsigned long) p.balance_hold_s, chg.Iout_max());
     else
-        snprintf(hold, sizeof(hold), "CV HOLD (%lus, ilim %.1fA)", (unsigned long) chg.termCond.cvHoldS(), chg.Iout_max());
+        snprintf(hold, sizeof(hold), "CV HOLD%s (%lus, ilim %.1fA)", chg.termCond.stalePaused() ? " paused, BMS stale" : "",
+                 (unsigned long) chg.termCond.cvHoldS(), chg.Iout_max());
     const char *const st[]{"charging", hold, hold, "PARTIAL HOLD (load-following)", "BLOCKED (pack cold)",
                            "TERMINATED (float)"};
     UART_LOG("Charger: %s", st[chg.state()]);

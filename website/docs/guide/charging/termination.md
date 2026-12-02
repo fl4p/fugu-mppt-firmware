@@ -345,7 +345,8 @@ before termination (with `bat_c` set) and the last highest cell was below
 `cv_float` + 50 mV, the limit does not drop at once: it starts at the bus
 voltage plus 0.1 V (at most the previous limit) and ramps down to
 `vout_max_fallback` over 600 s, so the charger does not fall below a charging
-pack.
+pack. A [CV hold](#stale-pause) that goes stale pauses and takes the float
+limit of a termination instead, without the 600 s ramp.
 
 ## Absorption target vs. termination line
 
@@ -454,8 +455,8 @@ The hold ends in one of these ways:
 - Ceiling: the highest cell reaches `cv_ceiling` on 2 consecutive frames. The
   charger terminates at once, as without the hold.
 - Stale BMS data: the cell voltage or the pack current is older than 180 s. The
-  charger terminates without marking the pack full and holds the float
-  fallback. A [balance run](#top-balancing) pauses instead.
+  hold [pauses](#stale-pause). It terminates without marking the pack full
+  only if the data stays stale for 600 s more.
 - Sun gone: the highest cell stays below `cv_float` for 4 consecutive frames.
   The charger returns to charging without terminating, so a cloudy afternoon
   does not end in a false "full".
@@ -577,6 +578,34 @@ without coordination. The gains are sized for that:
 - A charger whose Vout sensor reads wrong regulates the same pack current as
   the others; the reading only matters at the `vout_max` ceiling.
 
+### Stale pause
+
+When the BMS cell voltage or pack current goes stale (older than 180 s)
+during a hold, the hold pauses instead of terminating:
+
+- The charger leaves the hold and holds the float fallback, as a termination
+  would: the output voltage limit glides from the bus voltage to the float
+  voltage and the hold's current limit is dropped. It does not mark the pack
+  full.
+- With fresh cell and current data again, the hold resumes on the next cell
+  frame. Its current limit restarts at the output current and ramps up, so
+  the output does not step. The hold time stops during the pause, so
+  `cv_hold_max_s` counts only the time in the hold. The tail timer starts
+  again.
+- Data still stale 600 s into the pause (780 s after the last frame)
+  terminates the charger without marking the pack full. The float and
+  recharge rules apply from there.
+
+A broker, network or BMS-publisher outage of a few minutes thus costs the
+hold only the gap. During the pause, `status` reports
+`CV HOLD paused, BMS stale (<seconds>s, ilim <amps>A)` with the hold time
+before the pause, and the telemetry
+field `chg` reports 1.
+
+A software reset ends the pause. After the reset the hold starts anew, with
+a new hold time, once the BMS data is fresh and the highest cell crosses the
+line within the band again.
+
 ## Top balancing
 
 An active cell balancer equalizes the cells only while they sit at the top of
@@ -612,22 +641,11 @@ a quarter of `balance_interval`, at least 20 h, so the next charge ends
 normally (the `balance` reason is `ceiling`). `balance now` clears the
 deferral; a software reset keeps it.
 
-Stale BMS data pauses the run instead of terminating:
+Stale BMS data pauses the run's hold, as in any [CV hold](#stale-pause):
 
-- The charger leaves the hold and holds the float fallback, as a termination
-  would: the output voltage limit glides from the bus voltage to the float
-  voltage and the hold's current limit is dropped. It does not mark the pack
-  full.
 - The paused time counts neither as in-band time nor as session time.
-- With fresh cell and current data again, the hold resumes on the next cell
-  frame. Its current limit restarts at the
-  output current and ramps up, so the output does not step.
-- Data still stale 600 s into the pause (780 s after the last frame)
-  terminates the charger as outside a run. The run stays pending with its
-  in-band time and resumes on the next charge.
-
-A broker or BMS-publisher restart of a few minutes thus costs the run only the
-gap.
+- A pause that ends in termination leaves the run pending with its in-band
+  time; it resumes on the next charge.
 
 Limits and deferral:
 

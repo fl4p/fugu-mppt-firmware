@@ -322,7 +322,7 @@ class Li_ChgTerminationCondition {
     // The cell voltage relaxes over minutes after a drop in charge current (cloud), the line would drop
     // at once: place the line with the decaying peak of the current instead.
     static constexpr float ILINE_TAU_S = 120.f;
-    static constexpr uint32_t STALE_PAUSE_S = 600; // balance run: longest stale pause before the latch
+    static constexpr uint32_t STALE_PAUSE_S = 600; // longest stale pause of a CV hold before the latch
 
     const BatChargerParams &p;
     bool terminated = false;
@@ -334,7 +334,7 @@ class Li_ChgTerminationCondition {
     time_us _iHoldUs = 0;
     bool _cvHold = false, _tailOn = false;
     uint32_t _cvHoldTicks = 0, _tailTicks = 0; // wallClockTicks() at hold entry / tail start
-    uint32_t _staleT = 0; // wallClockTicks() | 1 at a stale pause of a balance hold, 0 = none
+    uint32_t _staleT = 0; // wallClockTicks() | 1 at a stale pause of the CV hold, 0 = none
 
     void _latch() {
         terminated = true;
@@ -350,26 +350,23 @@ public:
 
     [[nodiscard]] float v_term() const { return _v_term; }
     [[nodiscard]] bool cvHold() const { return _cvHold; }
-    [[nodiscard]] uint32_t cvHoldS() const { return _cvHold ? coarseTicksToSec(wallClockTicks() - _cvHoldTicks) : 0; }
+    [[nodiscard]] uint32_t cvHoldS() const {
+        return _cvHold || _staleT ? coarseTicksToSec((_staleT ? _staleT : wallClockTicks()) - _cvHoldTicks) : 0;
+    }
     [[nodiscard]] bool stalePaused() const { return _staleT; }
 
-    // BMS cell or ibat data went stale during the CV hold: latch (the stale path holds the float cap anyway).
-    // A balance hold pauses instead (left, the charger holds float as if latched) and resumes on the next
-    // fresh frame; it latches once stale STALE_PAUSE_S longer.
+    // BMS cell or ibat data went stale during the CV hold: pause it (left, the charger holds float as if latched),
+    // resume on the next fresh cell frame, latch once stale STALE_PAUSE_S longer.
     void latchStale() {
         if (_staleT) {
             if (wallClockTicks() - _staleT < secToCoarseTicks(STALE_PAUSE_S)) return;
-        } else if (!_cvHold) {
-            return;
-        } else if (balance) {
+            ESP_LOGW("charger", "cv hold ended: BMS data stale after %u s (paused)", (unsigned) cvHoldS());
+            _latch();
+        } else if (_cvHold) {
             ESP_LOGW("charger", "cv hold paused: BMS data stale");
             _staleT = wallClockTicks() | 1;
             _cvHold = false;
-            return;
         }
-        ESP_LOGW("charger", "cv hold ended: BMS data stale after %u s%s", (unsigned) cvHoldS(),
-                 _staleT ? " (balance paused)" : "");
-        _latch();
     }
 
     explicit operator bool() const { return terminated; }
@@ -428,7 +425,8 @@ public:
             _lineStreak = 0;
         }
 
-        const bool resume = _staleT; // fresh after a stale pause: back in the hold, its clock kept
+        const uint32_t paused = _staleT; // fresh after a stale pause: back in the hold, its clock without the pause
+        const bool resume = paused;
         _staleT = 0;
         if (!ceilingLatch and (resume or (lineLatch and holdMode))) {
             // CV hold: the charger holds the cell at cv_eoc and the current tapers; latch on the tail
@@ -437,7 +435,7 @@ public:
             _cvHold = true;
             _tailOn = false;
             _vfloorStreak = 0;
-            if (!resume) _cvHoldTicks = wallClockTicks();
+            _cvHoldTicks = resume ? _cvHoldTicks + (wallClockTicks() - paused) : wallClockTicks();
         } else if (_cvHold and !ceilingLatch) {
             uint32_t now = wallClockTicks(), heldS = coarseTicksToSec(now - _cvHoldTicks);
             if (ibat < p.tail_c_rate * p.Cbat and vcell_high >= p.cv_eoc - p.cv_hold_band) {
@@ -1564,9 +1562,10 @@ public:
     [[nodiscard]] uint8_t holidayGaps() const { return _hGaps; }
     [[nodiscard]] float holidayDischargeH() const { return _hDisS * (1.f / 3600.f); }
     [[nodiscard]] bool chargeBlocked() const { return _coldBlocked; }
-    // 0 charging, 1 CV hold, 2 balance hold, 3 partial hold, 4 blocked (cold), 5 terminated (float)
+    // 0 charging, 1 CV hold (or its stale pause), 2 balance hold, 3 partial hold, 4 blocked (cold), 5 terminated (float)
     [[nodiscard]] uint8_t state() const {
-        return bool(termCond) ? 5 : _coldBlocked ? 4 : _partialHold ? 3 : termCond.cvHold() ? 1 + balanceRunning() : 0;
+        return bool(termCond) ? 5 : _coldBlocked ? 4 : _partialHold ? 3
+               : termCond.cvHold() || termCond.stalePaused() ? 1 + balanceRunning() : 0;
     }
     // the pack wants no charge (terminated, at the partial ceiling, or too cold) or is held at cv_eoc
     [[nodiscard]] bool chargeHold() const {

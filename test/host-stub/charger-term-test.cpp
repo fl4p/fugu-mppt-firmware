@@ -458,9 +458,77 @@ static void test_hold_stale_latches() {
     pl.run(c, 170);
     CHECK(c.termCond.cvHold() && !(bool) c.termCond, "still holding within expiry");
     pl.run(c, 30);
-    CHECK((bool) c.termCond && !c.termCond.cvHold(), "stale cell data latches");
+    CHECK(c.termCond.stalePaused() && !(bool) c.termCond && !c.termCond.cvHold(), "stale cell data pauses the hold");
+    CHECK(c.state() == 1, "paused: chg reports the hold (%u)", c.state());
     pl.run(c, 30);
     CHECK(c.Vout_max() < 28.f, "stale fallback towards float: %.3f", c.Vout_max());
+    pl.run(c, 530); // 760 s stale
+    CHECK(c.termCond.stalePaused() && !(bool) c.termCond, "within the pause: not latched");
+    pl.run(c, 40);
+    CHECK((bool) c.termCond && !c.termCond.stalePaused() && !c.termCond.cvHold(), "stale 600 s into the pause latches");
+    CHECK(c.lastFullUs() == 0, "stale latch: not marked full");
+}
+
+// BMS frames (cells and ibat) stop gapS s from atS s into a plain CV hold (no balance run; field 12-01: 4 min
+// LAN/MQTT outage early in a hold latched it). The hold pauses at the float fallback and resumes on fresh data with
+// its clock kept, then ends on the tail; a gap longer than the expiry + STALE_PAUSE_S latches without marking full.
+static void test_hold_stale_pause(int atS, int gapS) {
+    BatteryCharger c; c.params = holdParams(); setWallClockUs(1'000'000ULL);
+    c.termCond.reset();
+    Plant pl;
+    CHECK(pl.untilHold(c) >= 0, "pause %d/%d: hold", atS, gapS);
+    pl.run(c, atS);
+    CHECK(c.termCond.cvHold() && !(bool) c.termCond, "pause %d/%d: in the hold", atS, gapS);
+    pl.bms.cells = pl.bms.ibatOn = false;
+    int latchedAt = -1, pausedS = 0, pausedAt = -1;
+    uint32_t held0 = 0, held1 = 0;
+    float pinHi = 0.f, ibatHi = -99.f;
+    for (int s = 0; s < gapS; ++s) {
+        pl.run(c, 1);
+        if (c.termCond.stalePaused()) {
+            if (pausedAt < 0) pausedAt = s, held0 = c.termCond.cvHoldS();
+            held1 = c.termCond.cvHoldS();
+            ++pausedS;
+            if (s >= pausedAt + 10) pinHi = std::max(pinHi, c.Vout_max()), ibatHi = std::max(ibatHi, pl.ibat);
+        }
+        if (latchedAt < 0 && (bool) c.termCond) latchedAt = s;
+    }
+    printf("  plain hold, gap %d s at %d s: paused at %d s for %d s, latched at %d s, pin <= %.3f, ibat <= %.1f A\n", gapS,
+           atS, pausedAt, pausedS, latchedAt, pinHi, ibatHi);
+    CHECK(pausedAt >= 175 && pausedAt <= 200, "gap %d: paused at the expiry (%d s)", gapS, pausedAt);
+    CHECK(pinHi <= 26.8f + 0.02f, "gap %d: paused at the float fallback (pin %.3f)", gapS, pinHi);
+    CHECK(ibatHi < 2.f, "gap %d: no charge while paused (ibat %.1f A)", gapS, ibatHi);
+    CHECK(held0 >= (uint32_t) (atS + pausedAt) && held1 == held0, "gap %d: hold time frozen in the pause (%u -> %u s)",
+          gapS, held0, held1);
+    if (gapS > 800) {
+        CHECK(latchedAt >= 775 && latchedAt <= 800, "long gap: latched after expiry + pause (%d s)", latchedAt);
+        CHECK(c.lastFullUs() == 0, "long gap: not marked full");
+        pl.bms.cells = pl.bms.ibatOn = true;
+        pl.run(c, 120);
+        CHECK((bool) c.termCond && !c.termCond.cvHold() && c.Vout_max() <= 26.8f + 0.02f,
+              "long gap: still terminated at float with fresh data (%.3f)", c.Vout_max());
+        return;
+    }
+    CHECK(latchedAt < 0 && c.termCond.stalePaused(), "short gap: paused, not latched (latched at %d s)", latchedAt);
+    pl.bms.cells = pl.bms.ibatOn = true;
+    int back = -1;
+    for (int s = 0; s < 60 && back < 0; ++s)
+        if (pl.run(c, 1), c.termCond.cvHold()) back = s;
+    const uint32_t heldS = c.termCond.cvHoldS();
+    CHECK(back >= 0 && back <= 13 && !(bool) c.termCond && !c.termCond.stalePaused(), "short gap: resumed after %d s",
+          back);
+    CHECK(heldS >= held0 && heldS <= held0 + back + 2, "short gap: hold time kept without the pause (%u s, %u s before)",
+          heldS, held0);
+    float vmax = 0.f, iAtLatch = NAN;
+    int held = 0;
+    for (; held < 7200 && !(bool) c.termCond; ++held) pl.run(c, 1), vmax = std::max(vmax, pl.vcell());
+    iAtLatch = pl.ibat;
+    printf("  plain hold, gap %d s: resumed after %d s, latched %d s later at %.1f A, cell max %.3f\n", gapS, back, held,
+           iAtLatch, vmax);
+    CHECK((bool) c.termCond && iAtLatch < 14.f && c.lastFullUs() != 0, "short gap: tail latch marks full (%.1f A)",
+          iAtLatch);
+    CHECK(c.batSt.coulombCounter.updateDepth() < 1.f, "short gap: Ah reference reset at the tail");
+    CHECK(vmax <= 3.5f + 0.02f, "short gap: cell held at cv_eoc after the resume (max %.3f)", vmax);
 }
 
 static void test_hold_ceiling_latches() {
@@ -572,7 +640,35 @@ static void test_hold_pv_limited_recovers() {
     CHECK(back >= 0 && back < 600, "sun back: cell at cv_eoc after %d s", back);
 }
 
-// cell frames stop in the hold: stale latch, the limit goes, the existing stale fallback holds the bus
+template<class F> static std::string captured(F f);
+
+// review 12-02: hold 30 s, BMS stale until 300 s into the pause, cv_hold_max_s maxS. The pause must not count as hold
+// time: a timeout latch marks the pack full, so it needs maxS of time in the hold (a version counting the pause timed
+// out 107 s after the resume at maxS 600)
+static void test_hold_pause_not_held(uint32_t maxS) {
+    BatteryCharger c; c.params = holdParams(maxS); setWallClockUs(1'000'000ULL);
+    c.termCond.reset();
+    Plant pl;
+    pl.untilHold(c);
+    int held = 0;
+    for (int s = 0; s < 30; ++s) pl.run(c, 1), held += c.termCond.cvHold();
+    pl.bms.cells = pl.bms.ibatOn = false;
+    for (int s = 0; s < 900 && !c.termCond.stalePaused(); ++s) pl.run(c, 1), held += c.termCond.cvHold();
+    pl.run(c, 300);
+    CHECK(c.termCond.stalePaused(), "pause %u: paused", maxS);
+    pl.bms.cells = pl.bms.ibatOn = true;
+    bool timeout = false;
+    const std::string out = captured([&] {
+        for (int s = 0; s < 1800 && !(bool) c.termCond; ++s) pl.run(c, 1), held += c.termCond.cvHold();
+    });
+    timeout = strstr(out.c_str(), "cv hold timeout") != nullptr;
+    printf("  cv_hold_max_s %u, 300 s pause: latched %d (%s), marked full %d after %d s in the hold\n", maxS,
+           (int) (bool) c.termCond, timeout ? "timeout" : "tail", (int) (c.lastFullUs() != 0), held);
+    CHECK((bool) c.termCond, "pause %u: latched", maxS);
+    CHECK(!timeout || held >= (int) maxS - 2, "pause %u: timeout marks full after %d s in the hold", maxS, held);
+}
+
+// cell frames stop in the hold: stale pause, the limit goes, the existing stale fallback holds the bus
 static void test_hold_stale_releases_limit() {
     BatteryCharger c; c.params = holdParams(); setWallClockUs(1'000'000ULL);
     c.termCond.reset();
@@ -585,7 +681,8 @@ static void test_hold_stale_releases_limit() {
     pl.run(c, 170);
     CHECK(c.termCond.cvHold() && c.Iout_max() <= lim + 2.f, "within expiry: still limited %.1f A", c.Iout_max());
     pl.run(c, 30);
-    CHECK((bool) c.termCond && c.Iout_max() >= 40.f - 1e-3f, "stale: latched, limit released (%.1f A)", c.Iout_max());
+    CHECK(c.termCond.stalePaused() && c.Iout_max() >= 40.f - 1e-3f, "stale: paused, limit released (%.1f A)",
+          c.Iout_max());
     float bus = pl.vbus;
     pl.run(c, 2);
     CHECK(c.Vout_max() <= bus + 0.05f, "stale: pin at the bus, no output step (%.3f, bus %.3f)", c.Vout_max(), bus);
@@ -1176,7 +1273,7 @@ static void test_bal_stale_gap(int gapS, bool bal = true) {
            vmaxGap);
     CHECK(pGap <= p0 + 60, "gap %d: in-band time not counted past the 60 s cell-age limit (%u -> %u)", gapS, p0, pGap);
     if (!bal) {
-        CHECK(latchedAt >= 175 && latchedAt <= 200 && pausedS == 0, "normal hold: latches at expiry as before (%d s)",
+        CHECK(latchedAt < 0 && pausedS > 0 && c.termCond.stalePaused(), "normal hold: paused as a balance run (%d s)",
               latchedAt);
         return;
     }
@@ -1248,7 +1345,8 @@ static void test_bal_stale_resume_log() {
     CHECK(c.balanceRunning(), "resume log: resumed");
     const char *r = strstr(out.c_str(), "cv hold resumed after ");
     unsigned heldS = 0;
-    CHECK(r && sscanf(r, "cv hold resumed after %u s", &heldS) == 1 && heldS >= 840, "resume logged as a resume (%u s)",
+    CHECK(r && sscanf(r, "cv hold resumed after %u s", &heldS) == 1 && heldS >= 770 && heldS < 800,
+          "resume logged as a resume, held time without the ~60 s pause (%u s)",
           heldS);
     for (const char *e = strstr(out.c_str(), "cv hold: vcHigh "); e; e = strstr(e + 1, "cv hold: vcHigh ")) {
         float v = 0, line = 0;
@@ -1489,11 +1587,10 @@ static void test_hold_blind_decay(int units, int gapS) {
            ibat0, ibatEnd, lim0, limMin, latchedAt);
     CHECK(limMin < 1.f && ibatEnd < 1.f * units, "blind %d/%d: decayed below 1 A by 100 s (%.2f A, ibat %.1f A)",
           units, gapS, limMin, ibatEnd);
-    if (gapS > 180) {
-        CHECK(latchedAt >= 175 && latchedAt <= 200, "blind %d/%d: expiry latch as before (%d s)", units, gapS, latchedAt);
-        return;
-    }
-    CHECK(latchedAt < 0 && a.termCond.cvHold(), "blind %d/%d: short gap, still in the hold", units, gapS);
+    if (gapS > 180)
+        CHECK(latchedAt < 0 && a.termCond.stalePaused(), "blind %d/%d: expiry pauses (latched at %d s)", units, gapS,
+              latchedAt);
+    else CHECK(latchedAt < 0 && a.termCond.cvHold(), "blind %d/%d: short gap, still in the hold", units, gapS);
     pl.bms.cells = pl.bms.ibatOn = true;
     float vmax = 0;
     int back = -1;
@@ -2404,6 +2501,10 @@ int main() {
     test_bulk_step_rise_estimate();
     test_hold_timeout();
     test_hold_stale_latches();
+    test_hold_stale_pause(60, 200);
+    test_hold_stale_pause(60, 900);
+    test_hold_pause_not_held(600);
+    test_hold_pause_not_held(300);
     test_hold_ceiling_latches();
     test_hold_cloudy_exit();
     test_hold_two_units_converge(false);
