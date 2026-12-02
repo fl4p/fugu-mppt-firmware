@@ -521,11 +521,11 @@ test('max battery charge current: pre-filled, emptied deletes the key; needs the
   await fill(u, { ...ANS, packMax: 40, ibatTopic: '' });
   assert.equal(step(u.w), 4);
   assert.match(u.$('msg').textContent, /needs the battery current topic/);
-  set(u.w, 'm-pm', '0');
+  set(u.w, 'm-pm', '0.5');
   set(u.w, 'm-ibat', 'bms/current');
   await u.w.wizNext();
   assert.equal(step(u.w), 4);
-  assert.match(u.$('msg').textContent, /above 0 A/);
+  assert.match(u.$('msg').textContent, /at least 1 A/);
 });
 
 test('old firmware: no total charge current field, ibat_pack_max left alone', async () => {

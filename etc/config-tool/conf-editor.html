@@ -996,7 +996,7 @@ const META = {
 const FILE_META = {
   "charger.conf":  {
     iout_max:{unit:"A",desc:"This converter's output-current limit in bulk (not the battery current: with several chargers on one pack the limits add up; see ibat_pack_max). Also capped by limits.conf lv_i_max (buck) / hv_i_max (boost). Old name ibat_max",type:"float"},
-    ibat_pack_max:{unit:"A",desc:"Total pack charge current of all chargers on the BMS, from the BMS battery current (mqtt.conf ibat_topic, fresh frames): above it every charger backs off its output current. Without fresh BMS current each falls back to iout_max. Unset = off; must be > 0",type:"float"},
+    ibat_pack_max:{unit:"A",desc:"Total pack charge current of all chargers on the BMS, from the BMS battery current (mqtt.conf ibat_topic, fresh frames): above it every charger backs off its output current. Without fresh BMS current each falls back to iout_max. Unset = off; must be >= 1 (each charger keeps at least 0.25 A)",type:"float"},
     ibat_max:{unit:"A",desc:"Old name of iout_max, still read with a warning: rename it to iout_max. Both set fails setup",type:"float",deprecated:true},
     vout_max:{unit:"V",desc:"Max pack/output charge-target voltage, or auto: cells (4, 8 or 16) x cv_eoc, detected from the idle Vout; buck with Vout sensed at the pack only (no backflow switch, or board.conf bflow_bat=1), no vout_max_fallback",type:"float"} },
   "mqtt.conf":     { ibat_lim_topic:{unit:"",desc:"Old name of iout_lim_topic, still read with a warning: rename it. Both set: iout_lim_topic is read",type:"string",deprecated:true} },

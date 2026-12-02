@@ -126,7 +126,7 @@ static void test_iout_max_alias() {
     CHECK(g_subs.count("bms/new") && !g_subs.count("bms/old"), "both topics: iout_lim_topic subscribed");
 }
 
-// ibat_pack_max: unset = off, a set value must be finite and > 0
+// ibat_pack_max: unset = off, a set value must be finite and >= 1 A (the limit floors at 0.25 A per unit)
 static void test_pack_max_load() {
     auto load = [](const char *v, bool &threw) {
         ConfFile c = chargerConf("280");
@@ -139,7 +139,8 @@ static void test_pack_max_load() {
     bool threw;
     CHECK(std::isnan(load(nullptr, threw)) && !threw, "unset: off");
     CHECK(load("60", threw) == 60.f && !threw, "60 A");
-    for (const char *bad: {"0", "-5", "nan", "inf"}) {
+    CHECK(load("1", threw) == 1.f && !threw, "1 A");
+    for (const char *bad: {"0", "-5", "nan", "inf", "0.1", "0.99"}) {
         load(bad, threw);
         CHECK(threw, "ibat_pack_max=%s: conf error", bad);
     }

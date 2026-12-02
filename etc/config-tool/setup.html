@@ -248,7 +248,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
     <div id="m-devw" hidden><label class="f" for="m-dev">BMS device<small>Several devices publish on this broker</small></label><select id="m-dev"></select></div>
     <div id="m-roles"></div>
     <div id="m-pm-w" hidden><label class="f" for="m-pm">Max battery charge current (all chargers)<small>Optional. Needs the battery current topic: every charger on this battery reduces its output when the BMS measures more. Empty = no limit.</small></label>
-      <div class="unit"><input type="number" id="m-pm" min="0" step="any" inputmode="decimal"><span>A</span></div></div>
+      <div class="unit"><input type="number" id="m-pm" min="1" step="any" inputmode="decimal"><span>A</span></div></div>
   </fieldset>
 </section>
 
@@ -566,7 +566,7 @@ const CHECK = {
     if (b === "mqtt" && !a.brk && !/^mqtts?:\/\/\S+/.test(a.uri)) return bad("m-uri", "Enter the broker URI (mqtt://host:port).");
     a.packMax = b === "mqtt" && d.packCap ? num("m-pm") : NaN;
     if (val("m-pm") && b === "mqtt" && d.packCap){
-      if (!(a.packMax > 0)) return bad("m-pm", "The max battery charge current must be above 0 A, or empty for no limit.");
+      if (!(a.packMax >= 1)) return bad("m-pm", "The max battery charge current must be at least 1 A, or empty for no limit.");
       if (!a.tp.ibat) return bad("m-pm", "The max battery charge current needs the battery current topic. Choose it, or leave the field empty.");
     }
     if (a.cap === "auto" && !a.tp.cap) return bad(b === "mqtt" ? "m-cap" : "bms", "Without the capacity the charge cannot end by tail current. Choose a capacity topic, or go back and enter the capacity in Ah.");

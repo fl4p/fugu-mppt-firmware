@@ -15,7 +15,7 @@ sidebar_position: 6
 | `cv_ceiling`        | V    | float | cv_eoc+0.05 | Hard per-cell ceiling: latch termination if highest cell reaches it, regardless of current (backstops cv_eoc on imbalanced packs). Must be ≥ `cv_eoc` |
 | `vout_max_fallback` | V    | float | cells × `cv_float` | Max output voltage when [BMS data](../../guide/charging/bms-integration.md) is missing, also the float target after termination. Must be greater than `vout_offset_max`. Not allowed with `vout_max=auto` |
 | `iout_max`          | A    | float | 20         | This converter's output-current limit in bulk, not the battery current: loads on the bus draw from it, and with several chargers on one pack their limits add up (see [Total charge current](#total-charge-current)). The board limit `limits.conf::lv_i_max` (buck) or `limits.conf::hv_i_max` (boost) also applies. `iset` and `mqtt.conf::iout_lim_topic` replace it at runtime. Old name `ibat_max`, still read with a boot warning; both set fails setup |
-| `ibat_pack_max`     | A    | float | unset (off) | Pack charge current of all chargers on the BMS together, measured by the BMS; see [Total charge current](#total-charge-current). Needs `mqtt.conf::ibat_topic` (`conf-check` warns without it). Must be > 0 |
+| `ibat_pack_max`     | A    | float | unset (off) | Pack charge current of all chargers on the BMS together, measured by the BMS; see [Total charge current](#total-charge-current). Needs `mqtt.conf::ibat_topic` (`conf-check` warns without it). Must be >= 1 |
 | `bat_c`             | Ah   | float or `auto` | unset → termination line and EOC feedback disabled (see [LFP charging](../../guide/charging/lfp-charging.md)) | Effective battery pack capacity. `auto` takes it from the BMS, see [Capacity from the BMS](#capacity-from-the-bms) |
 | `tail_c_rate`       | C    | float | 0.05       | End-of-charge tail current as fraction of capacity; must be > 0 |
 | `cv_hold_max_s`     | s    | int   | 0          | [CV hold](../../guide/charging/termination.md#cv-hold): instead of terminating when the highest cell crosses the termination line, hold it at `cv_eoc` and terminate on the tail current, at most this long (then terminate anyway). 0 = off (terminate on the line). Range 0..86400, e.g. 5400 |
@@ -68,6 +68,9 @@ load switching off, the pack current exceeds the cap until the next frame (two f
 late), and may then undershoot once. A rise of less than 10 % above the cap settles over several frames at
 0.25 × the error per frame. Set the BMS overcurrent protection above what all chargers deliver together at
 `iout_max`. The cap does not balance the chargers: each keeps the share it had when the cap engaged.
+
+Each charger's limit stays at or above 0.25 A, so with N chargers running the pack current cannot be held below
+N × 0.25 A. Values below 1 A are rejected.
 
 ## Capacity from the BMS
 

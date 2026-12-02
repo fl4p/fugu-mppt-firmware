@@ -112,8 +112,9 @@ struct BatChargerParams {
 
         Iout_lim = chargerConf.getFloat(chargerConf.aliasKey("iout_max", "ibat_max"), 20.f, true); // iout = ibat + iload
         Ibat_pack_max = chargerConf.getFloat("ibat_pack_max", NAN);
-        assert_throw(!chargerConf.has("ibat_pack_max") || (std::isfinite(Ibat_pack_max) && Ibat_pack_max > 0.f),
-                     "ibat_pack_max must be > 0");
+        // each unit's limit floors at IOUT_LIM_FLOOR (0.25 A): 3 units can't go below 0.75 A
+        assert_throw(!chargerConf.has("ibat_pack_max") || (std::isfinite(Ibat_pack_max) && Ibat_pack_max >= 1.f),
+                     "ibat_pack_max must be >= 1 A");
         cbatFrom = chargerConf.getString("bat_c", "") == "auto" ? CbatNone : CbatConf;
         Cbat = cbatAuto() ? NAN : chargerConf.getFloat("bat_c", NAN, true); // larger->"safer" value, doesn't overcharge small bats
         // Optional: a PSU/non-battery topology omits it. NAN disables termination + DoD recharge
