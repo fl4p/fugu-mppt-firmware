@@ -308,10 +308,10 @@ struct Plant {
     static constexpr float R_BUS = 0.02f, R_SRC = 0.005f;
     LfpPack pack;
     BmsFeed bms;
-    float iload = 0.f, ipv[2] = {35.f, 35.f};
-    float off[2] = {0.f, 0.f};
+    float iload = 0.f, ipv[3] = {35.f, 35.f, 35.f};
+    float off[3] = {0.f, 0.f, 0.f};
     bool flatOff = false; // unit 1 reads -0.1 V while unit 0 converts, else -0.9 V (fry/flat 11-23)
-    float ibat = 0, vbus = 0, iout[2] = {0, 0};
+    float ibat = 0, vbus = 0, iout[3] = {0, 0, 0};
     bool sweep = false; // mppt.isSweeping() of every unit
     int t = 0;
 
@@ -746,6 +746,50 @@ static void test_pack_cap_two_units(bool lag) {
     for (int s = 0; s < 300; ++s) { pl.run(u, 2, 1); imax = std::max(imax, pl.ibat); }
     printf("  sun back: ibat peak %.1f A, %d s above 21 A, then at most %.2f A\n", peak, over, imax);
     CHECK(imax <= 20.6f, "sun back: ibat at most %.2f A", imax);
+}
+
+// engaged cap, load off: 1-3 units at 40 A output (20 A load, pack at the 20 A cap), then the load drops to 0. The pack
+// current returns to the cap within a few frames, not by 0.25 x error steps, and stays stable (BMS 1 frame late too)
+static void test_pack_cap_load_drop(int n, bool lag, float noise = 0.f) {
+    BatteryCharger u[3];
+    BatteryCharger *pu[3] = {&u[0], &u[1], &u[2]};
+    setWallClockUs(1'000'000ULL);
+    for (int i = 0; i < n; ++i) {
+        u[i].params = params();
+        u[i].params.Iout_lim = 40.f;
+        u[i].params.Ibat_pack_max = 20.f;
+        u[i].termCond.reset();
+    }
+    Plant pl;
+    pl.pack.set(3.25f, 0.f);
+    pl.bms.lagI = lag;
+    pl.bms.noiseI = noise;
+    for (float &i: pl.ipv) i = 44.f / (float) n;
+    pl.run(pu, n, 300);
+    pl.iload = 20.f;
+    pl.run(pu, n, 900);
+    bool engaged = true;
+    for (int i = 0; i < n; ++i) engaged &= std::isfinite(u[i].packCapIlim());
+    const float before = pl.ibat;
+    pl.iload = 0.f;
+    int over = 0, last = 0;
+    float peak = 0, dip = 99;
+    for (int s = 0; s < 900; ++s) {
+        pl.run(pu, n, 1);
+        peak = std::max(peak, pl.ibat);
+        dip = std::min(dip, pl.ibat);
+        if (pl.ibat > 21.f + noise) ++over, last = s + 1;
+    }
+    float hi = 0, lo = 99;
+    for (int s = 0; s < 600; ++s) { pl.run(pu, n, 1); hi = std::max(hi, pl.ibat); lo = std::min(lo, pl.ibat); }
+    printf("  pack cap load drop, %d unit%s%s%s: ibat %.1f A before, peak %.1f A, %d s above 21 A (last at %d s), "
+           "dip %.1f A, then %.2f..%.2f A\n", n, n > 1 ? "s" : "", lag ? " (ibat 1 frame late)" : "",
+           noise > 0 ? " (ibat noise)" : "", before, peak, over, last, dip, lo, hi);
+    CHECK(engaged && std::fabs(before - 20.f) < 1.f, "load drop %d%s: engaged at the cap before, %.2f A", n,
+          lag ? " lag" : "", before);
+    CHECK(last <= (lag ? 16 : 12), "load drop %d%s: back within cap + 1 A after %d s", n, lag ? " lag" : "", last);
+    CHECK(hi <= 20.6f + noise && lo >= 17.f - noise && dip >= 15.f, "load drop %d%s: dip %.2f, stable %.2f..%.2f A", n,
+          lag ? " lag" : "", dip, lo, hi);
 }
 
 // below the cap it does nothing; unset is off
@@ -2613,6 +2657,8 @@ int main() {
     test_hold_psu_freezes_pin();
     test_pack_cap_two_units(false);
     test_pack_cap_two_units(true);
+    for (int n = 1; n <= 3; ++n) test_pack_cap_load_drop(n, false), test_pack_cap_load_drop(n, true);
+    test_pack_cap_load_drop(3, true, 1.5f);
     test_pack_cap_below_and_unset();
     test_pack_cap_cv_hold(5.f);
     test_pack_cap_cv_hold(60.f);

@@ -547,6 +547,7 @@ class BatteryCharger {
     std::atomic<float> _joinIlim{NAN}; // [A] terminated and joined: output-current limit holding ibat ~0 (NAN = none)
     std::atomic<float> _capIlim{NAN}; // [A] ibat_pack_max: output-current limit (NAN = none)
     uint32_t _capIbT = 0; // its last ibat frame
+    bool _capCut = false; // that frame cut the limit proportionally
     uint32_t _joinIbT = 0; // its last ibat frame
     float _cvVprev = NAN, _cvIprev = NAN, _cvRise = NAN; // CV hold, previous cell frame: cell [V], ibat [A], rise [V/s]
     // ibat-frame prediction: ibat paired with the previous and the last cell frame [A], the last cell frame and its
@@ -1162,11 +1163,13 @@ public:
     }
 
     // ibat_pack_max. An ibat frame above the cap cuts the output-current limit to iout cap / ibat (all units scale
-    // alike, the sum lands at or below the cap); on each frame after it the limit moves G (cap - ibat) as in the CV
-    // hold: every unit on the BMS backs off from the same reading, N units sum to N G (N <= 3 with a frame of BMS
-    // lag). Up steps <= STEP_UP_A, at most HEADROOM_A above the own iout (PV-limited: no wind-up). It ends when iout
-    // stays well below it with ibat RELEASE below the cap, and at once without fresh ibat (back to iout_max, no step
-    // to the floor); it holds between frames. A sweep or PSU mode skips frames.
+    // alike, the sum lands at or below the cap), also when engaged and the frame is over CUT_A above the cap; the
+    // frame after a cut is skipped (with a frame of BMS lag it still shows the current before the cut). On other
+    // frames the limit moves G (cap - ibat) as in the CV hold: every unit on the BMS backs off from the same reading,
+    // N units sum to N G (N <= 3 with a frame of BMS lag). Up steps <= STEP_UP_A, at most HEADROOM_A above the own
+    // iout (PV-limited: no wind-up). It ends when iout stays well below it with ibat RELEASE below the cap, and at
+    // once without fresh ibat (back to iout_max, no step to the floor); it holds between frames. A sweep or PSU mode
+    // skips frames.
     void _packCapStep(float iout, bool freeze) {
         constexpr float G = 0.25f, STEP_UP_A = 2.f, RELEASE = 0.1f;
         const float cap = params.Ibat_pack_max;
@@ -1174,19 +1177,26 @@ public:
         if (!(cap > 0.f) || !ibatFresh()) {
             if (std::isfinite(cl)) ESP_LOGW("charger", "pack cap off: no fresh ibat, iout_max %.1f A", params.Iout_lim);
             _capIlim.store(NAN, RLX);
+            _capCut = false;
             return;
         }
         if (batSt.ibat_t == _capIbT) return;
         _capIbT = batSt.ibat_t;
         const float ibat = batSt.ibat_raw, io = std::isfinite(iout) ? fmaxf(iout, 0.f) : 0.f;
         if (freeze || !std::isfinite(ibat)) return;
-        if (std::isnan(cl)) {
-            if (!(ibat > cap)) return;
-            const float lim = fmaxf(fminf(io * cap / ibat, params.Iout_lim), IOUT_LIM_FLOOR);
+        if (_capCut) {
+            _capCut = false;
+            return;
+        }
+        const float CUT_A = fmaxf(0.1f * cap, 1.f);
+        if (std::isnan(cl) ? ibat > cap : ibat > cap + CUT_A) {
+            const float lim = fmaxf(fminf(io * cap / ibat, std::isnan(cl) ? params.Iout_lim : cl), IOUT_LIM_FLOOR);
             _capIlim.store(lim, RLX);
+            _capCut = true;
             ESP_LOGW("charger", "pack cap: ibat %.1f A > %.1f A, ilim %.1f A", ibat, cap, lim);
             return;
         }
+        if (std::isnan(cl)) return;
         if (cl >= io + 0.75f * HEADROOM_A && ibat < (1.f - RELEASE) * cap) { // iout stays below it: not binding
             _capIlim.store(NAN, RLX);
             ESP_LOGI("charger", "pack cap released: ibat %.1f A, iout %.1f A", ibat, io);

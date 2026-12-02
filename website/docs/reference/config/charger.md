@@ -46,10 +46,12 @@ measures it on `mqtt.conf::ibat_topic` (positive while charging).
 Every charger reads the same BMS frames and adjusts its own output-current limit:
 
 - A frame above the cap cuts the limit to the charger's output current × cap / pack current. All chargers scale by
-  the same factor, so the total lands at or below the cap.
-- On each later frame the limit moves by 0.25 × (cap − pack current), up by at most 2 A per frame, and never more than
-  2 A above the charger's own output current, so a PV-limited charger does not wind up. Up to three chargers on one
-  BMS stay stable with one frame of BMS delay.
+  the same factor, so the total lands at or below the cap. Once the cap is engaged, a frame more than 10 % (at least
+  1 A) above it cuts again the same way, for example when a load on the bus switches off.
+- The frame after a cut is skipped: with a late BMS it still shows the current before the cut.
+- On every other frame the limit moves by 0.25 × (cap − pack current), up by at most 2 A per frame, and never more
+  than 2 A above the charger's own output current, so a PV-limited charger does not wind up. Up to three chargers on
+  one BMS stay stable with one frame of BMS delay.
 - The limit ends when the pack current is more than 10 % below the cap and the charger's output stays below its
   limit.
 - Between frames the limit holds without decaying. Without a fresh pack current (no frame for 180 s) each charger
@@ -61,10 +63,11 @@ the lower of its own target and `ibat_pack_max`.
 `status` prints `Ibat_pack_max=<A>A` followed by `(limiting, ilim <A>A)`, `(engaged, ilim <A>A)` while another limit
 is lower, `(not limiting)` or `(off, no fresh ibat)`.
 
-The cap acts once per BMS frame, typically every few seconds. After a sudden rise, for example the sun coming out,
-the pack current exceeds the cap until the next frame, longer when the BMS reports the current late, and then
-undershoots once. Set the BMS overcurrent protection above what all chargers deliver together at `iout_max`. The cap
-does not balance the chargers: each keeps the share it had when the cap engaged.
+The cap acts once per BMS frame, typically every few seconds. After a sudden rise, for example the sun coming out or a
+load switching off, the pack current exceeds the cap until the next frame (two frames when the BMS reports the current
+late), and may then undershoot once. A rise of less than 10 % above the cap settles over several frames at
+0.25 × the error per frame. Set the BMS overcurrent protection above what all chargers deliver together at
+`iout_max`. The cap does not balance the chargers: each keeps the share it had when the cap engaged.
 
 ## Capacity from the BMS
 
