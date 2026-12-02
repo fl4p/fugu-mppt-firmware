@@ -235,6 +235,30 @@ static void test_termination_after_value() {
     CHECK(bool(c.termCond), "3 A < 14 A tail: latched");
 }
 
+// bat_c=auto: a BMS charge frame before the capacity must not drop a retained full reference (both orders)
+static void test_ref_before_capacity() {
+    for (bool capFirst: {false, true}) {
+        BatteryCharger c;
+        begin(c, "auto");
+        ChargerRtc r{};
+        r.magic = ChargerRtc::MAGIC, r.fullAgeS = 100, r.bmsRef = 280.f, r.sum = r.checksum();
+        r.bmsOff = 0, r.offSum = r.offChecksum();
+        if (capFirst) c.setCapacity(280.f);
+        c.attachRtc(&r);
+        for (int i = 0; i < 21; ++i) {
+            if (i == 1 && !capFirst) c.setCapacity(280.f);
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            c.batSt.coulombCounter.setBmsCharge(230.f, wallClockTicks());
+            c.batSt.setVcellHigh(3.30f);
+            c.batSt.updateBatCurrent(1.f);
+            c.update(26.4f, 1.f, true);
+        }
+        CHECK(c.deficitKnown() && c.batSt.coulombCounter.ref() == 280.f, "%s: ref kept (%.1f)",
+              capFirst ? "capacity first" : "charge first", c.batSt.coulombCounter.ref());
+        CHECK(c.partialHold(), "%s: partial hold at 50 Ah below full", capFirst ? "capacity first" : "charge first");
+    }
+}
+
 int main() {
     test_load();
     test_iout_max_alias();
@@ -244,6 +268,7 @@ int main() {
     test_glitch_does_not_accumulate();
     test_stored();
     test_termination_after_value();
+    test_ref_before_capacity();
     if (g_fail) {
         printf("charger-cap-test: %d FAILED\n", g_fail);
         return 1;

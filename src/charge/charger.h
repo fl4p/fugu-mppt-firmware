@@ -950,7 +950,7 @@ public:
     // hold there by load-following until the pack has discharged recharge_dod (holiday_band on
     // holiday) below it, or until full_charge_interval expires (then charge to full for balancing).
     void _updatePartialHold() {
-        if (_refFull && !_lastFullUs && batSt.coulombCounter.bmsSource()) {
+        if (_refFull && !_lastFullUs && batSt.coulombCounter.bmsSource() && std::isfinite(params.Cbat)) {
             float d = batSt.coulombCounter.deficit();
             if (!(d >= -0.05f * params.Cbat && d <= params.Cbat)) {
                 ESP_LOGW("charger", "restored BMS ref dropped: deficit %.1f Ah", d);
@@ -960,7 +960,8 @@ public:
         }
         bool dataOk = batSt.haveValidCellVoltage() && ibatFresh(); // the deficit counter is only trusted live
         float lim = ceiling();
-        bool enabled = lim > 0.f && deficitKnown() && dataOk && fullAgeS() < params.full_charge_interval_s && !_balRun;
+        bool enabled = lim > 0.f && std::isfinite(params.Cbat) && deficitKnown() && dataOk &&
+                       fullAgeS() < params.full_charge_interval_s && !_balRun;
         if (!enabled || bool(termCond)) {
             if (_partialHold)
                 ESP_LOGI("charger", "partial hold off (%s)", bool(termCond) ? "terminated" : !dataOk ? "BMS stale" : "full charge due");
