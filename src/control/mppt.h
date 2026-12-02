@@ -1063,15 +1063,19 @@ public:
 
     void rectCalLf(); // core 0
     void scanLf(bool flashSafe); // core 0
-    // time per mode in the current solar day (ms): counted while the input is up, cleared after a night; core 0
+    // time per mode in the current solar day (ms): counted while the input is up, cleared after a night, kept
+    // through a restart (RTC); core 0
     enum ModeBucket : uint8_t { MtOff, MtSweep, MtMppt, MtLow, MtIlim, MtDerate, MtCv, MtFloat, MtNum };
     static constexpr const char *modeBucketNames[MtNum]{"off", "sweep", "mppt", "low", "ilim", "derate", "cv", "float"};
     void modeTimeLf(uint32_t nowMs);
-    [[nodiscard]] const uint32_t *modeTimeMs() const { return _modeMs; }
+    [[nodiscard]] static const uint32_t *modeTimeMs();
+#ifdef FUGU_HOST_SIM
+    void modeTimeBoot(bool rtcLost); // host sim: a restart, with or without the RTC copy
+#endif
     void scanSave();             // core 0, flash write safe
 
 private:
-    uint32_t _modeMs[MtNum]{}, _modeLastMs = 0, _modePvMs = 0;
+    uint32_t _modeLastMs = 0, _modePvMs = 0;
 
     // RT: in update() after protect() and the limiters; true while the run holds HS/LS.
     __attribute__((always_inline)) bool rectCalHold(const time_us &nowUs) {

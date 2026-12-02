@@ -4664,6 +4664,19 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         printf("== CVHOLD %s: Mode time:%s s\n", name.c_str(), mts.c_str());
         need(mtSum >= 1800, "mode time missed the morning (< 1800 s)");
         if (T.base <= 0) need(mt[MpptController::MtFloat] * 1e-3 >= 0.95 * mtSum, "idle full pack not counted as float");
+        const uint32_t ms0 = (uint32_t) (tEnd * 1000);
+        mppt.modeTimeBoot(false), mppt.modeTimeLf(ms0 + 20000);
+        double mtKept = 0;
+        for (int i = 0; i < MpptController::MtNum; ++i) mtKept += mt[i] * 1e-3;
+        need(mtKept >= mtSum, "mode time lost across a restart");
+        mppt.modeTimeBoot(true);
+    double mtRaw = 0;
+    for (int i = 0; i < MpptController::MtNum; ++i) mtRaw += MpptController::modeTimeMs()[i] * 1e-3;
+    need(mtRaw == 0, "corrupt RTC copy shown before the first sample");
+    mppt.modeTimeLf(ms0 + 40000);
+        double mtBad = 0;
+        for (int i = 0; i < MpptController::MtNum; ++i) mtBad += mt[i] * 1e-3;
+        need(mtBad == 0, "mode time kept from a corrupt RTC copy");
         need(dawnN && dawnTerm == dawnN, "unit 1 not terminated over the last 600 s");
         need(dawnPeak <= P.cv_min + 0.005f, "cell above cv_float + 5 mV");
         if (T.base > 0) {

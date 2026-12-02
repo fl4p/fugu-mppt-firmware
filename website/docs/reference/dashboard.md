@@ -44,20 +44,23 @@ Each converter gets a card, keyed by its hostname:
   its idle profile sends telemetry only every `tele.conf idle_interval_ms`. While no control mode is active, the
   header shows the status line's word for it (`start`, `uv`, `manu`, `psu`, `pvs`) instead of "N/A".
 - **Charger state**: from the `status` reply. The state (terminated, charging, partial hold, CV hold or blocked, with
-  its reason) stands in the card header next to the mode, green when terminated, yellow in a hold and orange when
-  blocked. The firmware reports "charging" whenever the charger is not terminated; while the converter delivers less
-  than 1 W, for example at night, the card shows "idle" instead. A line under the live values adds the effective output cap `Vout_max`, the highest BMS cell voltage and,
-  once terminated, the depth of discharge since full against the recharge threshold; "holiday" is appended while the
-  holiday ceiling is active. A BMS value the device reports as stale is dimmed and marked "stale". Both appear after
-  the first reply and are dimmed when the reply is older than 10 minutes or restored from the snapshot. The more info
-  box adds `Vbat_max`, `Ibat_lim`, the battery current, the charge ceiling and last full charge, the holiday state and
+  its reason) stands in the card header next to the mode: green while charging, blue when terminated, yellow in a
+  hold, orange when blocked and grey when idle. The firmware reports "charging" whenever the charger is not
+  terminated; while the converter delivers less than 1 W, for example at night, the card shows "idle" instead. The
+  more info box lists the effective output cap `Vout_max`, the highest BMS cell voltage and, once
+  terminated, the depth of discharge since full against the recharge threshold; "holiday" is appended while the
+  holiday ceiling is active. A BMS value the device reports as stale is dimmed and marked "stale". The state and
+  this line show up after the first reply and are dimmed when the reply is older than 10 minutes or restored from the
+  snapshot. The rest of the box adds `Vbat_max`, `Ibat_lim`, the battery current, the charge ceiling and last full charge, the holiday state and
   the pack temperature range when the device reports them.
-- **Mode time**: a stacked bar under the charger line with the share of the current solar day spent in each control
+- **Mode time**: a stacked bar under the live values with the share of the current solar day spent in each control
   mode, from the `Mode time:` line of the `status` reply (see [Mode time](#mode-time)). The legend lists modes at 0.5 % or more;
   hover a segment for its hours. It is dimmed like the charger line when the reply is old or restored from the snapshot.
 - **Link badges**: one for BLE (only on cards with a BLE link) and one for MQTT. Alerts the device publishes
   under `pv/alert/<hostname>/<source>` appear as one badge per source, coloured by level, with the message
-  and time as tooltip; an alert that arrives while the page is open is also written to the log.
+  and time as tooltip; an alert that arrives while the page is open is also written to the log. An alert at level
+  `unverified` (the check has no data, for example the wire guard on a board that does not use it) gets no badge and
+  is listed in the more info box instead.
 - **Configure**: opens the [config editor](config-editor.md#opening-from-the-dashboard) in a new tab and reads this
   device's config. Over MQTT (when the broker is connected and the device was seen on it) the link carries the
   broker URL, user and hostname, never the password; the editor uses its own stored password for that broker and
@@ -77,7 +80,9 @@ counts while the input is up (buck: the `Vin-Vout` start gate passes; boost: `Vi
 - The buckets are cleared at the first such sample after 4 h without one, so the count starts at dawn even when the
   converter stays off.
 - They stop counting when the input goes down and keep their values overnight.
-- They live in RAM, so after a reboot the count starts again from the reboot.
+- They survive a restart, including an OTA update: the firmware keeps them in RTC memory and restores them when the
+  input was last up at most 4 h before and the clock is set. A power loss clears them, and so does an update that
+  moves them to another place in RTC memory; a copy that fails its checksum reads as zero.
 
 | Bucket | Bar label | Condition |
 |--------|-----------|-----------|
@@ -87,8 +92,8 @@ counts while the input is up (buck: the `Vin-Vout` start gate passes; boost: `Vi
 | `derate` | derate | `PowerCTRL` limits (thermal derating or `P_max`) |
 | `cv` | CV | `VoutCTRL` limits, or `IoutCTRL` while the charger holds (CV hold, balance, partial hold), not terminated |
 | `float` | float | Charger terminated: converter stopped (a full pack not discharging, see [Start while full](../guide/charging/termination.md#start-while-full)), converting below the float voltage, or held by `VoutCTRL` or `IoutCTRL` |
-| `low` | low light | `VinCTRL` holds `Vin` at its floor because the panel voltage has sagged to it, mostly at dusk and dawn at about 1 W or less |
-| `off` | off | Converter disabled with the input up: backoff after a protection trip or another start block |
+| `low` | low light | Too little light: `VinCTRL` holds `Vin` at its floor because the panel voltage has sagged to it, or the converter waits after a sweep that found no usable maximum power point. Mostly at dusk and dawn, at about 1 W or less |
+| `off` | off | Converter disabled with the input up for another reason: backoff after a protection trip, a BMS cutoff or another start block |
 
 Time in manual duty (`dc`) and PSU mode is not counted.
 
@@ -228,11 +233,11 @@ Hover a badge for its reason. The badge colour shows the state:
 
 | Badge | State | Meaning |
 |-------|-------|---------|
-| BLE | on | Connected, telemetry stream running. |
+| BLE | on (white) | Connected, telemetry stream running. |
 | BLE | pending | Connecting, reconnecting, or enabling telemetry. |
 | BLE | refused | Connected, but telemetry did not start: the firmware has no telemetry characteristic or no `tele-ble` command, or `tele-ble 1` returned an error such as an unset clock. |
 | BLE | off | No BLE link, or disconnected. A **Reconnect** button appears on the card. |
-| MQTT | on | Telemetry lease running (seconds left and dropped bytes in the tooltip), telemetry from a relay, a device without `tele-mqtt` (relay-fed), or log only. |
+| MQTT | on (white) | Telemetry lease running (seconds left and dropped bytes in the tooltip), telemetry from a relay, a device without `tele-mqtt` (relay-fed), or log only. |
 | MQTT | pending | Requesting a lease. |
 | MQTT | refused | `tele-mqtt` returned an error (reason in the tooltip), or the device did not reply. The page retries every 60 s after a missing reply or a transient error (`mqtt not connected`, `clock not set`, `low heap`, `out of memory`), not after other errors such as `disabled`. |
 | MQTT | off | Broker not connected, or the device has not been seen on the broker. |
