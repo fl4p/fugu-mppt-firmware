@@ -550,6 +550,13 @@ static void bleLogWrite(const char *str, uint16_t len) {
     bleWrite(str, len);
 }
 
+static size_t bleLogRoom() {
+    if (!connOk || !deviceConnected) return SIZE_MAX;
+    std::lock_guard<std::recursive_mutex> lk(txMutex);
+    const size_t b = txBuf.size() - txHead;
+    return b < TX_BUF_CAP / 2 ? TX_BUF_CAP / 2 - b : 0;
+}
+
 // --- BLE callbacks ---
 
 class RxCallbacks : public BLECharacteristicCallbacks {
@@ -701,6 +708,7 @@ void bleConsoleBegin(const std::string &deviceName, const std::string &security,
     // string mid-connect (log backlog burst) needed a ~16 KB doubling alloc that bad_alloc'd
     // and took the device down on a ~27 KB-free no-PSRAM heap (fboost coredumps 8-05).
     txBuf.reserve(TX_BUF_CAP + 64);
+    consoleRoomHook[0] = bleLogRoom;
 
     // NimBLE logs "GAP procedure initiated: notify;" at INFO on *every* notification. Because we
     // mirror logs to the BLE link, that feeds back into more notifications — a self-sustaining storm

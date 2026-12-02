@@ -114,10 +114,18 @@ void wifiPrintStatus() {
 
 // `wifi scan`: async on loopNetwork_task, which also runs wait_for_wifi(); wifiLoop skips connecting meanwhile
 namespace {
+struct WifiAp {
+    int8_t rssi;
+    uint8_t auth;
+    char ssid[33];
+};
 struct WifiScan {
     std::string line;
     int64_t t0Us;
     bool held, autoRe; // a station not connected: reconnects paused, auto-reconnect state to restore
+    uint8_t n = 0, out = 0; // result lines, printed
+    int64_t waitUs = 0; // consolePace()
+    WifiAp *ap = nullptr; // the result, printed a few lines per tick
 };
 }
 static WifiScan *s_wscan = nullptr;
@@ -126,13 +134,19 @@ static constexpr uint8_t kWifiScanMax = 20;
 
 bool wifiScanBusy() { return s_wscan; }
 
-static void wifiScanEnd() {
+static void wifiScanRelease() {
     if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) esp_wifi_scan_stop();
     WiFi.scanDelete();
     if (s_wscan->held) {
+        s_wscan->held = false;
         WiFi.setAutoReconnect(s_wscan->autoRe);
         wifi_retry_now();
     }
+}
+
+static void wifiScanEnd() {
+    wifiScanRelease();
+    delete[] s_wscan->ap;
     delete s_wscan;
     s_wscan = nullptr;
 }
@@ -161,27 +175,41 @@ void wifiScanCancel() {
 
 void wifiScanTick(bool wifiOff) {
     if (!s_wscan) return;
-    const int n = WiFi.scanComplete();
-    const bool late = esp_timer_get_time() - s_wscan->t0Us > kWifiScanTimeoutUs;
-    if (n == WIFI_SCAN_RUNNING && !late && !wifiOff) return;
-    const char *why = wifiOff ? "wifi off" : n == WIFI_SCAN_RUNNING ? "timeout" : n < 0 ? "scan failed" : nullptr;
-    if (why) UART_LOG("wifi scan: %s", why);
-    else {
-        uint8_t idx[kWifiScanMax];
+    auto *sc = s_wscan;
+    if (!sc->ap) {
+        const int n = WiFi.scanComplete();
+        const bool late = esp_timer_get_time() - sc->t0Us > kWifiScanTimeoutUs;
+        if (n == WIFI_SCAN_RUNNING && !late && !wifiOff) return;
+        const char *why = wifiOff ? "wifi off" : n == WIFI_SCAN_RUNNING ? "timeout" : n < 0 ? "scan failed" : nullptr;
+        uint8_t idx[kWifiScanMax], k = 0;
         auto rec = [](int i) { return (const wifi_ap_record_t *) WiFi.getScanInfoByIndex(i); };
-        const uint8_t k = wifiScanPick(n, [&](int i) { return (const char *) rec(i)->ssid; },
-                                       [&](int i) { return (int) rec(i)->rssi; }, idx, kWifiScanMax);
-        char ssid[33];
+        if (!why) k = wifiScanPick(n, [&](int i) { return (const char *) rec(i)->ssid; },
+                                   [&](int i) { return (int) rec(i)->rssi; }, idx, kWifiScanMax);
+        if (!why && !(sc->ap = new(std::nothrow) WifiAp[k ? k : 1])) why = "out of memory";
+        if (why) {
+            UART_LOG("wifi scan: %s", why);
+            consoleFlush();
+            logCmdResult(false, sc->line.c_str(), sc->t0Us);
+            wifiScanEnd();
+            return;
+        }
         for (uint8_t i = 0; i < k; ++i) {
             const auto *r = rec(idx[i]);
-            wifiSsidPrintable(ssid, (const char *) r->ssid);
-            UART_LOG("wifi scan: %d %s %s", (int) r->rssi, wifiAuthName(r->authmode), ssid);
-            if (i % 8 == 7) consoleFlush();
+            sc->ap[i].rssi = r->rssi;
+            sc->ap[i].auth = (uint8_t) r->authmode;
+            wifiSsidPrintable(sc->ap[i].ssid, (const char *) r->ssid);
         }
-        UART_LOG("wifi scan: %u networks", (unsigned) k);
+        sc->n = k;
+        wifiScanRelease(); // the copy is printed over the next ticks
     }
+    const bool done = consolePrintPaced(sc->out, sc->n, 72, sc->waitUs, [sc](uint8_t i) {
+        UART_LOG("wifi scan: %d %s %s", (int) sc->ap[i].rssi, wifiAuthName((wifi_auth_mode_t) sc->ap[i].auth),
+                 sc->ap[i].ssid);
+    });
+    if (done) UART_LOG("wifi scan: %u networks", (unsigned) sc->n);
     consoleFlush();
-    logCmdResult(!why, s_wscan->line.c_str(), s_wscan->t0Us);
+    if (!done) return;
+    logCmdResult(true, sc->line.c_str(), sc->t0Us);
     wifiScanEnd();
 }
 

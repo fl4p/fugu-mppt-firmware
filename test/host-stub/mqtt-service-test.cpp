@@ -31,8 +31,24 @@ bool handleCommand(const String &, const char *) { return true; }
 void consoleDispatchAsync(const char *, size_t, const char *) {}
 static int g_markOk = 0, g_markErr = 0;
 static std::string g_markCmd;
-void logCmdResult(bool ok, const char *c, int64_t) { ++(ok ? g_markOk : g_markErr), g_markCmd = c; }
+// a buffered console output (BLE log share 4 KiB, TLS 1 KiB) that drops what does not fit, drained per tick
+struct OutModel {
+    size_t cap = 0, backlog = 0, drops = 0;
+    bool markOut = false;
+    bool put(size_t n) {
+        if (!cap) return true;
+        if (backlog + n > cap) return ++drops, false;
+        return backlog += n, true;
+    }
+};
+static OutModel g_out;
+static void outSink(const char *, unsigned short n) { g_out.put(n + 1); }
+void logCmdResult(bool ok, const char *c, int64_t) {
+    ++(ok ? g_markOk : g_markErr), g_markCmd = c;
+    g_out.markOut = g_out.put(std::strlen(c) + 6);
+}
 void consoleFlush() {}
+bool consolePace(size_t need, int64_t &) { return !g_out.cap || g_out.cap - g_out.backlog >= need + 256; }
 const std::string &getHostname(bool) { static std::string h{"test"}; return h; }
 static int g_restarts = 0;
 void systemRestart() { ++g_restarts; }
@@ -535,7 +551,9 @@ void test_scan() {
     assert(s_scan && !g_markOk); // still running
     g_nowUs += 5000000;
     MQTT.onTick();
-    assert(!s_scan && g_markOk == 1 && g_markCmd == "mqtt scan 5");
+    assert(!s_scan && !g_markOk); // printing, 4 lines per tick
+    for (int i = 0; i < 12 && !g_markOk; ++i) MQTT.onTick();
+    assert(g_markOk == 1 && g_markCmd == "mqtt scan 5");
     assert(g_unsubs.size() == 1 && g_unsubs[0] == "#");
     data("bms/cell_max", "3.404", true); // a reconnect's replay reaches the handler again
     assert(g_cellCalls == calls + 4);
@@ -556,6 +574,55 @@ void test_scan() {
     assert(!MQTT.scanStart(5, "x/#", "mqtt scan 5 x/#;bad"));
     MQTT.scanCancel();
     assert(!s_scan && g_markOk == 2 && g_markErr == 1 && g_unsubs.back() == "x/#");
+}
+
+// the largest result (48 x 96-char topic + 24-char payload) through a 4 KiB (BLE) and a 1 KiB (TLS) output:
+// printed over several ticks, nothing dropped, the OK marker delivered
+void test_scan_paced() {
+    for (size_t cap: {4096u, 1024u}) {
+        fresh();
+        g_markOk = g_markErr = 0;
+        assert(!MQTT.scanStart(5, "#", "mqtt scan 5"));
+        for (int i = 0; i < 50; ++i) {
+            char t[97];
+            std::snprintf(t, sizeof t, "%02d/%s", i, std::string(93, 'x').c_str());
+            data(t, "abcdefghijklmnopqrstuvwxyz");
+        }
+        assert(s_scan->n == 48 && s_scan->full);
+        g_out = OutModel{cap};
+        addLogCallback(outSink, false);
+        g_stubUartToSinks = true;
+        g_nowUs += 5000000;
+        int ticks = 0;
+        for (; ticks < 200 && !g_markOk; ++ticks) {
+            MQTT.onTick();
+            g_out.backlog -= std::min<size_t>(g_out.backlog, 244); // one notify per tick
+        }
+        g_stubUartToSinks = false;
+        removeLogCallback(outSink);
+        std::printf("scan paced, %zu B output: %d ticks, %zu drops, marker %s\n", cap, ticks, g_out.drops,
+                    g_out.markOut ? "out" : "dropped");
+        assert(g_markOk == 1 && g_out.drops == 0 && g_out.markOut && ticks > 1);
+        g_out = OutModel{};
+        assert(!MQTT.scanStart(5, "#", "x")); // printed and freed: not busy
+        MQTT.scanCancel();
+    }
+    // stopped while printing: ERR
+    fresh();
+    g_markOk = g_markErr = 0;
+    assert(!MQTT.scanStart(5, "#", "mqtt scan 5"));
+    for (int i = 0; i < 20; ++i) data(("t/" + std::to_string(i)).c_str(), "x");
+    g_out = OutModel{1024};
+    addLogCallback(outSink, false);
+    g_stubUartToSinks = true;
+    g_nowUs += 5000000;
+    MQTT.onTick();
+    assert(!std::strcmp(MQTT.scanStart(5, "#", "x"), "busy"));
+    MQTT.stop();
+    g_stubUartToSinks = false;
+    removeLogCallback(outSink);
+    g_out = OutModel{};
+    assert(g_markOk == 0 && g_markErr == 1);
 }
 
 // a stop during a scan while a log publish is stuck in the SDK: the scan's ERR must not be mirrored through
@@ -633,6 +700,7 @@ int main(int argc, char **argv) {
             {"restart_after_retire", test_restart_after_retire},
             {"retire_during_subscribe", test_retire_during_subscribe},
             {"scan", test_scan},
+            {"scan_paced", test_scan_paced},
             {"scan_stop_with_stuck_publish", test_scan_stop_with_stuck_publish},
             {"scan_disconnect", test_scan_disconnect},
     };

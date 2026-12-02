@@ -66,6 +66,14 @@ static void sink(const char *s, uint16_t n) {
     portEXIT_CRITICAL(&s_mux);
 }
 
+static size_t room() {
+    size_t r = SIZE_MAX;
+    portENTER_CRITICAL(&s_mux);
+    if (Session *x = s_sess; x && x->up) r = kOutCap - x->outLen;
+    portEXIT_CRITICAL(&s_mux);
+    return r;
+}
+
 static int bioSend(void *ctx, const unsigned char *b, size_t n) {
     int r = send((int) (intptr_t) ctx, b, n, MSG_DONTWAIT);
     if (r >= 0) return r;
@@ -227,6 +235,7 @@ bool TlsConsoleService::onStart() {
         onStop();
         return false;
     }
+    consoleRoomHook[1] = room;
     ESP_LOGI(TAG, "listening on port %u", port);
     return true;
 }

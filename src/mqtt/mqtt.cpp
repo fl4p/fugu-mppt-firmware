@@ -54,15 +54,19 @@ static bool quiescePublish(std::atomic<bool> &connected, int tries) {
 
 static std::string presenceTopic() { return "pv/dev/" + getHostname(true); }
 
-// mqtt scan: collected on the client task, started and finished on loopNetwork_task (the only writer of s_scan)
+// mqtt scan: collected on the client task, started and finished on loopNetwork_task (the only writer of s_scan),
+// then printed from there a few lines per tick (s_scanOut)
 namespace {
 constexpr uint8_t kScanMax = 48, kScanTopic = 96, kScanPay = 24;
+constexpr size_t kScanLine = 11 + kScanTopic + 3 + kScanPay + 2; // "mqtt scan: <topic> = <payload>\r\n"
 
 struct MqttScan {
     std::string filter, line;
     int64_t t0Us = 0, endUs = 0;
     bool own = false; // the filter is one of our subscriptions: never unsubscribed
     bool full = false;
+    uint8_t out = 0; // lines printed
+    int64_t waitUs = 0; // consolePace()
     std::atomic<bool> lost{false}; // disconnected: ended by the next tick, the reconnect's replay reaches the handlers
     uint8_t n = 0;
     char *e[kScanMax]{}; // payload[kScanPay + 1], then the topic
@@ -72,6 +76,7 @@ struct MqttScan {
 }
 static std::mutex s_scanMux;
 static MqttScan *s_scan = nullptr;
+static MqttScan *s_scanOut = nullptr;
 static uint32_t s_dupHash = 0; // last DATA on a scanned topic with a handler, 0 = other
 static int64_t s_dupUs = 0;
 
@@ -152,25 +157,35 @@ static void scanUnsubscribe(const MqttScan *sc, const std::atomic<bool> &connect
     if (!sc->own && c && connected) esp_mqtt_client_unsubscribe(c, sc->filter.c_str());
 }
 
-// prints the result, or why: ERR
+// prints why and the ERR marker
 static void scanFinish(MqttScan *sc, const char *why) {
-    if (why) UART_LOG("mqtt scan: %s", why);
-    else {
-        for (uint8_t i = 0; i < sc->n; ++i) {
-            UART_LOG("mqtt scan: %s = %s", sc->e[i] + kScanPay + 1, sc->e[i]);
-            if (i % 8 == 7) consoleFlush();
-        }
+    UART_LOG("mqtt scan: %s", why);
+    consoleFlush();
+    logCmdResult(false, sc->line.c_str(), sc->t0Us);
+    scanFree(sc);
+}
+
+// prints the next lines of the result while the console outputs have room; true once the OK marker is out
+static bool scanPrint(MqttScan *sc) {
+    const bool done = consolePrintPaced(sc->out, sc->n, kScanLine, sc->waitUs, [sc](uint8_t i) {
+        UART_LOG("mqtt scan: %s = %s", sc->e[i] + kScanPay + 1, sc->e[i]);
+    });
+    if (done) {
         UART_LOG("mqtt scan: %u topics", (unsigned) sc->n);
         if (sc->full) UART_LOG("mqtt scan: truncated at %u", (unsigned) sc->n);
     }
     consoleFlush();
-    logCmdResult(!why, sc->line.c_str(), sc->t0Us);
+    if (!done) return false;
+    logCmdResult(true, sc->line.c_str(), sc->t0Us);
     scanFree(sc);
+    return true;
 }
 
+// Like publish() and the log mirror, the scan's subscribe/unsubscribe take the client's API lock on this task: the
+// client task holds it at most network_timeout (10 s) per operation before it drops the connection.
 const char *MqttService::scanStart(uint8_t seconds, const char *filter, const char *line) {
     if (!isConnected()) return "mqtt not connected";
-    if (s_scan) return "busy";
+    if (s_scan || s_scanOut) return "busy";
     if (!validFilter(filter)) return "invalid topic filter";
     std::unique_ptr<MqttScan> sc{new(std::nothrow) MqttScan{}};
     if (!sc) return "out of memory";
@@ -460,7 +475,8 @@ void MqttService::reapRetired(bool restartOk) {
 }
 
 void MqttService::close() {
-    auto *sc = scanDetach();
+    auto *sc = scanDetach(), *so = s_scanOut;
+    s_scanOut = nullptr;
     reap();
     if (client) {
         if (quiescePublish(mqttConnected, 100)) destroyIdle(client, mqttConnected);
@@ -481,6 +497,7 @@ void MqttService::close() {
     removeLogCallback(mqttLogCallback); // drop the sink; stop may not fire MQTT_EVENT_DISCONNECTED
     if (!s_retired) mqttMsgHandlers.clear(); // onStart/preStart rebuilds subscriptions, so a restart honors conf
     if (sc) scanFinish(sc, "mqtt stopped"); // after the sink is gone: its publish could block on a stuck client
+    if (so) scanFinish(so, "mqtt stopped");
 }
 
 bool MqttService::onStart() {
@@ -521,8 +538,10 @@ void MqttService::onTick() {
     if (s_scan && (s_scan->lost || esp_timer_get_time() >= s_scan->endUs)) {
         const bool lost = s_scan->lost;
         scanUnsubscribe(s_scan, mqttConnected);
-        scanFinish(scanDetach(), lost ? "disconnected" : nullptr);
+        if (lost) scanFinish(scanDetach(), "disconnected");
+        else s_scanOut = scanDetach();
     }
+    if (s_scanOut && scanPrint(s_scanOut)) s_scanOut = nullptr;
     // Throttled periodic publish (HA power, etc.). The body is wired by main.cpp via tickHook to
     // keep mppt/home-assistant deps out of this TU; haMqttUpdate() itself no-ops until connected.
     if (!tickHook) return;

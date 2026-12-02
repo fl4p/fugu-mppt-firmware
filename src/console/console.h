@@ -33,6 +33,24 @@ void loopConsole(ConsoleLine &ln, int read(char *buf, size_t len), int write(con
 extern void (*consoleFlushHook)();
 void consoleFlush();
 
+// Free bytes of a buffered console output that drops what does not fit (BLE log share, TLS), set by that
+// transport; SIZE_MAX while it has no client.
+extern size_t (*consoleRoomHook[2])();
+// True when `need` bytes (plus a reserve for other log lines) fit every buffered console output, or after 10 s
+// without (a stalled client). since: the caller's wait start, 0 while not waiting.
+bool consolePace(size_t need, int64_t &since);
+
+// Deferred multi-line output: prints lines i..n-1 by line(i), up to 4 per call while consolePace() lets it. True
+// once all are out and room for a tail (summary, OK marker) of 2 lineMax is free.
+template<class F>
+bool consolePrintPaced(uint8_t &i, uint8_t n, size_t lineMax, int64_t &since, F line) {
+    for (uint8_t k = 0; k < 4 && i < n; ++k, ++i) {
+        if (!consolePace(lineMax, since)) return false;
+        line(i);
+    }
+    return i == n && consolePace(2 * lineMax, since);
+}
+
 // Write to the UART/USB console while a command from it runs, else null. Output through it bypasses
 // the log and its mirrors (telnet, MQTT, BLE).
 extern int (*consoleLocalWrite)(const char *buf, size_t len);

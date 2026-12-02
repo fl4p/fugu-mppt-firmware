@@ -52,6 +52,17 @@ int (*consoleLocalWrite)(const char *buf, size_t len) = nullptr;
 
 void consoleFlush() { if (consoleFlushHook) consoleFlushHook(); }
 
+size_t (*consoleRoomHook[2])() = {};
+
+bool consolePace(size_t need, int64_t &since) {
+    size_t room = SIZE_MAX;
+    for (auto f: consoleRoomHook) if (f) room = std::min(room, f());
+    if (room >= need + 256) return since = 0, true;
+    const int64_t now = esp_timer_get_time();
+    if (!since) since = now;
+    return now - since >= 10000000;
+}
+
 void consoleDispatchAsync(const char *line, size_t len, const char *ro) {
     try {
         enqueue_task([cmd = std::string(line, len), ro]() {
