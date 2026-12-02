@@ -995,7 +995,8 @@ const META = {
 // vout_max means slightly different things per file
 const FILE_META = {
   "charger.conf":  {
-    iout_max:{unit:"A",desc:"This converter's output-current limit in bulk (not the battery current: with several chargers on one pack the limits add up). Also capped by limits.conf lv_i_max (buck) / hv_i_max (boost). Old name ibat_max",type:"float"},
+    iout_max:{unit:"A",desc:"This converter's output-current limit in bulk (not the battery current: with several chargers on one pack the limits add up; see ibat_pack_max). Also capped by limits.conf lv_i_max (buck) / hv_i_max (boost). Old name ibat_max",type:"float"},
+    ibat_pack_max:{unit:"A",desc:"Total pack charge current of all chargers on the BMS, from the BMS battery current (mqtt.conf ibat_topic, fresh frames): above it every charger backs off its output current. Without fresh BMS current each falls back to iout_max. Unset = off; must be > 0",type:"float"},
     ibat_max:{unit:"A",desc:"Old name of iout_max, still read with a warning: rename it to iout_max. Both set fails setup",type:"float",deprecated:true},
     vout_max:{unit:"V",desc:"Max pack/output charge-target voltage, or auto: cells (4, 8 or 16) x cv_eoc, detected from the idle Vout; buck with Vout sensed at the pack only (no backflow switch, or board.conf bflow_bat=1), no vout_max_fallback",type:"float"} },
   "mqtt.conf":     { ibat_lim_topic:{unit:"",desc:"Old name of iout_lim_topic, still read with a warning: rename it. Both set: iout_lim_topic is read",type:"string",deprecated:true} },
@@ -1206,8 +1207,9 @@ const FILE_KEYS = {
   "charger.conf":["balance_delta","balance_hold_s","balance_interval","bat_c","bat_temp_derate",
     "bat_temp_max","bat_temp_min","cv_ceiling","cv_eoc","cv_float","cv_hold_band",
     "cv_hold_max_s","full_charge_interval","holiday_band","holiday_charge","holiday_days",
-    "holiday_ibat","iout_max","partial_charge","recharge_dod","recharge_vfloor_band",
-    "tail_c_rate","tail_hold_s","vout_max","vout_max_fallback","vout_offset_max"],
+    "holiday_ibat","ibat_pack_max","iout_max","partial_charge","recharge_dod",
+    "recharge_vfloor_band","tail_c_rate","tail_hold_s","vout_max","vout_max_fallback",
+    "vout_offset_max"],
   "tracker.conf":["pv_substrings","scan_interval","scan_near_v","scan_trigger","sweep_interval",
     "sweep_pace","sweep_speed","sweep_verify","target_duty_cycle"],
   "mqtt.conf":["bat_capacity_topic","bat_charge_topic","bat_temp_topic","bat_voltage_topic",
@@ -1260,8 +1262,8 @@ const TYPE_KEYS = {
     "ctrl_vin_kp","ctrl_vin_td","ctrl_vout_kd","ctrl_vout_kp","ctrl_vout_td","cv_ceiling",
     "cv_eoc","cv_float","cv_hold_band","despike","diode_vf","fpwm_gate_margin",
     "full_charge_interval","holiday_band","holiday_charge","holiday_ibat","hv_i_max","hv_max",
-    "in_bf_iq","in_bf_tau","ina226_ov","ina226_resistor","iout_max","iout_short","ki","kp",
-    "lv_i_max","lv_max","lv_pgood_v","noise_iin","noise_iout","noise_ntc","noise_vin",
+    "ibat_pack_max","in_bf_iq","in_bf_tau","ina226_ov","ina226_resistor","iout_max","iout_short",
+    "ki","kp","lv_i_max","lv_max","lv_pgood_v","noise_iin","noise_iout","noise_ntc","noise_vin",
     "noise_vout","notch_depth","notch_freq","notch_q","ntc_v","out_d_i0","out_d_vt","p_max",
     "partial_charge","phase_us","plant_c_in","plant_c_out","psu_slew_down","psu_slew_up",
     "psu_vout","pv_iout_span","pv_isc","pv_k","pv_slew","pv_voc","pwm_deadtime_hl_ns",

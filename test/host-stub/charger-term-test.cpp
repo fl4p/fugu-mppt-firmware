@@ -690,6 +690,107 @@ static void test_hold_stale_releases_limit() {
     CHECK(std::fabs(c.Vout_max() - 26.8f) < 0.02f, "stale: float fallback %.3f", c.Vout_max());
 }
 
+// ---- ibat_pack_max ----
+
+// two units on one BMS in bulk (40 A of PV, 2 A load), cap 20 A, iout_max 20 A each: the pack current converges on the
+// cap, every unit backs off; PV below the cap releases it; stale ibat falls back to iout_max, no step to the floor
+static void test_pack_cap_two_units(bool lag) {
+    BatteryCharger a, b; a.params = params(); b.params = params(); setWallClockUs(1'000'000ULL);
+    a.params.Iout_lim = b.params.Iout_lim = 20.f;
+    a.params.Ibat_pack_max = b.params.Ibat_pack_max = 20.f;
+    a.termCond.reset(); b.termCond.reset();
+    Plant pl;
+    pl.pack.set(3.25f, 0.f);
+    pl.bms.lagI = lag;
+    pl.ipv[0] = pl.ipv[1] = 20.f;
+    pl.iload = 2.f;
+    BatteryCharger *u[2] = {&a, &b};
+    float imax = 0;
+    for (int s = 0; s < 120; ++s) { pl.run(u, 2, 1); if (s >= 40) imax = std::max(imax, pl.ibat); }
+    float imin = 99;
+    imax = 0;
+    for (int s = 0; s < 600; ++s) { pl.run(u, 2, 1); imax = std::max(imax, pl.ibat); imin = std::min(imin, pl.ibat); }
+    printf("  pack cap two units%s: ibat %.2f..%.2f A (cap 20), ilim %.1f/%.1f A\n", lag ? " (ibat 1 frame late)" : "",
+           imin, imax, a.Iout_max(), b.Iout_max());
+    CHECK(!(bool) a.termCond && !a.termCond.cvHold(), "bulk");
+    CHECK(imax <= 20.6f && imin >= 18.5f, "cap: ibat %.2f..%.2f A around 20 A", imin, imax);
+    CHECK(std::isfinite(a.packCapIlim()) && std::isfinite(b.packCapIlim()) && a.Iout_max() + b.Iout_max() < 24.f,
+          "both units back off: %.1f + %.1f A", a.Iout_max(), b.Iout_max());
+    // stale ibat: the limit holds until the 180 s expiry (no step to the floor), then iout_max applies again
+    const float l0 = a.Iout_max();
+    float lmin = 99;
+    pl.bms.ibatOn = false;
+    for (int s = 0; s < 170; ++s) { pl.run(u, 2, 1); lmin = std::min(lmin, a.Iout_max()); }
+    CHECK(lmin >= l0 - 0.01f, "stale within expiry: limit held %.2f (was %.2f)", lmin, l0);
+    pl.run(u, 2, 20);
+    CHECK(!a.ibatFresh() && std::isnan(a.packCapIlim()) && a.Iout_max() == 20.f, "stale: iout_max again, %.2f A",
+          a.Iout_max());
+    // fresh again above the cap: engages from the own iout, no step
+    pl.bms.ibatOn = true;
+    float lo = 99;
+    for (int s = 0; s < 8; ++s) { pl.run(u, 2, 1); lo = std::min(lo, a.Iout_max()); }
+    CHECK(lo > 5.f && std::isfinite(a.packCapIlim()), "fresh again: re-engaged from iout, min ilim %.2f A", lo);
+    pl.run(u, 2, 300);
+    CHECK(std::fabs(pl.ibat - 20.f) < 1.f, "fresh again: ibat %.2f A at the cap", pl.ibat);
+    // PV below the cap: no wind-up, released; back above: caught again
+    pl.ipv[0] = pl.ipv[1] = 6.f;
+    pl.run(u, 2, 120);
+    CHECK(std::isnan(a.packCapIlim()) && std::isnan(b.packCapIlim()) && a.Iout_max() == 20.f,
+          "PV-limited: released, ilim %.2f A", a.Iout_max());
+    pl.ipv[0] = pl.ipv[1] = 20.f;
+    float peak = 0;
+    int over = 0;
+    for (int s = 0; s < 60; ++s) { pl.run(u, 2, 1); peak = std::max(peak, pl.ibat); over += pl.ibat > 21.f; }
+    CHECK(over <= (lag ? 20 : 5), "sun back: %d s above the cap + 1 A", over); // lag: 6 s to engage, 22 A on recovery
+    imax = 0;
+    for (int s = 0; s < 300; ++s) { pl.run(u, 2, 1); imax = std::max(imax, pl.ibat); }
+    printf("  sun back: ibat peak %.1f A, %d s above 21 A, then at most %.2f A\n", peak, over, imax);
+    CHECK(imax <= 20.6f, "sun back: ibat at most %.2f A", imax);
+}
+
+// below the cap it does nothing; unset is off
+static void test_pack_cap_below_and_unset() {
+    BatteryCharger a; a.params = params(); setWallClockUs(1'000'000ULL);
+    a.params.Iout_lim = 20.f;
+    a.params.Ibat_pack_max = 25.f;
+    a.termCond.reset();
+    Plant pl;
+    pl.pack.set(3.25f, 0.f);
+    pl.ipv[0] = 20.f;
+    pl.run(a, 300);
+    CHECK(std::isnan(a.packCapIlim()) && a.Iout_max() == 20.f && pl.ibat > 19.5f, "below the cap: no effect, %.2f A",
+          a.Iout_max());
+    BatteryCharger b; b.params = params();
+    b.params.Iout_lim = 20.f;
+    b.termCond.reset();
+    Plant q;
+    q.pack.set(3.25f, 0.f);
+    q.ipv[0] = 20.f;
+    q.iload = -10.f; // a sibling feeds 10 A more
+    q.run(b, 300);
+    CHECK(std::isnan(b.packCapIlim()) && b.Iout_max() == 20.f, "unset: off at ibat %.1f A", q.ibat);
+}
+
+// CV hold with a cap: the stricter target wins (cap below the hold's current, and the hold below the cap)
+static void test_pack_cap_cv_hold(float cap) {
+    BatteryCharger c; c.params = holdParams(); setWallClockUs(1'000'000ULL);
+    c.termCond.reset();
+    Plant pl;
+    topOfCharge(pl.pack, -20.f);
+    pl.ipv[0] = 35.f;
+    CHECK(pl.untilHold(c) >= 0 && c.termCond.cvHold(), "cap %.0f: in hold", cap);
+    pl.run(c, 60);
+    c.params.Ibat_pack_max = cap; // as set at boot: a low cap would hold the bulk below the hold
+    float imax = 0, vmax = 0;
+    for (int s = 0; s < 900 && !(bool) c.termCond; ++s) {
+        pl.run(c, 1);
+        if (s >= 120) imax = std::max(imax, pl.ibat), vmax = std::max(vmax, pl.vcell());
+    }
+    printf("  pack cap %.0f A in the CV hold: ibat max %.2f A, cell max %.3f\n", cap, imax, vmax);
+    CHECK(imax <= cap + 0.6f, "cap %.0f in hold: ibat max %.2f A", cap, imax);
+    CHECK(vmax <= 3.5f + 0.015f, "cap %.0f in hold: cell max %.3f", cap, vmax);
+}
+
 // ---- top balancing ----
 
 static BatChargerParams balParams(uint32_t holdS = 1800, uint32_t maxS = 0) {
@@ -2510,6 +2611,11 @@ int main() {
     test_hold_two_units_converge(false);
     test_hold_two_units_converge(true);
     test_hold_psu_freezes_pin();
+    test_pack_cap_two_units(false);
+    test_pack_cap_two_units(true);
+    test_pack_cap_below_and_unset();
+    test_pack_cap_cv_hold(5.f);
+    test_pack_cap_cv_hold(60.f);
     test_hold_sweep_keeps_limit(true);
     test_hold_sweep_keeps_limit(false);
     test_hold_pv_limited_recovers();

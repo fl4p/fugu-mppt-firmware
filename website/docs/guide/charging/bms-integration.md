@@ -46,7 +46,7 @@ example `3.412`. The following table lists the topic keys:
 | `mqtt.conf` key | Payload | Used for |
 |---|---|---|
 | `cell_voltages_max_topic` | highest cell voltage, V | pack-voltage pinning, end-of-charge, termination |
-| `ibat_topic` | battery current, A, positive while charging | termination, recharge counter, `partial_charge` hold, temperature derating |
+| `ibat_topic` | battery current, A, positive while charging | termination, recharge counter, `partial_charge` hold, temperature derating, `ibat_pack_max` |
 | `iout_lim_topic` | output-current limit, A (≥ 0) | overrides `charger.conf::iout_max` at runtime (old name `ibat_lim_topic`) |
 | `bat_temp_topic` | pack temperature, °C; up to 4 comma-separated topics | `bat_temp_min` / `bat_temp_derate` / `bat_temp_max` policy |
 | `bat_charge_topic` | BMS remaining charge, Ah (≥ 0) | charge deficit since full, shared by all chargers on the BMS; see [recharge hysteresis](termination.md#recharge-hysteresis-dod-based-release) |
@@ -122,13 +122,16 @@ policy falls back to an output-current limit. Check that both feeds are live in 
 
 Point every charger at the same BMS topics. Each charger regulates independently on the same highest cell voltage.
 Set `bat_charge_topic` as well, so that all chargers count the same charge deficit and leave termination together.
+Their `charger.conf::iout_max` limits add up; to cap the pack charge current of all of them together, set
+`charger.conf::ibat_pack_max` on each charger (needs `ibat_topic`, see
+[Total charge current](../../reference/config/charger.md#total-charge-current)).
 
 ### Charge current limit from the BMS
 
 Publish the allowed current to the topic in `iout_lim_topic`, for example from a BMS that reduces current near full or
 at low temperature. Each message replaces this converter's output-current limit. The `iset` console command and
 `charger.conf::iout_max` set the same value. It limits one converter's output, not the pack current: with several
-chargers each one needs its share.
+chargers each one needs its share, or use `charger.conf::ibat_pack_max` for the total.
 
 ### Link check
 

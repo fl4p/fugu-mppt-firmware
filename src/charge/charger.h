@@ -20,6 +20,7 @@ struct BatChargerParams {
     float Vbat_max = NAN; // [V] max bat pack voltage = output voltage
     float Vbat_fallback = NAN; // [V] max bat pack voltage if bms data is n/a
     float Iout_lim = NAN; // [A] this converter's output-current limit (charger.conf iout_max, iset, iout_lim_topic)
+    float Ibat_pack_max = NAN; // [A] pack charge current of all chargers on the BMS, by fresh BMS ibat (NAN = off)
     float Cbat = NAN; // [Ah] Effective pack capacity. For parallel packs use the summed Ah (e.g. 2P 280Ah → 560).
 
     float cv_min = NAN; // "float" where the termination line starts @Ibat=0 (LFP: 3.37V, LFP_longevity: 3.325V)
@@ -110,6 +111,9 @@ struct BatChargerParams {
         }
 
         Iout_lim = chargerConf.getFloat(chargerConf.aliasKey("iout_max", "ibat_max"), 20.f, true); // iout = ibat + iload
+        Ibat_pack_max = chargerConf.getFloat("ibat_pack_max", NAN);
+        assert_throw(!chargerConf.has("ibat_pack_max") || (std::isfinite(Ibat_pack_max) && Ibat_pack_max > 0.f),
+                     "ibat_pack_max must be > 0");
         cbatFrom = chargerConf.getString("bat_c", "") == "auto" ? CbatNone : CbatConf;
         Cbat = cbatAuto() ? NAN : chargerConf.getFloat("bat_c", NAN, true); // larger->"safer" value, doesn't overcharge small bats
         // Optional: a PSU/non-battery topology omits it. NAN disables termination + DoD recharge
@@ -538,6 +542,8 @@ class BatteryCharger {
     bool _wasCvHold = false, _apArm = false; // hold entered without an approach limit: cut pending
     float _cvIlim = NAN, _cvIbat = NAN; // [A] CV hold: output-current limit (NAN = none), pack-current target
     std::atomic<float> _joinIlim{NAN}; // [A] terminated and joined: output-current limit holding ibat ~0 (NAN = none)
+    float _capIlim = NAN; // [A] ibat_pack_max: output-current limit (NAN = none)
+    uint32_t _capIbT = 0; // its last ibat frame
     uint32_t _joinIbT = 0; // its last ibat frame
     float _cvVprev = NAN, _cvIprev = NAN, _cvRise = NAN; // CV hold, previous cell frame: cell [V], ibat [A], rise [V/s]
     // ibat-frame prediction: ibat paired with the previous and the last cell frame [A], the last cell frame and its
@@ -1146,13 +1152,47 @@ public:
         }
     }
 
-    // Pack-current target of the hold, the strictest of: cold 0 A; hot the derated iout_max; partial
+    // ibat_pack_max. An ibat frame above the cap cuts the output-current limit to iout cap / ibat (all units scale
+    // alike, the sum lands at or below the cap); on each frame after it the limit moves G (cap - ibat) as in the CV
+    // hold: every unit on the BMS backs off from the same reading, N units sum to N G (N <= 3 with a frame of BMS
+    // lag). Up steps <= STEP_UP_A, at most HEADROOM_A above the own iout (PV-limited: no wind-up). It ends when iout
+    // stays well below it with ibat RELEASE below the cap, and at once without fresh ibat (back to iout_max, no step
+    // to the floor); it holds between frames. A sweep or PSU mode skips frames.
+    void _packCapStep(float iout, bool freeze) {
+        constexpr float G = 0.25f, STEP_UP_A = 2.f, RELEASE = 0.1f;
+        const float cap = params.Ibat_pack_max;
+        if (!(cap > 0.f) || !ibatFresh()) {
+            if (std::isfinite(_capIlim)) ESP_LOGW("charger", "pack cap off: no fresh ibat, iout_max %.1f A", params.Iout_lim);
+            _capIlim = NAN;
+            return;
+        }
+        if (batSt.ibat_t == _capIbT) return;
+        _capIbT = batSt.ibat_t;
+        const float ibat = batSt.ibat_raw, io = std::isfinite(iout) ? fmaxf(iout, 0.f) : 0.f;
+        if (freeze || !std::isfinite(ibat)) return;
+        if (std::isnan(_capIlim)) {
+            if (!(ibat > cap)) return;
+            _capIlim = fmaxf(fminf(io * cap / ibat, params.Iout_lim), IOUT_LIM_FLOOR);
+            ESP_LOGW("charger", "pack cap: ibat %.1f A > %.1f A, ilim %.1f A", ibat, cap, _capIlim);
+            return;
+        }
+        if (_capIlim >= io + 0.75f * HEADROOM_A && ibat < (1.f - RELEASE) * cap) { // iout stays below it: not binding
+            _capIlim = NAN;
+            ESP_LOGI("charger", "pack cap released: ibat %.1f A, iout %.1f A", ibat, io);
+            return;
+        }
+        const float lim = _capIlim + fminf(G * (cap - ibat), STEP_UP_A);
+        _capIlim = fmaxf(fminf(fminf(lim, io + HEADROOM_A), params.Iout_lim), IOUT_LIM_FLOOR);
+    }
+
+    // Pack-current target of the hold, the strictest of: cold 0 A; hot the derated iout_max; ibat_pack_max; partial
     // a trim towards the Ah ceiling so a BMS current offset inside the deadband can't walk the SoC
     // away over a week (0.2 A is 34 Ah / 12 % in 7 days on 280 Ah), ±1 A at 2 Ah off.
     [[nodiscard]] float _holdIbatTarget() const {
         float t = INFINITY;
         if (_coldBlocked) t = 0.f;
         if (std::isfinite(_hotScale)) t = fminf(t, params.Iout_lim * _hotScale);
+        if (params.Ibat_pack_max > 0.f) t = fminf(t, params.Ibat_pack_max);
         if (_partialHold) {
             float ceilAh = (1.f - ceiling()) * params.Cbat;
             t = fminf(t, fminf(fmaxf((batSt.coulombCounter.deficit() - ceilAh) * 0.5f, -1.f), 1.f));
@@ -1464,6 +1504,7 @@ public:
         }
 
         topic = mqttConf.getString("ibat_topic", "");
+        if (params.Ibat_pack_max > 0.f && topic.empty()) ESP_LOGW("charger", "ibat_pack_max is off without ibat_topic");
         if (!topic.empty())
             MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
                 float i = strntof(dat, len);
@@ -1605,6 +1646,7 @@ public:
         _updateHoliday();
         _updateBalance();
         _updatePartialHold();
+        _packCapStep(iout, psu || sweep);
         _updatePackVoltagePinning(voutAuthority, INFINITY, vout, psu, iout, sweep);
         _saveRtc();
     }
@@ -1626,6 +1668,7 @@ public:
     }
 
     [[nodiscard]] bool partialHold() const { return _partialHold; }
+    [[nodiscard]] float packCapIlim() const { return _capIlim; } // NAN: ibat_pack_max not engaged
     [[nodiscard]] uint8_t holidayStreak() const { return _hStreak; }
     [[nodiscard]] uint8_t holidayGaps() const { return _hGaps; }
     [[nodiscard]] float holidayDischargeH() const { return _hDisS * (1.f / 3600.f); }
@@ -1687,6 +1730,7 @@ public:
 
         if (std::isfinite(ioutLim)) lim = min(lim, ioutLim);
         if (std::isfinite(_cvIlim)) lim = min(lim, _cvIlim);
+        if (std::isfinite(_capIlim)) lim = min(lim, _capIlim);
         if (const float j = _joinIlim.load(std::memory_order_relaxed); std::isfinite(j)) lim = min(lim, j);
         lim = fminf(lim, _pLim);
 #if CONFIG_FUGU_WITH_WIRE_GUARD

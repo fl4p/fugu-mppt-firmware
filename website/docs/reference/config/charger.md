@@ -14,7 +14,8 @@ sidebar_position: 6
 | `cv_float`          | V    | float | 3.325      | Float cell voltage where termination line meets zero current   |
 | `cv_ceiling`        | V    | float | cv_eoc+0.05 | Hard per-cell ceiling: latch termination if highest cell reaches it, regardless of current (backstops cv_eoc on imbalanced packs). Must be ≥ `cv_eoc` |
 | `vout_max_fallback` | V    | float | cells × `cv_float` | Max output voltage when [BMS data](../../guide/charging/bms-integration.md) is missing, also the float target after termination. Must be greater than `vout_offset_max`. Not allowed with `vout_max=auto` |
-| `iout_max`          | A    | float | 20         | This converter's output-current limit in bulk, not the battery current: loads on the bus draw from it, and with several chargers on one pack their limits add up. The board limit `limits.conf::lv_i_max` (buck) or `limits.conf::hv_i_max` (boost) also applies. `iset` and `mqtt.conf::iout_lim_topic` replace it at runtime. Old name `ibat_max`, still read with a boot warning; both set fails setup |
+| `iout_max`          | A    | float | 20         | This converter's output-current limit in bulk, not the battery current: loads on the bus draw from it, and with several chargers on one pack their limits add up (see [Total charge current](#total-charge-current)). The board limit `limits.conf::lv_i_max` (buck) or `limits.conf::hv_i_max` (boost) also applies. `iset` and `mqtt.conf::iout_lim_topic` replace it at runtime. Old name `ibat_max`, still read with a boot warning; both set fails setup |
+| `ibat_pack_max`     | A    | float | unset (off) | Pack charge current of all chargers on the BMS together, measured by the BMS; see [Total charge current](#total-charge-current). Needs `mqtt.conf::ibat_topic` (`conf-check` warns without it). Must be > 0 |
 | `bat_c`             | Ah   | float or `auto` | unset → termination line and EOC feedback disabled (see [LFP charging](../../guide/charging/lfp-charging.md)) | Effective battery pack capacity. `auto` takes it from the BMS, see [Capacity from the BMS](#capacity-from-the-bms) |
 | `tail_c_rate`       | C    | float | 0.05       | End-of-charge tail current as fraction of capacity; must be > 0 |
 | `cv_hold_max_s`     | s    | int   | 0          | [CV hold](../../guide/charging/termination.md#cv-hold): instead of terminating when the highest cell crosses the termination line, hold it at `cv_eoc` and terminate on the tail current, at most this long (then terminate anyway). 0 = off (terminate on the line). Range 0..86400, e.g. 5400 |
@@ -35,6 +36,35 @@ sidebar_position: 6
 | `bat_temp_min`      | °C   | float | 0          | Pack current held at zero below this pack temperature (BMS `bat_temp_topic`, coldest sensor; loads still served); released 2 °C above |
 | `bat_temp_derate`   | °C   | float | 45         | Pack current limit ramps down linearly from here (hottest sensor), regulated through the pack-voltage pin while charging (terminated: float) ... |
 | `bat_temp_max`      | °C   | float | 55         | ... to zero here. Needs `bat_temp_min` < `bat_temp_derate` < `bat_temp_max` |
+
+## Total charge current
+
+`iout_max` limits each converter's own output. With several chargers on one pack the limits add up, and loads on the
+bus draw from the same current. `ibat_pack_max` caps the pack charge current of all chargers together, as the BMS
+measures it on `mqtt.conf::ibat_topic` (positive while charging).
+
+Every charger reads the same BMS frames and adjusts its own output-current limit:
+
+- A frame above the cap cuts the limit to the charger's output current × cap / pack current. All chargers scale by
+  the same factor, so the total lands at or below the cap.
+- On each later frame the limit moves by 0.25 × (cap − pack current), up by at most 2 A per frame, and never more than
+  2 A above the charger's own output current, so a PV-limited charger does not wind up. Up to three chargers on one
+  BMS stay stable with one frame of BMS delay.
+- The limit ends when the pack current is more than 10 % below the cap and the charger's output stays below its
+  limit.
+- Between frames the limit holds without decaying. Without a fresh pack current (no frame for 180 s) each charger
+  falls back to `iout_max`.
+
+In the CV hold and the hot, cold and partial holds, the stricter target wins: the hold regulates the pack current to
+the lower of its own target and `ibat_pack_max`.
+
+`status` prints `Ibat_pack_max=<A>A` followed by `(limiting, ilim <A>A)`, `(engaged, ilim <A>A)` while another limit
+is lower, `(not limiting)` or `(off, no fresh ibat)`.
+
+The cap acts once per BMS frame, typically every few seconds. After a sudden rise, for example the sun coming out,
+the pack current exceeds the cap until the next frame, longer when the BMS reports the current late, and then
+undershoots once. Set the BMS overcurrent protection above what all chargers deliver together at `iout_max`. The cap
+does not balance the chargers: each keeps the share it had when the cap engaged.
 
 ## Capacity from the BMS
 

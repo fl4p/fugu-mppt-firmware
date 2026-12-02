@@ -66,7 +66,10 @@ VAR_TO_CONF = {
 
 # Per-source overrides {rel: {var: conf}}; win over everything else. Use only
 # where the code cannot be resolved; say why.
-FILE_VAR_OVERRIDES: dict[str, dict[str, str]] = {}
+FILE_VAR_OVERRIDES: dict[str, dict[str, str]] = {
+    # confCheck(): the staged or the live mqtt.conf, a path chosen at runtime
+    'src/console/cli.cpp': {'mqttConfChk': 'mqtt.conf'},
+}
 
 # .conf files read by firmware that the editor does not expose. Their keys are
 # resolved (so they cannot hide an unresolved variable) and then left out.

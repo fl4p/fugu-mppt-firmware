@@ -126,6 +126,25 @@ static void test_iout_max_alias() {
     CHECK(g_subs.count("bms/new") && !g_subs.count("bms/old"), "both topics: iout_lim_topic subscribed");
 }
 
+// ibat_pack_max: unset = off, a set value must be finite and > 0
+static void test_pack_max_load() {
+    auto load = [](const char *v, bool &threw) {
+        ConfFile c = chargerConf("280");
+        if (v) c.set("ibat_pack_max", v);
+        BatChargerParams p;
+        threw = false;
+        try { p.load(c); } catch (const std::exception &) { threw = true; }
+        return p.Ibat_pack_max;
+    };
+    bool threw;
+    CHECK(std::isnan(load(nullptr, threw)) && !threw, "unset: off");
+    CHECK(load("60", threw) == 60.f && !threw, "60 A");
+    for (const char *bad: {"0", "-5", "nan", "inf"}) {
+        load(bad, threw);
+        CHECK(threw, "ibat_pack_max=%s: conf error", bad);
+    }
+}
+
 // no value yet: same pin and termination as bat_c unset
 static void test_no_value_like_unset() {
     BatteryCharger a, u;
@@ -219,6 +238,7 @@ static void test_termination_after_value() {
 int main() {
     test_load();
     test_iout_max_alias();
+    test_pack_max_load();
     test_no_value_like_unset();
     test_values();
     test_glitch_does_not_accumulate();

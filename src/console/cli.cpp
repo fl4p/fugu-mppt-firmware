@@ -2002,11 +2002,19 @@ bool confCheck(const char *chargerPath, const char *limitsPath, const char *mqtt
         catch (...) { ok = false; UART_LOG("%s: load failed", path); }
         cf.warnUnknownKeys();
     };
-    check(chargerPath, [](const ConfFile &cf) { BatChargerParams p; p.load(cf); });
-    if (mqttPath) {
-        ConfFile m{mqttPath, true};
-        try { m.aliasKey("iout_lim_topic", "ibat_lim_topic"); }
-        catch (const std::exception &e) { ok = false; UART_LOG("%s", e.what()); }
+    BatChargerParams cp;
+    check(chargerPath, [&cp](const ConfFile &cf) { cp.load(cf); });
+    if (mqttPath || cp.Ibat_pack_max > 0.f) {
+        ConfFile mqttConfChk{mqttPath ? mqttPath : "/littlefs/conf/mqtt.conf", true};
+        try { mqttConfChk.aliasKey("iout_lim_topic", "ibat_lim_topic"); }
+        catch (const std::exception &e) {
+            if (mqttPath) {
+                ok = false;
+                UART_LOG("%s", e.what());
+            }
+        }
+        if (cp.Ibat_pack_max > 0.f && mqttConfChk.getString("ibat_topic", "").empty())
+            UART_LOG("warning: charger.conf ibat_pack_max is off without mqtt.conf ibat_topic (BMS pack current)");
     }
 #if CONFIG_FUGU_WITH_WIRE_GUARD
     check(limitsPath, [](const ConfFile &cf) { Limits l{cf}; (void) l; WireGuardConf w; wireGuardConf(cf, w); });
@@ -2427,6 +2435,14 @@ static void cmdStatus(cmd *) {
     UART_LOG("  Vbat_max=%.2fV%s Vout_max=%.2fV  Iout_lim=%.1fA Iout_max=%.1fA  n_cells=%u", p.Vbat_max,
              p.awaitingDetect() ? " (auto, no pack yet)" : p.vbatAuto ? " (auto)" : "", chg.Vout_max(), p.Iout_lim,
              chg.Iout_max(), (unsigned) p.n_cells);
+    if (p.Ibat_pack_max > 0.f) {
+        const float cl = chg.packCapIlim();
+        if (std::isfinite(cl))
+            UART_LOG("  Ibat_pack_max=%.1fA (%s, ilim %.1fA)", p.Ibat_pack_max,
+                     cl <= chg.Iout_max() + 0.01f ? "limiting" : "engaged", cl);
+        else
+            UART_LOG("  Ibat_pack_max=%.1fA (%s)", p.Ibat_pack_max, chg.ibatFresh() ? "not limiting" : "off, no fresh ibat");
+    }
     const float ovLimit = mppt.getExplicitOvLimit();
     if (std::isfinite(ovLimit) && ovLimit > 0)
         UART_LOG("  OV limit=%.2fV (explicit ovset%s)", ovLimit,
