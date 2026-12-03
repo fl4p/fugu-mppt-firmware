@@ -41,6 +41,9 @@
 #if CONFIG_FUGU_WITH_TLS_CONSOLE
 #include "net/tls_console.h"
 #endif
+#if CONFIG_FUGU_WITH_HA_BMS
+#include "net/ha_bms.h"
+#endif
 #include "tele/telemetry_service.h"
 #if CONFIG_FUGU_WITH_HA
 #include "mqtt/home_assistant.h"
@@ -359,6 +362,10 @@ static void registerServices() {
 #endif
 #if CONFIG_FUGU_WITH_TLS_CONSOLE
     g_services.registerService(&tlsConsoleService);
+#endif
+#if CONFIG_FUGU_WITH_HA_BMS
+    g_services.registerService(&haBmsService);
+    if (mppt.charger.params.bmsSource == BatChargerParams::BmsHa) haBmsService.bindCharger();
 #endif
 #endif
     g_services.registerService(&lcdService);

@@ -36,6 +36,7 @@ sidebar_position: 6
 | `bat_temp_min`      | °C   | float | 0          | Pack current held at zero below this pack temperature (BMS `bat_temp_topic`, coldest sensor; loads still served); released 2 °C above |
 | `bat_temp_derate`   | °C   | float | 45         | Pack current limit ramps down linearly from here (hottest sensor), regulated through the pack-voltage pin while charging (terminated: float) ... |
 | `bat_temp_max`      | °C   | float | 55         | ... to zero here. Needs `bat_temp_min` < `bat_temp_derate` < `bat_temp_max` |
+| `bms_source`        |      | enum  | mqtt       | Where the BMS values come from: `mqtt` (the `mqtt.conf` topics) or `ha` (Home Assistant entities, [`ha.conf`](ha.md); needs a build with `CONFIG_FUGU_WITH_HA_BMS`, else setup fails). The BMS settings of the other link are not used. See [BMS integration](../../guide/charging/bms-integration.md#home-assistant) |
 
 ## Total charge current
 

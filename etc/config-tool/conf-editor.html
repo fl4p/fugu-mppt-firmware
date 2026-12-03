@@ -995,6 +995,7 @@ const META = {
 // vout_max means slightly different things per file
 const FILE_META = {
   "charger.conf":  {
+    bms_source:{unit:"",desc:"Where the BMS values come from: mqtt (mqtt.conf topics) or ha (Home Assistant entities, ha.conf; needs a build with CONFIG_FUGU_WITH_HA_BMS). The other link's BMS settings are not used",type:"enum",opts:["mqtt","ha"]},
     iout_max:{unit:"A",desc:"This converter's output-current limit in bulk (not the battery current: with several chargers on one pack the limits add up; see ibat_pack_max). Also capped by limits.conf lv_i_max (buck) / hv_i_max (boost). Old name ibat_max",type:"float"},
     ibat_pack_max:{unit:"A",desc:"Total pack charge current of all chargers on the BMS, from the BMS battery current (mqtt.conf ibat_topic, fresh frames): above it every charger backs off its output current. Without fresh BMS current each falls back to iout_max. Unset = off; must be >= 1 (each charger keeps at least 0.25 A)",type:"float"},
     ibat_max:{unit:"A",desc:"Old name of iout_max, still read with a warning: rename it to iout_max. Both set fails setup",type:"float",deprecated:true},
@@ -1002,6 +1003,18 @@ const FILE_META = {
   "mqtt.conf":     { ibat_lim_topic:{unit:"",desc:"Old name of iout_lim_topic, still read with a warning: rename it. Both set: iout_lim_topic is read",type:"string",deprecated:true} },
   "tlscon.conf":   { port:{unit:"",desc:"TCP port of the TLS-PSK console (default 992)",type:"int"} },
   "telnet.conf":   { trusted:{unit:"",desc:"Allow all commands over telnet (0 = read-only commands only)",type:"bool"} },
+  "ha.conf":       {
+    url:{unit:"",desc:"Home Assistant address: http://host[:port] (WebSocket API at /api/websocket below it) or ws://host[:port][/path]; no TLS. Port default 80, Home Assistant usually listens on 8123",type:"string"},
+    token:{unit:"",desc:"Home Assistant long-lived access token (profile, Security tab)",type:"string"},
+    max_age:{unit:"s",desc:"The entities stay live while the newest report of any of them is at most this old, by Home Assistant's clock, 5..300 (default 60). Steady values repeat every 10 s while live; capacity always goes",type:"long"},
+    cell_voltages_max_entity:{unit:"",desc:"Entity of the BMS highest cell voltage (V or mV), e.g. sensor.<bms>_cell_voltages_max",type:"string"},
+    ibat_entity:{unit:"",desc:"Entity of the battery current (A or mA, positive while charging)",type:"string"},
+    bat_charge_entity:{unit:"",desc:"Entity of the BMS remaining charge (Ah or mAh)",type:"string"},
+    bat_voltage_entity:{unit:"",desc:"Entity of the pack voltage (V or mV)",type:"string"},
+    bat_capacity_entity:{unit:"",desc:"Entity of the pack capacity (Ah or mAh); read with charger.conf bat_c=auto",type:"string"},
+    cell_voltages_delta_entity:{unit:"",desc:"Entity of the cell-voltage spread (V or mV); top-balancing early finish",type:"string"},
+    bat_temp_entity:{unit:"",desc:"Up to 4 comma-separated pack temperature entities (°C, °F or K)",type:"string"},
+  },
   "extport.conf":  {
     mode:{unit:"",desc:"Port mode: off (port idle), or vedirect (VE.Direct text block once a second, 19200 8N1); any other value fails the service start. CONFIG_FUGU_WITH_EXTPORT builds only",type:"enum",opts:["off","vedirect"]},
     tx_pin:{unit:"",desc:"GPIO of the port's TX line; required, a missing or invalid pin or the rx_pin pin fails the service start",type:"int"},
@@ -1067,17 +1080,18 @@ const APPLY = {
   "mqtt.conf":"mqtt", "http.conf":"http", "tlscon.conf":"tlscon", "bsync.conf":"bsync",
   "tele.conf":{"":"tele", ble:"live", adv_ms:"ble", idle_interval_ms:"reboot"},
   "ftp.conf":{"":"ftp", ftp_user:"ftp http", ftp_pass:"ftp http"},
-  "telnet.conf":"telnet", "lcd.conf":"lcd", "extport.conf":"extport",
+  "telnet.conf":"telnet", "lcd.conf":"lcd", "extport.conf":"extport", "ha.conf":"ha",
 };
 // <name>.conf of these services: enabled/log_level are pushed as `svc on|off|log`, which writes and applies
-const SERVICES = ["mqtt","tele","ftp","http","telnet","tlscon","lcd","scope","ble","bsync","extport"];
+const SERVICES = ["mqtt","tele","ftp","http","telnet","tlscon","lcd","scope","ble","bsync","extport","ha"];
 const LINK_SVC = {mqtt:"mqtt", ble:"ble"};   // service an editor transport runs through
 // enabledDefault of each service's constructor (service.h:51), for a conf without `enabled`
-const SVC_ON_DEFAULT = {mqtt:1, tele:0, ftp:1, http:1, telnet:0, tlscon:0, lcd:0, scope:1, ble:0, bsync:0, extport:0};
+const SVC_ON_DEFAULT = {mqtt:1, tele:0, ftp:1, http:1, telnet:0, tlscon:0, lcd:0, scope:1, ble:0, bsync:0, extport:0, ha:0};
 // what switching a service off cuts, for the review sheet
 const SVC_OFF_WARN = {
   mqtt:"Its console closes, and a charger that gets its BMS data over MQTT loses it and falls back to its stale-cell voltage cap.",
   ble:"Its Bluetooth console closes.", telnet:"Its telnet console closes.", tlscon:"Its TLS console closes.",
+  ha:"A charger with charger.conf bms_source=ha loses its BMS data and falls back to its stale-cell voltage cap.",
 };
 // extra words for a key's "takes effect" hint
 const APPLY_NOTE = {"ftp.conf:ftp_user":"ignored while ftp_user is stored in NVS", "ftp.conf:ftp_pass":"ignored while ftp_pass is stored in NVS",
@@ -1205,7 +1219,7 @@ const FILE_KEYS = {
     "psu_vout","pv_iout_span","pv_isc","pv_k","pv_shade","pv_slew","pv_voc","sync_phase_deg",
     "sync_phase_ns","sync_role","topo"],
   "charger.conf":["balance_delta","balance_hold_s","balance_interval","bat_c","bat_temp_derate",
-    "bat_temp_max","bat_temp_min","cv_ceiling","cv_eoc","cv_float","cv_hold_band",
+    "bat_temp_max","bat_temp_min","bms_source","cv_ceiling","cv_eoc","cv_float","cv_hold_band",
     "cv_hold_max_s","full_charge_interval","holiday_band","holiday_charge","holiday_days",
     "holiday_ibat","ibat_pack_max","iout_max","partial_charge","recharge_dod",
     "recharge_vfloor_band","tail_c_rate","tail_hold_s","vout_max","vout_max_fallback",
@@ -1228,6 +1242,9 @@ const FILE_KEYS = {
   "pprof.conf":["sprofiler_hz"],
   "wifi.conf":["improv_offline_s","switch_delay"],
   "extport.conf":["enabled","log_level","mode","pid","rx_pin","tx_pin"],
+  "ha.conf":["bat_capacity_entity","bat_charge_entity","bat_temp_entity","bat_voltage_entity",
+    "cell_voltages_delta_entity","cell_voltages_max_entity","enabled","ibat_entity","log_level",
+    "max_age","token","url"],
   "vconv.conf":["adc_freq","bflow_model","bflow_stuck","cloud_depth","cloud_edge_s",
     "cloud_len_s","cloud_rate","diode_vf","hs_short","i_unidir","in_bf","in_bf_iq","in_bf_tau",
     "noise_iin","noise_iout","noise_ntc","noise_vin","noise_vout","ntc_v","out_d_i0","out_d_vt",
@@ -1252,9 +1269,9 @@ const TYPE_KEYS = {
   long: new Set(["adc_freq","adv_ms","balance_hold_s","binary","ble","ble_passkey",
     "cv_hold_max_s","esp32adc1_avg","esp32adc1_sr","fpwm_gate_hold","holiday_days","i2c_freq",
     "i2c_hs_freq","i2c_scl","idle_adv_ms","idle_cpu_mhz","idle_interval_ms","improv_offline_s",
-    "ina226_conv_time_us","pair_window_s","pasv_port","pid","pmini","port","pwm_clk","pwm_freq",
-    "rx_pin","scan_interval","sprofiler_hz","sun_seed","sweep_interval","switch_delay",
-    "tail_hold_s","tx_pin"]),
+    "ina226_conv_time_us","max_age","pair_window_s","pasv_port","pid","pmini","port","pwm_clk",
+    "pwm_freq","rx_pin","scan_interval","sprofiler_hz","sun_seed","sweep_interval",
+    "switch_delay","tail_hold_s","tx_pin"]),
   float: new Set(["L0","balance_delta","balance_interval","bat_c","bat_temp_derate",
     "bat_temp_max","bat_temp_min","boot_refresh_ns","bw","c_in","cloud_depth","cloud_edge_s",
     "cloud_len_s","cloud_rate","ctrl_iin_kd","ctrl_iin_kp","ctrl_iin_td","ctrl_iout_kd",
@@ -1274,11 +1291,13 @@ const TYPE_KEYS = {
     "target_duty_cycle","temp_derate","temp_max","v_bat","vbat_ac_amp","vbat_ac_freq","vin_min",
     "vout_max","vout_max_fallback","vout_offset_max","wire_dr_min","wire_p_derate","wire_p_trip",
     "wire_p_warn","wire_r_max"]),
-  string: new Set(["adc","bat_c","bat_capacity_topic","bat_charge_topic","bat_temp_topic",
-    "bat_voltage_topic","ble_security","broker_uri","bssid","ca_file",
-    "cell_voltages_delta_topic","cell_voltages_max_topic","ftp_pass","ftp_user","ibat_topic",
-    "influxdb_host","iout_lim_topic","log_level","mcu","mode","password","psk","psk_id",
-    "pv_shade","pwm_driver_logic","rect_offset_drv","ripple_filter","sync_role","topo",
+  string: new Set(["adc","bat_c","bat_capacity_entity","bat_capacity_topic","bat_charge_entity",
+    "bat_charge_topic","bat_temp_entity","bat_temp_topic","bat_voltage_entity",
+    "bat_voltage_topic","ble_security","bms_source","broker_uri","bssid","ca_file",
+    "cell_voltages_delta_entity","cell_voltages_delta_topic","cell_voltages_max_entity",
+    "cell_voltages_max_topic","ftp_pass","ftp_user","ibat_entity","ibat_topic","influxdb_host",
+    "iout_lim_topic","log_level","mcu","mode","password","psk","psk_id","pv_shade",
+    "pwm_driver_logic","rect_offset_drv","ripple_filter","sync_role","token","topo","url",
     "username","vout_max"]),
 };
 // SCRAPER:END TYPE_KEYS
@@ -1302,7 +1321,7 @@ const DEFAULTS = {
   "notch_freq":"100.0","notch_q":"20.0","ntc_ch":"255","ripple_filter":"\"notch\"",
   // limits.conf
   "reverse_current_paranoia":"1","temp_max":"90.0","wire_dr_min":"4.0","wire_p_derate":"4.0",
-  "wire_p_trip":"8.0","wire_p_warn":"2.0","wire_protect":"1","wire_r_max":"0.0",
+  "wire_p_trip":"8.0","wire_p_warn":"2.0","wire_r_max":"0.0",
   // coil.conf
   "rect_cal_auto":"1","rect_offset_cal":"1","rect_offset_drv":"\"\"","rect_offset_ns":"0.0",
   // converter.conf
@@ -1314,11 +1333,11 @@ const DEFAULTS = {
   "sync_phase_deg":"0.0","sync_phase_ns":"0.0","sync_role":"\"none\"","topo":"\"buck\"",
   // charger.conf
   "balance_delta":"0.01","balance_hold_s":"7200","balance_interval":"0.0",
-  "bat_temp_derate":"45.0","bat_temp_max":"55.0","bat_temp_min":"0.0","cv_eoc":"3.5",
-  "cv_float":"3.325","cv_hold_band":"0.02","cv_hold_max_s":"0","full_charge_interval":"7.0",
-  "holiday_band":"0.1","holiday_charge":"0.0","holiday_days":"3","iout_max":"20.0",
-  "partial_charge":"0.0","recharge_dod":"0.2","recharge_vfloor_band":"0.05","tail_c_rate":"0.05",
-  "tail_hold_s":"180","vout_offset_max":"0.6",
+  "bat_temp_derate":"45.0","bat_temp_max":"55.0","bat_temp_min":"0.0","bms_source":"\"mqtt\"",
+  "cv_eoc":"3.5","cv_float":"3.325","cv_hold_band":"0.02","cv_hold_max_s":"0",
+  "full_charge_interval":"7.0","holiday_band":"0.1","holiday_charge":"0.0","holiday_days":"3",
+  "iout_max":"20.0","partial_charge":"0.0","recharge_dod":"0.2","recharge_vfloor_band":"0.05",
+  "tail_c_rate":"0.05","tail_hold_s":"180","vout_offset_max":"0.6",
   // tracker.conf
   "pv_substrings":"0","scan_interval":"300","scan_near_v":"2.0","scan_trigger":"1",
   "sweep_interval":"1800","sweep_pace":"4.0","sweep_speed":"4.0","sweep_verify":"0.1",
@@ -1350,6 +1369,11 @@ const DEFAULTS = {
   "improv_offline_s":"600","switch_delay":"30",
   // extport.conf
   "pid":"0xA056","rx_pin":"-1","tx_pin":"-1",
+  // ha.conf
+  "bat_capacity_entity":"\"\"","bat_charge_entity":"\"\"","bat_temp_entity":"\"\"",
+  "bat_voltage_entity":"\"\"","cell_voltages_delta_entity":"\"\"",
+  "cell_voltages_max_entity":"\"\"","ibat_entity":"\"\"","max_age":"60","token":"\"\"",
+  "url":"\"\"",
   // vconv.conf
   "bflow_model":"0","bflow_stuck":"0","cloud_depth":"0.7","cloud_edge_s":"3.0",
   "cloud_len_s":"20.0","cloud_rate":"0.0","diode_vf":"0.0","hs_short":"0","i_unidir":"0",
@@ -1373,7 +1397,8 @@ const FILE_DEFAULTS_SCRAPED = {"board.conf|adc_freq":"3000","converter.conf|mode
 // SCRAPER:END FILE_DEFAULTS
 // hand-kept defaults the scraper can't derive (non-literal reads, a "" read whose effect is a named mode); win over both
 const FILE_DEFAULTS = {"converter.conf|mode":"\"mppt\"",
-  "converter.conf|c_in":"0.001", "vconv.conf|plant_c_in":"0.00047", "vconv.conf|ntc_v":"0.9"};
+  "converter.conf|c_in":"0.001", "vconv.conf|plant_c_in":"0.00047", "vconv.conf|ntc_v":"0.9",
+  "limits.conf|wire_protect":"1"}; // 0 in builds without CONFIG_FUGU_WITH_WIRE_GUARD
 function lookupDefault(file, key){
   const base = file.split("/").pop(), fk = base+"|"+key, fd = FILE_DEFAULTS[fk] ?? FILE_DEFAULTS_SCRAPED[fk];
   if (fd!==undefined) return fd;
@@ -1683,6 +1708,7 @@ const FILE_DESC = {
   scope:"Raw ADC stream for the soft oscilloscope.",
   lcd:"Character LCD.",
   extport:"External comms port (VE.Direct output).",
+  ha:"BMS values from Home Assistant entities.",
   bsync:"PWM clock sync from Wi-Fi beacons.",
   pprof:"Sampling profiler.",
 };

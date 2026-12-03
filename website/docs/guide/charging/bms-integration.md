@@ -8,8 +8,10 @@ sidebar_position: 3
 The charger subscribes to battery data a BMS publishes over MQTT and regulates on the highest cell voltage instead of
 the pack voltage divided by the cell count.
 
-The firmware reads the BMS only from MQTT. A BMS on BLE, CAN bus, or RS485 connects through a bridge that publishes
-plain numbers to MQTT, for example [batmon-ha](https://github.com/fl4p/batmon-ha) for Bluetooth BMSes.
+The firmware reads the BMS from MQTT topics or, in builds with `CONFIG_FUGU_WITH_HA_BMS`, from
+[Home Assistant entities](#home-assistant). A BMS on BLE, CAN bus, or RS485 connects through a bridge that publishes
+plain numbers to MQTT or Home Assistant, for example [batmon-ha](https://github.com/fl4p/batmon-ha) for Bluetooth
+BMSes.
 
 ## Benefits
 
@@ -64,6 +66,32 @@ An ignored frame on `cell_voltages_max_topic` leaves the last good value in use 
 (see [Stale data and fallback](#stale-data-and-fallback)).
 :::
 
+## Home Assistant
+
+For a BMS that Home Assistant already knows, a build with `CONFIG_FUGU_WITH_HA_BMS=y` reads the same values from
+Home Assistant entities (service `ha`); the charger uses them when `charger.conf` has `bms_source=ha`. To connect it, run these console commands with your address, token and
+entities, and set the remaining entity keys of [`ha.conf`](../../reference/config/ha.md) the same way:
+
+```
+set-config ha.conf url http://<home-assistant-ip>:8123
+set-config ha.conf token <long-lived access token>
+set-config ha.conf cell_voltages_max_entity sensor.<bms>_cell_voltages_max
+set-config ha.conf ibat_entity sensor.<bms>_current
+set-config charger.conf bms_source ha
+svc on ha
+restart
+```
+
+`ha find` lists Home Assistant instances on the local network with their URLs. Each `mqtt.conf` topic key has an
+`ha.conf` entity key with the same role, for example `bat_temp_entity` for `bat_temp_topic`. The service converts
+units that differ from the [topic table](#topics), such as mV, mA, mAh, °F and K. With `bms_source=ha` the charger
+ignores the `mqtt.conf` BMS topics; `iout_lim_topic` keeps working.
+
+`ha` shows the link and the last value of each entity with its age. `status` shows the values the charger uses.
+A steady value goes to the charger again every 10 s while any of the entities reports, see
+[Updates](../../reference/config/ha.md#updates).
+The converter's own values reach Home Assistant over MQTT, see [Telemetry & Home Assistant](../telemetry/index.md).
+
 ## Data flow
 
 The following diagram shows how the two BMS feeds reach the Vout controller:
@@ -95,7 +123,7 @@ and the same timeout applies to `ibat`. The following table shows the output vol
 | Situation | Output voltage limit |
 |---|---|
 | Cell voltage fresh and `charger.conf::bat_c` set | regulated on the highest cell |
-| Cell topic configured, no data yet (boot) | `Vbat_fallback` |
+| Cell topic (or entity) configured, no data yet (boot) | `Vbat_fallback` |
 | Cell data goes stale | glides to `Vbat_fallback` over 5 s |
 | Cell data goes stale while charging: highest cell below `cv_float` + 0.05 V, `bat_c` set, not terminated | held at bus voltage + 0.1 V, lowered to `Vbat_fallback` over 600 s |
 | No cell topic, or `bat_c` missing (or `auto` with no capacity yet) | `Vbat_fallback` |

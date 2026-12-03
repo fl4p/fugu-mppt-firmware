@@ -194,13 +194,14 @@ defined in `mqtt.cpp`):
 | `HttpConfService` | `src/net/http_conf_service.h` | no | `CONFIG_FUGU_WITH_HTTP_CONF` (default off) |
 | `TelnetService` | `src/net/telnet_service.h` | no | `CONFIG_FUGU_WITH_TELNET` (default on) |
 | `TlsConsoleService` | `src/net/tls_console.h` | no | `CONFIG_FUGU_WITH_TLS_CONSOLE` (default off) |
+| `HaBmsService` | `src/net/ha_bms.h` / `ha_bms.cpp` | `mppt` (extern), feeds the charger from its own task | `CONFIG_FUGU_WITH_HA_BMS` (default off) |
 | `LcdService` | `src/viz/lcd_service.h` | owns the `LCD` as a member; also `adcSampler`, `sensors`, `mppt` (extern) | always |
 | `ScopeService` | `src/tele/scope_service.h` | owns the `Scope` object as a member; the global `scope` pointer aims at it | `CONFIG_FUGU_WITH_SCOPE` (default on) |
 | `BleConsoleService` | `src/ble/console_ble_service.h` | no; the whole header is empty without BLE | `CONFIG_FUGU_WITH_BLE` |
 | `ExtPortService` | `src/tele/extport_service.h` | `adcSampler`, `sensors`, `mppt` (extern) | `CONFIG_FUGU_WITH_EXTPORT` (default off) |
 | [`BeaconSyncService`](../development/sync/beacon-sync.md) | `src/sync/bsync.h` / `bsync.cpp` | the converter's MCPWM leg | `CONFIG_FUGU_WITH_BSYNC` with the MCPWM gate driver |
 
-The FTP, HTTP, telnet and TLS console options exist only with `CONFIG_FUGU_WITH_NETW`. The table follows the
+The FTP, HTTP, telnet, TLS console and Home Assistant BMS options exist only with `CONFIG_FUGU_WITH_NETW`. The table follows the
 registration order.
 
 Where practical a service *owns* the object it wraps rather than referencing a global: `LcdService::lcd`

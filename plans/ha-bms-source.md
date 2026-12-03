@@ -2,7 +2,26 @@
 
 # Home Assistant as a BMS data source
 
-Status: plan, 2026-12-03 (Fab chose option B: Home Assistant WebSocket API). Not implemented, except `ha find` (Discovery). Freshness question settled on the lab HA (below).
+Status: firmware implemented 2026-12-03, bench-tested on bench139c against the lab HA 2026.11.3 and a scripted fake HA.
+Open: `ha scan` (entity listing) and the wizard's "Home Assistant" BMS option; a longer heap soak.
+
+Implementation notes (where it differs from the design below):
+
+- Build option `CONFIG_FUGU_WITH_HA_BMS` (default off; `CONFIG_FUGU_WITH_HA` already names the MQTT discovery), files
+  `src/net/ha_bms.{h,cpp}` and the host-testable `src/net/ha_bms_fmt.h`. It selects `WS_DYNAMIC_BUFFER` (−1 KB while
+  connected) and gives the no-TLS stub SHA-1 (PSA) and base64 callbacks, without which the WebSocket upgrade fails.
+- Template: a Jinja macro, then `<key>=<state>|<unit>|<last_reported epoch>;` per role and `z=<now()>`. `now()`
+  re-renders it each minute. HA re-renders once per changed entity (about 4 renders per batmon cycle). The entities
+  are one source (see Freshness): live while the newest `last_reported` of any of them is at most `max_age` (60 s,
+  max 300) old by HA's `now()`; while live a role is delivered when its `last_reported` moves and repeated every 10 s
+  otherwise (`haDeliver`); capacity goes regardless. Bench 2026-12-03: resting pack, cell steady at 3.314 V, cell age
+  ≤ 12 s in `ha` and `status` (was 124 s+ with per-entity freshness).
+- `states[e].last_reported`, not `expand(e)`: `expand` replaces a sensor group with its members.
+- Measured: +23 KB flash (fleet), ~8 KB internal heap while connected (4.5 KB task stack, ≥1.3 KB headroom seen),
+  about one 640 B event per second with the lab pack. RT reach set unchanged.
+- Bench: server close → `link lost`, reconnect after 5 s; silent server → ping after 30 s, `no pong` 10 s later;
+  600 s-old reports → nothing delivered, charger goes stale; refused token → `Failed`, no retries; `wifi off 1` →
+  service stopped and resubscribed, no reboot.
 
 ## Goal
 
@@ -119,8 +138,8 @@ when its entities are picked and say that "highest cell voltage" must be enabled
   (`3.456` three times running), but `last_reported` stayed equal to `last_changed` on every entity. So HA gives
   "time since the last change", not "time since the last report". (Whether native integrations such as BMS_BLE-HA
   or ESPHome advance `last_reported` per poll is not checked.)
-- Therefore freshness is per BMS, not per entity: the template also returns the newest `last_changed` over all
-  configured role entities, and the device computes the age itself (SNTP clock; no `now()` re-render needed). Pack
+- Therefore freshness is per BMS, not per entity: the device takes the newest `last_reported` over all configured
+  role entities and compares it with HA's `now()` in the same render (no SNTP dependency). Pack
   current changes nearly every frame while charging (16 changes in 70 s), so a live BMS stays fresh while the
   cell max holds still. An idle pack with every value constant goes stale after the expiry and falls back to
   `vout_max_fallback`, the safe side. The cell max alone must never be the freshness source.

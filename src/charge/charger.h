@@ -49,6 +49,8 @@ struct BatChargerParams {
     float bat_temp_min = 0.f; // [°C] no charging below (Li plating)
     float bat_temp_derate = 45.f; // [°C] charge current derates linearly from here ...
     float bat_temp_max = 55.f; // [°C] ... to zero here
+    enum : uint8_t { BmsMqtt, BmsHa };
+    uint8_t bmsSource = BmsMqtt; // bms_source: which link feeds the BMS values
 
     // True when Vbat_max was set explicitly via `vset` (not from config or auto-detect). The
     // persistent-OV auto-detect reset must not discard an explicitly commanded setpoint (issue #59).
@@ -181,6 +183,12 @@ struct BatChargerParams {
         bat_temp_max = chargerConf.getFloat("bat_temp_max", 55.f);
         assert_throw(bat_temp_min < bat_temp_derate && bat_temp_derate < bat_temp_max,
                      "need bat_temp_min < bat_temp_derate < bat_temp_max");
+        const auto src = chargerConf.getString("bms_source", "mqtt");
+        assert_throw(src == "mqtt" || src == "ha", "bms_source must be mqtt or ha");
+#if !CONFIG_FUGU_WITH_HA_BMS
+        assert_throw(src != "ha", "bms_source=ha needs a build with CONFIG_FUGU_WITH_HA_BMS");
+#endif
+        bmsSource = src == "ha" ? BmsHa : BmsMqtt;
     }
 };
 
@@ -1511,109 +1519,65 @@ public:
     }
 
 
-    __attribute__((cold)) void beginMqtt(const ConfFile &mqttConf) {
-        auto topic = mqttConf.getString("cell_voltages_max_topic", "");
-        if (!topic.empty()) {
+    // BMS values from MQTT or Home Assistant. False: value ignored.
+    bool bmsVcellHigh(float v) {
+        if (!std::isfinite(v) || v <= 0) return false;
+        batSt.setVcellHigh(v);
+        return true;
+    }
+
+    bool bmsIbat(float i) {
+        if (!std::isfinite(i)) return false;
+        batSt.updateBatCurrent(i);
+        return true;
+    }
+
+    bool bmsTemp(uint8_t i, float t) {
+        if (!std::isfinite(t)) return false;
+        batSt.setTemp(i, t);
+        return true;
+    }
+
+    // remaining charge [Ah]: a deficit shared by all chargers on this BMS
+    bool bmsCharge(float ah) {
+        if (!std::isfinite(ah) || ah < 0) return false;
+        float tickUs;
+        uint64_t rtc = rtcSlowTicks(tickUs);
+        batSt.coulombCounter.setBmsCharge(ah, wallClockTicks(), rtc, tickUs);
+        return true;
+    }
+
+    bool bmsCellDelta(float d) {
+        if (!std::isfinite(d) || d < 0) return false;
+        batSt.setCellDelta(d);
+        return true;
+    }
+
+    bool bmsVpack(float v) {
+        if (!std::isfinite(v) || v <= 0) return false;
+        batSt.vpack = v;
+        batSt.vpack_t = static_cast<uint32_t>(wallClockUs());
+        return true;
+    }
+
+    // bat_c=auto: taken by the next update()
+    void bmsCapacity(float ah) {
+        if (params.cbatAuto()) _cbatIn.store(std::isfinite(ah) ? ah : -1.f);
+    }
+
+    // a BMS source with a cell voltage (termination can be evaluated) and with temperatures
+    __attribute__((cold)) void beginBms(bool cell, bool temp) {
+        if (cell) {
             _bmsCellSource = true;
-            if (std::isnan(vpack_pin)) vpack_pin = params.Vbat_fallback; // an MQTT restart keeps the live pin
-            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
-                float v = strntof(dat, len);
-                if (!std::isfinite(v) || v <= 0) {
-                    LOG_VALUE_IGNORED("charger", "Vcell_high", len, dat);
-                    return;
-                }
-                batSt.setVcellHigh(v);
-                ESP_LOGD("charger",
-                         "avg(vbat)=%.3fV cv_max(mqtt)=%.3fV cv_term=%.3fV vbat_lim=%.3fV vbat_max=%.3fV",
-                         batSt.vout_avg.get(),
-                         batSt.vcell_high, termCond.v_term(), Vout_max(), params.Vbat_max);
-            });
+            if (std::isnan(vpack_pin)) vpack_pin = params.Vbat_fallback; // a restart keeps the live pin
         }
+        _tempSource = temp;
+    }
 
-        topic = mqttConf.getString("ibat_topic", "");
-        if (params.Ibat_pack_max > 0.f && topic.empty()) ESP_LOGW("charger", "ibat_pack_max is off without ibat_topic");
-        if (!topic.empty())
-            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
-                float i = strntof(dat, len);
-                if (!std::isfinite(i)) {
-                    LOG_VALUE_IGNORED("charger", "Ibat", len, dat);
-                    return;
-                }
-                batSt.updateBatCurrent(i);
-            });
+    __attribute__((cold)) void beginMqtt(const ConfFile &mqttConf) {
+        if (params.bmsSource == BatChargerParams::BmsMqtt) subscribeBms(mqttConf);
 
-        // up to TEMP_SENSORS comma-separated topics (batmon-ha: <dev>/temperatures/1,<dev>/temperatures/2)
-        topic = mqttConf.getString("bat_temp_topic", "");
-        _tempSource = !topic.empty();
-        for (uint8_t i = 0; i < BatteryState::TEMP_SENSORS && !topic.empty(); ++i) {
-            auto comma = topic.find(',');
-            std::string one = topic.substr(0, comma);
-            topic = comma == std::string::npos ? "" : topic.substr(comma + 1);
-            auto b = one.find_first_not_of(' '), e = one.find_last_not_of(' ');
-            if (b == std::string::npos) continue;
-            one = one.substr(b, e - b + 1);
-            MQTT.subscribeTopic(one, [this, i](const char *dat, int len) {
-                float t = strntof(dat, len);
-                if (!std::isfinite(t)) {
-                    LOG_VALUE_IGNORED("charger", "bat_temp", len, dat);
-                    return;
-                }
-                batSt.setTemp(i, t);
-            });
-        }
-
-        // BMS remaining charge [Ah]: a deficit shared by all chargers on this BMS
-        topic = mqttConf.getString("bat_charge_topic", "");
-        if (!topic.empty())
-            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
-                float ah = strntof(dat, len);
-                if (!std::isfinite(ah) || ah < 0) {
-                    LOG_VALUE_IGNORED("charger", "bat_charge", len, dat);
-                    return;
-                }
-                float tickUs;
-                uint64_t rtc = rtcSlowTicks(tickUs);
-                batSt.coulombCounter.setBmsCharge(ah, wallClockTicks(), rtc, tickUs);
-            });
-
-        // batmon-ha: <dev>/cell_voltages/delta [V]
-        topic = mqttConf.getString("cell_voltages_delta_topic", "");
-        if (!topic.empty())
-            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
-                float d = strntof(dat, len);
-                if (!std::isfinite(d) || d < 0) {
-                    LOG_VALUE_IGNORED("charger", "cell_delta", len, dat);
-                    return;
-                }
-                batSt.setCellDelta(d);
-            });
-
-        topic = mqttConf.getString("bat_voltage_topic", "");
-        if (!topic.empty())
-            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
-                float v = strntof(dat, len);
-                if (!std::isfinite(v) || v <= 0) {
-                    LOG_VALUE_IGNORED("charger", "Vpack", len, dat);
-                    return;
-                }
-                batSt.vpack = v;
-                batSt.vpack_t = static_cast<uint32_t>(wallClockUs());
-            });
-
-        // batmon-ha: <dev>/soc/aged_capacity [Ah]; taken by the next update()
-        topic = mqttConf.getString("bat_capacity_topic", "");
-        if (!params.cbatAuto()) {
-            if (!topic.empty()) ESP_LOGI("charger", "bat_capacity_topic unused: bat_c is not auto");
-        } else if (topic.empty()) {
-            ESP_LOGW("charger", "bat_c=auto needs mqtt.conf bat_capacity_topic");
-        } else {
-            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
-                const float ah = strntof(dat, len);
-                _cbatIn.store(std::isfinite(ah) ? ah : -1.f);
-            });
-        }
-
-        topic = mqttConf.getString(mqttConf.aliasKey("iout_lim_topic", "ibat_lim_topic", true), ""); // MQTT keeps running
+        auto topic = mqttConf.getString(mqttConf.aliasKey("iout_lim_topic", "ibat_lim_topic", true), ""); // MQTT keeps running
         if (!topic.empty())
             MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
                 float v = strntof(dat, len);
@@ -1625,6 +1589,66 @@ public:
                 params.Iout_lim = v;
                 ESP_LOGI("charger", "Iout_lim= %.3f A (was %.3f)", params.Iout_lim, prev);
             });
+    }
+
+    __attribute__((cold)) void subscribeBms(const ConfFile &mqttConf) {
+        auto topic = mqttConf.getString("cell_voltages_max_topic", "");
+        const bool cell = !topic.empty();
+        if (cell)
+            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
+                if (!bmsVcellHigh(strntof(dat, len))) LOG_VALUE_IGNORED("charger", "Vcell_high", len, dat);
+            });
+
+        topic = mqttConf.getString("ibat_topic", "");
+        if (params.Ibat_pack_max > 0.f && topic.empty()) ESP_LOGW("charger", "ibat_pack_max is off without ibat_topic");
+        if (!topic.empty())
+            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
+                if (!bmsIbat(strntof(dat, len))) LOG_VALUE_IGNORED("charger", "Ibat", len, dat);
+            });
+
+        // up to TEMP_SENSORS comma-separated topics (batmon-ha: <dev>/temperatures/1,<dev>/temperatures/2)
+        topic = mqttConf.getString("bat_temp_topic", "");
+        beginBms(cell, !topic.empty());
+        for (uint8_t i = 0; i < BatteryState::TEMP_SENSORS && !topic.empty(); ++i) {
+            auto comma = topic.find(',');
+            std::string one = topic.substr(0, comma);
+            topic = comma == std::string::npos ? "" : topic.substr(comma + 1);
+            auto b = one.find_first_not_of(' '), e = one.find_last_not_of(' ');
+            if (b == std::string::npos) continue;
+            one = one.substr(b, e - b + 1);
+            MQTT.subscribeTopic(one, [this, i](const char *dat, int len) {
+                if (!bmsTemp(i, strntof(dat, len))) LOG_VALUE_IGNORED("charger", "bat_temp", len, dat);
+            });
+        }
+
+        topic = mqttConf.getString("bat_charge_topic", "");
+        if (!topic.empty())
+            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
+                if (!bmsCharge(strntof(dat, len))) LOG_VALUE_IGNORED("charger", "bat_charge", len, dat);
+            });
+
+        // batmon-ha: <dev>/cell_voltages/delta [V]
+        topic = mqttConf.getString("cell_voltages_delta_topic", "");
+        if (!topic.empty())
+            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
+                if (!bmsCellDelta(strntof(dat, len))) LOG_VALUE_IGNORED("charger", "cell_delta", len, dat);
+            });
+
+        topic = mqttConf.getString("bat_voltage_topic", "");
+        if (!topic.empty())
+            MQTT.subscribeTopic(topic, [&](const char *dat, int len) {
+                if (!bmsVpack(strntof(dat, len))) LOG_VALUE_IGNORED("charger", "Vpack", len, dat);
+            });
+
+        // batmon-ha: <dev>/soc/aged_capacity [Ah]
+        topic = mqttConf.getString("bat_capacity_topic", "");
+        if (!params.cbatAuto()) {
+            if (!topic.empty()) ESP_LOGI("charger", "bat_capacity_topic unused: bat_c is not auto");
+        } else if (topic.empty()) {
+            ESP_LOGW("charger", "bat_c=auto needs mqtt.conf bat_capacity_topic");
+        } else {
+            MQTT.subscribeTopic(topic, [&](const char *dat, int len) { bmsCapacity(strntof(dat, len)); });
+        }
     }
 
     // bat_c=auto: a pack capacity [Ah] from the BMS (stored: its NVS copy at boot). Takes 1..10000 Ah; a value over

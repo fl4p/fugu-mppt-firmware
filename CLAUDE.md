@@ -23,7 +23,7 @@ from the main checkout's `.git/modules` over the `file` transport, which is refu
 git -c protocol.file.allow=always submodule update --init --recursive --force   # once per fresh clone/worktree
 . ./idf-export.sh          # sources ESP-IDF, sets IDF_TARGET (arg `esp32`, else an exported IDF_TARGET, else esp32s3), sets $ESPPORT to the first USB port unless already set
 idf.py set-target esp32s3  # only needed once per build dir
-idf.py build               # feature flags live in Kconfig now (CONFIG_FUGU_WITH_*, idf.py menuconfig -> "Fugu MPPT firmware"): BLE/NETW default on, NETTOOLS/MCPWM/VCONV/SPROFILER/MEASURE_COIL/USB_MSC/EXTPORT off (EXTPORT = VE.Direct text output, extport.conf; MEASURE_COIL on in sdkconfig.d/fleet; NETTOOLS depends on NETW; USB_MSC = S3 USB config drive, website/docs/guide/usb-drive.md). The old WITH_* env vars are rejected. Binary telemetry is a tele.conf setting, not a build flag
+idf.py build               # feature flags live in Kconfig now (CONFIG_FUGU_WITH_*, idf.py menuconfig -> "Fugu MPPT firmware"): BLE/NETW default on, NETTOOLS/MCPWM/VCONV/SPROFILER/MEASURE_COIL/USB_MSC/EXTPORT/HA_BMS off (EXTPORT = VE.Direct text output, extport.conf; HA_BMS = BMS values from Home Assistant entities, ha.conf + charger.conf bms_source=ha; MEASURE_COIL on in sdkconfig.d/fleet; NETTOOLS depends on NETW; USB_MSC = S3 USB config drive, website/docs/guide/usb-drive.md). The old WITH_* env vars are rejected. Binary telemetry is a tele.conf setting, not a build flag
 idf.py -p $ESPPORT app-flash
 ./etc/fugu_console.py -p ESPPORT # see cli docs, it supports --stdin and -c
 ```
@@ -217,7 +217,7 @@ The set of conf files the firmware reads at boot (from `src/setup.cpp::setup()`)
 `limits.conf`, `coil.conf`, `converter.conf`, `charger.conf`, `tracker.conf`, `mqtt.conf`, `tele.conf`, `pprof.conf`.
 Each `ConfFile` is a flat key=value parser (`src/conf/conf.h`). Additionally each *service* (see Service architecture below)
 reads its own conf file for `enabled` (0/1) and `log_level` (error/warn/info): `mqtt.conf`, `tele.conf` (telemetry),
-`ftp.conf`, `telnet.conf`, `lcd.conf`, `scope.conf`.
+`ftp.conf`, `telnet.conf`, `lcd.conf`, `scope.conf`, `ha.conf`.
 
 `set-config <file>.conf <key> <value>` from the serial/telnet/MQTT console edits these in place without re-flashing —
 useful when iterating. FTP is also enabled when Wi-Fi is up (Filezilla; 2 sessions; passive data port `ftp.conf::pasv_port`, default 50009, active mode also works).
@@ -344,7 +344,7 @@ from `*_rh`/`*_rl` for voltage dividers).
 ### Charger / battery termination
 
 `src/charge/charger.h::Li_ChgTerminationCondition` implements the LFP/Li termination line between `cv_min` (e.g. 3.37V/cell
-float) and `cv_eoc` (e.g. 3.65V/cell at low current). When a BMS is reachable over MQTT it publishes the highest cell
+float) and `cv_eoc` (e.g. 3.65V/cell at low current). When a BMS is reachable over MQTT (or Home Assistant, `bms_source=ha`) it publishes the highest cell
 voltage; the charger uses that instead of pack voltage / N_cells. If BMS data is stale (>180s,
 `VCELL_EXPIRATION_TIME_SEC`), `Vbat_fallback` is used.
 

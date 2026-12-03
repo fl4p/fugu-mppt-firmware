@@ -23,14 +23,14 @@ RO = ["status", "bootinfo", "balance", "sensor", "sensor avg", "rt-stats", "get-
       "getc mqtt.conf host", "help", "hostname", "hn", "ip", "heap", "heap tasks", "tasks", "svc list",
       "svc", "coredump info", "coredump get", "peek 0x3fc00000 4", "peek g_app", "sym loop",
       "peek-struct g_app", "pwr", "pwr locks", "uptime", "mem", "rect-cal status", "conf-hash",
-      "status;;bootinfo", "ha find", "ha find 5000"]
+      "status;;bootinfo", "ha", "ha find", "ha find 5000"]
 RW = ["restart", "reset", "reboot", "dc 0", "dc 100 50", "mppt", "psu 13.5", "psu off", "pv off", "sweep",
       "+5", "-20", "set-config tele.conf log_level info", "setc a b c", "del-config a b", "ota http://h/f",
       "ota-ble begin", "bf 1", "panel 0", "fan 1", "sync on", "svc on mqtt", "svc off tele",
       "svc restart mqtt", "rect-cal", "rect-cal force", "rect-cal abort", "measure-coil l0", "selftest bflow",
       "selftest abort", "balance now", "balance skip", "hn newname", "coredump erase", "pwr cpu 80",
       "wifi off", "wifi-add a:b", "log main info", "status;;restart", "status ;; dc 0",
-      "ha", "ha scan", "ha scan x", "ha finds", "wifi scan", "mqtt scan",
+      "ha scan", "ha scan x", "ha finds", "wifi scan", "mqtt scan",
       "ha find\nrestart", "ha find\rrestart", "status\nrestart", "ha find 3000\r\nwifi off"]
 
 

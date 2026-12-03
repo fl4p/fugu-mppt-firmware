@@ -75,6 +75,9 @@ extern volatile uint8_t g_rtLogTest;
 #include "tele/telemetry.h"     // connect_wifi_async, add_ap
 #include "sys/network_shim.h"
 #include "net/ha_find.h"
+#if CONFIG_FUGU_WITH_HA_BMS
+#include "net/ha_bms.h"
+#endif
 #include "rt/rt_task.h"
 #include "sys/idle_profile.h"
 #include <lwip/netif.h>
@@ -1197,6 +1200,9 @@ static void cmdHa(cmd *c) {
     Command cc(c);
     const int n = cc.countArgs();
     int ms = 3000;
+#if CONFIG_FUGU_WITH_HA_BMS
+    if (!n) return haBmsService.printStatus();
+#endif
     if (!n || cc.getArg(0).getValue() != "find" || n > 2 || (n > 1 && !argInt(cc, 1, ms)))
         CMD_FAIL_RETURN("ha: expected find [ms]");
     if (g_app.disableWifi) CMD_FAIL_RETURN("ha find: wifi off");
@@ -3132,7 +3138,7 @@ void setupCli() {
     cli.addSingleArgCmd("wifi-add", cmdWifiAdd);
     cli.addSingleArgCmd("ota", bfGuarded<cmdOta>);
     cli.addBoundlessCmd("mqtt", cmdMqtt); // mqtt scan [seconds] [filter]
-    cli.addBoundlessCmd("ha", cmdHa); // ha find [ms]
+    cli.addBoundlessCmd("ha", cmdHa); // ha [find [ms]]
 #endif
 #ifdef CONFIG_FUGU_WITH_NETTOOLS
     cli.addBoundlessCmd("curl", cmdCurl);   // curl [-X M] [-H k:v] [-d data] <url>

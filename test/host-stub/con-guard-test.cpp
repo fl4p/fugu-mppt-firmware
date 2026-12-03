@@ -86,7 +86,7 @@ int main() {
         {"run", 1, "s", false}, {"log", 2, "*", false}, {"ble", 1, "pair", false}, {"ble", 2, "unpair", false}, {"ble", 1, "bonds", true}, {"status2", 0, "", false},
         {"statu", 0, "", false}, {"hostname", 0, "", false}, {"conf-staged", 0, "", true},
         {"conf-stage", 3, "mqtt.conf", false}, {"conf-commit", 0, "", false}, {"conf-abort", 0, "", false},
-        {"ha", 1, "find", true}, {"ha", 2, "find", true}, {"ha", 3, "find", true}, {"ha", 0, "", false},
+        {"ha", 1, "find", true}, {"ha", 2, "find", true}, {"ha", 3, "find", true}, {"ha", 0, "", true},
         {"ha", 1, "scan", false}, {"ha", 2, "scan", false}, {"ha", 1, "fin", false}, {"ha", 1, "finds", false},
         {"ha", 1, "find *", false}, {"wifi", 2, "", false}, {"svc", 2, "", false},
     };

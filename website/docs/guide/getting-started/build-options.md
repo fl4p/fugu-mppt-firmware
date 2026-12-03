@@ -45,6 +45,7 @@ The following table lists each feature option, its default, and what it does:
 | `CONFIG_FUGU_WITH_SCOPE` | on | Raw-ADC [scope](../../reference/host-tools.md#scopepy) streamer on TCP port 24. Needs `NETW`; off saves ~7 KB flash. |
 | `CONFIG_FUGU_WITH_FTP` | on | [FTP server](../../reference/config/ftp.md) for the config partition. Needs `NETW`; off saves ~15 KB flash. |
 | `CONFIG_FUGU_WITH_HTTP_CONF` | off | [HTTP file endpoint](../../reference/config/http.md) (`GET`/`PUT`/`DELETE /conf/<name>`) for the config partition, no extra task. Needs `NETW`; on adds ~9 KB flash. |
+| `CONFIG_FUGU_WITH_HA_BMS` | off | `ha` service: [BMS values from Home Assistant entities](../../reference/config/ha.md) over its WebSocket API, for `charger.conf` `bms_source=ha`. Needs `NETW`; on adds ~23 KB flash and ~8 KB heap while connected. |
 | `CONFIG_FUGU_WITH_HA` | on | Home Assistant MQTT discovery and power state. Needs `NETW`; off saves ~6.5 KB flash. |
 | `CONFIG_FUGU_WITH_TELE_MQTT` | off | MQTT telemetry sink: `tele-mqtt <s>` leases a binary telemetry stream on the broker. Needs `NETW`; turns on `TELE_BINARY`. |
 | `CONFIG_FUGU_WITH_BLE` | on | NimBLE console (NUS) and BLE OTA push, ~250 KB. Layers `sdkconfig.d/ble`. |

@@ -173,6 +173,15 @@ config FUGU_WITH_HA
     help
         Publish Home Assistant discovery and power state on the MQTT broker.
 
+config FUGU_WITH_HA_BMS
+    bool "Home Assistant BMS source (ha service)"
+    default n
+    select WS_DYNAMIC_BUFFER
+    help
+        Reads the BMS values (highest cell, current, charge, pack voltage, capacity, temperatures)
+        from Home Assistant entities over its WebSocket API (ha.conf). The charger uses them with
+        charger.conf bms_source=ha. Plain ws:// only.
+
 config FUGU_WITH_TELE_MQTT
     bool "MQTT telemetry sink (tele-mqtt lease)"
     default n

@@ -71,6 +71,7 @@ wraps; `src/setup.cpp` only registers them.
 | `http` | HTTP file endpoint for the conf partition | yes | yes | `FUGU_WITH_HTTP_CONF` (off by default) | [http.conf](../reference/config/http.md) |
 | `telnet` | Telnet console and log sink, port 23 | yes | no | `FUGU_WITH_TELNET` | [telnet.conf](../reference/config/telnet.md) |
 | `tlscon` | TLS-PSK console, port 992 | yes | no | `FUGU_WITH_TLS_CONSOLE` (off by default) | [tlscon.conf](../reference/config/tlscon.md) |
+| `ha` | BMS values from Home Assistant entities (WebSocket API) | yes | no | `FUGU_WITH_HA_BMS` (off by default) | [ha.conf](../reference/config/ha.md) |
 | `lcd` | I²C character display | no | no | always | [lcd.conf](../reference/config/lcd.md) |
 | `extport` | External comms port: VE.Direct text output | no | no | `FUGU_WITH_EXTPORT` (off by default) | [extport.conf](../reference/config/extport.md) |
 | `scope` | Raw ADC stream over TCP, port 24 | yes | yes | `FUGU_WITH_SCOPE` | [scope.conf](../reference/config/scope.md) |
@@ -78,7 +79,7 @@ wraps; `src/setup.cpp` only registers them.
 | `bsync` | [Switching-clock sync](../development/sync/beacon-sync.md) to Wi-Fi beacons | no | no | `FUGU_WITH_BSYNC` (off by default; needs NETW and MCPWM) | [bsync.conf](../reference/config/bsync.md) |
 
 The build options of the network services (`FUGU_WITH_FTP`, `FUGU_WITH_HTTP_CONF`, `FUGU_WITH_TELNET`,
-`FUGU_WITH_TLS_CONSOLE`, `FUGU_WITH_SCOPE`) depend on `FUGU_WITH_NETW`. `bsync` sniffs beacons without associating, so
+`FUGU_WITH_TLS_CONSOLE`, `FUGU_WITH_HA_BMS`, `FUGU_WITH_SCOPE`) depend on `FUGU_WITH_NETW`. `bsync` sniffs beacons without associating, so
 it does not wait for Wi-Fi. See [Build options](../guide/getting-started/build-options.md) for the Kconfig switches.
 
 ### Per-service notes
@@ -90,6 +91,10 @@ it does not wait for Wi-Fi. See [Build options](../guide/getting-started/build-o
 - **tele**: `onStart()` loads `tele.conf` and creates a flush task on core 0. `onTick()` only produces points; the
   flush task compresses and sends them. `onStop()` deletes the task.
 - **telnet**: the connected client is also a log sink; `onStop()` drops the sink before the server stops.
+- **ha**: `onStart()` validates `ha.conf`, builds the subscription and starts a task on core 0 that connects,
+  authenticates, subscribes and feeds the charger. `onStop()` sets a stop flag and waits up to 8 s for the task to
+  close its socket (reads time out after 0.5 s; DNS, connect and handshake steps take longer). A task still running
+  after that makes the next `onStart()` fail. A refused token reports `Failed` until `svc rs ha`.
 - **lcd**: `onStart()` probes the display; `onTick()` refreshes Vin, Vout, Iin, Iout and temperature.
 - **extport**: `onStart()` installs the UART1 driver on the configured pins; `onTick()` checks RX and sends one
   VE.Direct block per second.
