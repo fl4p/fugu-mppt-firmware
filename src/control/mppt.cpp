@@ -1224,13 +1224,13 @@ void MpptController::scanSave() {
 
 // survives esp_restart(); pvS: wall time (s) of the last sample with the input up, 0 unknown
 struct ModeRtc {
-    uint32_t magic, pvS, ms[MpptController::MtNum], sum;
+    uint32_t magic, pvS, startS, ms[MpptController::MtNum], sum; // startS: first sample of the day
 };
 static RTC_NOINIT_ATTR ModeRtc s_mode;
 static constexpr uint32_t kModeMagic = 0x4d540000u | sizeof(ModeRtc);
 
 static uint32_t modeSum(const ModeRtc &r) {
-    uint32_t h = r.magic ^ r.pvS;
+    uint32_t h = r.magic ^ r.pvS ^ r.startS * 0x9e3779b9u;
     for (const uint32_t v: r.ms) h = h * 0x01000193u ^ v;
     return h;
 }
@@ -1244,6 +1244,7 @@ void MpptController::modeTimeBoot(bool rtcLost) {
     _modeLastMs = _modePvMs = 0;
     if (rtcLost) s_mode.sum ^= 1;
 }
+void MpptController::modeTimeAdd(int b, uint32_t ms) { s_mode.ms[b] += ms, s_mode.sum = modeSum(s_mode); }
 #endif
 
 void MpptController::modeTimeLf(uint32_t nowMs) {
@@ -1252,16 +1253,26 @@ void MpptController::modeTimeLf(uint32_t nowMs) {
     const bool pv = converter.boost() ? sensors.Vin->ewm.avg.get() > limits.Vin_min : vinStartOk();
     if (converter.disabled() && !pv) return; // also a sweep queued in the dark
     auto &r = s_mode;
+#ifdef FUGU_HOST_SIM
+    const std::time_t t = 1700000000 + nowMs / 1000; // sim time
+#else
     const std::time_t t = std::time(nullptr);
+#endif
     const uint32_t nowS = t > 1000000000 ? (uint32_t) t : 0;
     // first sample this boot: keep the RTC counts only if valid and the input was up < 4 h ago
-    const bool stale = _modePvMs ? nowMs - (_modePvMs & ~1u) > 4 * 3600 * 1000u
-                                 : r.magic != kModeMagic || r.sum != modeSum(r) || !nowS || !r.pvS ||
-                                   nowS < r.pvS || nowS - r.pvS > 4 * 3600;
+    bool stale = _modePvMs ? nowMs - (_modePvMs & ~1u) > 4 * 3600 * 1000u
+                           : r.magic != kModeMagic || r.sum != modeSum(r) || !nowS || !r.pvS ||
+                             nowS < r.pvS || nowS - r.pvS > 4 * 3600;
+    uint32_t totS = 0;
+    for (const uint32_t v: r.ms) totS += v / 1000;
+    // the counts cannot exceed the time since the first sample of the day
+    if (!stale && nowS && r.startS) stale = nowS < r.startS || totS > nowS - r.startS + 60;
     if (stale) {
         r = {};
         r.magic = kModeMagic;
+        totS = 0;
     }
+    if (!r.startS && nowS) r.startS = nowS - totS;
     _modePvMs = nowMs | 1;
     r.pvS = nowS;
     if (dt <= 60000 && !g_app.manualPwm() && !g_app.psuMode()) {

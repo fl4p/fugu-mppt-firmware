@@ -80,9 +80,11 @@ counts while the input is up (buck: the `Vin-Vout` start gate passes; boost: `Vi
 - The buckets are cleared at the first such sample after 4 h without one, so the count starts at dawn even when the
   converter stays off.
 - They stop counting when the input goes down and keep their values overnight.
+- They are also cleared when their total exceeds the time since the first sample of the day by more than a
+  minute, which drops counts restored from a corrupt or miscounted copy.
 - They survive a restart, including an OTA update: the firmware keeps them in RTC memory and restores them when the
   input was last up at most 4 h before and the clock is set. A power loss clears them, and so does an update that
-  moves them to another place in RTC memory; a copy that fails its checksum reads as zero.
+  moves them to another place or changes their layout in RTC memory; a copy that fails its checksum reads as zero.
 
 | Bucket | Bar label | Condition |
 |--------|-----------|-----------|

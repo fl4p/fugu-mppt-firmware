@@ -1072,6 +1072,7 @@ public:
     [[nodiscard]] static const uint32_t *modeTimeMs();
 #ifdef FUGU_HOST_SIM
     void modeTimeBoot(bool rtcLost); // host sim: a restart, with or without the RTC copy
+    static void modeTimeAdd(int bucket, uint32_t ms); // host sim: corrupt a count
 #endif
     void scanSave();             // core 0, flash write safe
 

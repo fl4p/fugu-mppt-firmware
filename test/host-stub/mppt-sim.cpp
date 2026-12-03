@@ -4721,6 +4721,12 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         double mtBad = 0;
         for (int i = 0; i < MpptController::MtNum; ++i) mtBad += mt[i] * 1e-3;
         need(mtBad == 0, "mode time kept from a corrupt RTC copy");
+        mppt.modeTimeLf(ms0 + 41000), MpptController::modeTimeAdd(MpptController::MtSweep, 20 * 3600 * 1000u);
+        mppt.modeTimeLf(ms0 + 42000);
+        double mtOver = 0;
+        for (int i = 0; i < MpptController::MtNum; ++i) mtOver += mt[i] * 1e-3;
+        printf("== CVHOLD %s: 20 h injected, %.0f s left\n", name.c_str(), mtOver);
+        need(mtOver < 120, "mode time above the time since its start kept");
         need(dawnN && dawnTerm == dawnN, "unit 1 not terminated over the last 600 s");
         need(dawnPeak <= P.cv_min + 0.005f, "cell above cv_float + 5 mV");
         if (T.base > 0) {
