@@ -55,6 +55,9 @@ question disagree. The archive is durable and is now the source of truth.
   v0 46.7 V at ~510 W vs sweep MPP ~54 V, +2V x1.02–1.04 for 13+ min. Caveat: the +2V move can reset the LS and
   bias flat's readings (vout-droop.md). Next (in progress): tracker mechanism in `src/control/tracker.h`, Wh/day,
   sim-tested fix (candidate: the scan acts on a consistent near-probe gain). Results go to the research note.
+- **12-03 run (1408+, near move live, clear until CV hold at 10:55 UTC):** flat 22 clean ≥300 W, +2V median 0.966,
+  1 > 1.01, both sides < 1 in 19; 4 moves (2 at ≥300 W, each followed by both < 1); fry 1 move, none unneeded.
+  flat landings −0.4 % at 500–650 W (was −5.7 %), 0 limiter aborts. **flat now sits at its peak**; one day only.
 
 ## Check (after 3+ clear days of archive)
 

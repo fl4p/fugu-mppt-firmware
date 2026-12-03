@@ -112,6 +112,57 @@ UTC, every 5 min from 15:19 on firmware 1374/1378, where its periodic scans no l
 - Size: 2–4 % at ~510 W is ~10–20 W while it lasts. Wh/day and the mechanism (why P&O does not climb) are being
   worked out next, with a sim-tested fix (`plans/scan-near-probe-data-check.md`).
 
+## Near-probe move, first sunny day 2026-12-03: flat at its peak
+
+Firmware 1408 (00:00–10:30 UTC), 1444 (10:30–11:35), 1448 after; all contain 9830b61e, d1768856, 27c40c57 and
+eaf76961 (near move). Clear sky, flat up to ~580 W. Both units entered charger CV hold at 10:55 (cell 3.502 V), so
+the MPPT window is ~07:30–10:55; the OTA reboots at 10:28–10:37 are excluded from the energy ratio.
+
+Near probes and moves (havan `~/pv/near/2026-12-03.jsonl`, log `scan near: ... moving`):
+
+| Converter | Probes | drift / near only | Moves + / − | Clean ≥300 W n | +2 V median, > 1.01 | −2 V median, > 1.01 | Both sides < 1 |
+|---|---|---|---|---|---|---|---|
+| flat | 33 | 2 / 25 | 2 / 2 | 22 | **0.966**, 1 of 22 | 0.990, 1 of 22 | 19 of 22 |
+| fry | 40 | 8 / 13 | 1 / 0 | 16 | 0.982, 0 | 0.986, 0 | 16 of 16 |
+
+12-02 for comparison: flat +2 V median 1.015, 16 of 28 above 1.01; fry 0.980.
+
+- flat's moves: 08:04 + at 92 W (v0 49.3 V; P&O walked back, the 08:09 far probe x1.073 at 59.6 V then fixed it),
+  08:33 − at 225 W (61.3 V), 09:28 + at 395 W (56.2 V, +2 V x1.022), 10:47 − at 537 W (58.7 V, −2 V x1.048). Each
+  ≥200 W move was followed one minute later by a probe with both sides < 1 (0.944/0.991, 0.990/0.959, 0.996/0.954).
+- The 10:47 case came from a scan aborted at 10:41:59 by the charger's CV approach (ilim cut to 6.6 A); the tracker
+  sat ~2 V above the MPP until the next scan. About 25 W for ≤5 min, ~2 Wh, recovered by the move.
+- flat walked to its peak and stayed there: v0 at ≥300 W stayed within ~0.5 V of the latest sweep MPP (57.7 → 55.6
+  → 56.3 → 56.2 V as the panels warmed). The 12-02 park at 46.7 V against an MPP near 54 V did not recur.
+- fry: 1 move (08:33, + at 30 W, 69.3 V); the next probe at 72.3 V had −2 V x0.996, so not reversed. No unneeded
+  moves identified (predicted ~7 % of probes), cost ~0.
+
+Sweep landings (Influx `sweep` point 0, log verdicts):
+
+- flat ≥60 W: 7 sweeps, `land` vs `mpp_P` −0.4…+0.7 %; at 500–650 W −0.4 % (10:18, 518 W) and −0.4 % (10:35, 542 W),
+  both `verified -0 %`. Old 14-day median −5.7 %. Landing voltage 0.2–0.5 V below the MPP voltage, same as fry
+  (0.3–0.5 V); no flat-specific low landing.
+- fry: 7 sweeps from 59 W, −0.1…+2.5 % (+2.5 % at 59 W in morning shade). No `not verified (limiter)`, no `flagged` on either unit.
+
+Scan aborts:
+
+- Old signature (`Reached target duty cycle` without a `sweep landed`/`scan` line, `Set pwmLS -> pwmRectMin`
+  followed by `Limiting! ... idx=1`): 0 on both (flat 47 `pwmRectMin` events, no limiter line after any of them).
+- `scan: aborted ... in near`: 1 per unit, 10:41:59/10:42:09, both at the charger's `cv approach` (a real limit).
+
+Energy (Influx `mppt` P, 1-min means, flat/fry, both ≥300 W, no limiter):
+
+- 12-03 09:27–10:40, 47 minutes: median 1.133, energy ratio 1.144.
+- 12-02 had no unlimited ≥300 W minute before 10:26 and the ratio depends on the time of day (1.13 at 10 h to
+  1.41 at 15 h), so there is no clean same-hour comparison. The same clock window 10:40–10:54 on both days (limiter
+  minutes included): 12-02 1.034 with flat at 46.8 V, 12-03 1.121 at 58.1 V, fry 493 vs 478 W. That suggests the
+  12-02 park cost ~8 %, but flat logged a Vout limiter in all 14 minutes on 12-02, so part of the gap may be the
+  limiter rather than tracking. Indicative only.
+
+Caveats: one day, ~2 h of ≥300 W MPPT before CV hold. The near move fired 3 times at ≥200 W and each time
+helped; most of the change against 12-02 comes from sweeps and scans that now finish (d1768856, 27c40c57) and keep
+flat at the peak. The root cause behind the backstop, P&O steps below the noise on the curve top, is unchanged.
+
 ## 30-day study band loss
 
 The ~22 Wh/day above 300 W reproduces at 21.4 Wh/day without sweep bins and 22.1 Wh/day on
