@@ -982,13 +982,14 @@ to the first binary's in all 280 runs). `python3 agg5.py <file>`.
 The heating rule fired in the field: 14 scans carried `, heat` (fry 6, flat 8) out of 186 scans on both devices.
 
 * Moves from heat scans: 2. fry 11-30 14:49, upward 54.2 -> 66.0 V (x1.071), is the case the rule targets: the four
-  5-minute scans after it read the lower peak at x0.85-0.88, so the move held, and power stayed level (163.0 ->
-  163.6 W) under falling light. flat 11-30 16:33 moved downward (53.9 -> 35.9 V, x1.116); the rule changes only the
+  5-minute scans after it read the lower peak at x0.85-0.88, so the move held until the 15:14 sweep. (The scan line's
+  `P 163.0->163.6 W` is measured at the starting point around the probes, before the move; it says nothing about
+  power after landing.) flat 11-30 16:33 moved downward (53.9 -> 35.9 V, x1.116); the rule changes only the
   upward probes, so that move does not involve it.
 * No heat scan moved to a lower peak. 12 found no better candidate (best x0.36-0.99).
 * fry 11-30 had 107 scans, 10 moves and 10 near misses: two peaks near 55 V and 68 V traded the lead (08:57-09:17 the
-  far one read x1.01-1.03 every minute, then moves 44 -> 68 -> 56 -> 68 V). Power before and after each move was about
-  equal, so the churn cost nothing visible; the near-miss retry (one scan a minute) explains the count.
+  far one read x1.01-1.03 every minute, then moves 44 -> 68 -> 56 -> 68 V). The near-miss retry (one scan a minute)
+  explains the count; what the churn cost is not measured here (see the next section).
 * Not enough heat moves to put a number on the gain. Log source: havan console log, scan-field-report 3f8972bd.
 
 ## Field check to 12-02 (fry, flat, 11-29..12-02)
@@ -1000,14 +1001,23 @@ Totals from `scan-field-report.py --days 7` (no partial days marked; 12-01 had o
 | fry | 191 | 16 | 15 | 11 | 1 |
 | flat | 74 | 4 | 0 | 9 | 1 |
 
-* Heat moves, both 11-30, both held. fry 14:49 (54.2 -> 66.0 V, x1.071): the next four scans read the 54.5 V peak at
-  x0.877, 0.867, 0.863, 0.852, and the 15:14 sweep put the MPP at 68.7 V (136.8 W). fry/flat power ratio 0.73-0.76
-  before and after (1-min means, InfluxDB). flat 16:33 (53.9 -> 35.9 V, x1.116, settled at 40.9-43.4 V): later scans
-  read the 50 V peak at x0.659 and x0.581; flat/fry ratio rose from 4.2 to 5.1-5.4.
-* No heat move to a lower peak. The other 18 heat scans found no better candidate (best x0.36-0.99); fry 12-01
-  10:14-10:29 read the 53 V peak at x0.89 four times at 463-493 W.
-* No day passed 10 near misses per device (fry 11-30: 10, 12-02: 3). The near misses delayed moves that gained power:
-  fry/flat rose 0.571 -> 0.598-0.625 at the 09:02 move, 0.716 -> 0.736-0.756 at 09:10-09:11, 0.747 -> 0.776-0.787 at
-  09:17 (11-30). Sitting x1.01-1.03 below the other peak for up to 5 min cost about 1-2.5 % in those minutes; no
-  back-and-forth loss.
-* Every move in the four days went to a higher candidate (x1.031-1.568).
+* Heat moves: two, both 11-30. fry 14:49 (54.2 -> 66.0 V, x1.071): the next four scans read the old branch at
+  54.7, 54.3, 54.6, 54.5 V, x0.877, 0.867, 0.863, 0.852, and the 15:14 sweep put the MPP at 68.7 V (136.8 W); at 15:17
+  a scan moved fry back to 56.1 V. flat 16:33 (53.9 -> 35.9 V, x1.116, then 40.9-43.4 V): later scans probed the
+  higher branch at 50.1 V (x0.659) and 51.0 V (x0.581), near but not at the 53.9 V it left; its 16:49 sweep landed at
+  31.5 V. Both moves held until the next sweep or scan move. flat's move was downward, so it does not exercise the
+  upward-probe change (see above).
+* Power ratio to the other converter (1-min means, InfluxDB) as a rough light reference only: the strings differ and
+  shade differently, and the ratio drifts without any move (fry/flat 0.625 -> 0.665 from 09:03 to 09:06 on 11-30 at a
+  steady 70.6-70.9 V). Around fry's 14:49 move fry/flat was 0.671-0.689 at 14:46-14:48 and 0.731-0.759 from 14:49 to
+  14:51; around flat's 16:33 move flat/fry went from 4.17 (16:32) to 5.35 and 5.07 (16:34, 16:35). Neither shows a
+  drop at the move; neither isolates the gain.
+* No heat move to a lower-power candidate. The other 18 heat scans found none better (best x0.359-0.988); fry 12-01
+  10:14-10:29 read the 53.2-53.4 V branch at x0.892-0.895 four times at 463-493 W.
+* No day passed 10 near misses per device (fry 11-30: 10, 12-02: 3). A near miss at x1.01-1.03 means the present
+  point was 1.0-2.9 % below the candidate at that probe (1 - 1/x); the 08:57-09:01 run on fry 11-30 read x1.012-1.025,
+  1.2-2.4 %, for five consecutive one-minute scans before the 09:02 move. Whether that shortfall held between probes,
+  and what the moves gained, the ratios cannot separate from drift.
+* Every move in the four days went to a higher-power candidate (x1.030-1.568).
+* Coverage: the logs span midnight to 23:59 on all four days for both devices, but the report marks only a partial
+  first day; gaps inside a day (about 4 min around noon on 12-01) would not show.
