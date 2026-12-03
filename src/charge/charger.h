@@ -1293,8 +1293,8 @@ public:
             if (x > 0.f && ioutNow > 0.f && !sweep && !psu && (cvHold || apOk)) {
                 const float lim = fmaxf(fminf(Iout_max(), ioutNow) - x * fminf(ioutNow / ibatNow, 1.f), IOUT_LIM_FLOOR);
                 if (!(pLim < INFINITY))
-                    ESP_LOGW("charger", "ibat step: vcHigh %.3f @ iBat %.2f, now %.2f A, ilim %.2f A", batSt.vcell_high,
-                             _pI, ibatNow, lim);
+                    ESP_LOGW("charger", "ibat step: vcHigh %.3f @ iBat %.2f (prev %.2f), now %.2f A, ilim %.2f A",
+                             batSt.vcell_high, _pI, _pI0, ibatNow, lim);
                 pLim = lim, _pX += x; // lim <= pLim: Iout_max() includes it
             }
             _pIbT = batSt.ibat_t, _pIl = ibatNow;
