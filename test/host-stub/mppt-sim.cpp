@@ -115,6 +115,8 @@
 //                       the tracker frozen (diode emulation as in tracking)
 //   SIM_VOUT_GLITCH=t0,dv,ms[,period]  the Vout reading is dv off for ms from t0 [s], again every period [s]: a
 //     limiter D-term touch as flat's Vout sense gave it after an LS drop to its min (2026-12-02), any scenario
+//   SIM_VOUT_SAW=amp,period[,phase]  the Vout reading is off by a sawtooth in the HS count, amp [V] peak, rising over
+//     period counts then dropping (flat 2026-12-02: about 0.3..0.5 V, 80 counts, no Vout RC): fake P(D) maxima per tooth
 //   SIM_NOISE=fry|flat|<file.fnz>  replay sensor noise measured on a converter (test/host-stub/noise/, made by
 //     noise_profile.py; looped): residuals added to Vin/Vout/Iout, Iout's scaled by Iout/Iout(capture)^SIM_NOISE_EXP (default 1),
 //     x SIM_NOISE_GAIN, starting SIM_NOISE_OFS s into the profile; INA226 LSB quantisation, the boards' filt_len 20, SIM_ADC_HZ defaults to the capture rate
@@ -4970,6 +4972,17 @@ static int simMain(int argc, char **argv) {
             double t = (double) g_simUs * 1e-6 - t0;
             if (per > 0 && t > 0) t = std::fmod(t, per);
             return ch == 1 && t >= 0 && t < ms * 1e-3 ? x + dv : x;
+        };
+    }
+    if (const char *e = getenv("SIM_VOUT_SAW")) {
+        static float (*prev)(uint8_t, float) = g_simSenseHook;
+        static float amp = 0, per = 80, ph = 0;
+        sscanf(e, "%f,%f,%f", &amp, &per, &ph);
+        g_simSenseHook = [](uint8_t ch, float x) {
+            if (prev) x = prev(ch, x);
+            if (ch != 1 || converter.disabled()) return x;
+            const float u = (float) converter.getCtrlOnPwmCnt() / per + ph;
+            return x + amp * (2 * (u - std::floor(u)) - 1);
         };
     }
     if (const char *f = getenv("SIM_PDUMP")) g_pDump = ::fopen(f, "wb");

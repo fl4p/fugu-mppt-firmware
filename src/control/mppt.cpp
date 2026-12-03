@@ -25,6 +25,7 @@ const char MpptController::kIdleBlock[] = "idle profile";
 // is Kp * this, so keep it named rather than as a literal buried in the update path.
 // updateCV() additionally applies a low-duty gate factor on top (see there).
 static constexpr float kCtrlSlewLimit = 25.f * 2.f / 2000.f; // limiter path, update()
+static constexpr float kVOutSlowS = 20.f; // [s] output voltage time constant of the tracker power
 
 // Gain loading lives in pd_control.h (pdLoadGains) so it is reachable from the unit tests.
 
@@ -58,7 +59,16 @@ void MpptController::update() {
     auto V_phys_smooth = (sensorPhysicalU->ewm.avg.get());
     //auto Vout(sensors.Vout->ewm.avg.get());
     float power_smooth = I_phys_smooth * V_phys_smooth;
-    float power = power_smooth; // sensorPhysicalI->med3.get() * sensorPhysicalU->med3.get();
+    // P&O and scans compare power at nearby duties, on the output bus (a battery or a load whose voltage rises with
+    // the current) the most current is the most power: I x slow V. A Vout reading without RC is off by a sawtooth
+    // over the duty (flat: +-0.5 V, 80 counts), a fake maximum per tooth in I x V. A sweep and its landing compare
+    // with the sweep's I x V: V follows at once there
+    float power = power_smooth;
+    if (sensorPhysicalU == sensors.Vout) {
+        const float a = _sweeping || _svPhase ? 1.f : std::min(dtCtrl * (1.f / kVOutSlowS), 1.f);
+        _vOutSlow = _vOutSlow > 0 ? _vOutSlow + (V_phys_smooth - _vOutSlow) * a : V_phys_smooth;
+        power = I_phys_smooth * _vOutSlow;
+    }
 
     //avgIin.add(adcSampler.last.s.chIin);
     //avgVin.add(adcSampler.last.s.chVin);

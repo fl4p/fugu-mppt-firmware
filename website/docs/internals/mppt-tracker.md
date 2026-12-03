@@ -305,6 +305,23 @@ where it is. Both rules above keep that oscillation free of a bias toward the ba
 measured from each leg's start (5 % down, then 5 % of the lower voltage up) would end every cycle 0.25 % lower,
 and judging the power right after a turn would walk Vin down in the same way.
 
+### Power signal
+
+P&O and the [partial peak scan](#partial-peak-scan) compare power at nearby duty values. They use the filtered
+output current times a slow average of the output voltage ($\tau$ = 20 s), not the product of the two filtered
+readings. On a battery, or on any load whose voltage does not fall as its current rises, the duty with the most
+output current is also the duty with the most output power, so the slow voltage does not move the maximum.
+
+The slow average removes a duty-dependent error of the output voltage reading from the comparison. On one
+converter without an RC filter on the output voltage sense, the shunt monitor's bus voltage reading carried a
+sawtooth over the duty: about ±0.5 V on 25.6 V, rising over about 80 counts and then dropping. That turned the
+product into a P(D) curve with a local maximum on every tooth, about 2 % high. P&O settled on a tooth top and stayed
+there, even far below the MPP. The error is systematic, so a larger step or a longer average leaves it in place.
+
+During a sweep and its landing, the voltage average follows the reading at once, so the return pass and the sweep
+verdict compare values on the sweep's own scale. If the output current is the virtual one, P&O uses input current
+times input voltage.
+
 ### Settle window
 
 The window applies in fast mode and lasts until both of these hold, but never longer than 1 s (past that, a
@@ -575,15 +592,16 @@ is due 60 s later, so the operating point walks in `scan_near_v` steps for as lo
 whose best candidate stayed more than 6 % below the start point, it is due after the full period instead. At the
 maximum both ratios lie below 1 and nothing moves.
 
-P&O needs this backstop on a flat-topped curve with noisy power readings. A slow-mode step moves $V_{in}$ by about
-0.03 V per decision and changes the power by a tenth of a watt or less, well below the noise of a 500 ms average.
-P&O then cannot tell the slope and stays wherever a sweep landing or a scan left it. The near probes span twice
-`scan_near_v` and average each point after settling, so they resolve a slope of a fraction of a percent per volt.
+The near move is a backstop for P&O on a flat-topped curve. A slow-mode step moves $V_{in}$ by about 0.03 V per
+decision and changes the power by a tenth of a watt or less, below the noise of a 500 ms average of about 0.4 W at
+450 W. P&O still climbs there, because its reference power only moves when a change exceeds the threshold, so small
+steps add up. A systematic reading error stops it, though. The near probes span twice `scan_near_v` and average each
+point after settling, so they resolve a slope of a fraction of a percent per volt.
 
 In the field, a converter with an unfiltered output voltage sense sat 2 to 8 V below its MPP for tens of minutes
-at 300 to 580 W. Its `+2.0V` ratios read 1.01 to 1.04; those of a second converter on the same code stayed below 1.01. In
-the simulator, with P&O frozen 2.6 V below the MPP, one near move restores 99.9 % of the MPP power, against 99.1 %
-without it.
+at 300 to 580 W. Its `+2.0V` ratios read 1.01 to 1.04; those of a second converter on the same code stayed below 1.01.
+The cause was the duty-dependent voltage reading described under [Power signal](#power-signal). In the simulator,
+with P&O frozen 2.6 V below the MPP, one near move restores 99.9 % of the MPP power, against 99.1 % without it.
 
 ### Substring count
 
