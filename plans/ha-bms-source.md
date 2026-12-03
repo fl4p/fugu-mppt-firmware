@@ -74,6 +74,8 @@ mDNS component (telnet and scope services register with it).
 - If nothing answers, also try a plain `homeassistant.local` A query (HA OS default hostname).
 - Wizard: the "Home Assistant" option runs `ha find` and fills the URL field (one instance: pre-selected; several:
   drop-down by `location_name`). Typing a URL stays possible.
+- Port and URL come from the announcement, never an assumed `:8123`: the lab HA (Supervised, `location_name` caravan)
+  announces port 80 with `internal_url=http://<ip>` (no port), and nothing listens on 8123 (2026-12-03).
 - Limits: mDNS stays on one L2 segment. A converter behind a NAT router or on a separate VLAN/guest network will not see
   HA; the wizard then says so and asks for the URL. Docker HA without host networking does not announce either.
 - The token still has to be pasted: created in HA under Profile → Security → Long-lived access tokens. HA's OAuth
