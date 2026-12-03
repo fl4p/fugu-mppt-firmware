@@ -4482,7 +4482,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     const float pv0 = T.pv, band = eoc - P.cv_hold_band;
     double tGap = -1, tE1 = -1, tE2 = -1, endAt = -1, firstHold = -1;
     bool wasHold[2] = {}, early = false;
-    double restAt = -1, onS = 0, restSum = 0, restN = 0, dawnOn = -1, dawnSum = 0, dawnN = 0, dawnTerm = 0;
+    double restAt = -1, onS = 0, restSum = 0, restN = 0, dawnOn = -1, dawnSum = 0, dawnN = 0, dawnTerm = 0, mtNight = 0, mtDark = 0;
     unsigned dawnSweeps = 0;
     double nextMt = 0;
     float dawnPeak = 0;
@@ -4592,7 +4592,13 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         }
         if (dawn) {
             if (dawnOn < 0 && !converter.disabled()) dawnOn = tb;
-            if (tb >= nextMt) mppt.modeTimeLf((uint32_t) (tb * 1000)), nextMt = tb + 1; // loopLF's cadence
+            if (tb >= nextMt) {
+                uint32_t m0 = 0, m1 = 0;
+                for (int i = 0; i < MpptController::MtNum; ++i) m0 += mppt.modeTimeMs()[i];
+                mppt.modeTimeLf((uint32_t) (tb * 1000)), nextMt = tb + 1; // loopLF's cadence
+                for (int i = 0; i < MpptController::MtNum; ++i) m1 += mppt.modeTimeMs()[i];
+                if (converter.disabled() && !mppt.vinStartOk()) mtNight += 1, mtDark += (m1 - m0) * 1e-3;
+            }
             onS += converter.disabled() ? 0 : 0.02;
             dawnSweeps += tb >= 300 && mppt.isSweeping() && !wasSweep, dawnPeak = std::max(dawnPeak, T.vcell);
             if (tb >= tEnd - 600) dawnSum += T.ibat, ++dawnN, dawnTerm += (bool) mppt.charger.termCond;
@@ -4699,6 +4705,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         }
         printf("== CVHOLD %s: Mode time:%s s\n", name.c_str(), mts.c_str());
         need(mtSum >= 1800, "mode time missed the morning (< 1800 s)");
+        printf("== CVHOLD %s: %.0f s off without input, %.0f s of it counted\n", name.c_str(), mtNight, mtDark);
+        need(mtNight >= 10 && mtDark == 0, "mode time counted while off without input (a pending sweep at night)");
         if (T.base <= 0) need(mt[MpptController::MtFloat] * 1e-3 >= 0.95 * mtSum, "idle full pack not counted as float");
         const uint32_t ms0 = (uint32_t) (tEnd * 1000);
         mppt.modeTimeBoot(false), mppt.modeTimeLf(ms0 + 20000);
