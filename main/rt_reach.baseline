@@ -47,6 +47,7 @@ flash MpptController::update()::{lambda()#1}::operator()() const <- MpptControll
 flash MpptController::updateManual() <- loopRT(void*)
 flash OutputImpedance::finish(unsigned long) <- MpptController::_stopSweep(MpptControlMode, int, MpptController::CVP*)
 flash PeakScan::begin(float, float, unsigned short, float, unsigned long, bool, bool, float) <- MpptController::update()
+flash PeakScan::logQuit(char const*) const <- MpptController::update()
 flash PeakScan::nearGo(unsigned long, bool) <- MpptController::update()
 flash PeakScan::nearStep(unsigned long, float) <- MpptController::update()
 flash PeakScan::refDone(float, float, unsigned long) <- MpptController::update()
@@ -78,6 +79,7 @@ flash perimanGetTypeName <- perimanGetPinBus
 flash rtAllocBegin() <- loopRT(void*)
 flash s_i2c_send_command_async <- i2c_master_isr_handler_default
 flash setLoopRateMin() <- loopRT(void*)
+flash snprintf <- MpptController::update()
 flash std::_Function_base::~_Function_base() <- ADC_Sampler::_updateAdc(ADC_Sampler::AdcState&)
 flash std::__throw_bad_function_call() <- ADC_Sampler::update()
 flash std::out_of_range::out_of_range(char const*) <- MpptController::update()
