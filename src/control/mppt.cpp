@@ -1276,7 +1276,7 @@ void MpptController::modeTimeLf(uint32_t nowMs) {
     _modePvMs = nowMs | 1;
     r.pvS = nowS;
     if (dt <= 60000 && !g_app.manualPwm() && !g_app.psuMode()) {
-        const uint8_t chg = charger.state();
+        const uint8_t chg = charger.termCond.stalePaused() ? 5 : charger.state(); // a stale pause holds float
         ModeBucket b;
         if (converter.disabled()) b = chg == 5 ? MtFloat : noMppBackoff() ? MtLow : MtOff;
         else if (_sweeping) b = MtSweep;

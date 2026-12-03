@@ -4484,7 +4484,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     bool wasHold[2] = {}, early = false;
     double restAt = -1, onS = 0, restSum = 0, restN = 0, dawnOn = -1, dawnSum = 0, dawnN = 0, dawnTerm = 0, mtNight = 0, mtDark = 0;
     unsigned dawnSweeps = 0;
-    double nextMt = 0;
+    double nextMt = 0, gapCv = 0, gapFl = 0; // gap*: mode time (s) booked during unit 1's stale pause
     float dawnPeak = 0;
     float restPeak = -99;
     float peakHold = 0;
@@ -4577,6 +4577,13 @@ static int runCvHold(const std::string &name, const std::string &sc) {
             }
             wasTerm[k] = term;
             if (gapEnd >= 0 && tb >= T.gap[0] && tb < gapEnd + 30) paused[k] |= stalePaused(*u[k]);
+        }
+        if (gapEnd >= 0 && !dawn && tb >= nextMt) {
+            const uint32_t *m = mppt.modeTimeMs();
+            const uint32_t cv0 = m[MpptController::MtCv], fl0 = m[MpptController::MtFloat];
+            mppt.modeTimeLf((uint32_t) (tb * 1000)), nextMt = tb + 1;
+            m = mppt.modeTimeMs();
+            if (stalePaused(mppt.charger)) gapCv += (m[MpptController::MtCv] - cv0) * 1e-3, gapFl += (m[MpptController::MtFloat] - fl0) * 1e-3;
         }
         if (full2 && fullBoot >= 0 && tb >= fullBoot) {
             if (fullBack < 0 && u[1] && (bool) u[1]->termCond) fullBack = tb;
@@ -4758,6 +4765,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         printf("== CVHOLD %s gap %.0f..%.0f s: paused unit 1 %d, unit 2 %d; both running again at %.0f s\n", name.c_str(),
                T.gap[0], gapEnd, (int) paused[0], (int) paused[1], resumeAt);
         need(paused[0] && paused[1], "no stale pause");
+        printf("== CVHOLD %s: mode time during unit 1's pause: float %.0f s, cv %.0f s\n", name.c_str(), gapFl, gapCv);
+        need(gapFl > 0 && gapCv == 0, "stale pause not booked as float");
         need(resumeAt >= 0 && resumeAt < gapEnd + 60, "no resume within 60 s");
     }
     if (gapPlain) {

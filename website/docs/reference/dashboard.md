@@ -93,7 +93,7 @@ counts while the input is up (buck: the `Vin-Vout` start gate passes; boost: `Vi
 | `ilim` | I limit | `IinCTRL` or `IoutCTRL` limits, charger not in a hold (also while charging is blocked by a cold pack) |
 | `derate` | derate | `PowerCTRL` limits (thermal derating or `P_max`) |
 | `cv` | CV | `VoutCTRL` limits, or `IoutCTRL` while the charger holds (CV hold, balance, partial hold), not terminated |
-| `float` | float | Charger terminated: converter stopped (a full pack not discharging, see [Start while full](../guide/charging/termination.md#start-while-full)), converting below the float voltage, or held by `VoutCTRL` or `IoutCTRL` |
+| `float` | float | Charger terminated, or a hold paused while BMS data is stale (the charger holds the float voltage): converter stopped (a full pack not discharging, see [Start while full](../guide/charging/termination.md#start-while-full)), converting below the float voltage, or held by `VoutCTRL` or `IoutCTRL` |
 | `low` | low light | Too little light: `VinCTRL` holds `Vin` at its floor because the panel voltage has sagged to it, or the converter waits after a sweep that found no usable maximum power point. Mostly at dusk and dawn, at about 1 W or less |
 | `off` | off | Converter disabled with the input up for another reason: backoff after a protection trip, a BMS cutoff or another start block |
 
