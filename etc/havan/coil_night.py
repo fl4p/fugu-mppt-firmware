@@ -15,6 +15,12 @@ PRECHARGE (e.g. `psu 28`) is sent before each step for a board whose firmware pr
 close the backflow switch. A step counts as done only with a result line (`L = ` or `peak LS`):
 the firmware prints `done` after a refusal too.
 
+The step `vincal [d0 d1 step]` (boost hosts only, after the precharge) calibrates the panel-side voltage:
+`ovset 60`, `bf 1`, `sync forced`, then rising duty steps (default 0.10-0.50 by 0.05 of the timer period that `dt`
+reports), each read with `sensor avg`; then `dc 0` (an immediate stop), `sync off`, `ovset 0`, `bf 0`. In forced
+CCM at low current Vbat/Vpanel = (1 - c)/k - D/k, so the slope gives the panel reading's gain k whatever the duty
+offset c. It never steps the panel side past 58 V (below a dark string's forward knee) and logs `vincal: k=...`.
+
 The marker file says `ok` only when every step ended and every device was restored.
 `--watchdog` sends `mppt` to the listed devices unless the marker says `ok`: the backstop for
 a runner that was killed, hung, or could not restore.
@@ -25,6 +31,7 @@ a runner that was killed, hung, or could not restore.
 """
 import argparse
 import datetime as dt
+import math
 import os
 import queue
 import re
@@ -41,7 +48,77 @@ VIN_RE = re.compile(r"\bV=\s*(-?[\d.]+)/")
 VV_RE = re.compile(r"\bV=\s*(-?[\d.]+)/\s*(-?[\d.]+)")
 RESULT_RE = re.compile(r"measure-coil: (L = |peak LS )")
 BOOTED_RE = re.compile(r"main: setup\(\) done")
+SENS_RE = re.compile(r"sens: (.*)")
+DT_RE = re.compile(r"lh=[\d.]+ ns \((\d+) ct\) pwmMax=(\d+)")
+SYNC_RE = re.compile(r"forced pwm (\w+)[^(]*\(D=(-?[\d.]+)")
+VINCAL_LIMIT = 58.0  # V, panel side: below a dark string's forward knee; ovset 60 backs it up
 CONF_RE = re.compile(r"Conf '[^']*/(converter\.conf:topo|tracker\.conf:target_duty_cycle)' = '([^']*)'")
+
+
+def parse_sens(line):
+    """{name: value} from a `sensor avg` line (`sens: vin=26.6100 vout=33.2000 ...`), None for any other line."""
+    m = SENS_RE.search(line)
+    if not m:
+        return None
+    out = {}
+    for kv in m.group(1).split():
+        k, _, v = kv.partition("=")
+        try:
+            out[k] = float(v)
+        except ValueError:
+            pass
+    return out
+
+
+def vincal_duties(cmd):
+    """Duty steps of `vincal [d0 d1 step]` (fractions of the PWM period); ValueError unless 0 < d0 < d1 <= 0.6 and
+    step > 0. The last step never passes d1."""
+    nums = [float(t) for t in cmd.split()[1:]]
+    if len(nums) > 3:
+        raise ValueError(f"vincal: at most d0 d1 step, got {cmd!r}")
+    d0, d1, st = (nums + [0.10, 0.50, 0.05][len(nums):])[:3]
+    if not (math.isfinite(d0 + d1 + st) and 0 < d0 < d1 <= 0.6 and st > 0):
+        raise ValueError(f"vincal: need 0 < d0 < d1 <= 0.6 and step > 0, got {cmd!r}")
+    out = [round(d0 + i * st, 4) for i in range(int((d1 - d0) / st + 1e-9) + 1)]
+    return [d for d in out if d <= d1 + 1e-9]
+
+
+def fit_vincal(rows, r_bound=0.05):
+    """Panel/battery reading-gain ratio k from forced-CCM boost steps at low current.
+    rows: (D, Vl battery, Vh panel read, Il battery current); D = ctrl counts / full timer period (`dutyCtrlEff`).
+    Model: Vl = Vh_true (1 - D - c), Vh_read = k Vh_true, so Vl/Vh = (1 - c)/k - D/k: the slope in D gives k
+    whatever the duty offset c. A battery reading error g scales the result to k/g, so k is a panel gain only
+    with a meter-checked battery side. A path drop R Il scales every Vh like k and cannot be fitted with it; `drop`
+    bounds that error (r_bound ohm, Il fitted as I0 + I1 D).
+    Returns (dict k, ek (1 sigma), c, drop, rms, n, None) or (None, reason)."""
+    n = len(rows)
+    if n < 4:
+        return None, f"{n} steps, need 4"
+    if not all(math.isfinite(v) for r in rows for v in r) or any(r[2] <= 0 or r[1] <= 0 for r in rows):
+        return None, "non-finite or non-positive reading"
+    d = [r[0] for r in rows]
+    y = [r[1] / r[2] for r in rows]
+    il = [r[3] for r in rows]
+    if max(d) - min(d) < 0.15:
+        return None, "duty span under 0.15"
+    md, my, mi = sum(d) / n, sum(y) / n, sum(il) / n
+    sxx = sum((x - md) ** 2 for x in d)
+    a = sum((x - md) * (v - my) for x, v in zip(d, y)) / sxx
+    b = my - a * md
+    i1 = sum((x - md) * (v - mi) for x, v in zip(d, il)) / sxx
+    i0 = mi - i1 * md
+    ss = sum((v - (a * x + b)) ** 2 for x, v in zip(d, y))
+    rms = math.sqrt(ss / (n - 2))
+    if a >= 0:
+        return None, f"slope {a:+.4f} not negative: not forced CCM"
+    k = -1.0 / a
+    ek = rms / math.sqrt(sxx) * k * k
+    if not 0.9 < k < 1.1:
+        return None, f"k={k:.4f} outside 0.9..1.1"
+    if ek > 0.003:
+        return None, f"k={k:.4f} too uncertain (+-{ek:.4f})"
+    vl = sum(r[1] for r in rows) / n
+    return dict(k=k, ek=ek, c=1 - b * k, drop=r_bound * (abs(i0) + abs(i1)) / vl, rms=rms, n=n), None
 
 
 def deadline_ts(hm, now):
@@ -101,10 +178,12 @@ def interrupted_runs(directory):
 
 class Runner:
     def __init__(self, send, rx, out, clock=time.time, ack_s=15.0, status_s=60.0, restore_s=1200.0,
-                 boot_s=90.0, pre_s=30.0, boost=None, on_boost=None):
+                 boot_s=90.0, pre_s=30.0, boost=None, on_boost=None, settle_s=4.0, reads=3):
         self.send, self.rx, self.out, self.clock = send, rx, out, clock
         self.ack_s, self.status_s, self.restore_s = ack_s, status_s, restore_s
         self.boot_s, self.pre_s = boot_s, pre_s
+        self.settle_s, self.reads = settle_s, reads
+        self.faults = set()  # hosts that printed a FAULT_RE line (any read, also one an OK wait consumed)
         self.boost = boost or {}  # host -> precharge command ("" = firmware precharge)
         self.on_boost = on_boost  # called with the hosts left in boost whenever that set changes
         self.touched, self.flipped, self.gave_up = [], [], set()
@@ -124,6 +203,8 @@ class Runner:
             except queue.Empty:
                 continue
             if h == host:
+                if FAULT_RE.search(ln):
+                    self.faults.add(host)
                 yield ln
 
     def send_acked(self, host, cmd, tries=3, ack_s=None):
@@ -286,6 +367,8 @@ class Runner:
         if not self.send_acked(host, "dc 0"):
             self.log(f"{host}: 'dc 0' not acknowledged")
             return "fault"
+        if cmd.split()[0] == "vincal":
+            return self._vincal(host, cmd)
         # sent once: a resend would start a second run or be refused as "already running"
         if not self.send_acked(host, cmd, tries=1, ack_s=2 * self.ack_s):
             self.log(f"{host}: {cmd!r} not acknowledged")
@@ -307,6 +390,124 @@ class Runner:
                 return result
         self.log(f"{host}: {cmd!r} did not finish within {step_s:g} s")
         return "fault"
+
+    def read_sens(self, host):
+        """Averages of `sensor avg`, None when no reply."""
+        self.send(host, "sensor avg")
+        for ln in self.lines(host, self.ack_s):
+            v = parse_sens(ln)
+            if v is not None:
+                return v
+        return None
+
+    def _faulted(self, host, wait_s):
+        """Reads host lines for wait_s (printing fault lines); True once host has printed a fault line."""
+        for ln in self.lines(host, wait_s):
+            if FAULT_RE.search(ln):
+                self.out(f"{host}: {ln.rstrip()}")
+        return host in self.faults
+
+    def sync_state(self, host):
+        """(state, D) from a bare `sync`: state engaged/armed/arming/off/..., D = the device's dutyCtrlEff."""
+        self.send(host, "sync")
+        for ln in self.lines(host, self.ack_s):
+            m = SYNC_RE.search(ln)
+            if m:
+                return m.group(1), float(m.group(2))
+        return None, None
+
+    def _vincal(self, host, cmd):
+        """Panel/battery voltage-reading ratio from a forced-CCM boost duty sweep at low current (host must be in
+        boost, precharged, at `dc 0`). Steps rise only; cleanup stops with dc 0 before anything else."""
+        if host not in self.flipped:
+            self.log(f"{host}: vincal needs --boost {host}")
+            return "fault"
+        try:
+            duties = vincal_duties(cmd)
+        except ValueError as e:
+            self.log(f"{host}: {e}")
+            return "fault"
+        self.faults.discard(host)
+        period = None  # dutyCtrlEff's denominator: pwmMax + the LS->HS dead band (a k error 1:1 if wrong)
+        if self.send_acked(host, "dt"):
+            for ln in self.lines(host, self.ack_s):
+                m = DT_RE.search(ln)
+                if m:
+                    period = int(m.group(1)) + int(m.group(2))
+                    break
+        if period is None:
+            self.log(f"{host}: vincal: no timer period from `dt`, refusing")
+            return "fault"
+        v0 = self.read_sens(host)  # forced CCM onto an uncharged panel side would short it to the battery
+        if not v0 or not v0.get("vout", 0) > v0.get("vin", 1e9) - 1.0:
+            self.log(f"{host}: vincal: panel side not precharged ({v0}), refusing (use --boost {host}=psu 28)")
+            return "fault"
+        rows, result, ref = [], "ok", (0.0, v0["vin"] * 1.05)  # (D, Vh) the next step is predicted from
+        try:
+            for c in ("ovset 60", "bf 1", "sync forced"):
+                if not self.send_ok(host, c) or host in self.faults:
+                    self.log(f"{host}: vincal: {c!r} failed")
+                    return "fault"
+            for d in duties:
+                dp, vp = ref  # forced CCM: Vh ~ Vl/(1-D-c); 3 % margin for c and the reading gain
+                if vp * (1 - dp) / (1 - d) * 1.03 > VINCAL_LIMIT:
+                    self.log(f"{host}: vincal: D={d} would put the panel side over {VINCAL_LIMIT} V, stopping")
+                    break
+                n = int(round(d * period))
+                if not self.send_ok(host, f"dc {n}"):
+                    return "fault"
+                d = n / period
+                if self._faulted(host, self.settle_s):
+                    self.log(f"{host}: vincal: fault line at D={d:.3f}, stopping")
+                    return "fault"
+                for _ in range(3):  # the bring-up gate holds a passing duty before it engages
+                    st, deff = self.sync_state(host)
+                    if st == "engaged" or host in self.faults:
+                        break
+                    self._faulted(host, self.settle_s)
+                if host in self.faults:
+                    self.log(f"{host}: vincal: fault line at D={d:.3f}, stopping")
+                    return "fault"
+                if st != "engaged" or deff is None or abs(deff - d) > 0.003:
+                    self.log(f"{host}: vincal: forced PWM {st} at D={deff} (sent {d:.4f}), stopping")
+                    return "fault"
+                got = []
+                for _ in range(self.reads):  # spaced by the reply time
+                    got.append(self.read_sens(host))
+                    if host in self.faults:
+                        self.log(f"{host}: vincal: fault line at D={d:.3f}, stopping")
+                        return "fault"
+                if not all(g and all(k in g for k in ("vin", "vout", "iin")) for g in got):
+                    self.log(f"{host}: vincal: incomplete sensor reading at D={d:.3f}")
+                    return "fault"
+                vl, vh, il = (sum(g[k] for g in got) / len(got) for k in ("vin", "vout", "iin"))
+                rows.append((d, vl, vh, il))
+                ref = (d, vh)
+                self.log(f"{host}: vincal D={d:.4f} Vbat={vl:.4f} Vpanel={vh:.4f} Ibat={il:.3f}")
+                if vh > VINCAL_LIMIT or vh < vl:
+                    self.log(f"{host}: vincal: panel side {vh:.2f} V outside {vl:.2f}..{VINCAL_LIMIT} V, stopping")
+                    result = "fault" if vh < vl else result
+                    break
+        finally:  # dc 0 first: it stops the converter at once (sync off first would boost-pump the open panel side)
+            stopped = any(self.send_ok(host, "dc 0") for _ in range(2))
+            if stopped:
+                for c in ("sync off", "ovset 0", "bf 0"):
+                    if not self.send_ok(host, c):
+                        self.log(f"{host}: vincal cleanup {c!r} failed")
+                        result = "fault"
+            else:  # keep forced PWM and ovset 60: the topology revert's restart clears both
+                self.log(f"{host}: vincal cleanup 'dc 0' failed, forced PWM, ovset 60 and backflow left as they are")
+                result = "fault"
+            if host in self.faults:
+                result = "fault"
+        f, why = fit_vincal(rows)
+        if not f:
+            self.log(f"{host}: vincal: no result: {why}")
+            return "fault"
+        self.log(f"{host}: vincal: k={f['k']:.5f} +-{f['ek']:.5f} (panel/battery reading ratio "
+                 f"{100 * (f['k'] - 1):+.2f} %), c={f['c'] * 1e3:+.1f}e-3, path drop <= {100 * f['drop']:.2f} %, "
+                 f"rms {f['rms'] * 1e6:.0f}e-6, n={f['n']}; with a meter-checked battery side hv_v_gain x {1 / f['k']:.5f}")
+        return result
 
     def run(self, steps, max_vin=10.0, deadline=None, step_s=480.0):
         """True only when no step faulted and every touched device was restored."""

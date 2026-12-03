@@ -8,7 +8,8 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from coil_night import Runner, deadline_ts, interrupted_runs, runner_alive, watchdog_needed  # noqa: E402
+from coil_night import (Runner, deadline_ts, fit_vincal, interrupted_runs, parse_sens, runner_alive,  # noqa: E402
+                        vincal_duties, watchdog_needed)
 
 
 class Dev:
@@ -16,7 +17,8 @@ class Dev:
 
     def __init__(self, rx, host="fry", vin=6.8, drop=(), finish=True, fault=False, dead_after=None,
                  busy_s=0.0, end_line="measure-coil: done, manual PWM at duty 0 ('mppt' resumes tracking)",
-                 refuse=False, pre_ok=True, boots=99, fail=(), psu_errs=0):
+                 refuse=False, pre_ok=True, boots=99, fail=(), psu_errs=0, k=1.0087, c=0.012, trip_at=None,
+                 gate=0.0, no_dt=False, d_err=0.0):
         self.rx, self.host, self.vin = rx, host, vin
         self.topo, self.conf_topo, self.hold, self.refuse, self.pre_ok, self.boots = \
             "buck", "buck", None, refuse, pre_ok, boots
@@ -24,6 +26,9 @@ class Dev:
         self.drop, self.finish, self.fault, self.dead_after = set(drop), finish, fault, dead_after
         self.busy_s, self.end_line, self.busy = busy_s, end_line, False
         self.manual, self.sent = False, []
+        self.k, self.c, self.trip_at, self.forced = k, c, trip_at, False  # vincal plant: panel gain, duty offset
+        self.duty, self.period = 0, 4103 + 32  # pwmMax + LS->HS dead band
+        self.gate, self.no_dt, self.d_err = gate, no_dt, d_err  # engage duty, `dt` silent, reported-D error
 
     def _finish_later(self):
         time.sleep(self.busy_s)
@@ -52,6 +57,7 @@ class Dev:
             return
         if cmd == "dc 0":
             self.manual = True
+            self.duty = 0
         elif cmd == "mppt":
             if self.busy:  # refused while measuring, no status line
                 return
@@ -90,6 +96,32 @@ class Dev:
                 return
             if self.pre_ok and self.topo == "boost":
                 self.vin = 28.0
+        elif cmd == "dt":
+            if self.no_dt:
+                return
+            self.rx.put((host, "dt hl=200 ns (32 ct, gap 31 ct) lh=200 ns (32 ct) pwmMax=4103 minLS=0 maxHS=3692"))
+        elif cmd == "sync":
+            d = self.duty / self.period
+            st = "off" if not self.forced else ("engaged" if self.duty and d >= self.gate else "armed")
+            self.rx.put((host, f"sync rect on, forced pwm {st} (D={d + self.d_err:.3f}, engage>={self.gate:.3f}) pwmLS=0"))
+        elif cmd == "sync forced":
+            self.forced = True
+        elif cmd == "sync off":
+            self.forced = False
+            if self.duty and self.topo == "boost":  # diode-emulating boost into the open panel side pumps it up
+                self.vin = 61.0
+                self.rx.put((host, "E (2) mppt: Vout-OV TRIP"))
+                self.duty = 0
+        elif cmd == "dc 0":
+            self.duty = 0
+        elif cmd.startswith("dc ") and self.forced:
+            self.duty = int(cmd.split()[1])
+            d = self.duty / self.period
+            if self.trip_at is not None and d >= self.trip_at:
+                self.rx.put((host, "E (2) mppt: Vout-OV TRIP"))
+            self.vin = self.k * (26.30 - 0.02 * 0.3) / (1 - d - self.c)  # read panel side
+        elif cmd == "sensor avg":
+            self.rx.put((host, f"sens: vin=26.3000 iin=0.3000 vout={self.vin:.4f} iout=0.1000 ntc=20.0"))
         elif cmd.startswith("measure-coil"):
             if self.refuse:
                 self.rx.put((host, f"measure-coil: need Vin>Vout+1 (Vin={self.vin:.2f} Vout=26.56)"))
@@ -430,6 +462,151 @@ def test_precharge_refused_once_after_boot_is_retried():
     r, out, _ = boost_runner(d, rx, {"fry": "psu 28"})
     assert r.run([("fry", "measure-coil l0")], step_s=1), out
     assert d.sent.count("psu 28") == 2 and d.topo == "buck" and not d.manual and not d.swept
+
+
+def test_parse_sens_and_duties():
+    assert parse_sens("I (1) sens: vin=26.6100 vout=33.2 iin=0.300 ") == {"vin": 26.61, "vout": 33.2, "iin": 0.3}
+    assert parse_sens("V=26.6/33.2") is None
+    d = vincal_duties("vincal")
+    assert d[0] == 0.1 and d[-1] == 0.5 and len(d) == 9
+    assert vincal_duties("vincal 0.2 0.4 0.1") == [0.2, 0.3, 0.4]
+    assert vincal_duties("vincal 0.1 0.6 0.3") == [0.1, 0.4]  # never past d1
+    for bad in ("vincal 0.5 0.2 0.05", "vincal 0.1 0.7", "vincal 0.1 0.5 -0.1", "vincal 0 0.5", "vincal nan 0.5",
+                "vincal 0.1 0.5 0.05 9"):
+        try:
+            vincal_duties(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_fit_vincal_recovers_gain_with_offset_and_loss():
+    import random
+    random.seed(1)
+    k, c, R = 1.0087, 0.015, 0.03
+    rows = []
+    for i in range(9):
+        d = 0.1 + 0.05 * i
+        il = 0.2 + 0.4 * d
+        vl = 26.6
+        vh = k * (vl - R * il) / (1 - d - c) * (1 + random.gauss(0, 2e-5))
+        rows.append((d, vl, vh, il))
+    f, why = fit_vincal(rows)
+    # the R Il drop (0.006-0.012 V of 26.6) is absorbed into k: within the reported bound
+    assert why is None and abs(f["k"] - k) < 3e-4 + f["drop"] * k and abs(f["c"] - c) < 3e-3 and f["ek"] < 3e-4, f
+    assert fit_vincal(rows[:3])[0] is None
+    assert fit_vincal([(0.1 + 0.01 * i, 26.6, 30, 0.2) for i in range(6)])[0] is None  # span under 0.15
+
+
+def test_fit_vincal_rejects_implausible_data():
+    d = [0.1 + 0.05 * i for i in range(9)]
+    flat = [(x, 26.3, 28.0, 0.2) for x in d]  # panel side not following D: zero slope
+    assert "not negative" in fit_vincal(flat)[1]
+    wrong = [(x, 26.3, 30.0 - 10 * x, 0.2) for x in d]  # falls with D
+    assert fit_vincal(wrong)[0] is None
+    off = [(x, 26.3, 1.3 * 26.3 / (1 - x), 0.2) for x in d]  # k 1.3
+    assert "outside" in fit_vincal(off)[1]
+    noisy = [(x, 26.3, 26.3 / (1 - x) * (1 + (0.03 if i % 2 else -0.03)), 0.2) for i, x in enumerate(d)]
+    assert "uncertain" in fit_vincal(noisy)[1]
+    assert fit_vincal([(x, 26.3, float("nan"), 0.2) for x in d])[0] is None
+
+
+def vincal_run(pre="psu 28", **kw):
+    rx = queue.Queue()
+    dev = Dev(rx, **kw)
+    r = Runner(dev.send, rx, [].append, ack_s=0.3, status_s=0.3, restore_s=1.5, boot_s=0.5, pre_s=0.5,
+               boost={"fry": pre}, settle_s=0.05, reads=1)
+    out = []
+    r.out = out.append
+    dev.status()
+    ok = r.run([("fry", "vincal")])
+    return ok, dev, out
+
+
+def test_vincal_sweeps_up_cleans_up_and_reports_gain():
+    ok, dev, out = vincal_run()
+    assert ok, out
+    sent = dev.sent
+    i0 = sent.index("sync forced")
+    assert sent.index("ovset 60") < sent.index("bf 1") < i0
+    dcs = [int(c.split()[1]) for c in sent[i0:] if c.startswith("dc ") and c != "dc 0"]
+    assert dcs == sorted(dcs) and len(dcs) == 9  # rising only
+    tail = sent[len(sent) - 1 - sent[::-1].index("dc 0") - 0:]
+    assert sent.index("sync off") > i0 and tail[:4] == ["dc 0", "sync off", "ovset 0", "bf 0"], sent
+    assert dcs[-1] == round(0.5 * 4135)  # D scaled by the period `dt` reports, not pwmMax
+    res = [o for o in out if "vincal: k=" in o]
+    assert res and "k=1.008" in res[0] and not any("TRIP" in o for o in out), out
+    assert dev.topo == "buck" and not dev.manual  # reverted and restored
+
+
+def test_vincal_fault_mid_sweep_stops_at_once_and_restores():
+    ok, dev, out = vincal_run(trip_at=0.3)
+    assert not ok
+    trip = next(c for c in dev.sent if c.startswith("dc ") and int(c.split()[1]) >= 0.3 * 4135)
+    after = dev.sent[dev.sent.index(trip) + 1:]
+    assert after[:4] == ["dc 0", "sync off", "ovset 0", "bf 0"], dev.sent  # no more reads first
+    assert dev.topo == "buck" and not dev.manual
+
+
+def test_vincal_failed_stop_keeps_forced_pwm_and_ov_limit():
+    ok, dev, out = vincal_run(fail={"dc 0"})
+    assert not ok
+    after = dev.sent[dev.sent.index("sync forced"):]
+    assert not {"sync off", "ovset 0", "bf 0"} & set(after[:after.index("restart")] if "restart" in after else after), dev.sent
+    assert not any("TRIP" in o for o in out) and dev.vin < 60, out  # the open panel side was never pumped
+    assert any("dc 0' failed" in o for o in out), out
+
+
+def test_vincal_needs_the_timer_period():
+    ok, dev, out = vincal_run(no_dt=True)
+    assert not ok and "sync forced" not in dev.sent
+    assert any("no timer period" in o for o in out), out
+
+
+def test_vincal_needs_forced_pwm_engaged_at_the_sent_duty():
+    ok, dev, out = vincal_run(gate=0.2)  # still diode-emulating at 0.10 and 0.15
+    assert not ok and not any("vincal: k=" in o for o in out), out
+    assert any("forced PWM armed" in o for o in out), out
+    ok, dev, out = vincal_run(d_err=0.01)  # device runs another duty than sent
+    assert not ok and not any("vincal: k=" in o for o in out), out
+
+
+def test_vincal_stops_above_the_panel_limit():
+    ok, dev, out = vincal_run(k=1.0, c=0.0)  # 0.50 -> 52.6 V, under the limit
+    assert ok and f"dc {round(0.5 * 4135)}" in dev.sent
+    ok, dev, out = vincal_run(k=1.08, c=0.0)  # 0.45 -> 51.6 V; 0.50 predicted 58.5 V with the margin: never sent
+    assert ok, out
+    assert f"dc {round(0.45 * 4135)}" in dev.sent and f"dc {round(0.5 * 4135)}" not in dev.sent
+    assert any("would put the panel side over" in o for o in out), out
+
+
+def test_vincal_checks_the_first_step_too():
+    rx = queue.Queue()
+    dev = Dev(rx)
+    r = Runner(dev.send, rx, [].append, ack_s=0.3, status_s=0.3, restore_s=1.5, boot_s=0.5, pre_s=0.5,
+               boost={"fry": "psu 28"}, settle_s=0.05, reads=1)
+    out = []
+    r.out = out.append
+    dev.status()
+    assert not r.run([("fry", "vincal 0.55 0.6 0.05")])  # 26.3/(1-0.55) = 58.4 V
+    assert not any(c.startswith("dc ") and c != "dc 0" for c in dev.sent), dev.sent
+    assert any("would put the panel side over" in o for o in out), out
+
+
+def test_vincal_needs_boost():
+    rx = queue.Queue()
+    dev = Dev(rx)
+    r, out = runner(dev, rx)
+    assert not r.run([("fry", "vincal")])
+    assert "sync forced" not in dev.sent
+
+
+def test_vincal_refuses_an_uncharged_panel_side():
+    ok, dev, out = vincal_run(pre="")  # no precharge: panel side at the dark 6.8 V
+    assert not ok
+    assert "sync forced" not in dev.sent and not any(c.startswith("dc ") and c != "dc 0" for c in dev.sent)
+    assert any("not precharged" in o for o in out), out
+    assert dev.topo == "buck" and not dev.manual
 
 
 if __name__ == "__main__":
