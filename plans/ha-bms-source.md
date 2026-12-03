@@ -62,9 +62,27 @@ source next to MQTT topics and the planned direct BLE BMS client (setup wizard p
 `capacity_entity`, `charge_entity`, `vbat_entity`, `temp_entities` (up to 4, comma-separated). Code, reference page
 `website/docs/reference/config/ha.md` and conf-editor `META`/`FILE_KEYS` together.
 
+### Discovery (`ha find`)
+
+HA announces itself over zeroconf as `_home-assistant._tcp.local` (port 8123 by default) with TXT keys
+`location_name`, `uuid`, `version`, `base_url`, `internal_url`, `external_url`. The firmware already links IDF's
+mDNS component (telnet and scope services register with it).
+
+- `ha find [ms]` (read-only, default 3000 ms): `mdns_query_ptr("_home-assistant", "_tcp", ms, 4, &r)` on core 0,
+  deferred reply like `wifi scan`. One line per instance: `location_name`, `version`, the URL to use (`internal_url`,
+  else `base_url`, else `ws://<IPv4>:<port>`), then `OK:`. Free the results with `mdns_query_results_free`.
+- If nothing answers, also try a plain `homeassistant.local` A query (HA OS default hostname).
+- Wizard: the "Home Assistant" option runs `ha find` and fills the URL field (one instance: pre-selected; several:
+  drop-down by `location_name`). Typing a URL stays possible.
+- Limits: mDNS stays on one L2 segment. A converter behind a NAT router or on a separate VLAN/guest network will not see
+  HA; the wizard then says so and asks for the URL. Docker HA without host networking does not announce either.
+- The token still has to be pasted: created in HA under Profile → Security → Long-lived access tokens. HA's OAuth
+  login flow would need the HA password typed into the wizard, or a redirect from the https wizard to an http HA
+  (mixed content), so it is not worth it.
+
 ### Wizard
 
-BMS step gets a third choice, "Home Assistant": URL and token (written at once like the broker, same F6 rule: only
+BMS step gets a third choice, "Home Assistant": URL (from `ha find`) and token (written at once like the broker, same F6 rule: only
 on a fresh install or unchanged), then `ha scan` fills the same per-role drop-downs. Exact pre-selection for
 BMS_BLE-HA (`…_highest_cell_voltage`, `…_current`, `…_design_capacity`, `…_voltage`, temperature sensors) and
 esphome-jk-bms (`…_max_cell_voltage`, `…_current`, `…_total_battery_capacity_setting`, `…_capacity_remaining`,
@@ -90,6 +108,7 @@ for minutes then still counts as fresh, and one that stopped reporting goes stal
 
 ## Verification
 
+- `ha find` on bench139c against a real HA on the same LAN, and with HA absent (empty list, `OK:`, no leak).
 - Host tests: template builder, result scanner (escapes, `unavailable`, mV/mA, clock not set), freshness by
   `last_reported`, source switching. A Python fake HA WebSocket server (auth, render_template, re-render on change)
   for an end-to-end host or bench test.
