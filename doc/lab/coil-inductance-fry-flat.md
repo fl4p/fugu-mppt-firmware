@@ -176,6 +176,27 @@ flat on 1408, `coil_night.py --boost fry --boost flat`, one 39 kHz `l0` each, no
   over 3.6-7.9 A.
 - No trip, shutdown or Vout-OV line; both read back `topo buck` and tracked again.
 
+### 12-03 joint fit: boost on-time FAIL and fry's buck-boost gap
+
+`doc/research/coil-dcbias/joint_fit.py` fits the L(Ipk) bins of all runs above (fry: 5 buck, 5 boost; flat: 2 buck
+default, 5 boost) with the firmware's on-time model, `L_app = g L0 (1 + s (I - 5)) / (1 + 2 dl Von / (I L0))`, one coil
+slope `s` for both topologies, `dl` and the gain `g` per topology (`Von`: Vin - Vout in buck, Vbat in boost).
+
+| fit | fry chi2/dof | fry result | flat chi2/dof | flat result |
+|-----|--------------|------------|---------------|-------------|
+| all free | 60/31 | s −0.68 ±0.24 %/A, dl buck +130 ±43, boost +16 ±96 ns, g 0.931 | 20/23 | s +0.04, dl boost −180 ±83 ns, g 0.94 |
+| g = 1 (offsets only) | 172/32 | dl boost +592 ns, poor | 30/24 | dl both ~0 |
+| dl = 0 (gain + slope) | 111/33 | g 0.962, s −0.45 %/A | 26/25 | g 0.981, s −0.29 %/A |
+
+- The boost "on-time FAIL" is the slope-0 assumption: with a shared slope, fry's boost runs need no on-time offset.
+  The bound is marginal too (−200 ns + 2 × ~100 ns), so identical fry runs read "not applied" or FAIL. Firmware
+  message changed (no longer "the DCM model does not fit").
+- On-time offsets do not explain fry's gap; a boost/buck factor of 0.93-0.96 is needed. A current-gain error that
+  large would put true efficiency over 100 % (telemetry shows 97.0 %). A panel-side (HV) voltage gain error fits:
+  buck L moves +2.5 % per 1 % of Vin (Vin (Vin - Vout) / Vout), boost L −0.5 to −2 % per 1 %, so Ui reading
+  0.7-1.3 % high gives 2.5-4 %, and would make telemetry efficiency ~1 % low. Test: meter at fry's panel terminals vs
+  `Ui`, in daylight above 60 V.
+
 ### 11-30 precharge follow-up
 
 - flat (1329): the firmware ramp closed its backflow switch at once; 48.75 / 48.55 µH reproduce 11-26 (48.89 / 48.65).

@@ -749,9 +749,14 @@ The uncorrected `L` is reported instead when:
 
 An offset beyond ±400 ns is outside what gate drive and switching explain. The run fails, and `L0`
 is not written, unless the offset plus twice its error is within ±400 ns, or when the estimate is
-not computable from 16 or more points: the DCM model then does not describe the data, or the data
-cannot show that it does. A larger offset or a larger error therefore never turns a failed run into
-a written fallback.
+not computable from 16 or more points. Either the coil's `L(Ipk)` slope exceeds the assumed
+±0.5 %/A, which the fit takes for an offset, or the DCM model does not describe the data, or the
+data cannot show that it does. One run cannot tell these apart. A larger offset or a larger error
+never turns a failed run into a written fallback.
+
+On one board's [boost runs](#boost-converters), single runs reported −200 to −350 ns. A joint fit
+of its buck and boost runs, with one coil slope for both, put the slope at about −0.7 %/A and the
+boost offset near zero (+16 ± 96 ns), so the reported offset was mostly the coil's roll-off.
 
 On the converter model with the ring (24 sweeps per case, stiff source, zero-corrected):
 

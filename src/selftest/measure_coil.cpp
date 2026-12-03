@@ -308,7 +308,8 @@ static float sweepL0(const MeasArgs &a) {
                  " uncorrected %.2f uH)", f.L * 1e6f, st ? "uncorrected" : "on-time corrected", f.n, iName, ifloor,
                  f.n < coilfit::kMinFitPts ? "too few points" : "no periodic term", f0.L * 1e6f);
     static const char *const why[] = {"applied", "", "not applied: duty span under 2x", "not applied: error over 80 ns",
-                                      "offset or error beyond +-400 ns: FAIL, the DCM model does not fit, L not for coil.conf"};
+                                      "offset or error beyond +-400 ns: FAIL, a coil L(Ipk) slope beyond the assumed one "
+                                      "or a DCM model misfit; L not for coil.conf"};
     if (st == 1) UART_LOG("measure-coil: on-time offset not estimated (too few points), L uncorrected");
     else UART_LOG("measure-coil: on-time offset %+.0f ns +-%.0f noise +-%.0f syst (L(Ipk) slope 0 +-%.1f %%/A assumed), "
                   "duty span %.1fx: %s", ft.dl * 1e9f, ft.dlse * 1e9f, ft.dlsys * 1e9f, coilfit::kSlopeTol * 100.0f,
@@ -318,7 +319,7 @@ static float sweepL0(const MeasArgs &a) {
     if (!st) logSplit(ft, " at the fitted on-time offset (slope 0 assumed)");
     logSplit(f0, st ? "" : " uncorrected");
     const float l = coilfit::persistL(f0, st, ft.L);
-    const char *no = fault ? "sweep aborted (trip or shutdown)" : disturbed ? "zero moved" : st == 4 ? "on-time FAIL"
+    const char *no = fault ? "sweep aborted (trip or shutdown)" : disturbed ? "zero moved" : st == 4 ? "on-time offset beyond 400 ns"
                      : st == 1 || !std::isfinite(f0.se + f0.sys) ? "fit not evaluated (too few points or no ring)"
                      : !(std::hypot(f0.se, f0.sys) <= coilfit::kLErrMax) ? "L error over 3 %"
                      : std::fabs(ft.L / f0.L - 1) > 2 * std::hypot(f0.se, f0.sys) ? "on-time correction shifts L beyond 2 sigma"
