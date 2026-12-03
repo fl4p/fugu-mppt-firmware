@@ -200,7 +200,8 @@ slope `s` for both topologies, `dl` and the gain `g` per topology (`Von`: Vin - 
   read +0.87 % high (an earlier pair, 76.25 V vs 76.79-77.29 V while drifting, gives +0.7 to +1.4 %). One meter of
   unstated accuracy. Set `sensor.conf hv_v_gain 0.9914` on fry at 11:32 (offset 0: one point fixes only the gain);
   `hv_max` 85 V now trips at a real 85 V instead of ~84.3 V. Corrected, buck L drops ~2.2 % (~76.5 -> ~74.8 µH) and
-  boost L rises 0.4-1.7 %, closing the gap to within ~1 %. Battery-side `Uo` not yet checked against a meter; flat
+  boost L rises 0.4-1.7 %, closing the gap to within ~1 %. Battery side matches: meter 26.94 V at fry's battery
+  terminals vs `Uo` 26.94-26.96 V (11:47 UTC, 0 A after charge termination), within 0.07 %. flat
   not yet checked (fit suggests `Ui` 0.5-0.8 % high there).
 
 ### 11-30 precharge follow-up
