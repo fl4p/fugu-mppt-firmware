@@ -2,7 +2,7 @@
 
 # Home Assistant as a BMS data source
 
-Status: plan, 2026-12-03 (Fab chose option B: Home Assistant WebSocket API). Not implemented.
+Status: plan, 2026-12-03 (Fab chose option B: Home Assistant WebSocket API). Not implemented. Freshness question settled on the lab HA (below).
 
 ## Goal
 
@@ -91,13 +91,20 @@ esphome-jk-bms (`…_max_cell_voltage`, `…_current`, `…_total_battery_capaci
 `…_total_voltage`, `…_temperature_sensor_N`); never index, delta, min or energy entities. Show BMS_BLE-HA's warning
 when its entities are picked and say that "highest cell voltage" must be enabled in HA.
 
-## Open question to settle first
+## Freshness (measured 2026-12-03, lab HA 2026.11.3, batmon entities `sensor.bat_caravan_*`)
 
-Whether a `render_template` subscription re-renders when only `last_reported` changes. HA fires `state_reported`,
-not `state_changed`, for an unchanged state, and template tracking may only follow `state_changed`. Check on a real
-HA before building on it. If it does not: add `{{ now() }}` to the template (re-render once a minute) and treat a
-value as fresh while its `last_reported` is younger than the expiry; a BMS that reports an unchanged cell voltage
-for minutes then still counts as fresh, and one that stopped reporting goes stale after the expiry.
+- `render_template` re-renders only on a state change: 5 renders in 120 s for `…_cell_voltages_max`, each with a
+  new value, one gap of 58 s.
+- For these MQTT-fed entities HA does not record a repeat: batmon published the unchanged cell max every ~12 s
+  (`3.456` three times running), but `last_reported` stayed equal to `last_changed` on every entity. So HA gives
+  "time since the last change", not "time since the last report". (Whether native integrations such as BMS_BLE-HA
+  or ESPHome advance `last_reported` per poll is not checked.)
+- Therefore freshness is per BMS, not per entity: the template also returns the newest `last_changed` over all
+  configured role entities, and the device computes the age itself (SNTP clock; no `now()` re-render needed). Pack
+  current changes nearly every frame while charging (16 changes in 70 s), so a live BMS stays fresh while the
+  cell max holds still. An idle pack with every value constant goes stale after the expiry and falls back to
+  `vout_max_fallback`, the safe side. The cell max alone must never be the freshness source.
+- The wizard requires the current entity when HA is the source (it is the liveness signal).
 
 ## Risks
 
