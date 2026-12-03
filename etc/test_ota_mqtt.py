@@ -141,6 +141,21 @@ class ConfKeys(unittest.TestCase):
         self.assertTrue(ok)
         self.assertFalse(a.would_refuse)
 
+    def test_wire_protect_2_refused_for_guardless_image(self):
+        conf = {"limits.conf": "I (1) main: Conf '/littlefs/conf/limits.conf:wire_protect' = '2'"}
+        guardless = b"wire_protect=2 needs CONFIG_FUGU_WITH_WIRE_GUARD (m != 2) is false\0"
+        ok, a = self.run_check(conf, image=guardless, yes=True)
+        self.assertFalse(ok)
+        self.assertTrue(a.would_refuse)
+        ok, a = self.run_check(conf)
+        self.assertTrue(ok)
+        one = {"limits.conf": conf["limits.conf"].replace("'2'", "'1'")}
+        ok, a = self.run_check(one, image=guardless)
+        self.assertTrue(ok)
+        for v in ("0x2", "02", "0b10", "258"):
+            ok, a = self.run_check({"limits.conf": conf["limits.conf"].replace("'2'", f"'{v}'")}, image=guardless)
+            self.assertFalse(ok, v)
+
     def test_unread_file_is_unverified_not_clean(self):
         ok, a = self.run_check({"sensor.conf": None})
         self.assertFalse(ok)

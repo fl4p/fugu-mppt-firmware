@@ -327,7 +327,7 @@ config FUGU_WITH_WIRE_GUARD
     default y
     help
         Learns the output-path resistance and warns, derates or trips on excess wire loss
-        (limits.conf wire_protect). About 14 KB of flash. Off, the wire_* keys are not read and a
+        (limits.conf wire_protect). About 14 KB of flash. Off, only wire_protect is read and a
         board with wire_protect=2 refuses to start.
 
 config FUGU_WITH_PWR_KNOBS

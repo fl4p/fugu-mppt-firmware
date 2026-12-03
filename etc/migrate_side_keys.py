@@ -369,11 +369,12 @@ def live_steps(text, forced_topo=None, rollback=False, warnings=None):
 # ---- setup check: the keys a firmware image fails setup on
 
 # Byte strings only an image with that rule has (src/adc/sensor_setup.cpp, src/converter/conv_side.h,
-# src/pwm/backflow.h); image=None applies every rule.
+# src/pwm/backflow.h); image=None applies every rule but GATE_NO_WIRE (guard-less images are the exception).
 GATE_INA = b"ina22x_* was renamed to ina226_*"
 GATE_MOVED = b" is no longer read, move it to sensor.conf"
 GATE_ROLE = b" is no longer read; with topo="
 GATE_ALIAS = b" and its old name "  # ConfFile::aliasKey
+GATE_NO_WIRE = b"wire_protect=2 needs CONFIG_FUGU_WITH_WIRE_GUARD"  # only in guard-less images
 # renamed keys an image still reads under the old name alone, but fails setup on with both set: {file: {old: new}}.
 # Not limits.conf iout_max (a removed role key, see LIMIT_KEYS); mqtt.conf ibat_lim_topic -> iout_lim_topic never fails.
 ALIAS_KEYS = {"charger.conf": {"ibat_max": "iout_max"}}
@@ -384,6 +385,17 @@ RENAME_GATES = {"adc_fake_freq": b"adc_fake_freq was renamed to adc_freq",
                 "isc": b"plant_c_in\0", "voc": b"plant_c_in\0"}
 
 
+def conf_byte(v):
+    """ConfFile::getByte of a conf value (0b/0x/leading-0 octal, truncated to uint8), None if unparsable."""
+    v = v.strip()
+    base, off = (2, 2) if v.startswith("0b") and len(v) > 2 else (16, 2) if v.startswith("0x") and len(v) > 2 \
+        else (8, 1) if len(v) > 1 and v[0] == "0" and "." not in v and "e" not in v else (10, 0)
+    try:
+        return int(v[off:], base) & 0xff
+    except ValueError:
+        return None
+
+
 def _gate(image, lit):
     return image is None or lit in image
 
@@ -391,7 +403,8 @@ def _gate(image, lit):
 def setup_blockers(files, image=None):
     """Messages for the keys in `files` ({file: {key: value}}, as parse_get_config) that make
     `image` (the app .bin bytes) fail setup, the firmware's rules: a renamed key without its new
-    name, an INA226 key left in board.conf without an equal sensor.conf copy, any role key."""
+    name, an INA226 key left in board.conf without an equal sensor.conf copy, any role key,
+    wire_protect=2 for an image without the wire guard."""
     out = []
     board, sens = files.get("board.conf", {}), files.get("sensor.conf", {})
     if _gate(image, GATE_INA):
@@ -416,6 +429,10 @@ def setup_blockers(files, image=None):
             for old, new in ren.items():
                 if old in kv and new in kv:
                     out.append(f"{file}: {new} and its old name {old} are both set (del-config {file} {old})")
+    if image is not None and GATE_NO_WIRE in image and \
+            conf_byte(files.get("limits.conf", {}).get("wire_protect", "")) == 2:
+        out.append("limits.conf: wire_protect=2 but the image is built without CONFIG_FUGU_WITH_WIRE_GUARD "
+                   "(set-config limits.conf wire_protect 1, or use an image with the guard)")
     if _gate(image, GATE_ROLE):
         try:
             boost = topo_of(files.get("converter.conf", {}), None)
