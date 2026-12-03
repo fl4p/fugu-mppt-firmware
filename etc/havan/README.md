@@ -144,8 +144,10 @@ Vbat/Vpanel = (1 - c)/k - D/k, so the slope gives the panel/battery reading rati
 the panel gain only when the battery side has been checked against a meter. A step is not sent when the panel side
 could exceed 58 V at it: a steady-state prediction from the last reading for a duty offset up to 0.03 (the first step
 from the battery voltage, for k up to 1.1). It is a heuristic in front of the `ovset 60` trip, not a bound on
-transients; the firmware ramps a manual duty change by pwmMax/512 per ADC sample. A fault line seen from the
-precharge on refuses the calibration or ends it at once, without resending a command. Cleanup sends `dc 0` first (an immediate stop), then `sync off`, `ovset 0` and `bf 0`; when `dc 0` fails it
+transients; the firmware ramps a manual duty change by pwmMax/512 per ADC sample. Converter trips while the
+precharge runs (its PSU overshoot retry, the boost input-open guard) are logged and accepted once the precharge holds;
+a sensor or system fault there (ADC stall, INA timeout, loop latency, panic) refuses. From the precharge's end on, any
+fault line refuses the calibration or ends it at once, without resending a command. Cleanup sends `dc 0` first (an immediate stop), then `sync off`, `ovset 0` and `bf 0`; when `dc 0` fails it
 leaves forced PWM, `ovset 60` and the backflow switch alone (`sync off` at a nonzero duty would boost-pump the open
 panel side) and the topology revert's restart clears them. The fit is rejected for a non-negative slope, k outside
 0.9..1.1 or an uncertainty above 0.003. The result line is

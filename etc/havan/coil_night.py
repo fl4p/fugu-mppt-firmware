@@ -51,6 +51,7 @@ BOOTED_RE = re.compile(r"main: setup\(\) done")
 SENS_RE = re.compile(r"sens: (.*)")
 DT_RE = re.compile(r"lh=[\d.]+ ns \((\d+) ct\) pwmMax=(\d+)")
 SYNC_RE = re.compile(r"forced pwm (\w+)[^(]*\(D=(-?[\d.]+)")
+HEALTH_RE = re.compile(r"ADC stall|timeout!|latency high|panic|Never got a sample")  # not a converter protection
 VINCAL_LIMIT = 58.0  # V, panel side: below a dark string's forward knee; ovset 60 backs it up
 VINCAL_KMAX, VINCAL_CMAX = 1.1, 0.03  # prediction envelope: panel/battery reading ratio, duty offset
 CONF_RE = re.compile(r"Conf '[^']*/(converter\.conf:topo|tracker\.conf:target_duty_cycle)' = '([^']*)'")
@@ -194,6 +195,7 @@ class Runner:
         self.settle_s, self.reads = settle_s, reads
         self.faults = set()  # hosts that printed a FAULT_RE line (any read, also one an OK wait consumed)
         self.abort = None  # host whose waits end at its first fault line (vincal while driving)
+        self.fault_lines = {}  # host -> fault lines seen since the last reset
         self.boost = boost or {}  # host -> precharge command ("" = firmware precharge)
         self.on_boost = on_boost  # called with the hosts left in boost whenever that set changes
         self.touched, self.flipped, self.gave_up = [], [], set()
@@ -215,6 +217,7 @@ class Runner:
             if h == host:
                 if FAULT_RE.search(ln):
                     self.faults.add(host)
+                    self.fault_lines.setdefault(host, []).append(ln.strip())
                     if self.abort == host:
                         yield ln
                         return
@@ -377,14 +380,23 @@ class Runner:
 
     def _measure(self, host, cmd, v, step_s):
         pre = self.boost.get(host) if host in self.flipped else None
-        if cmd.split()[0] == "vincal":
-            self.faults.discard(host)  # from here on any fault line refuses or ends the calibration
+        vincal = cmd.split()[0] == "vincal"
+        if vincal:
+            self.faults.discard(host)
+            self.fault_lines[host] = []
         if pre and not self.precharge(host, pre):
             return "fault"
         if not self.send_acked(host, "dc 0"):
             self.log(f"{host}: 'dc 0' not acknowledged")
             return "fault"
-        if cmd.split()[0] == "vincal":
+        if vincal:
+            seen = self.fault_lines.get(host, [])
+            for ln in seen:
+                self.log(f"{host}: during the precharge: {ln}")
+            if any(HEALTH_RE.search(ln) for ln in seen):
+                self.log(f"{host}: vincal: sensor/system fault during the precharge, refusing")
+                return "fault"
+            self.faults.discard(host)  # converter trips while precharging are its PSU control at work
             return self._vincal(host, cmd)
         # sent once: a resend would start a second run or be refused as "already running"
         if not self.send_acked(host, cmd, tries=1, ack_s=2 * self.ack_s):
@@ -445,7 +457,7 @@ class Runner:
             self.log(f"{host}: {e}")
             return "fault"
         if host in self.faults:
-            self.log(f"{host}: vincal: fault line since the precharge, refusing")
+            self.log(f"{host}: vincal: fault line after the precharge, refusing: {self.fault_lines.get(host)}")
             return "fault"
         period = None  # dutyCtrlEff's denominator: pwmMax + the LS->HS dead band (a k error 1:1 if wrong)
         if self.send_acked(host, "dt"):
@@ -458,6 +470,9 @@ class Runner:
             self.log(f"{host}: vincal: no timer period from `dt`, refusing")
             return "fault"
         v0 = self.read_sens(host)  # forced CCM onto an uncharged panel side would short it to the battery
+        if host in self.faults:
+            self.log(f"{host}: vincal: fault line after the precharge, refusing: {self.fault_lines.get(host)}")
+            return "fault"
         if not sens_ok(v0) or not v0["vout"] >= v0["vin"] + 1.0:
             self.log(f"{host}: vincal: panel side not precharged ({v0}), refusing (use --boost {host}=psu 28)")
             return "fault"

@@ -18,7 +18,7 @@ class Dev:
     def __init__(self, rx, host="fry", vin=6.8, drop=(), finish=True, fault=False, dead_after=None,
                  busy_s=0.0, end_line="measure-coil: done, manual PWM at duty 0 ('mppt' resumes tracking)",
                  refuse=False, pre_ok=True, boots=99, fail=(), psu_errs=0, k=1.0087, c=0.012, trip_at=None,
-                 gate=0.0, no_dt=False, d_err=0.0, pre_fault=False, trip_no_ok=False, nan_at=None, pre_v=28.0):
+                 gate=0.0, no_dt=False, d_err=0.0, pre_fault=False, pre_trip=False, trip_no_ok=False, nan_at=None, pre_v=28.0):
         self.rx, self.host, self.vin = rx, host, vin
         self.topo, self.conf_topo, self.hold, self.refuse, self.pre_ok, self.boots = \
             "buck", "buck", None, refuse, pre_ok, boots
@@ -29,6 +29,7 @@ class Dev:
         self.k, self.c, self.trip_at, self.forced = k, c, trip_at, False  # vincal plant: panel gain, duty offset
         self.duty, self.period = 0, 4103 + 32  # pwmMax + LS->HS dead band
         self.gate, self.no_dt, self.d_err = gate, no_dt, d_err  # engage duty, `dt` silent, reported-D error
+        self.pre_trip = pre_trip
         self.pre_fault, self.trip_no_ok, self.nan_at, self.pre_v = pre_fault, trip_no_ok, nan_at, pre_v
 
     def _finish_later(self):
@@ -97,6 +98,9 @@ class Dev:
                 return
             if self.pre_ok and self.topo == "boost":
                 self.vin = self.pre_v
+            if self.pre_trip:  # as on fry 12-03: input-open guard, then the PSU overshoot retry
+                self.rx.put((host, "E (33005) MPPT: Boost D=75% but Vout 7.58 < Vin 25.98 at I 0.00: input open, shutdown"))
+                self.rx.put((host, "W (43417) mppt: PSU fast retry [Vout-OV] (trip 1)"))
             if self.pre_fault:
                 self.rx.put((host, "E (3) mppt: ADC stall 60 ms, shutdown"))
         elif cmd == "dt":
@@ -612,6 +616,13 @@ def test_vincal_trip_without_ok_is_not_resent():
 def test_vincal_refuses_after_a_precharge_fault():
     ok, dev, out = vincal_run(pre_fault=True)
     assert not ok and "sync forced" not in dev.sent, dev.sent
+
+
+def test_vincal_runs_after_converter_trips_in_the_precharge():
+    ok, dev, out = vincal_run(pre_trip=True)
+    assert ok, out
+    assert any("during the precharge: E (33005) MPPT: Boost" in o for o in out), out
+    assert any("vincal: k=" in o for o in out), out
 
 
 def test_vincal_stops_on_a_bad_sample():
