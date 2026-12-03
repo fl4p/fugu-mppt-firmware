@@ -73,6 +73,23 @@ test('happy path: stages every key, commits, restarts, reconnects and verifies',
   assert.equal(m.broker_uri, 'mqtt://broker:1883');
 });
 
+test('review compares the saved targets with this pack and reflects the choices', async () => {
+  const conf = { ...CONF, 'charger.conf': { ...CONF['charger.conf'], vout_max_fallback: '29' } };
+  const t = await start({}, conf);
+  await fill(t);
+  const choices = t.$('r-keep').textContent;
+  assert.match(choices, /Unticked.*26\.96 V.*Ticked.*28\.56 V.*saved 29 V.*Leave it unticked for more margin/);
+  assert.match(choices, /bms\/lim.*request more than 30 A/);
+  assert.match(choices, /Keep 3\.6 V.*preset ceiling of 3\.62 V/);
+  check(t.w, '[data-keep="charger.conf:vout_max_fallback"]');
+  check(t.w, '[data-keep="mqtt.conf:ibat_lim_topic"]');
+  assert.match(t.$('r-plate').textContent, /29 V \(saved target\)/);
+  assert.match(t.$('r-plate').textContent, /Initial charge current limit/);
+  await t.w.wizNext();
+  assert.equal(t.fw.live['charger.conf'].vout_max_fallback, '29');
+  assert.equal(t.fw.live['mqtt.conf'].ibat_lim_topic, 'bms/lim');
+});
+
 test('an ERR mid-stage sends conf-abort, never conf-commit, and names the key', async () => {
   const t = await start({ errOn: /charger\.conf bat_c / });
   await fill(t); await t.w.wizNext();

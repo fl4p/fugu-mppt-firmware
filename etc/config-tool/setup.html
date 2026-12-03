@@ -407,12 +407,13 @@ const okN = n => Number.isInteger(n) && n >= 1 && n <= 24;
 function plate(el, p){
   const c = chem(), P = c.preset, pos = x => isFinite(x) && x > 0, nOk = okN(p.n), dash = "–";
   const sys = {4:" (12 V system)", 8:" (24 V system)", 16:" (48 V system)"}[p.n] || "";
+  const presetFloat = (nOk ? (p.n * P.cv_float).toFixed(2) + " V, " : "") + P.cv_float + " V per cell";
   el.innerHTML = `<div class="ph"><span>${c.name}</span><span>${nOk ? `${p.n} cells, ${(p.n*c.nom).toFixed(1)} V nominal${sys}` : "Cell count not set"}</span></div>` +
     `<dl class="pb"><div><dt>Absorption voltage</dt><dd${p.vmax ? "" : ' class="pre"'}>${p.vmax || dash}<small>V</small></dd></div>` +
-    `<div><dt>Max charge current</dt><dd${pos(p.ibat) ? "" : ' class="pre"'}>${pos(p.ibat) ? p.ibat : dash}<small>A</small></dd></div>` +
+    `<div><dt>${p.mqttLimit ? "Initial charge current limit" : "Max charge current"}</dt><dd${pos(p.ibat) ? "" : ' class="pre"'}>${pos(p.ibat) ? p.ibat : dash}<small>A</small></dd></div>` +
     `<div><dt>Capacity</dt><dd${pos(p.cap) ? "" : ' class="pre"'}>${pos(p.cap) ? p.cap : dash}<small>Ah</small></dd></div></dl>` +
     `<dl class="ps"><dt>Charge ends at</dt><dd>${P.cv_eoc} V on the highest cell</dd>` +
-    `<dt>Float voltage</dt><dd>${nOk ? (p.n*P.cv_float).toFixed(2) + " V, " : ""}${P.cv_float} V per cell</dd>` +
+    `<dt>Pack float target</dt><dd>${p.savedFloat !== undefined ? esc(p.savedFloat) + " V (saved target)" : presetFloat}</dd>` +
     `<dt>Tail current</dt><dd>${P.tail_c_rate} C${pos(p.cap) ? ` = ${+(p.cap*P.tail_c_rate).toFixed(1)} A` : ""}</dd>` +
     `<dt>Recharge after</dt><dd>${P.recharge_dod*100} % of capacity used</dd>${p.more || ""}</dl>`;
 }
@@ -536,12 +537,45 @@ function buildPlan(a, d, keep = {}){
 
 function renderReview(){
   const d = W.dev, a = W.a;
-  $("r-keep").innerHTML = RETIRE.filter(([f, k]) => k in (d[f] || {})).map(([f, k]) =>
-    `<label class="att"><input type="checkbox" data-keep="${f}:${k}"${W.keep[f+":"+k] ? " checked" : ""}> <span><b>Keep ${(LBL[k] || [k])[0].replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}</b><code>${k}</code> = ${esc(d[f][k])} in ${f}. It overrides the preset; leave this unticked to remove it.</span></label>`).join("");
+  const preset = chem().preset;
+  const overrides = {
+    vout_max_fallback: v => {
+      const presetV = +(a.n * preset.cv_float).toFixed(2);
+      const savedV = Number(v), limit = Math.min(savedV, +a.vmax);
+      const offset = Number(d["charger.conf"].vout_offset_max ?? 0.6);
+      if (!Number.isFinite(savedV) || savedV <= offset)
+        return ["Use the saved voltage when cell readings are missing",
+          `Leave unticked to use ${presetV} V. The saved value (${v} V) is invalid for this charger and can prevent it from starting.`];
+      let advice = "";
+      if (limit !== presetV)
+        advice = ` ${limit > presetV ? "Leave it unticked" : "Tick it"} for more margin against overcharging a high cell while its voltage is unknown.`;
+      else
+        advice = " Both choices give this pack the same voltage limit.";
+      const cap = savedV > +a.vmax ? ` (the saved ${v} V exceeds the pack’s ${a.vmax} V charge limit)` : "";
+      return [
+        "Use the saved voltage when cell readings are missing",
+        `If the BMS stops reporting individual cell voltages, charging can continue. Unticked, the charger limits the pack to ${presetV} V. Ticked, the limit is ${limit} V${cap}. This setting also controls the voltage the charger aims for after charging ends.${advice}`
+      ];
+    },
+    ibat_lim_topic: v => [
+      "Let the BMS change the charge current",
+      `Unticked, the charger uses your ${a.ibat} A limit and ignores current limits sent on <code>${v}</code>. Tick this if your BMS sends the current it can safely accept on that topic. It can then request less current when needed. It can also request more than ${a.ibat} A, so only tick this if the sender respects your battery and wiring limits.`
+    ],
+    cv_ceiling: v => [
+      `Keep ${v} V as the cell voltage ceiling`,
+      `Charging ends if the highest cell reported by the BMS reaches this voltage. Leave unticked for the preset ceiling of ${(+preset.cv_eoc + 0.05).toFixed(2)} V. Tick if your pack requires the saved ceiling.`
+    ]
+  };
+  $("r-keep").innerHTML = RETIRE.filter(([f, k]) => k in (d[f] || {})).map(([f, k]) => {
+    const [title, help] = overrides[k](esc(d[f][k]));
+    return `<label class="att"><input type="checkbox" data-keep="${f}:${k}"${W.keep[f+":"+k] ? " checked" : ""}> <span><b>${title}</b>${help}</span></label>`;
+  }).join("");
   $("r-keep").querySelectorAll("input").forEach(e => { e.onchange = () => { W.keep[e.dataset.keep] = e.checked; renderReview(); }; });
   W.plan = buildPlan(a, d, W.keep);
   const tm = a.temp === "mqtt" ? `${a.tempMin} °C, from the BMS` : "BMS blocks cold charging";
   plate($("r-plate"), {n:a.n, vmax:a.vmax, cap:a.cap, ibat:a.ibat,
+    mqttLimit:W.keep["mqtt.conf:ibat_lim_topic"],
+    savedFloat:W.keep["charger.conf:vout_max_fallback"] ? d["charger.conf"].vout_max_fallback : undefined,
     more:`<dt>Low temp. cut-off</dt><dd>${esc(tm)}</dd><dt>BMS connection</dt><dd>${a.bms === "mqtt" ? "MQTT, highest cell voltage" : "none, pack voltage only"}</dd>`});
   const show = (k, v) => v === undefined ? "" : FuguLink.isSecretKey(k) ? "***" : esc(v);
   const unit = (k, v) => v && LBL[k] && LBL[k][1] && !FuguLink.isSecretKey(k) ? " " + LBL[k][1] : "";
