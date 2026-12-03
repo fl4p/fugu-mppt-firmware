@@ -18,7 +18,8 @@ class Dev:
     def __init__(self, rx, host="fry", vin=6.8, drop=(), finish=True, fault=False, dead_after=None,
                  busy_s=0.0, end_line="measure-coil: done, manual PWM at duty 0 ('mppt' resumes tracking)",
                  refuse=False, pre_ok=True, boots=99, fail=(), psu_errs=0, k=1.0087, c=0.012, trip_at=None,
-                 gate=0.0, no_dt=False, d_err=0.0, pre_fault=False, pre_trip=False, pf_ticks=None, decay_to=25.8, trip_no_ok=False, nan_at=None, pre_v=28.0):
+                 gate=0.0, no_dt=False, d_err=0.0, pre_fault=False, pre_trip=False, pf_ticks=None, decay_to=25.8,
+                 drop_ungated=False, trip_no_ok=False, nan_at=None, pre_v=28.0):
         self.rx, self.host, self.vin = rx, host, vin
         self.topo, self.conf_topo, self.hold, self.refuse, self.pre_ok, self.boots = \
             "buck", "buck", None, refuse, pre_ok, boots
@@ -29,6 +30,7 @@ class Dev:
         self.k, self.c, self.trip_at, self.forced = k, c, trip_at, False  # vincal plant: panel gain, duty offset
         self.duty, self.period = 0, 4103 + 32  # pwmMax + LS->HS dead band
         self.gate, self.no_dt, self.d_err = gate, no_dt, d_err  # engage duty, `dt` silent, reported-D error
+        self.ungated, self.drop_ungated = False, drop_ungated  # drop_ungated: forced! acts like plain forced
         self.pre_trip, self.pf_ticks, self.decay_to = pre_trip, pf_ticks, decay_to  # decay_to: panel side after dc 0  # pf_ticks: a wrong period in the pwm-freq readout
         self.pre_fault, self.trip_no_ok, self.nan_at, self.pre_v = pre_fault, trip_no_ok, nan_at, pre_v
 
@@ -116,10 +118,11 @@ class Dev:
                                f"pwmMax={self.period} hs_off=0 maxHS=3692 nominal=39000"))
         elif cmd == "sync":
             d = self.duty / self.period
-            st = "off" if not self.forced else ("engaged" if self.duty and d >= self.gate else "armed")
-            self.rx.put((host, f"sync rect on, forced pwm {st} (D={d + self.d_err:.3f}, engage>={self.gate:.3f}) pwmLS=0"))
-        elif cmd == "sync forced":
+            st = "off" if not self.forced else ("on (ungated)" if self.ungated else "armed")
+            self.rx.put((host, f"sync rect on, forced pwm {st} (D={d + self.d_err:.3f}, engage>=0.541) pwmLS=0"))
+        elif cmd in ("sync forced", "sync forced!"):
             self.forced = True
+            self.ungated = cmd.endswith("!") and not self.drop_ungated
         elif cmd == "sync off":
             self.forced = False
             if self.duty and self.topo == "boost":  # diode-emulating boost into the open panel side pumps it up
@@ -128,6 +131,12 @@ class Dev:
                 self.duty = 0
         elif cmd == "dc 0":
             self.duty = 0
+            self.ungated = False  # disable() clears the forced! override
+        elif cmd.startswith("dc ") and self.forced and not self.ungated:
+            # gated forced PWM stays armed: the diode-emulating boost pumps the open panel side in DCM to the dark
+            # string's knee (fry 12-03: 59 V at D=0.10, engage threshold 0.54)
+            self.duty = int(cmd.split()[1])
+            self.vin = 59.0
         elif cmd.startswith("dc ") and self.forced:
             self.duty = int(cmd.split()[1])
             d = self.duty / self.period
@@ -545,7 +554,7 @@ def test_vincal_sweeps_up_cleans_up_and_reports_gain():
     ok, dev, out = vincal_run()
     assert ok, out
     sent = dev.sent
-    i0 = sent.index("sync forced")
+    i0 = sent.index("sync forced!")
     assert sent.index("ovset 60") < sent.index("bf 1") < i0
     dcs = [int(c.split()[1]) for c in sent[i0:] if c.startswith("dc ") and c != "dc 0"]
     assert dcs == sorted(dcs) and len(dcs) == 9  # rising only
@@ -569,7 +578,7 @@ def test_vincal_fault_mid_sweep_stops_at_once_and_restores():
 def test_vincal_failed_stop_keeps_forced_pwm_and_ov_limit():
     ok, dev, out = vincal_run(fail={"dc 0"})
     assert not ok
-    after = dev.sent[dev.sent.index("sync forced"):]
+    after = dev.sent[dev.sent.index("sync forced!"):]
     assert not {"sync off", "ovset 0", "bf 0"} & set(after[:after.index("restart")] if "restart" in after else after), dev.sent
     assert not any("TRIP" in o for o in out) and dev.vin < 60, out  # the open panel side was never pumped
     assert any("dc 0' failed" in o for o in out), out
@@ -577,20 +586,25 @@ def test_vincal_failed_stop_keeps_forced_pwm_and_ov_limit():
 
 def test_vincal_needs_the_timer_period():
     ok, dev, out = vincal_run(no_dt=True)
-    assert not ok and "sync forced" not in dev.sent
+    assert not ok and "sync forced!" not in dev.sent
     assert any("no timer period" in o for o in out), out
 
 
 def test_vincal_catches_a_wrong_period_from_the_device_duty():
     ok, dev, out = vincal_run(pf_ticks=4103)  # 32 ct short: sent D runs 0.8 % high
     assert not ok and not any("vincal: k=" in o for o in out), out
-    assert any("forced PWM engaged at D=" in o for o in out), out
+    assert any("forced PWM on (ungated) at D=" in o for o in out), out
 
 
 def test_vincal_needs_forced_pwm_engaged_at_the_sent_duty():
-    ok, dev, out = vincal_run(gate=0.2)  # still diode-emulating at 0.10 and 0.15
+    ok, dev, out = vincal_run(drop_ungated=True)  # stays armed and pumps the panel side to 59 V, as fry 12-03
     assert not ok and not any("vincal: k=" in o for o in out), out
     assert any("forced PWM armed" in o for o in out), out
+    assert len([c for c in dev.sent if c.startswith("dc ") and c != "dc 0"]) == 1, dev.sent  # no second step
+    first = next(c for c in dev.sent if c.startswith("dc ") and c != "dc 0")
+    after = dev.sent[dev.sent.index(first) + 1:]
+    assert after[:2] == ["sync", "dc 0"], dev.sent  # one sync check, then the stop
+    assert dev.vin < 60, dev.vin
     ok, dev, out = vincal_run(d_err=0.01)  # device runs another duty than sent
     assert not ok and not any("vincal: k=" in o for o in out), out
 
@@ -628,7 +642,7 @@ def test_vincal_trip_without_ok_is_not_resent():
 
 def test_vincal_refuses_after_a_precharge_fault():
     ok, dev, out = vincal_run(pre_fault=True)
-    assert not ok and "sync forced" not in dev.sent, dev.sent
+    assert not ok and "sync forced!" not in dev.sent, dev.sent
 
 
 def test_vincal_runs_after_converter_trips_in_the_precharge():
@@ -647,7 +661,7 @@ def test_vincal_stops_on_a_bad_sample():
 
 def test_vincal_needs_the_panel_side_near_the_battery_after_dc_0():
     ok, dev, out = vincal_run(decay_to=24.0)  # 2.3 V below 26.3
-    assert not ok and "sync forced" not in dev.sent and "bf 1" not in dev.sent, dev.sent
+    assert not ok and "sync forced!" not in dev.sent and "bf 1" not in dev.sent, dev.sent
     ok, dev, out = vincal_run(decay_to=25.8)  # as fry: 27.7 V precharge, 25.83 V a second after dc 0
     assert ok, out
 
@@ -657,13 +671,13 @@ def test_vincal_needs_boost():
     dev = Dev(rx)
     r, out = runner(dev, rx)
     assert not r.run([("fry", "vincal")])
-    assert "sync forced" not in dev.sent
+    assert "sync forced!" not in dev.sent
 
 
 def test_vincal_refuses_an_uncharged_panel_side():
     ok, dev, out = vincal_run(pre="")  # no precharge: panel side at the dark 6.8 V
     assert not ok
-    assert "sync forced" not in dev.sent and not any(c.startswith("dc ") and c != "dc 0" for c in dev.sent)
+    assert "sync forced!" not in dev.sent and not any(c.startswith("dc ") and c != "dc 0" for c in dev.sent)
     assert any("not precharged" in o for o in out), out
     assert dev.topo == "buck" and not dev.manual
 

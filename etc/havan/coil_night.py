@@ -16,7 +16,7 @@ close the backflow switch. A step counts as done only with a result line (`L = `
 the firmware prints `done` after a refusal too.
 
 The step `vincal [d0 d1 step]` (boost hosts only, after the precharge) calibrates the panel-side voltage:
-`ovset 60`, `bf 1`, `sync forced`, then rising duty steps (default 0.10-0.50 by 0.05 of the timer period that `pwm-freq`
+`ovset 60`, `bf 1`, `sync forced!`, then rising duty steps (default 0.10-0.50 by 0.05 of the timer period that `pwm-freq`
 reports), each read with `sensor avg`; then `dc 0` (an immediate stop), `sync off`, `ovset 0`, `bf 0`. In forced
 CCM at low current Vbat/Vpanel = (1 - c)/k - D/k, so the slope gives the panel reading's gain k whatever the duty
 offset c. It never steps the panel side past 58 V (below a dark string's forward knee) and logs `vincal: k=...`.
@@ -50,7 +50,7 @@ RESULT_RE = re.compile(r"measure-coil: (L = |peak LS )")
 BOOTED_RE = re.compile(r"main: setup\(\) done")
 SENS_RE = re.compile(r"sens: (.*)")
 PERIOD_RE = re.compile(r"pwm-freq [\d.]+ Hz period_ticks=(\d+) ")
-SYNC_RE = re.compile(r"forced pwm (\w+)[^(]*\(D=(-?[\d.]+)")
+SYNC_RE = re.compile(r"forced pwm (on \(ungated\)|\w+) \(D=(-?[\d.]+)")
 HEALTH_RE = re.compile(r"ADC stall|timeout!|latency high|panic|Never got a sample")  # not a converter protection
 VINCAL_LIMIT = 58.0  # V, panel side: below a dark string's forward knee; ovset 60 backs it up
 VINCAL_KMAX, VINCAL_CMAX = 1.1, 0.03  # prediction envelope: panel/battery reading ratio, duty offset
@@ -481,7 +481,9 @@ class Runner:
         rows, result, ref = [], "ok", (0.0, v0["vin"] * VINCAL_KMAX)  # (D, Vh) the next step is predicted from
         try:
             self.abort = host
-            for c in ("ovset 60", "bf 1", "sync forced"):
+            # `forced!`: engaged from the first ramp count. Plain `forced` waits for D above Vl/Vh, and the diode-emulating
+            # boost meanwhile pumps the open panel side in DCM up to the dark string's knee (fry 12-03: 59 V at D=0.10)
+            for c in ("ovset 60", "bf 1", "sync forced!"):
                 if not self.send_ok(host, c) or host in self.faults:
                     self.log(f"{host}: vincal: {c!r} failed")
                     return "fault"
@@ -497,15 +499,11 @@ class Runner:
                 if self._faulted(host, self.settle_s):
                     self.log(f"{host}: vincal: fault line at D={d:.3f}, stopping")
                     return "fault"
-                for _ in range(3):  # the bring-up gate holds a passing duty before it engages
-                    st, deff = self.sync_state(host)
-                    if st == "engaged" or host in self.faults:
-                        break
-                    self._faulted(host, self.settle_s)
+                st, deff = self.sync_state(host)  # forced! is engaged from the first count: anything else stops at once
                 if host in self.faults:
                     self.log(f"{host}: vincal: fault line at D={d:.3f}, stopping")
                     return "fault"
-                if st != "engaged" or deff is None or abs(deff - d) > 0.0015:  # %.3f readout; a period off by 32 ct is 0.004 at 0.5
+                if st not in ("engaged", "on (ungated)") or deff is None or abs(deff - d) > 0.0015:  # %.3f readout; a period off by 32 ct is 0.004 at 0.5
                     self.log(f"{host}: vincal: forced PWM {st} at D={deff} (sent {d:.4f}), stopping")
                     return "fault"
                 got = []

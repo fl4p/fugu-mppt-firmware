@@ -138,9 +138,11 @@ Panel-side voltage calibration (`--step HOST:vincal [d0 d1 step]`, boost hosts o
 `psu 28`). It refuses unless the panel side, read after `dc 0` has opened the backflow switch, is at most 2 V below the
 battery (closing the switch charges it through the coil, not from a dark string's few volts), and bare `pwm-freq` reports the
 timer period (`period_ticks`, the duty's denominator: an error there goes 1:1 into the result; `dt` refuses on an
-MCPWM board with its dead-time module bypassed). It sends `ovset 60`, `bf 1`, `sync forced`, then
-raises the manual duty from 0.10 to 0.50 (by 0.05, d1 at most 0.6). After each step it waits until bare `sync`
-reports forced PWM `engaged` at the duty it sent (within 0.0015, which also catches a wrong period), then averages three `sensor avg` reads; any reading outside battery
+MCPWM board with its dead-time module bypassed). It sends `ovset 60`, `bf 1`, `sync forced!` (engaged from the first ramp count; plain `forced` waits for D above
+Vbat/Vpanel while the diode-emulating boost pumps the open panel side in DCM to the dark string's knee, 59 V at
+D = 0.10 on one board), then
+raises the manual duty from 0.10 to 0.50 (by 0.05, d1 at most 0.6). After each step bare `sync`
+must report forced PWM `on (ungated)` at the duty it sent (within 0.0015, which also catches a wrong period), then averages three `sensor avg` reads; any reading outside battery
 18..32 V, panel side 0..65 V or not finite ends the sweep. In forced CCM at low current
 Vbat/Vpanel = (1 - c)/k - D/k, so the slope gives the panel/battery reading ratio k whatever the duty offset c; it is
 the panel gain only when the battery side has been checked against a meter. A step is not sent when the panel side
