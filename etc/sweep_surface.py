@@ -11,7 +11,7 @@ each time (the optimal MPP as far as the sweeps tell); hover shows the sweep's
 UTC time. Also drawn: the operating point (measurement `mppt`, 10 s means above 2 W, red line), the peak-scan probes from the
 `scan: P` lines of the console log on LOG_HOST (one marker per probe at P_ref x ratio; lines without an `all` list
 give the best probe only; green = moved there, grey = stayed, yellow = light changed; a red x marks a scan that
-ended early, `scan: aborted|reset|timed out`, at its start Vin and the operating power) and the near probes
+ended early, `scan: aborted|reset|timed out|ended by sweep`, at its start Vin and the operating power within 30 s) and the near probes
 (~/pv/near/DAY.jsonl on LOG_HOST, magenta, at v0 -+ scan_near_v). --no-log skips both. A strip beside the P colour
 bar shows the operating mode (mppt_state, most frequent per 10 s; the surface is 85 % opaque so the operating point
 stays visible below it). Day: UTC, default today. OUT default /tmp/sweep-DEVICE-DAY.html; --png writes OUT with .png beside it.
@@ -103,7 +103,7 @@ SCAN = re.compile(r'^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d)\S*\s+(\S+): .*mppt: 
 ALL = re.compile(r'^\S+ (\d\d):(\d\d):(\d\d)\S*\s+(\S+): .*mppt: scan: all((?: [\d.]+Vx[\d.]+)+)')  # the probe list after `scan: P`
 
 
-QUIT = re.compile(r'^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d)\S*\s+(\S+): .*mppt: scan: (aborted|reset|timed out) at '
+QUIT = re.compile(r'^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d)\S*\s+(\S+): .*mppt: scan: (aborted|reset|timed out|ended by sweep) at '
                   r'([\d.]+)V in (\w+.*)$')
 
 
@@ -111,7 +111,7 @@ def probes(host, dev, day):
     """peak-scan probes [(h, V, P, kind, text)] (kind 'ended early': the scan's start, P NAN) and near probes [(h, V, P, text)] from LOG_HOST"""
     d = str(day)
     cmd = (f"cd pv; for f in fugu_console.log fugu_console.log.[0-9]*; do case $f in *.br) brotli -dc $f;; *) cat $f;; "
-           f"esac 2>/dev/null | grep -aE '^{d} .*{dev}: .*mppt: scan: (P |all |aborted|reset|timed out)'; done; cat near/{d}.jsonl 2>/dev/null; true")
+           f"esac 2>/dev/null | grep -aE '^{d} .*{dev}: .*mppt: scan: (P |all |aborted|reset|timed out|ended by sweep)'; done; cat near/{d}.jsonl 2>/dev/null; true")
     r = subprocess.run(['ssh', '-o', 'ConnectTimeout=10', host, cmd], capture_output=True, text=True, timeout=300)
     if r.returncode:
         raise SystemExit(f'ssh {host} failed ({r.returncode}): {r.stderr.strip()} (--no-log skips the probes)')
@@ -134,9 +134,13 @@ def probes(host, dev, day):
                 continue
             t = datetime.strptime(j['recv_ts'], '%Y-%m-%dT%H:%M:%SZ')
             dv = float(m.group(1)) if (m := re.search(r'-([\d.]+)V x', j.get('raw', ''))) else 2.0
+            # the firmware's reference: start power interpolated between before and after in measurement order
+            pa, pb = j['ref_before'], j.get('ref_after', j['ref_before'])
+            mm, jj = (j.get('minus') is not None) + (j.get('plus') is not None), 0
             for sgn, k in ((-1, 'minus'), (1, 'plus')):
                 if j.get(k) is not None:
-                    near.append((hours(t), j['v0'] + sgn * dv, j['ref_before'] * j[k],
+                    jj += 1
+                    near.append((hours(t), j['v0'] + sgn * dv, (pa + (pb - pa) * jj / (mm + 1)) * j[k],
                                  f"near {t:%H:%M:%S} {j['v0'] + sgn * dv:.1f} V x{j[k]:.3f}"))
             continue
         q = QUIT.match(line)
@@ -179,7 +183,7 @@ def gmpp(vg, T, Z, n=1500):
     for t in np.linspace(T.min(), T.max(), n):
         k = min(int(np.searchsorted(T, t, 'right')) - 1, len(T) - 2)
         w = (t - T[k]) / (T[k + 1] - T[k]) if len(T) > 1 and T[k + 1] > T[k] else 0
-        z = Z[k] if len(T) == 1 else (1 - w) * Z[k] + w * Z[k + 1]
+        z = Z[k] if len(T) == 1 or w <= 0 else Z[k + 1] if w >= 1 else (1 - w) * Z[k] + w * Z[k + 1]
         if np.isfinite(z).any():
             j = int(np.nanargmax(z))
             out.append((t, vg[j], z[j]))
@@ -212,23 +216,26 @@ def html(sw, vg, T, Z, dev, day, out, op, scans, near, md):
     g = gmpp(vg, T, Z)
     if len(g):
         f.add_scatter3d(x=g[:, 1], y=g[:, 0], z=g[:, 2] + 4, mode='lines', line=dict(color='#f97316', width=5),
-                        name='optimal MPP (surface max)',
-                        hovertemplate='optimal %{y:.3f} h<br>%{x:.1f} V<br>%{z:.0f} W<extra></extra>')
+                        name='optimal MPP (surface max)', customdata=g[:, 2],
+                        hovertemplate='optimal %{y:.3f} h<br>%{x:.1f} V<br>%{customdata:.0f} W<extra></extra>')
     if len(op):
         f.add_scatter3d(x=op[:, 1], y=op[:, 0], z=op[:, 2] + 3, mode='lines', line=dict(color='#dc2626', width=3),
-                        name='operating point (10 s)', hovertemplate='op %{y:.3f} h<br>%{x:.1f} V<br>%{z:.0f} W<extra></extra>')
+                        name='operating point (10 s)', customdata=op[:, 2],
+                        hovertemplate='op %{y:.3f} h<br>%{x:.1f} V<br>%{customdata:.0f} W<extra></extra>')
     for kind in PCOL:
-        q = [x for x in scans if x[3] == kind]
+        q = [x for x in scans if x[3] == kind and np.isfinite(x[2])]
         if q:
             f.add_scatter3d(x=[x[1] for x in q], y=[x[0] for x in q], z=[x[2] + 5 for x in q], mode='markers',
                             marker=dict(size=3.5 if kind != 'ended early' else 5, color=PCOL[kind],
                                         symbol='diamond' if kind != 'ended early' else 'x', line=dict(color='#111', width=1)),
                             name=f'scan probe ({kind})' if kind != 'ended early' else 'scan ended early',
-                            text=[x[4] for x in q], hovertemplate='%{text}<br>%{z:.0f} W<extra></extra>')
+                            text=[x[4] for x in q], customdata=[x[2] for x in q],
+                            hovertemplate='%{text}<br>%{customdata:.0f} W<extra></extra>')
     if near:
         f.add_scatter3d(x=[x[1] for x in near], y=[x[0] for x in near], z=[x[2] + 5 for x in near], mode='markers',
                         marker=dict(size=3, color='#ff1fd2', line=dict(color='#111', width=1)), name='near probe',
-                        text=[x[3] for x in near], hovertemplate='%{text}<br>%{z:.0f} W<extra></extra>')
+                        text=[x[3] for x in near], customdata=[x[2] for x in near],
+                        hovertemplate='%{text}<br>%{customdata:.0f} W<extra></extra>')
     y0 = min([T.min()] + ([op[:, 0].min()] if len(op) else []))
     y1 = max([T.max()] + ([op[:, 0].max()] if len(op) else []))
     ticks = np.arange(np.floor(y0), np.ceil(y1) + 1)
@@ -340,8 +347,10 @@ def main():
     vg, T, Z = grid(sw)
     op, md = ops(a.url, a.db, a.device, a.day)
     scans, near = ([], []) if a.no_log else probes(a.log_host, a.device, a.day)
-    if len(op):  # an early-ended scan sits at the operating point
-        scans = [(h, v, float(np.interp(h, op[:, 0], op[:, 2])) if np.isnan(p) else p, k, t) for h, v, p, k, t in scans]
+    def op_p(h):  # operating power within 30 s, else unknown (not drawn in 3D)
+        i = int(np.argmin(np.abs(op[:, 0] - h))) if len(op) else -1
+        return float(op[i, 2]) if i >= 0 and abs(op[i, 0] - h) * 3600 <= 30 else np.nan
+    scans = [(h, v, op_p(h) if np.isnan(p) else p, k, t) for h, v, p, k, t in scans]
     ne = sum(x[3] == 'ended early' for x in scans)
     print(f'{len(op)} operating points, {len(scans) - ne} scan probes, {ne} scans ended early, {len(near)} near probes')
     out = a.out or f'/tmp/sweep-{a.device}-{a.day}.html'

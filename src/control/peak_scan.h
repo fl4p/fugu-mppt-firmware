@@ -79,6 +79,7 @@ struct PeakScan {
 
     // first sweep tick (converter still off, Vin ~ Voc)
     void onSweep(float vin, uint32_t now) {
+        if (phase != Idle) logQuit("ended by sweep");
         claim();
         voc = vin, iEnv = 0, pRef = -1, phase = Idle, tLast = tOff = now, nc = 0, pLo = 0, fall = true, ret = force = rt = false;
     }
@@ -355,11 +356,15 @@ struct PeakScan {
     // ratios against the start power interpolated between before (rp[0]) and after (p) in measurement order; drift:
     // the two differ by more than 1 %
     __attribute__((noinline)) void logNear(float p) const {
-        char s[2][12];
+        char s[2][24];
         const int m = !std::isnan(rp[1]) + !std::isnan(rp[2]);
         for (int i = 0, j = 0; i < 2; ++i)
             if (std::isnan(rp[i + 1])) strcpy(s[i], "n/a");
-            else snprintf(s[i], sizeof s[i], "x%.3f", rp[i + 1] / (rp[0] + (p - rp[0]) * (float) ++j / (float) (m + 1)));
+            else { // fixed point: no float formatting on the RT core
+                const float x = rp[i + 1] / (rp[0] + (p - rp[0]) * (float) ++j / (float) (m + 1));
+                const long r = x > 0 && x < 1e5f ? lroundf(x * 1000) : 0;
+                snprintf(s[i], sizeof s[i], "x%ld.%03ld", r / 1000, r % 1000);
+            }
         const float dv = 0.1f * (float) nearDv;
         ESP_LOGI("mppt", "scan near: v0 %.1f V, -%.1fV %s, +%.1fV %s, ref %.1f->%.1f W%s%s%s", v0, dv, s[0], dv, s[1], rp[0],
                  p, std::fabs(p - rp[0]) > 0.005f * (p + rp[0]) ? ", drift" : "", nc ? "" : ", near only",
