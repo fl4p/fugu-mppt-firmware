@@ -133,9 +133,10 @@ them again, lowest Vin first (a boost has no return pass):
 
 1. The loop steers Vin to the recorded Vin of the maximum, as the [partial peak scan](#partial-peak-scan) steers to
    a probe. The sweep has just run there, so unlike a scan probe it is not checked against the input voltage floor.
+   That makes the point likely, not certain, to be reachable: Vout may have risen since.
 2. Once Vin is within 1 % of it (or after 1.5 s), it waits for the power filter to settle (`powerSettleMs()`, at most
    1 s) and for the low side to fade back in (see [schedule and cost](#schedule-and-cost)), and averages the power for 100 ms.
-   Vin is at rest then, so the input caps neither discharge nor charge, and the
+   Vin is then at rest if it reached the band, so the input caps neither discharge nor charge, and the
    probe compares directly with the down-pass value, from which the discharge term was removed.
 3. After the last probe it steers to the best one and measures there again (the landing).
 
@@ -208,7 +209,8 @@ maximum.
 The verdict compares what the sweep recorded with what the converter measures afterwards:
 
 * After a [return pass](#return-pass): each probe with the down-pass power at that maximum, and the landing with the
-  best probe.
+  best probe and with the captured MPP power. A probe and a landing each a little short add up, so the last check
+  bounds the total.
 * After a fade: once the fade reaches the captured MPP duty (and the [landing trim](#landing-trim)), the loop waits
   for the power filter to settle (`powerSettleMs()`, 1.5 to 3 s) and for the low side to fade back in (at most 8 s in
   all), then compares the smoothed power with the captured MPP power. The fade back from the end of the sweep drops

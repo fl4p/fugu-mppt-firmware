@@ -341,12 +341,16 @@ void MpptController::update() {
         } else if (scan.ended == 6) {
             scan.ended = 0, _svPhase = 0;
             tracker.resetDirection(false, sensors.Vin->ewm.avg.get()), tracker.resume(scan.rLand);
-            const float dl = scan.rLand / scan.rBest - 1;
+            const float dl = scan.rLand / scan.rBest - 1, dm = scan.rLand / maxPowerPoint.power - 1;
             ESP_LOGI("mppt", "sweep return: landed %.1f V %.1f W, best probe %.1f W", sensors.Vin->ewm.avg.get(),
                      scan.rLand, scan.rBest);
-            // the probes ranked the maxima afresh; a scan only if the light changed during the return pass too
-            if (_svLandTrim & 2)
-                sweepJudge(scan.rLand, std::fabs(dl) > std::fabs(scan.rDev) ? dl : scan.rDev, std::fabs(dl) > sweepVerify);
+            // the probes ranked the maxima afresh; a scan only if the light changed during the return pass too.
+            // dm: two losses within sweep_verify each (probe, landing) can add up beyond it
+            if (_svLandTrim & 2) {
+                float d = std::fabs(dl) > std::fabs(scan.rDev) ? dl : scan.rDev;
+                if (std::fabs(dm) > std::fabs(d)) d = dm;
+                sweepJudge(scan.rLand, d, std::fabs(dl) > sweepVerify);
+            }
         } else {
             if (scan.ended == 4) targetDutyCycle = scan.d0;
             scan.ended = 0;
