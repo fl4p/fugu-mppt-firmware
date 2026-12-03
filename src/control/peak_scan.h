@@ -183,6 +183,27 @@ struct PeakScan {
         ESP_LOGI("mppt", "scan: %s at %.1fV in %s%s", why, ret ? rv[k] : v0, kPh[phase], ret ? " (return pass)" : "");
     }
 
+    // the probe list after a scan's verdict, on its own line: the RT core must not format floats, the log defers
+    // that to core 0
+    __attribute__((noinline)) void logProbes(const float *r) const {
+#define SCAN_P " %.1fVx%.3f"
+#define SCAN_V(i) vc[i], r[i]
+        switch (nc) {
+            case 1: ESP_LOGI("mppt", "scan: all" SCAN_P, SCAN_V(0)); break;
+            case 2: ESP_LOGI("mppt", "scan: all" SCAN_P SCAN_P, SCAN_V(0), SCAN_V(1)); break;
+            case 3: ESP_LOGI("mppt", "scan: all" SCAN_P SCAN_P SCAN_P, SCAN_V(0), SCAN_V(1), SCAN_V(2)); break;
+            case 4: ESP_LOGI("mppt", "scan: all" SCAN_P SCAN_P SCAN_P SCAN_P,
+                             SCAN_V(0), SCAN_V(1), SCAN_V(2), SCAN_V(3)); break;
+            case 5: ESP_LOGI("mppt", "scan: all" SCAN_P SCAN_P SCAN_P SCAN_P SCAN_P,
+                             SCAN_V(0), SCAN_V(1), SCAN_V(2), SCAN_V(3), SCAN_V(4)); break;
+            case 6: ESP_LOGI("mppt", "scan: all" SCAN_P SCAN_P SCAN_P SCAN_P SCAN_P SCAN_P,
+                             SCAN_V(0), SCAN_V(1), SCAN_V(2), SCAN_V(3), SCAN_V(4), SCAN_V(5)); break;
+            default: break;
+        }
+#undef SCAN_P
+#undef SCAN_V
+    }
+
     void abort() {
         if (phase != Idle) logQuit("aborted");
         phase = Idle, ret = false;
@@ -363,18 +384,16 @@ struct PeakScan {
             if (++k == nc) phase = Back;
         } else if (phase == Back) {
             // the start point measured before and after: the larger one, so a light change cannot fake a gain
-            int best = 0, o = 0;
-            float g = 0;
-            char l[6 * 14 + 1];
-            l[0] = 0;
+            int best = 0;
+            float g = 0, r[6]{};
             for (int i = 0; i < nc; ++i) {
-                const float r = pc[i] / std::max(p0, p);
-                if (r > g) g = r, best = i;
-                if (o < (int) sizeof l) o += snprintf(l + o, sizeof l - o, " %.1fVx%.3f", vc[i], r);
+                r[i] = pc[i] / std::max(p0, p);
+                if (r[i] > g) g = r[i], best = i;
             }
             const bool steady = std::fabs(p - p0) < 0.15f * p0, move = steady && g > 1 + margin;
-            ESP_LOGI("mppt", "scan: P %.1f->%.1f W at %.1fV, %u probes, best x%.3f at %.1fV%s%s, all%s", p0, p, v0,
-                     (unsigned) nc, g, vc[best], !steady ? " (light changed)" : move ? ", moving" : "", heat ? ", heat" : "", l);
+            ESP_LOGI("mppt", "scan: P %.1f->%.1f W at %.1fV, %u probes, best x%.3f at %.1fV%s%s", p0, p, v0,
+                     (unsigned) nc, g, vc[best], !steady ? " (light changed)" : move ? ", moving" : "", heat ? ", heat" : "");
+            logProbes(r);
             if (move) {
                 k = (uint8_t) best, phase = Go, pRef = pc[best], vRef = vc[best], pLo = std::max(pLo, pRef), rb = 0;
             } else if (rb && steady) {

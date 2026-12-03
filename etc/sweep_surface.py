@@ -100,6 +100,9 @@ SCAN = re.compile(r'^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d)\S*\s+(\S+): .*mppt: 
                   r'\d+ probes, best x([\d.]+) at ([\d.]+)V(, moving)?( \(light changed\))?(?:, heat)?(?:, all((?: [\d.]+Vx[\d.]+)+))?')
 
 
+ALL = re.compile(r'^\S+ (\d\d):(\d\d):(\d\d)\S*\s+(\S+): .*mppt: scan: all((?: [\d.]+Vx[\d.]+)+)')  # the probe list after `scan: P`
+
+
 QUIT = re.compile(r'^(\d{4}-\d\d-\d\d) (\d\d):(\d\d):(\d\d)\S*\s+(\S+): .*mppt: scan: (aborted|reset|timed out) at '
                   r'([\d.]+)V in (\w+.*)$')
 
@@ -108,12 +111,23 @@ def probes(host, dev, day):
     """peak-scan probes [(h, V, P, kind, text)] (kind 'ended early': the scan's start, P NAN) and near probes [(h, V, P, text)] from LOG_HOST"""
     d = str(day)
     cmd = (f"cd pv; for f in fugu_console.log fugu_console.log.[0-9]*; do case $f in *.br) brotli -dc $f;; *) cat $f;; "
-           f"esac 2>/dev/null | grep -aE '^{d} .*{dev}: .*mppt: scan: (P |aborted|reset|timed out)'; done; cat near/{d}.jsonl 2>/dev/null; true")
+           f"esac 2>/dev/null | grep -aE '^{d} .*{dev}: .*mppt: scan: (P |all |aborted|reset|timed out)'; done; cat near/{d}.jsonl 2>/dev/null; true")
     r = subprocess.run(['ssh', '-o', 'ConnectTimeout=10', host, cmd], capture_output=True, text=True, timeout=300)
     if r.returncode:
         raise SystemExit(f'ssh {host} failed ({r.returncode}): {r.stderr.strip()} (--no-log skips the probes)')
     scans, near, seen = [], [], set()
-    for line in r.stdout.splitlines():
+    last = None  # (index into scans, match) of the last `scan: P` without its probe list yet
+
+    def add(m, at, lst):
+        h = int(m.group(2)) + int(m.group(3)) / 60 + int(m.group(4)) / 3600
+        ref, vb = max(float(m.group(6)), float(m.group(7))), float(m.group(10))
+        for v, g in [(float(v), float(g)) for v, g in re.findall(r'([\d.]+)Vx([\d.]+)', lst or '')] or [(vb, float(m.group(9)))]:
+            kind = 'light' if m.group(12) else 'moved' if m.group(11) and v == vb else 'stay'
+            scans.insert(at, (h, v, ref * g, kind, f"scan {m.group(2)}:{m.group(3)}:{m.group(4)} from {m.group(8)} V: "
+                                                   f"{v:.1f} V x{g:.3f}{' moved' if kind == 'moved' else ''}"))
+            at += 1
+    # rotated files come newest first: sort by the log time (JSON lines keep their order) so a list follows its scan
+    for line in sorted(r.stdout.splitlines(), key=lambda s: '' if s.startswith('{') else s[:23]):
         if line.startswith('{'):
             j = json.loads(line)
             if j.get('device') != dev:
@@ -132,18 +146,22 @@ def probes(host, dev, day):
                           'ended early', f"scan {q.group(2)}:{q.group(3)}:{q.group(4)} {q.group(6)} at {q.group(7)} V in "
                                          f"{q.group(8)}"))
             continue
+        a = ALL.match(line)
+        if a:
+            sec = lambda g: int(g(1)) * 3600 + int(g(2)) * 60 + int(g(3))
+            # replaces the best-probe stand-in of the scan logged just before
+            if a.group(4) == dev and last and 0 <= sec(a.group) - sec(lambda i: last[1].group(i + 1)) <= 2:
+                del scans[last[0]]
+                add(last[1], last[0], a.group(5))
+            last = None if a.group(4) == dev else last
+            continue
         m = SCAN.match(line)
         if not m or m.group(5) != dev or line in seen:
+            last = None if m and m.group(5) == dev else last
             continue
         seen.add(line)
-        h = int(m.group(2)) + int(m.group(3)) / 60 + int(m.group(4)) / 3600
-        ref, vb = max(float(m.group(6)), float(m.group(7))), float(m.group(10))
-        pr = [(float(v), float(g)) for v, g in re.findall(r'([\d.]+)Vx([\d.]+)', m.group(13) or '')] \
-            or [(vb, float(m.group(9)))]
-        for v, g in pr:
-            kind = 'light' if m.group(12) else 'moved' if m.group(11) and v == vb else 'stay'
-            scans.append((h, v, ref * g, kind, f"scan {m.group(2)}:{m.group(3)}:{m.group(4)} from {m.group(8)} V: "
-                                                f"{v:.1f} V x{g:.3f}{' moved' if kind == 'moved' else ''}"))
+        last = None if m.group(13) else (len(scans), m)
+        add(m, len(scans), m.group(13))
     return scans, near
 
 def grid(sw):

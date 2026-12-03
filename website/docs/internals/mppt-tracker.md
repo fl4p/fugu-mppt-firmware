@@ -514,7 +514,7 @@ only (no limiter, sweep, fade, charge hold, rect-cal run, manual, PSU or PV emul
    and P&O restarts in fast mode towards higher $V_{in}$, with a new MPP record. If no probe wins, the tracker
    continues where it was, in the same mode.
 
-The log shows each scan as `scan: P <P0>-><P0'> W at <V>V, <n> probes, best x<ratio> at <V>V[, moving][, heat], all <V>Vx<ratio>...`; `heat` marks a scan whose higher candidates used the heating exception, and `all` lists every probe with its ratio to the reference. A scan that ends before its verdict logs `scan: aborted|reset|timed out at <V>V in <phase>[ (return pass)]`: aborted when a limiter ends it, reset on a mode change, timed out after 30 s; `<V>` is the scan's start Vin, in a sweep's return pass the probe it was on.
+The log shows each scan as `scan: P <P0>-><P0'> W at <V>V, <n> probes, best x<ratio> at <V>V[, moving][, heat]`, followed by `scan: all <V>Vx<ratio>...` with every probe and its ratio to the reference; `heat` marks a scan whose higher candidates used the heating exception. The probe list is a line of its own so that the control loop only queues the values; the log formats them later on the other core. A scan that ends before its verdict logs `scan: aborted|reset|timed out at <V>V in <phase>[ (return pass)]`: aborted when a limiter ends it, reset on a mode change, timed out after 30 s; `<V>` is the scan's start Vin, in a sweep's return pass the probe it was on.
 
 ### Rising light
 
