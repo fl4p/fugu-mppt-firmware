@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Host tests for fugu_console's lock guard (command classifier, guard decision, refusal before
 sending, attribution log); no device, a fake lock.sh. Run: .venv/bin/python3 etc/test_console_lock_guard.py"""
+import contextlib
 import json
 import os
 import queue
@@ -211,7 +212,7 @@ class FakeTransport(Transport):
             self.sent.append(cmd)
             if cmd == "hn":
                 self.rx.put(f"Hostname: {self.hostname}\n".encode())
-            self.rx.put(f"OK: {cmd}\n".encode())
+            self.rx.put(f"OK: {F.mask_secrets(cmd)}\n".encode())  # the firmware masks its marker
 
     def read(self):
         try:
@@ -293,6 +294,69 @@ class Main(unittest.TestCase):
         rc, made, sent, calls, rows = self.run_main(["--ip", "10.0.0.9", "-c", "restart"],
                                                     hostname="fugu-esp32s3-4028")
         self.assertEqual((rc, sent, calls, rows), (0, ["hn", "restart"], [], []))
+
+    def test_output_masks_secrets(self):
+        sec = "eyJhbGciOiJIUzI1NiJ9.c2VjcmV0.c2ln"
+        out = tempfile.TemporaryFile("w+")  # main() reconfigures stdout, StringIO cannot
+        with out, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc, made, sent, calls, rows = self.run_main(
+                ["--ip", "10.0.0.9", "-c", "hostname", "-c", f"set-config ha.conf token {sec}"],
+                hostname="fugu-esp32s3-4028")
+            self.assertEqual(rc, 0)
+            self.assertIn(f"set-config ha.conf token {sec}", sent)
+            rc, *_ = self.run_main(["--mqtt", "--name", "fry", "-c", f"set-config ha.conf token {sec}"])
+            self.assertEqual(rc, 1)
+            out.seek(0)
+            text = out.read()
+        self.assertIn("=== set-config ha.conf token *** ===", text)
+        self.assertIn("refusing 'set-config ha.conf token ***'", text)
+        self.assertNotIn(sec, text)
+
+    def test_unknown_verb_reason_masked(self):
+        kind, why = F.classify("token=eyJsecret", ["status"], {"status"})
+        self.assertEqual(kind, "unknown")
+        self.assertNotIn("eyJsecret", why)
+
+    def test_connection_error_masked(self):
+        sec = "eyJhbGciOiJIUzI1NiJ9.c2VjcmV0.c2ln"
+        orig = FakeTransport.write
+
+        def write(self, data):
+            if b"token" in data:
+                raise ConnectionError(f"MQTT broker did not route command {data.decode().strip()!r} back within 15 s")
+            orig(self, data)
+        out = tempfile.TemporaryFile("w+")
+        with out, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                mock.patch.object(FakeTransport, "write", write):
+            rc, *_ = self.run_main(["--ip", "10.0.0.9", "-c", f"set-config ha.conf token {sec}"],
+                                   hostname="fugu-esp32s3-4028")
+            out.seek(0)
+            text = out.read()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("connection error:", text)
+        self.assertNotIn(sec, text)
+
+    def test_history_masked(self):
+        class RL:
+            def __init__(self, items):
+                self.items, self.written = list(items), None
+
+            def get_current_history_length(self):
+                return len(self.items)
+
+            def get_history_item(self, i):  # 1-based, like readline
+                return self.items[i - 1]
+
+            def replace_history_item(self, i, line):  # 0-based
+                self.items[i] = line
+
+            def write_history_file(self, path):
+                self.written = list(self.items)
+        rl = RL(["status", "set-config ha.conf token eyJsecret", "wifi-add net:hunter2"])
+        F._safe_write_history(rl, "/nonexistent")
+        self.assertEqual(rl.written[0], "status")
+        self.assertNotIn("eyJsecret", rl.written[1])
+        self.assertNotIn("hunter2", rl.written[2])
 
     def test_no_lock_guard_sends_and_records(self):
         rc, made, sent, calls, rows = self.run_main(["--mqtt", "--name", "flat", "--no-lock-guard", "-c", "dc 0"],

@@ -292,8 +292,8 @@ def classify(cmd, entries, known=None):
         if ro_allowed(entries, verb, args):
             continue
         if known is not None and verb not in known:
-            return "unknown", f"{verb!r} is not a known command, treated as state-changing"
-        worst = ("rw", f"{part!r} is state-changing (not on the read-only list)")
+            return "unknown", f"{mask_secrets(verb)!r} is not a known command, treated as state-changing"
+        worst = ("rw", f"{mask_secrets(part)!r} is state-changing (not on the read-only list)")
     return worst
 
 
@@ -472,7 +472,7 @@ class LockGuard:
         if kind == "ro" or not self.enabled:
             return True
         if host is None:
-            print(f"⛔ lock guard: refusing {cmd!r}: could not confirm the device hostname "
+            print(f"⛔ lock guard: refusing {mask_secrets(cmd)!r}: could not confirm the device hostname "
                   f"({why}); --no-lock-guard to send anyway", file=sys.stderr)
             return False
         host = host.lower()
@@ -480,7 +480,7 @@ class LockGuard:
             return True
         busy = self.ota_busy(host)
         if busy:
-            print(f"⛔ lock guard: refusing {cmd!r}: an OTA to {host} is in progress: {busy}\n"
+            print(f"⛔ lock guard: refusing {mask_secrets(cmd)!r}: an OTA to {host} is in progress: {busy}\n"
                   f"   (a stale OTA lock: --no-lock-guard sends anyway, logged)", file=sys.stderr)
             return False
         if self.holds(host, cmd):
@@ -490,7 +490,7 @@ class LockGuard:
             return True
         names = " or ".join(self._lock_names(host, cmd))
         where = "" if confirmed else f" (--name points at {host})"
-        print(f"⛔ lock guard: refusing {cmd!r} to protected device {host}{where}: {why}.\n"
+        print(f"⛔ lock guard: refusing {mask_secrets(cmd)!r} to protected device {host}{where}: {why}.\n"
               f"   needs lock {names} (~/bin/lock.sh acquire {host} \"<why>\"), now: {self.holder(host)}\n"
               f"   or pass --take-lock [--lock-note \"<why>\"]; --no-lock-guard sends without it (logged)",
               file=sys.stderr)
@@ -1054,7 +1054,7 @@ def dispatch_command(con: Console, cmd: str, elf_path: str | None):
     if is_app_ota(cmd):
         outcome, lines, _ = run_ota(con, cmd, timeout=timeout, echo=print)
         if outcome in ("timeout", "silent"):
-            print(f"({cmd}: no outcome within {timeout:g} s)", file=sys.stderr)
+            print(f"({mask_secrets(cmd)}: no outcome within {timeout:g} s)", file=sys.stderr)
         # the `App:` line `ota` prints is the version running BEFORE the update
         print(f"(ota {outcome}; check the running version with `bootinfo` after the reboot)",
               file=sys.stderr)
@@ -1065,12 +1065,12 @@ def dispatch_command(con: Console, cmd: str, elf_path: str | None):
     if (mqtt and reply.timed_out and not reply.dropped
             and not any(f"command: '{cmd.strip()}'" in ln for ln in reply)
             and classify(cmd, load_ro_list())[0] == "ro"):
-        print(f"({cmd}: no reply within {timeout:g} s, resending once)", file=sys.stderr)
+        print(f"({mask_secrets(cmd)}: no reply within {timeout:g} s, resending once)", file=sys.stderr)
         reply = con.command(cmd, timeout=timeout, echo=print)
     if reply.dropped:
-        print(f"({cmd}: connection closed before the reply ended)", file=sys.stderr)
+        print(f"({mask_secrets(cmd)}: connection closed before the reply ended)", file=sys.stderr)
     elif reply.timed_out:
-        print(f"({cmd}: no OK/ERR within {timeout:g} s)", file=sys.stderr)
+        print(f"({mask_secrets(cmd)}: no OK/ERR within {timeout:g} s)", file=sys.stderr)
     return reply
 
 
@@ -1091,6 +1091,10 @@ def _install_readline_history(path: str = "~/.fugu_console_history", maxlen: int
 
 
 def _safe_write_history(readline_mod, path: str) -> None:
+    for i in range(readline_mod.get_current_history_length()):  # no secrets on disk
+        line = readline_mod.get_history_item(i + 1)
+        if line and mask_secrets(line) != line:
+            readline_mod.replace_history_item(i, mask_secrets(line))
     try:
         readline_mod.write_history_file(path)
     except OSError:
@@ -1497,7 +1501,7 @@ def main():
         if active:
             for cmd in commands:
                 if delimit:
-                    print(f"=== {cmd} ===")
+                    print(f"=== {mask_secrets(cmd)} ===")
                 if not guard.allowed(cmd, host):  # the lock can be lost mid-batch
                     return 1
                 guard.record(cmd, host)
@@ -1517,7 +1521,7 @@ def main():
     except (OSError, EOFError, ConnectionError) as e:
         # A mid-session connection drop (e.g. the firmware's single-client telnet server reused
         # while a prior client lingers) should exit cleanly, not dump a traceback.
-        print(f"connection error: {e}", file=sys.stderr)
+        print(f"connection error: {mask_secrets(str(e))}", file=sys.stderr)  # transports quote the command
         return 1
     finally:
         con.close()
