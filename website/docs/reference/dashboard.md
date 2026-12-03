@@ -79,18 +79,19 @@ counts while the input is up (buck: the `Vin-Vout` start gate passes; boost: `Vi
 
 - The buckets are cleared at the first such sample after 4 h without one, so the count starts at dawn even when the
   converter stays off.
-- They stop counting when the input goes down and keep their values overnight.
+- They stop counting when the input goes down with the converter off, and keep their values overnight.
 - They survive a restart, including an OTA update: the firmware keeps them in RTC memory and restores them when the
   input was last up at most 4 h before and the clock is set. A power loss clears them, and so does an update that
   moves them to another place in RTC memory; a copy that fails its checksum reads as zero.
+  Until the first sample after a restart, `status` shows the restored copy, also one that this sample then clears.
 
 | Bucket | Bar label | Condition |
 |--------|-----------|-----------|
-| `mppt` | MPPT | Converting, no limiter active, charger not terminated: tracking the maximum power point (bulk), or held at a duty limit |
+| `mppt` | MPPT | Converting, no limiter active, charger neither terminated nor paused: tracking the maximum power point (bulk), or held at a duty limit |
 | `sweep` | sweep | Global sweep running. A sweep that waits for its start, for example one queued at night, is not counted here |
 | `ilim` | I limit | `IinCTRL` or `IoutCTRL` limits, charger not in a hold (also while charging is blocked by a cold pack) |
 | `derate` | derate | `PowerCTRL` limits (thermal derating or `P_max`) |
-| `cv` | CV | `VoutCTRL` limits, or `IoutCTRL` while the charger holds (CV hold, balance, partial hold), not terminated |
+| `cv` | CV | `VoutCTRL` limits, or `IoutCTRL` while the charger holds (CV hold, balance, partial hold), neither terminated nor paused |
 | `float` | float | Charger terminated, or a hold paused while BMS data is stale (the charger holds the float voltage): converter stopped (a full pack not discharging, see [Start while full](../guide/charging/termination.md#start-while-full)), converting below the float voltage, or held by `VoutCTRL` or `IoutCTRL` |
 | `low` | low light | Too little light: `VinCTRL` holds `Vin` at its floor because the panel voltage has sagged to it, or the converter waits after a sweep that found no usable maximum power point. Mostly at dusk and dawn, at about 1 W or less |
 | `off` | off | Converter disabled with the input up for another reason: backoff after a protection trip, a BMS cutoff or another start block |
