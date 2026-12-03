@@ -1,0 +1,98 @@
+*this document is an LLM generated placeholder*
+
+# Home Assistant as a BMS data source
+
+Status: plan, 2026-12-03 (Fab chose option B: Home Assistant WebSocket API). Not implemented.
+
+## Goal
+
+Read the BMS values the charger needs (highest cell voltage, pack current, capacity, remaining charge, pack voltage,
+pack temperatures) from Home Assistant entities, so any BMS that HA knows works: BMS_BLE-HA (patman15),
+esphome-jk-bms and syssi's other ESPHome BMS nodes through their HA integration, batmon-ha, and others. It is a third
+source next to MQTT topics and the planned direct BLE BMS client (setup wizard plan, phase 2).
+
+## Facts the design rests on
+
+- HA's WebSocket API (`ws://<ha>:8123/api/websocket`): `auth_required` → `{"type":"auth","access_token":…}` →
+  `auth_ok`. Then commands with an `id`, results and events on the same socket. Needs a long-lived access token.
+- `subscribe_entities` and `subscribe_trigger` send full state objects with attributes. BMS_BLE-HA puts all cell
+  voltages into an attribute, so these messages can be several KB.
+- `render_template` (`{"type":"render_template","template":…}`) is a subscription: HA re-renders the template on
+  every change of an entity it references and sends only the result string. This keeps each message to ~100 B.
+- HA sends nothing when a value does not change. The charger treats cell data older than 180 s as stale
+  (`VCELL_EXPIRATION_TIME_SEC`, `IBAT_EXPIRE_US`). `last_reported` (HA 2024.3+) changes on every report even when the
+  state does not, so a template that references it re-renders per report and carries the real sample time.
+- States can be `unavailable` or `unknown`; those are not samples.
+- IDF's `tcp_transport` WebSocket transport is already built (`CONFIG_WS_TRANSPORT=y`, via the MQTT client); no JSON
+  library is linked today. The firmware has ~138 KB free in the app slot.
+- BMS_BLE-HA's README: "Do not rely on the values to control actions that prevent battery damage". Its "highest
+  cell voltage" entity is disabled by default.
+
+## Design
+
+### Firmware: `ha` service (`src/net/ha_client.{h,cpp}`, `CONFIG_FUGU_WITH_HA`, default off, on in fleet if it fits)
+
+1. A `Service` (`ha.conf`: `enabled`, `log_level`), started on the Wi-Fi-up edge like MQTT, core 0 only.
+2. Connection: `esp_transport_ws` over TCP (`ws://`). `wss://` only if the heap budget allows TLS (measure; MQTT
+   and BLE already use most of it); otherwise refuse `wss` with a clear error. Reconnect with backoff (5 s → 60 s).
+3. Auth with `ha.conf::token` (masked: the key name contains `token`). Auth failure stops retrying until the token
+   changes (`restart` or `svc rs ha`) and logs once.
+4. One `render_template` subscription built from the configured entities, one line per role:
+   `cell={{ states('sensor.x') }}@{{ as_timestamp(states.sensor.x.last_reported) }}` … Parse the event's
+   `result` string with a tiny scanner (no JSON tree): find `"result":"`, unescape `\n`, split lines, `strtof`.
+5. Each role feeds the same setters the MQTT handlers use (`batSt` cell high, `updateBatCurrent`, capacity mailbox
+   for `bat_c=auto`, remaining charge, pack voltage, temperatures). A sample is new only when its `last_reported`
+   advanced; `unavailable`/`unknown`/non-numeric → no sample. Sample time = HA's `last_reported` (SNTP time),
+   falling back to receive time if the clock is not set; an age above the existing expiry is never delivered.
+6. Source exclusivity: `bms_source = mqtt|ha` (one place, e.g. `charger.conf`); switching resets the ibat EWMA,
+   coulomb-counter BMS reference and temperature state (the snapshot contract of the BLE BMS phase).
+7. Units: entities in mV or mA (some integrations) are converted by `unit_of_measurement`, read once at subscribe
+   via a second template (`{{ state_attr('sensor.x','unit_of_measurement') }}`); unknown unit → role refused.
+   Current sign: charge positive; `ha.conf::ibat_invert` only if a real integration needs it (BMS_BLE-HA and
+   esphome-jk-bms are charge positive).
+8. Console: `ha` (state: connected, HA version, last event age, per-role value/age), `ha scan [filter]` (one
+   `render_template` that lists sensor entities with unit V, mV, A, mA, Ah or °C and their state, cut like
+   `mqtt scan`, paced output, deferred OK), read-only `ha` in `kRoCmds`, `ha scan` trusted only.
+9. Memory: one RX buffer (~1 KB; template results are small), no attribute payloads. Budget and measure heap
+   min-ever with BLE + MQTT + HA on bench139c.
+
+### Keys (`ha.conf`)
+
+`enabled`, `log_level`, `url` (`ws://host:8123/api/websocket`), `token`, `cell_max_entity`, `ibat_entity`,
+`capacity_entity`, `charge_entity`, `vbat_entity`, `temp_entities` (up to 4, comma-separated). Code, reference page
+`website/docs/reference/config/ha.md` and conf-editor `META`/`FILE_KEYS` together.
+
+### Wizard
+
+BMS step gets a third choice, "Home Assistant": URL and token (written at once like the broker, same F6 rule: only
+on a fresh install or unchanged), then `ha scan` fills the same per-role drop-downs. Exact pre-selection for
+BMS_BLE-HA (`…_highest_cell_voltage`, `…_current`, `…_design_capacity`, `…_voltage`, temperature sensors) and
+esphome-jk-bms (`…_max_cell_voltage`, `…_current`, `…_total_battery_capacity_setting`, `…_capacity_remaining`,
+`…_total_voltage`, `…_temperature_sensor_N`); never index, delta, min or energy entities. Show BMS_BLE-HA's warning
+when its entities are picked and say that "highest cell voltage" must be enabled in HA.
+
+## Open question to settle first
+
+Whether a `render_template` subscription re-renders when only `last_reported` changes. HA fires `state_reported`,
+not `state_changed`, for an unchanged state, and template tracking may only follow `state_changed`. Check on a real
+HA before building on it. If it does not: add `{{ now() }}` to the template (re-render once a minute) and treat a
+value as fresh while its `last_reported` is younger than the expiry; a BMS that reports an unchanged cell voltage
+for minutes then still counts as fresh, and one that stopped reporting goes stale after the expiry.
+
+## Risks
+
+- HA becomes part of the termination path; an HA restart or upgrade makes data stale → existing fallback
+  (`vout_max_fallback`). Same as MQTT today.
+- Template rate limits: HA limits templates over `states` (all entities) to 1/min; templates naming single entities
+  are not limited. `ha scan` uses the all-entities form once.
+- Token on the device grants full HA access. Recommend a dedicated HA user; never print or log it.
+- TLS heap if `wss` is needed.
+
+## Verification
+
+- Host tests: template builder, result scanner (escapes, `unavailable`, mV/mA, clock not set), freshness by
+  `last_reported`, source switching. A Python fake HA WebSocket server (auth, render_template, re-render on change)
+  for an end-to-end host or bench test.
+- Bench139c against a real HA (havan's, or an HA container): BMS_BLE-HA or esphome-jk-bms entities, HA restart,
+  token revoked, Wi-Fi loss, heap min-ever, `rt_callgraph` unchanged.
+- Never on fry/flat until bench-validated; then a supervised run with MQTT as the comparison source.
