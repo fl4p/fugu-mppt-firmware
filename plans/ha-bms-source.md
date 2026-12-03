@@ -77,7 +77,10 @@ mDNS component (telnet and scope services register with it).
 - Port and URL come from the announcement, never an assumed `:8123`: the lab HA (Supervised, `location_name` caravan)
   announces port 80 with `internal_url=http://<ip>` (no port), and nothing listens on 8123 (2026-12-03).
 - Limits: mDNS stays on one L2 segment. A converter behind a NAT router or on a separate VLAN/guest network will not see
-  HA; the wizard then says so and asks for the URL. Docker HA without host networking does not announce either.
+  HA; the wizard then says so and asks for the URL.
+  The lab NAT router (nimble-ble-proxy from b04b011) reflects `_home-assistant._tcp` queries and answers between
+  its SoftAP and the LAN, so converters behind it do see HA (checked 2026-12-03 from a client on its SoftAP: the first
+  query lacked the A record, repeats were complete). So `ha find` uses the TXT `internal_url` when no IPv4 came back. Docker HA without host networking does not announce either.
 - The token still has to be pasted: created in HA under Profile → Security → Long-lived access tokens. HA's OAuth
   login flow would need the HA password typed into the wizard, or a redirect from the https wizard to an http HA
   (mixed content), so it is not worth it.
