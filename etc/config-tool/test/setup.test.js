@@ -963,10 +963,30 @@ test('no BMS: no Keep options for the BMS-only keys, they are deleted', async ()
   assert.equal(step(t.w), 6, t.$('msg').textContent);
   assert.equal(t.$('r-keep').innerHTML, '');
   const del = t.w.wizState.plan.ops.filter(o => o.act === 'del' && o.why === 'no BMS').map(o => o.key);
-  for (const k of ['cv_ceiling', 'vout_max_fallback', 'ibat_lim_topic']) assert.ok(del.includes(k), k);
+  for (const k of ['cv_ceiling', 'ibat_lim_topic']) assert.ok(del.includes(k), k);
+  const fb = t.w.wizState.plan.ops.find(o => o.key === 'vout_max_fallback');
+  assert.equal(fb.act, 'set'); assert.equal(fb.value, '27', 'kept from the existing 27 V');
   const u = await start({}, conf);
   await fill(u, { ...ANS, temp: 'bms' });
   assert.equal(u.$('r-keep').querySelectorAll('input').length, 3);
+});
+
+test('no BMS: charge voltage per cell, 3.45 V default, range checked, written as vout_max_fallback', async () => {
+  const t = await start();
+  await fill(t, { ...ANS, bms: 'none', temp: 'bms', uri: undefined });
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  assert.equal(t.$('m-vc').value, '3.45');
+  assert.match(t.$('m-vc-h').textContent, /^27\.60 V for 8 cells\.$/);
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  assert.equal(t.fw.live['charger.conf'].vout_max_fallback, '27.6');
+  const u = await start();
+  await fill(u, { ...ANS, bms: 'none', temp: 'bms', uri: undefined });
+  u.w.wizState.step = 4; u.w.eval('renderSteps()');
+  set(u.w, 'm-vc', '3.6'); u.w.eval('syncFields()');
+  await u.w.wizNext();
+  assert.equal(step(u.w), 4);
+  assert.match(u.$('msg').textContent, /between 3\.35 and 3\.50 V/);
 });
 
 test('BMS over MQTT needs Wi-Fi: off without a network, typed topics while not connected yet', async () => {

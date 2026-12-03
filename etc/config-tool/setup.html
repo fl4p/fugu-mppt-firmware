@@ -233,6 +233,11 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <h2 id="h-bms" tabindex="-1">BMS connection</h2>
   <p class="lead">With BMS data the controller ends the charge on the highest cell voltage. Without it, it charges by pack voltage.</p>
   <label class="opt"><input type="radio" name="bms" value="none"> <span><b>No BMS connection</b><small>Charge by pack voltage only</small></span></label>
+  <div id="m-none" class="sub" hidden>
+    <label class="f" for="m-vc">Charge voltage per cell<small>Without cell data the pack is charged to this voltage and held there.</small></label>
+    <div class="unit"><input type="number" id="m-vc" min="3.35" max="3.5" step="any" inputmode="decimal" value="3.45" aria-describedby="m-vc-h"><span>V</span></div>
+    <p id="m-vc-h" class="hint" aria-live="polite"></p>
+  </div>
   <label class="opt"><input type="radio" name="bms" value="mqtt"> <span><b>BMS over MQTT</b><small>For example batmon-ha publishing your BMS data</small></span></label>
   <p id="m-net" class="hint bad" hidden>Needs Wi-Fi: set it up in the <button type="button" id="m-net-go" class="lk">Wi-Fi step</button>.</p>
   <label class="opt"><input type="radio" name="bms" value="ble" disabled> <span><b>Bluetooth BMS</b><small>Not available yet</small></span></label>
@@ -458,6 +463,8 @@ function showDevice(d){
   else say("");
   $("b-ca-w").hidden = !d.cbatAuto;
   if (d.packCap && !$("m-pm").value && d["charger.conf"].ibat_pack_max) $("m-pm").value = d["charger.conf"].ibat_pack_max;
+  const fb = +d["charger.conf"].vout_max_fallback, nc = Math.floor(+d["charger.conf"].vout_max / +d["charger.conf"].cv_eoc);
+  if (fb > 0 && nc > 0 && fb/nc >= 3.35 && fb/nc <= 3.5) $("m-vc").value = +(fb/nc).toFixed(3);
   const q = d["mqtt.conf"];
   for (const [id, k] of [["m-uri", "broker_uri"], ["m-user", "username"]]) if (!$(id).value && q[k] && q[k] !== "***") $(id).value = q[k];
   for (const r of PICK) if (!$("m-"+r).value) $("m-"+r).value = curTopic(r);
@@ -572,6 +579,11 @@ const CHECK = {
       if (!(a.packMax >= 1)) return bad("m-pm", "The max battery charge current must be at least 1 A, or empty for no limit.");
       if (!a.tp.ibat) return bad("m-pm", "The max battery charge current needs the battery current topic. Choose it, or leave the field empty.");
     }
+    if (b === "none"){
+      const vc = num("m-vc");
+      if (!(vc >= 3.35 && vc <= 3.5)) return bad("m-vc", "The charge voltage per cell must be between 3.35 and 3.50 V.");
+      a.vfb = +(a.n * vc).toFixed(2);
+    }
     if (a.cap === "auto" && !a.tp.cap) return bad(b === "mqtt" ? "m-cap" : "bms", "Without the capacity the charge cannot end by tail current. Choose a capacity topic, or go back and enter the capacity in Ah.");
     return "";
   },
@@ -598,6 +610,9 @@ function syncFields(){
   if (off) mq.checked = false;
   const b = radio("bms"), d = W.dev || {}, tm = document.querySelector("input[name=temp][value=mqtt]");
   tm.disabled = b === "none";
+  $("m-none").hidden = b !== "none";
+  const vc = num("m-vc"), n = W.a.n;
+  $("m-vc-h").textContent = okN(n) && vc > 0 ? `${(n*vc).toFixed(2)} V for ${n} cells.${vc > 3.45 ? " Above 3.45 V an unbalanced cell can overcharge unseen." : ""}` : "";
   if (tm.disabled) tm.checked = false;
   const th = $("t-mqtt-h"); th.dataset.t ||= th.textContent;
   th.textContent = tm.disabled ? "Needs a BMS connection" : th.dataset.t;
@@ -858,7 +873,8 @@ function buildPlan(a, d, keep = {}){
     if (a.user) set("mqtt.conf", "username", a.user, "MQTT link");
     if (a.pass) set("mqtt.conf", "password", a.pass, "MQTT link");
   }
-  for (const [f, k] of RETIRE) if (a.bms !== "mqtt" || !keep[f+":"+k]) del(f, k, a.bms === "mqtt" ? "overrides the preset" : "no BMS");
+  for (const [f, k] of RETIRE) if (a.bms === "none" && k === "vout_max_fallback") set(f, k, a.vfb, "charge voltage without BMS");
+    else if (a.bms !== "mqtt" || !keep[f+":"+k]) del(f, k, a.bms === "mqtt" ? "overrides the preset" : "no BMS");
   for (const f of FILES){
     const r = rows[f] = [], c = cur(f), mine = ops.filter(o => o.file === f);
     for (const o of mine) r.push({key:o.key, act:o.act, value:o.value, was:c[o.key], why:o.why});
@@ -1053,6 +1069,7 @@ $("next").onclick = wizNext;
 $("steps").onclick = e => { const li = e.target.closest("li[data-i]"); if (li && !W.busy) go(+li.dataset.i); };
 $("back").onclick = () => { if (!W.busy && W.step > 0) go(W.step - 1); };
 document.querySelectorAll("input[type=radio]").forEach(e => { e.onchange = syncFields; });
+$("m-vc").oninput = syncFields;
 document.querySelector("section[data-step=battery]").oninput = bHints;
 $("b-ca").onchange = bHints;
 $("b-i").oninput = () => { W.iMan = val("b-i") !== ""; };

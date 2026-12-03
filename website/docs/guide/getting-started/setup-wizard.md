@@ -170,6 +170,10 @@ With no BMS, the wizard removes `cell_voltages_max_topic`, `ibat_topic`, `bat_ch
 `bat_capacity_topic` and `cell_voltages_delta_topic`. The charger then works from the pack voltage alone, as
 described in [LFP charging](../charging/lfp-charging.md).
 
+Without cell data the pack is charged to a fixed voltage and held there. The BMS step asks for that voltage per cell
+(3.35 to 3.50 V, default 3.45 V) and writes cells × that value as `vout_max_fallback`. Above 3.45 V per cell an
+unbalanced cell can overcharge without the controller seeing it.
+
 ### Temperature
 
 LFP cells must not be charged below 0 °C. Choose one:
@@ -204,7 +208,8 @@ when it was written in the BMS step, are listed as already written.
 
 With a BMS, three keys override the preset and are deleted unless you tick **Keep**: `cv_ceiling` and
 `vout_max_fallback` in `charger.conf`, and `iout_lim_topic` (or its old name `ibat_lim_topic`) in `mqtt.conf`. With
-no BMS they are deleted without a **Keep** option, so the charge voltage becomes cells × `cv_float`. On firmware that reads
+no BMS, `cv_ceiling` and the current limit topic are deleted without a **Keep** option, and `vout_max_fallback` is set
+from the charge voltage per cell. On firmware that reads
 `iout_max`, the wizard deletes an old `ibat_max`, since both set fails setup; on older firmware it keeps `ibat_max`. Keys the wizard does not handle, such as `partial_charge`,
 stay as they are.
 
