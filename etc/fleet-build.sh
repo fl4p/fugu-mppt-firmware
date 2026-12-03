@@ -31,6 +31,18 @@ fi
 [ -e "$wt/.git" ] || git -C "$main" worktree add -q --detach "$wt" "$rev"
 git -C "$wt" checkout -q -f --detach "$rev"
 git -C "$wt" clean -q -ffd
+# worktrees may clone submodules from the main checkout's module store: fetch a pin it lacks there from upstream
+git -C "$main" config --blob "$rev:.gitmodules" --get-regexp '^submodule\..*\.path$' | while read -r key path; do
+    name=${key#submodule.}; name=${name%.path}
+    gd=$main/.git/modules/$name
+    url=$(git -C "$main" config "submodule.$name.url" || true)
+    [ -d "$gd" ] && [ -d "$url" ] && [ "$(cd "$url" && pwd -P)" = "$(cd "$gd" && pwd -P)" ] || continue
+    sha=$(git -C "$main" rev-parse -q --verify "$rev:$path") || continue
+    git --git-dir="$gd" cat-file -e "$sha^{commit}" 2>/dev/null && continue
+    git --git-dir="$gd" fetch -q origin "$sha" 2>/dev/null || git --git-dir="$gd" fetch -q origin || true
+    git --git-dir="$gd" cat-file -e "$sha^{commit}" 2>/dev/null ||
+        echo "fleet-build: $path: pin ${sha:0:8} not fetchable into $gd" >&2
+done
 git -C "$wt" -c protocol.file.allow=always submodule update -q --init --recursive --force
 git -C "$wt" submodule -q foreach --recursive 'git clean -q -ffd'
 dirt=$(git -C "$wt" status --porcelain --ignore-submodules=none)

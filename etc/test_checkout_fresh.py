@@ -140,7 +140,7 @@ class Submodules(Repos):
         self.assertEqual(C.submodules_behind(self.co), [('etc/idf-devtools', self.a, pin)])
 
 
-class FleetBuild(Repos):
+class FleetBuildBase(Repos):
     def setUp(self):
         super().setUp()
         for f in ('fleet-build.sh', 'checkout_fresh.py'):
@@ -156,6 +156,9 @@ class FleetBuild(Repos):
         return subprocess.run(['bash', os.path.join(self.co, 'etc/fleet-build.sh'), *a], capture_output=True,
                               text=True, env=env)
 
+
+
+class FleetBuild(FleetBuildBase):
     def test_default_head_behind_origin_is_refused_before_checkout(self):
         self.push_upstream('src/x.cpp')
         r = self.run_build()
@@ -169,6 +172,43 @@ class FleetBuild(Repos):
         r = self.run_build(old)
         self.assertIn('WARNING', r.stderr)
         self.assertTrue(os.path.exists(self.wt), r.stderr)  # went on to the worktree (the build itself fails)
+
+
+class FleetBuildSubmodule(FleetBuildBase):
+    """A pin pushed from another clone: the worktree's submodule fetches from this checkout's module store, which
+    lacks the commit until fleet-build fetches it there from upstream."""
+
+    def setUp(self):
+        super().setUp()
+        self.sub_up = os.path.join(self.tmp, 'sub')
+        self.sub_bare = os.path.join(self.tmp, 'sub.git')
+        os.makedirs(self.sub_up)
+        g(self.sub_up, 'init', '-q', '-b', 'main')
+        commit(self.sub_up, 'a.py')
+        g(self.tmp, 'clone', '-q', '--bare', self.sub_up, self.sub_bare)
+        g(self.co, 'submodule', '-q', 'add', self.sub_bare, 'etc/fugu')
+        g(self.co, 'commit', '-qm', 'sub')
+        g(self.co, 'push', '-q', 'origin', 'HEAD:main')
+        # as in the main checkout: worktrees clone the submodule from this checkout's module store
+        g(self.co, 'config', 'submodule.etc/fugu.url', os.path.join(self.co, '.git/modules/etc/fugu'))
+        self.other = os.path.join(self.tmp, 'other')  # another session's clone bumps the pin
+        g(self.tmp, 'clone', '-q', '--recurse-submodules', self.bare, self.other)
+        sub = os.path.join(self.other, 'etc/fugu')
+        g(sub, 'checkout', '-q', 'main')
+        self.pin = commit(sub, 'b.py')
+        g(sub, 'push', '-q', 'origin', 'main')
+        g(self.other, 'add', 'etc/fugu')
+        g(self.other, 'commit', '-qm', 'pin')
+        g(self.other, 'push', '-q', 'origin', 'HEAD:main')
+        g(self.co, 'fetch', '-q', '--no-recurse-submodules', 'origin')  # the store does not get the new pin
+
+    def test_pin_missing_from_module_store_is_fetched(self):
+        self.run_build('HEAD')  # creates the worktree at the old pin
+        self.assertTrue(os.path.exists(self.wt))
+        r = self.run_build('origin/main')
+        self.assertNotIn('not our ref', r.stderr)
+        self.assertNotIn('did not contain', r.stderr)
+        self.assertEqual(g(os.path.join(self.wt, 'etc/fugu'), 'rev-parse', 'HEAD'), self.pin, r.stderr)
 
 
 class OtaMqtt(Repos):

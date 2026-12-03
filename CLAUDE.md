@@ -68,7 +68,8 @@ reboots them into the new image. Confirm versions in the after-table.
 
 **fry/flat image: `etc/fleet-build.sh [rev]`** (default HEAD) builds the production config (`sdkconfig.d/fleet`, IDF 6.0.3)
 in a clean, reused detached worktree `../fugu-fleet-wt` (`build/fleet/`), refuses a dirty worktree and a default HEAD
-that is behind origin/main (pass `origin/main` or the rev; a named older rev only warns), and prints the .bin
+that is behind origin/main (pass `origin/main` or the rev; a named older rev only warns), fetches a submodule pin
+the main checkout's module store lacks (the worktree clones submodules from there), and prints the .bin
 path, version and sha256. Builds queue on the `lock.sh` lock `fleet-wt` (`FLEET_LOCK_WAIT`, default 1800 s), so two
 sessions never build there at once; the .bin there is only stable until the next build, so OTA it right after or
 use the copy it also keeps in `build/fleet-keep/<version>-<sha8>/` of the main checkout (bin, elf and a
