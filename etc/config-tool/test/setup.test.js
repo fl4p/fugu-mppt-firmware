@@ -418,6 +418,16 @@ test('capacity "I don\'t know": bat_c=auto and the capacity topic are staged', a
   assert.match(t.$('log').textContent, /battery capacity 271\.4Ah \(bms\)/);
 });
 
+test('no pack temperature topic on the broker: the temperature step says so, a MOSFET temperature is not offered', async () => {
+  const t = await start({ topics: { 'b/cell_voltages/max': '3.3', 'b/soc/current': '1', 'b/mosfet_status/temperature': '22' } }, FRESH);
+  await fill(t, { ...ANS, cell: undefined, ibatTopic: undefined, temp: '' });
+  assert.equal(step(t.w), 5, t.$('msg').textContent);
+  check(t.w, 'input[name=temp][value=mqtt]');
+  assert.equal(t.$('t-pick').querySelectorAll('input').length, 0);
+  assert.match(t.$('t-pick').textContent, /No pack temperature topic found.*MOSFET temperature is not the pack temperature/);
+  assert.equal(t.$('t-topic').value, '');
+});
+
 test('capacity "I don\'t know" needs a capacity topic; a scanned capacity gives the 0.5 C default', async () => {
   const t = await start({ topics: { 'b/cell_voltages/max': '3.3' } }, FRESH);
   await fill(t, { ...ANS, auto: true, cell: undefined, ibatTopic: undefined, temp: '' });

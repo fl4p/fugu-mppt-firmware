@@ -142,6 +142,7 @@ tr.a-keep .act span{border-color:var(--ln);color:var(--mu);font-weight:400}
 #log{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;max-height:260px;overflow:auto;margin:14px 0 0;padding:10px 12px;
   background:var(--bg);border-radius:6px;border:1px solid var(--ln)}
 #log:empty{display:none}
+.ft{text-align:center;color:var(--mu);font-size:.75rem;padding:10px 0 18px}
 nav{position:sticky;bottom:0;background:var(--sf);border-top:1px solid var(--ln);padding:10px 18px calc(10px + env(safe-area-inset-bottom))}
 @media (min-width:760px){nav{border-radius:0 0 10px 10px}}
 #msg{white-space:pre-line;margin:0 0 10px;padding:10px 12px;border-radius:6px;font-size:.95rem}
@@ -296,6 +297,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <div class="nb"><button id="back">Back</button><button id="next">Next</button></div>
 </nav>
 </main>
+<footer class="ft">Fugu setup <span id="ver">__WIZ_VERSION__</span></footer>
 <script src="fugu-link.js"></script>
 <script>
 "use strict";
@@ -832,7 +834,9 @@ function renderTemp(){
   if (!e.value && c.length && c[0].s < 99) e.value = c.filter(o => o.s === c[0].s).slice(0, 4).map(o => o.t).join(",");
   all.forEach(t => { if (e.value.split(",").includes(t)) W.tPick.add(t); });
   const on = e.value.split(",");
-  $("t-pick").innerHTML = c.map(o => `<label class="opt"><input type="checkbox" value="${esc(o.t)}"${on.includes(o.t) ? " checked" : ""}> <span><b>${esc(o.t)}</b><small>${esc(o.v)} °C now</small></span></label>`).join("");
+  const mos = seen.some(o => /mosfet_status\/temperature$/.test(o.t) && (!W.pre || o.t.startsWith(W.pre + "/")));
+  $("t-pick").innerHTML = c.length || !seen.length ? c.map(o => `<label class="opt"><input type="checkbox" value="${esc(o.t)}"${on.includes(o.t) ? " checked" : ""}> <span><b>${esc(o.t)}</b><small>${esc(o.v)} °C now</small></span></label>`).join("")
+    : `<p class="hint">No pack temperature topic found on the broker${mos ? " (the BMS's MOSFET temperature is not the pack temperature)" : ""}. Type one, or choose the option below if the BMS blocks cold charging.</p>`;
   $("t-pick").onchange = () => {
     e.value = [...e.value.split(",").filter(t => t && !all.includes(t)), ...[...$("t-pick").querySelectorAll(":checked")].map(x => x.value)].join(",");
   };
@@ -1070,6 +1074,7 @@ $("steps").onclick = e => { const li = e.target.closest("li[data-i]"); if (li &&
 $("back").onclick = () => { if (!W.busy && W.step > 0) go(W.step - 1); };
 document.querySelectorAll("input[type=radio]").forEach(e => { e.onchange = syncFields; });
 $("m-vc").oninput = syncFields;
+if ($("ver").textContent.startsWith("__")) $("ver").textContent = "dev";
 document.querySelector("section[data-step=battery]").oninput = bHints;
 $("b-ca").onchange = bHints;
 $("b-i").oninput = () => { W.iMan = val("b-i") !== ""; };

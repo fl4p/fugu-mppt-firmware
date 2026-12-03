@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -14,6 +15,12 @@ if (missing.length) {
 }
 mkdirSync(dst, { recursive: true });
 for (const f of files) copyFileSync(join(src, f), join(dst, f));
+
+// The wizard's footer shows the commit and date of the deployed copy.
+let ver = 'dev';
+try { ver = execFileSync('git', ['log', '-1', '--format=%h %cs'], { cwd: src, encoding: 'utf8' }).trim() || ver; } catch {}
+const setup = join(dst, 'setup.html');
+writeFileSync(setup, readFileSync(setup, 'utf8').replace('__WIZ_VERSION__', ver));
 
 // Board presets for "Load preset", regenerated from config/ so the copy can't drift.
 const presetsDst = join(dst, 'presets');
