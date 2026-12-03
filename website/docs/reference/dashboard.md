@@ -87,7 +87,7 @@ counts while the input is up (buck: the `Vin-Vout` start gate passes; boost: `Vi
 | Bucket | Bar label | Condition |
 |--------|-----------|-----------|
 | `mppt` | MPPT | Converting, no limiter active, charger not terminated: tracking the maximum power point (bulk), or held at a duty limit |
-| `sweep` | sweep | Global sweep in progress |
+| `sweep` | sweep | Global sweep running. A sweep that waits for its start, for example one queued at night, is not counted here |
 | `ilim` | I limit | `IinCTRL` or `IoutCTRL` limits, charger not in a hold (also while charging is blocked by a cold pack) |
 | `derate` | derate | `PowerCTRL` limits (thermal derating or `P_max`) |
 | `cv` | CV | `VoutCTRL` limits, or `IoutCTRL` while the charger holds (CV hold, balance, partial hold), not terminated |

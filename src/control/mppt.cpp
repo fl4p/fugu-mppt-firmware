@@ -1250,7 +1250,7 @@ void MpptController::modeTimeLf(uint32_t nowMs) {
     const uint32_t dt = _modeLastMs ? nowMs - _modeLastMs : 0;
     _modeLastMs = nowMs;
     const bool pv = converter.boost() ? sensors.Vin->ewm.avg.get() > limits.Vin_min : vinStartOk();
-    if (converter.disabled() && !_sweeping && !pv) return;
+    if (converter.disabled() && !pv) return; // also a sweep queued in the dark
     auto &r = s_mode;
     const std::time_t t = std::time(nullptr);
     const uint32_t nowS = t > 1000000000 ? (uint32_t) t : 0;
@@ -1267,8 +1267,8 @@ void MpptController::modeTimeLf(uint32_t nowMs) {
     if (dt <= 60000 && !g_app.manualPwm() && !g_app.psuMode()) {
         const uint8_t chg = charger.state();
         ModeBucket b;
-        if (_sweeping) b = MtSweep;
-        else if (converter.disabled()) b = chg == 5 ? MtFloat : noMppBackoff() ? MtLow : MtOff;
+        if (converter.disabled()) b = chg == 5 ? MtFloat : noMppBackoff() ? MtLow : MtOff;
+        else if (_sweeping) b = MtSweep;
         else if (!ctrlState._limiting) b = chg == 5 ? MtFloat : MtMppt;
         else switch (ctrlState.limIdx) {
             case 0: b = MtLow; break;

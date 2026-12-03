@@ -4064,6 +4064,11 @@ static int runIdleWake() {
         traceLine("night ");
         check(converter.disabled() && mppt.isSweeping() == (bool) armed && r && !strcmp(r, "Vin-Vout"),
               "disabled, Vin-Vout", armed);
+        if (armed) { // a queued sweep waiting for the start is not sweep time
+            const uint32_t t0 = (uint32_t) (tNow() * 1000), sw0 = mppt.modeTimeMs()[MpptController::MtSweep];
+            mppt.modeTimeLf(t0), mppt.modeTimeLf(t0 + 30000);
+            check(mppt.modeTimeMs()[MpptController::MtSweep] == sw0, "no sweep time while queued", armed);
+        }
         converter.inhibitStart(true, SynchronousConverter::InhibitIdle);
         converter.takeStartWanted();
         g_vconv.setPv(isc, voc, k);
