@@ -16,7 +16,7 @@ close the backflow switch. A step counts as done only with a result line (`L = `
 the firmware prints `done` after a refusal too.
 
 The step `vincal [d0 d1 step]` (boost hosts only, after the precharge) calibrates the panel-side voltage:
-`ovset 60`, `bf 1`, `sync forced`, then rising duty steps (default 0.10-0.50 by 0.05 of the timer period that `dt`
+`ovset 60`, `bf 1`, `sync forced`, then rising duty steps (default 0.10-0.50 by 0.05 of the timer period that `pwm-freq`
 reports), each read with `sensor avg`; then `dc 0` (an immediate stop), `sync off`, `ovset 0`, `bf 0`. In forced
 CCM at low current Vbat/Vpanel = (1 - c)/k - D/k, so the slope gives the panel reading's gain k whatever the duty
 offset c. It never steps the panel side past 58 V (below a dark string's forward knee) and logs `vincal: k=...`.
@@ -49,7 +49,7 @@ VV_RE = re.compile(r"\bV=\s*(-?[\d.]+)/\s*(-?[\d.]+)")
 RESULT_RE = re.compile(r"measure-coil: (L = |peak LS )")
 BOOTED_RE = re.compile(r"main: setup\(\) done")
 SENS_RE = re.compile(r"sens: (.*)")
-DT_RE = re.compile(r"lh=[\d.]+ ns \((\d+) ct\) pwmMax=(\d+)")
+PERIOD_RE = re.compile(r"pwm-freq [\d.]+ Hz period_ticks=(\d+) ")
 SYNC_RE = re.compile(r"forced pwm (\w+)[^(]*\(D=(-?[\d.]+)")
 HEALTH_RE = re.compile(r"ADC stall|timeout!|latency high|panic|Never got a sample")  # not a converter protection
 VINCAL_LIMIT = 58.0  # V, panel side: below a dark string's forward knee; ovset 60 backs it up
@@ -459,15 +459,15 @@ class Runner:
         if host in self.faults:
             self.log(f"{host}: vincal: fault line after the precharge, refusing: {self.fault_lines.get(host)}")
             return "fault"
-        period = None  # dutyCtrlEff's denominator: pwmMax + the LS->HS dead band (a k error 1:1 if wrong)
-        if self.send_acked(host, "dt"):
+        period = None  # dutyCtrlEff's denominator, the timer period (pwmMax + LS->HS dead band): a k error 1:1
+        if self.send_acked(host, "pwm-freq"):
             for ln in self.lines(host, self.ack_s):
-                m = DT_RE.search(ln)
+                m = PERIOD_RE.search(ln)
                 if m:
-                    period = int(m.group(1)) + int(m.group(2))
+                    period = int(m.group(1))
                     break
-        if period is None:
-            self.log(f"{host}: vincal: no timer period from `dt`, refusing")
+        if not period:
+            self.log(f"{host}: vincal: no timer period from `pwm-freq`, refusing")
             return "fault"
         v0 = self.read_sens(host)  # forced CCM onto an uncharged panel side would short it to the battery
         if host in self.faults:
@@ -503,7 +503,7 @@ class Runner:
                 if host in self.faults:
                     self.log(f"{host}: vincal: fault line at D={d:.3f}, stopping")
                     return "fault"
-                if st != "engaged" or deff is None or abs(deff - d) > 0.003:
+                if st != "engaged" or deff is None or abs(deff - d) > 0.0015:  # %.3f readout; a period off by 32 ct is 0.004 at 0.5
                     self.log(f"{host}: vincal: forced PWM {st} at D={deff} (sent {d:.4f}), stopping")
                     return "fault"
                 got = []

@@ -18,7 +18,7 @@ class Dev:
     def __init__(self, rx, host="fry", vin=6.8, drop=(), finish=True, fault=False, dead_after=None,
                  busy_s=0.0, end_line="measure-coil: done, manual PWM at duty 0 ('mppt' resumes tracking)",
                  refuse=False, pre_ok=True, boots=99, fail=(), psu_errs=0, k=1.0087, c=0.012, trip_at=None,
-                 gate=0.0, no_dt=False, d_err=0.0, pre_fault=False, pre_trip=False, trip_no_ok=False, nan_at=None, pre_v=28.0):
+                 gate=0.0, no_dt=False, d_err=0.0, pre_fault=False, pre_trip=False, pf_ticks=None, trip_no_ok=False, nan_at=None, pre_v=28.0):
         self.rx, self.host, self.vin = rx, host, vin
         self.topo, self.conf_topo, self.hold, self.refuse, self.pre_ok, self.boots = \
             "buck", "buck", None, refuse, pre_ok, boots
@@ -29,7 +29,7 @@ class Dev:
         self.k, self.c, self.trip_at, self.forced = k, c, trip_at, False  # vincal plant: panel gain, duty offset
         self.duty, self.period = 0, 4103 + 32  # pwmMax + LS->HS dead band
         self.gate, self.no_dt, self.d_err = gate, no_dt, d_err  # engage duty, `dt` silent, reported-D error
-        self.pre_trip = pre_trip
+        self.pre_trip, self.pf_ticks = pre_trip, pf_ticks  # pf_ticks: a wrong period in the pwm-freq readout
         self.pre_fault, self.trip_no_ok, self.nan_at, self.pre_v = pre_fault, trip_no_ok, nan_at, pre_v
 
     def _finish_later(self):
@@ -103,10 +103,15 @@ class Dev:
                 self.rx.put((host, "W (43417) mppt: PSU fast retry [Vout-OV] (trip 1)"))
             if self.pre_fault:
                 self.rx.put((host, "E (3) mppt: ADC stall 60 ms, shutdown"))
-        elif cmd == "dt":
+        elif cmd == "dt":  # MCPWM with the dead-time module bypassed, as fry and flat
+            self.rx.put((host, "W (1) main: dt: module bypassed at boot (board.conf pwm_deadtime_hl_ns=0)"))
+            self.rx.put((host, f"ERR: {cmd}"))
+            return
+        elif cmd == "pwm-freq":
             if self.no_dt:
                 return
-            self.rx.put((host, "dt hl=200 ns (32 ct, gap 31 ct) lh=200 ns (32 ct) pwmMax=4103 minLS=0 maxHS=3692"))
+            self.rx.put((host, f"pwm-freq 38996.00 Hz period_ticks={self.pf_ticks or self.period} res=160000000 "
+                               f"pwmMax={self.period} hs_off=0 maxHS=3692 nominal=39000"))
         elif cmd == "sync":
             d = self.duty / self.period
             st = "off" if not self.forced else ("engaged" if self.duty and d >= self.gate else "armed")
@@ -544,7 +549,7 @@ def test_vincal_sweeps_up_cleans_up_and_reports_gain():
     assert dcs == sorted(dcs) and len(dcs) == 9  # rising only
     tail = sent[len(sent) - 1 - sent[::-1].index("dc 0") - 0:]
     assert sent.index("sync off") > i0 and tail[:4] == ["dc 0", "sync off", "ovset 0", "bf 0"], sent
-    assert dcs[-1] == round(0.5 * 4135)  # D scaled by the period `dt` reports, not pwmMax
+    assert dcs[-1] == round(0.5 * 4135)  # D scaled by the period `pwm-freq` reports
     res = [o for o in out if "vincal: k=" in o]
     assert res and "k=1.008" in res[0] and not any("TRIP" in o for o in out), out
     assert dev.topo == "buck" and not dev.manual  # reverted and restored
@@ -572,6 +577,12 @@ def test_vincal_needs_the_timer_period():
     ok, dev, out = vincal_run(no_dt=True)
     assert not ok and "sync forced" not in dev.sent
     assert any("no timer period" in o for o in out), out
+
+
+def test_vincal_catches_a_wrong_period_from_the_device_duty():
+    ok, dev, out = vincal_run(pf_ticks=4103)  # 32 ct short: sent D runs 0.8 % high
+    assert not ok and not any("vincal: k=" in o for o in out), out
+    assert any("forced PWM engaged at D=" in o for o in out), out
 
 
 def test_vincal_needs_forced_pwm_engaged_at_the_sent_duty():
