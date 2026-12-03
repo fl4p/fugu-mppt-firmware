@@ -191,11 +191,17 @@ slope `s` for both topologies, `dl` and the gain `g` per topology (`Von`: Vin - 
 - The boost "on-time FAIL" is the slope-0 assumption: with a shared slope, fry's boost runs need no on-time offset.
   The bound is marginal too (−200 ns + 2 × ~100 ns), so identical fry runs read "not applied" or FAIL. Firmware
   message changed (no longer "the DCM model does not fit").
-- On-time offsets do not explain fry's gap; a boost/buck factor of 0.93-0.96 is needed. A current-gain error that
-  large would put true efficiency over 100 % (telemetry shows 97.0 %). A panel-side (HV) voltage gain error fits:
-  buck L moves +2.5 % per 1 % of Vin (Vin (Vin - Vout) / Vout), boost L −0.5 to −2 % per 1 %, so Ui reading
-  0.7-1.3 % high gives 2.5-4 %, and would make telemetry efficiency ~1 % low. Test: meter at fry's panel terminals vs
-  `Ui`, in daylight above 60 V.
+- On-time offsets do not explain fry's gap; a boost/buck factor of 0.93-0.96 is needed. A current gain cannot make
+  it: both topologies read the coil current on the same physical sensor (`lv_i`, the INA226; fry's `hv_i` is
+  virtual at a fixed 97 %, so its telemetry efficiency says nothing about sensor gains). A panel-side (HV) voltage
+  gain error fits: buck L moves +2.5 % per 1 % of Vin (Vin (Vin - Vout) / Vout), boost L −0.5 to −2 % per 1 %, so Ui
+  reading 0.7-1.3 % high gives 2.5-4 %.
+- Meter check 12-03 (fry at `dc 0`, panel at open circuit): meter 76.0 V vs `Ui` 76.66 V at 11:30:09 UTC, so `Ui`
+  read +0.87 % high (an earlier pair, 76.25 V vs 76.79-77.29 V while drifting, gives +0.7 to +1.4 %). One meter of
+  unstated accuracy. Set `sensor.conf hv_v_gain 0.9914` on fry at 11:32 (offset 0: one point fixes only the gain);
+  `hv_max` 85 V now trips at a real 85 V instead of ~84.3 V. Corrected, buck L drops ~2.2 % (~76.5 -> ~74.8 µH) and
+  boost L rises 0.4-1.7 %, closing the gap to within ~1 %. Battery-side `Uo` not yet checked against a meter; flat
+  not yet checked (fit suggests `Ui` 0.5-0.8 % high there).
 
 ### 11-30 precharge follow-up
 
