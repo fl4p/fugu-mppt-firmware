@@ -206,6 +206,48 @@ slope `s` for both topologies, `dl` and the gain `g` per topology (`Von`: Vin - 
   (within the meter's 0.1 V digit). +0.40 % x ~4 (buck +2.5, boost ~-1.5 per %) ~ 1.6 %, against the fit's 1.9 % gap.
   Set `hv_v_gain 0.9960` at 11:48; after the restart `Ui` read 67.6 V.
 
+### 12-03 vincal on fry: panel-side reading from a forced-CCM boost sweep (1473)
+
+`etc/havan/coil_night.py --boost 'fry=psu 28' --step fry:vincal`, 20:10 UTC, fry dark (panel 7.5 V), `hv_v_gain`
+0.9914 from the meter check above. Forced CCM at ~0 load: Vpanel_true = Vbat / (1 - D - c). Four earlier attempts the
+same evening refused before or at the first step, each restored to buck/`mppt`:
+
+- 18:45: the round-2 rule "any fault line since the precharge" counted the precharge's own trips. Every `psu 28` on
+  fry shows the PSU overshoot retry (`Vout-OV`, 11-30, 12-02, 12-03); tonight also the boost input-open guard
+  (`Boost D=75% but Vout 7.5 < Vin 26.5 ... input open, shutdown`, first firing on HW of 8a09b78c) on all four
+  precharges: the backflow switch reports enabled but the panel side stays at 7.5 V for ~1.4 s while PSU ramps the
+  duty; the retry 10 s later charges normally (cf. the 11-30 ramp failures below). Fixed in 353a1ffb (converter trips
+  during the precharge accepted, sensor/system faults still refuse).
+- 19:10: `dt` refuses on MCPWM with the dead-time module bypassed; period from `pwm-freq` (`period_ticks` 4103), bd5aa911.
+- 19:30: `dc 0` opens the backflow switch and the dark string drains the panel side (27.7 -> 25.8 V in ~1 s); the
+  pre-check wanted battery + 1 V. Now at most 2 V below the battery (inrush ~dV sqrt(C/L)), 150c306c.
+- 19:50: plain `sync forced` stayed armed: the diode-emulating boost pumped the open panel side in DCM from 25 to
+  **59 V in 1.3 s** at D = 0.10 (2.9 W into the dark string's forward knee), engage threshold 0.54, held ~17 s under
+  `ovset 60` until vincal stopped. Now `sync forced!` (engaged from the first count), one check per step, 66470773.
+
+20:10 run (all steps engaged, 4103 ct period, Ibat 15-90 mA, no fault):
+
+| D | 0.0999 | 0.1499 | 0.2001 | 0.2501 | 0.3000 | 0.3500 | 0.4000 | 0.4499 | 0.5001 |
+|---|---|---|---|---|---|---|---|---|---|
+| Vbat | 26.466 | 26.481 | 26.468 | 26.467 | 26.477 | 26.470 | 26.481 | 26.452 | 26.467 |
+| Vpanel read | 28.818 | 30.569 | 32.595 | 34.805 | 37.430 | 40.396 | 43.931 | 48.008 | 52.937 |
+
+| model (Vread = k Vbat / (1 - D - c) + b) | k | c | b | rms |
+|---|---|---|---|---|
+| k, c (as built, `vincal:` line) | 0.9546 ±0.002 (lstsq on ratios) / 0.958 | +0.022 (~550 ns) | 0 | 56 mV, curved residuals |
+| k, c, b | 1.024 ±0.015 | +0.001 ±0.005 | −1.34 ±0.31 V | 29 mV |
+| k, b (c = 0) | 1.0266 ±0.0012 | 0 | −1.39 ±0.05 V | 27 mV |
+
+- The runner's `k=0.95461 ... hv_v_gain x 1.04755` is not a gain error of 4.5 %: a duty offset c and a panel ADC
+  offset b are nearly degenerate over 29-53 V, and forcing b = 0 puts the offset into k. Do not apply it.
+- With c = 0 (dead-time module bypassed) the panel reading is `1.027 V - 1.39 V`: correct near 51 V, 0.6 V low at 29 V,
+  and extrapolated 76.6 V at a true 76.0 V, 0.8 % off the meter point. Either c is ~+0.005 (k, b move toward the meter
+  point within the 3-parameter errors) or the ESP32 ADC is non-linear between 53 and 76 V. A second meter point is
+  needed to tell: the panel terminals during a manual forced-CCM hold at ~40 V (night), or a daytime Vin near 50 V.
+- The method holds mechanically (9 engaged steps, panel side tracking 1/(1 - D) to within 30 mV), but as a gain-only
+  calibration it needs either a known c or a known b. `fit_vincal` should report the c = 0 gain-plus-offset fit and
+  flag the confound.
+
 ### 11-30 precharge follow-up
 
 - flat (1329): the firmware ramp closed its backflow switch at once; 48.75 / 48.55 µH reproduce 11-26 (48.89 / 48.65).
