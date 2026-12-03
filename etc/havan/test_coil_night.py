@@ -18,7 +18,7 @@ class Dev:
     def __init__(self, rx, host="fry", vin=6.8, drop=(), finish=True, fault=False, dead_after=None,
                  busy_s=0.0, end_line="measure-coil: done, manual PWM at duty 0 ('mppt' resumes tracking)",
                  refuse=False, pre_ok=True, boots=99, fail=(), psu_errs=0, k=1.0087, c=0.012, trip_at=None,
-                 gate=0.0, no_dt=False, d_err=0.0, pre_fault=False, pre_trip=False, pf_ticks=None, trip_no_ok=False, nan_at=None, pre_v=28.0):
+                 gate=0.0, no_dt=False, d_err=0.0, pre_fault=False, pre_trip=False, pf_ticks=None, decay_to=25.8, trip_no_ok=False, nan_at=None, pre_v=28.0):
         self.rx, self.host, self.vin = rx, host, vin
         self.topo, self.conf_topo, self.hold, self.refuse, self.pre_ok, self.boots = \
             "buck", "buck", None, refuse, pre_ok, boots
@@ -29,7 +29,7 @@ class Dev:
         self.k, self.c, self.trip_at, self.forced = k, c, trip_at, False  # vincal plant: panel gain, duty offset
         self.duty, self.period = 0, 4103 + 32  # pwmMax + LS->HS dead band
         self.gate, self.no_dt, self.d_err = gate, no_dt, d_err  # engage duty, `dt` silent, reported-D error
-        self.pre_trip, self.pf_ticks = pre_trip, pf_ticks  # pf_ticks: a wrong period in the pwm-freq readout
+        self.pre_trip, self.pf_ticks, self.decay_to = pre_trip, pf_ticks, decay_to  # decay_to: panel side after dc 0  # pf_ticks: a wrong period in the pwm-freq readout
         self.pre_fault, self.trip_no_ok, self.nan_at, self.pre_v = pre_fault, trip_no_ok, nan_at, pre_v
 
     def _finish_later(self):
@@ -60,6 +60,8 @@ class Dev:
         if cmd == "dc 0":
             self.manual = True
             self.duty = 0
+            if self.topo == "boost" and self.decay_to is not None and self.vin > self.decay_to:
+                self.vin = self.decay_to  # backflow switch open: the dark string drains the panel side (fry 12-03)
         elif cmd == "mppt":
             if self.busy:  # refused while measuring, no status line
                 return
@@ -643,10 +645,10 @@ def test_vincal_stops_on_a_bad_sample():
     assert any("bad sensor reading" in o for o in out), out
 
 
-def test_vincal_needs_the_panel_side_a_volt_above_the_battery():
-    ok, dev, out = vincal_run(pre_v=27.2)  # 0.9 V above 26.3
-    assert not ok and "sync forced" not in dev.sent
-    ok, dev, out = vincal_run(pre_v=27.4)
+def test_vincal_needs_the_panel_side_near_the_battery_after_dc_0():
+    ok, dev, out = vincal_run(decay_to=24.0)  # 2.3 V below 26.3
+    assert not ok and "sync forced" not in dev.sent and "bf 1" not in dev.sent, dev.sent
+    ok, dev, out = vincal_run(decay_to=25.8)  # as fry: 27.7 V precharge, 25.83 V a second after dc 0
     assert ok, out
 
 

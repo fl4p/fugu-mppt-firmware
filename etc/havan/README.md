@@ -135,7 +135,8 @@ Boost runs (battery into the dark panel side). At night `Vin` is below the batte
   topology`, and not retried again in that run.
 
 Panel-side voltage calibration (`--step HOST:vincal [d0 d1 step]`, boost hosts only, with a precharge such as
-`psu 28`). It refuses unless the panel side reads at least 1 V above the battery and bare `pwm-freq` reports the
+`psu 28`). It refuses unless the panel side, read after `dc 0` has opened the backflow switch, is at most 2 V below the
+battery (closing the switch charges it through the coil, not from a dark string's few volts), and bare `pwm-freq` reports the
 timer period (`period_ticks`, the duty's denominator: an error there goes 1:1 into the result; `dt` refuses on an
 MCPWM board with its dead-time module bypassed). It sends `ovset 60`, `bf 1`, `sync forced`, then
 raises the manual duty from 0.10 to 0.50 (by 0.05, d1 at most 0.6). After each step it waits until bare `sync`

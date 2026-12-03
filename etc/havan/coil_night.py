@@ -473,7 +473,9 @@ class Runner:
         if host in self.faults:
             self.log(f"{host}: vincal: fault line after the precharge, refusing: {self.fault_lines.get(host)}")
             return "fault"
-        if not sens_ok(v0) or not v0["vout"] >= v0["vin"] + 1.0:
+        # `dc 0` opened the backflow switch and the dark string drains the panel side; closing it again charges that
+        # side from the battery through the coil, ~dV sqrt(C/L): fine from 2 V below the battery, not from a dark 7 V
+        if not sens_ok(v0) or not v0["vout"] >= v0["vin"] - 2.0:
             self.log(f"{host}: vincal: panel side not precharged ({v0}), refusing (use --boost {host}=psu 28)")
             return "fault"
         rows, result, ref = [], "ok", (0.0, v0["vin"] * VINCAL_KMAX)  # (D, Vh) the next step is predicted from
