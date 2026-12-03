@@ -63,7 +63,8 @@ inline int secretCut(const char *s) {
 }
 
 // Commands an untrusted console may run. Entry: registered name (with aliases), alone = no arguments,
-// or `|*` = any arguments, or `|` and the comma-separated allowed values of a single argument (empty = none).
+// or `|*` = any arguments, or `|` and the comma-separated allowed values of a single argument (empty = none);
+// a value `v *` allows v followed by any further arguments.
 inline bool roCmdAllowed(const char *const *list, size_t n, const char *name, int nargs, const char *arg0) {
     const size_t nl = strlen(name);
     for (size_t i = 0; i < n; ++i) {
@@ -72,12 +73,13 @@ inline bool roCmdAllowed(const char *const *list, size_t n, const char *name, in
         if (!e[nl]) return !nargs;
         const char *a = e + nl + 1;
         if (!strcmp(a, "*")) return true;
-        if (nargs > 1) return false;
         const char *v = nargs ? arg0 : "";
         const size_t vl = strlen(v);
         for (;; ++a) {
             const size_t il = strcspn(a, ",");
-            if (il == vl && !strncmp(a, v, il)) return true;
+            const bool more = il > 2 && !strncmp(a + il - 2, " *", 2);
+            const size_t m = more ? il - 2 : il;
+            if (m == vl && !strncmp(a, v, m) && (nargs <= 1 || more)) return true;
             if (!a[il]) return false;
             a += il;
         }
@@ -91,7 +93,7 @@ inline constexpr const char *kRoCmds[] = {
     "hostname,hn", "ip", "netstat,ifconfig", "service,svc|,list", "coredump|,info", "selftest", "wire", "holiday",
     "balance", "sweep-curve", "rect-cal|status", "dt,deadtime", "pwm-freq,fsw", "pwm-dump", "rtprof",
     "get-config,getc|*", "conf-hash,confhash", "conf-check,confcheck", "conf-staged", "ls|*", "cat|*", "scripts",
-    "ble|,bonds", "wifi|",
+    "ble|,bonds", "wifi|", "ha|find *",
 };
 
 // printf args for "%.*s%s": s up to `cut` (secretCut), then "***"

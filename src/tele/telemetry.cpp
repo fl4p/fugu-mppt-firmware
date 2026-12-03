@@ -32,6 +32,7 @@
 #include "sys/idle_profile.h"
 #include "net/wifi_auth.h"
 #include "net/wifi_scan_list.h"
+#include "net/ha_find.h"
 #include "console/console.h"
 #include "console/logging.h"
 #include <esp_wifi.h>
@@ -314,6 +315,7 @@ void connect_wifi_async() {
 }
 
 void disconnect_wifi(bool off) {
+    haFindMdnsEnd();
     MDNS.end(); // unregister netif hooks + leave the mcast group while the netif is still valid
     WiFi.disconnect(off);
 }
@@ -364,6 +366,7 @@ static void _wifiConnected() {
 
     String hostname = String(getHostname().c_str());
 
+    haFindMdnsEnd();
     MDNS.end();
     if (!MDNS.begin(hostname.c_str())) {
         // abc.local

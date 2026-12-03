@@ -56,6 +56,7 @@ set(NETW_SRC
         "../src/tele/telemetry.cpp"
         "../src/mqtt/mqtt.cpp"
         "../src/sys/ota.cpp"
+        "../src/net/ha_find.cpp"
 )
 
 # CONFIG_FUGU_WITH_NETW (default y) compiles the WiFi/mDNS/MQTT/telemetry/HTTPS-OTA path; off drops

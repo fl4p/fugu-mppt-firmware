@@ -74,6 +74,7 @@ extern volatile uint8_t g_rtLogTest;
 #ifdef CONFIG_FUGU_WITH_NETW
 #include "tele/telemetry.h"     // connect_wifi_async, add_ap
 #include "sys/network_shim.h"
+#include "net/ha_find.h"
 #include "rt/rt_task.h"
 #include "sys/idle_profile.h"
 #include <lwip/netif.h>
@@ -134,7 +135,7 @@ static SimpleCLI cli;
 // SimpleCLI's dispatch API has no return value
 
 static bool s_cmdFailed = false;
-enum : uint8_t { kDeferMqtt = 1, kDeferWifi = 2 };
+enum : uint8_t { kDeferMqtt = 1, kDeferWifi = 2, kDeferHa = 4 };
 static uint8_t s_cmdDeferred = 0; // scans started by this line: they print its OK/ERR marker later
 static const String *s_cmdLine = nullptr; // the line handleCommand() runs
 #define CMD_FAIL_RETURN(...) do { ESP_LOGW("main", __VA_ARGS__); s_cmdFailed = true; return; } while (0)
@@ -1189,6 +1190,20 @@ static void cmdMqtt(cmd *c) {
     if (const char *err = MQTT.scanStart((uint8_t) sec, f.c_str(), s_cmdLine ? s_cmdLine->c_str() : "mqtt scan"))
         CMD_FAIL_RETURN("mqtt scan: %s", err);
     s_cmdDeferred |= kDeferMqtt;
+}
+
+// ha find [ms 500..10000]: Home Assistant instances announced over mDNS, printed by haFindTick()
+static void cmdHa(cmd *c) {
+    Command cc(c);
+    const int n = cc.countArgs();
+    int ms = 3000;
+    if (!n || cc.getArg(0).getValue() != "find" || n > 2 || (n > 1 && !argInt(cc, 1, ms)))
+        CMD_FAIL_RETURN("ha: expected find [ms]");
+    if (g_app.disableWifi) CMD_FAIL_RETURN("ha find: wifi off");
+    if (!wifiIsConnected()) CMD_FAIL_RETURN("ha find: wifi not connected");
+    if (const char *err = haFindStart((uint32_t) std::clamp(ms, 500, 10000), s_cmdLine ? s_cmdLine->c_str() : "ha find"))
+        CMD_FAIL_RETURN("ha find: %s", err);
+    s_cmdDeferred |= kDeferHa;
 }
 #endif
 
@@ -3117,6 +3132,7 @@ void setupCli() {
     cli.addSingleArgCmd("wifi-add", cmdWifiAdd);
     cli.addSingleArgCmd("ota", bfGuarded<cmdOta>);
     cli.addBoundlessCmd("mqtt", cmdMqtt); // mqtt scan [seconds] [filter]
+    cli.addBoundlessCmd("ha", cmdHa); // ha find [ms]
 #endif
 #ifdef CONFIG_FUGU_WITH_NETTOOLS
     cli.addBoundlessCmd("curl", cmdCurl);   // curl [-X M] [-H k:v] [-d data] <url>
@@ -3281,6 +3297,7 @@ bool handleCommand(const String &inp, const char *ro) {
         // this ERR is the line's only marker
         if (s_cmdDeferred & kDeferMqtt) MQTT.scanCancel();
         if (s_cmdDeferred & kDeferWifi) wifiScanCancel();
+        if (s_cmdDeferred & kDeferHa) haFindCancel();
 #endif
         s_cmdDeferred = 0;
         return false;

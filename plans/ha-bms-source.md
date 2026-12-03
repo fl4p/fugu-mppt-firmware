@@ -2,7 +2,7 @@
 
 # Home Assistant as a BMS data source
 
-Status: plan, 2026-12-03 (Fab chose option B: Home Assistant WebSocket API). Not implemented. Freshness question settled on the lab HA (below).
+Status: plan, 2026-12-03 (Fab chose option B: Home Assistant WebSocket API). Not implemented, except `ha find` (Discovery). Freshness question settled on the lab HA (below).
 
 ## Goal
 
@@ -68,12 +68,29 @@ HA announces itself over zeroconf as `_home-assistant._tcp.local` (port 8123 by 
 `location_name`, `uuid`, `version`, `base_url`, `internal_url`, `external_url`. The firmware already links IDF's
 mDNS component (telnet and scope services register with it).
 
-- `ha find [ms]` (read-only, default 3000 ms): `mdns_query_ptr("_home-assistant", "_tcp", ms, 4, &r)` on core 0,
-  deferred reply like `wifi scan`. One line per instance: `location_name`, `version`, the URL to use (`internal_url`,
-  else `base_url`, else `ws://<IPv4>:<port>`), then `OK:`. Free the results with `mdns_query_results_free`.
-- If nothing answers, also try a plain `homeassistant.local` A query (HA OS default hostname).
+- Implemented (2026-12-03, `src/net/ha_find.cpp`, `src/net/ha_find_fmt.h`; not validated on hardware): `ha find [ms]`
+  (read-only, `ha|find *` in `kRoCmds`; default 3000 ms, clamped to 500..10000) runs
+  `mdns_query_async_new(PTR, "_home-assistant", "_tcp", ms, 4)` and polls it with
+  `mdns_query_async_get_results(h, 0)` from the network loop, so core 0 never blocks. Deferred reply like
+  `wifi scan`, paced for BLE/TLS. Output, one line per instance (answers per interface/IP version merged by
+  instance name), then a count and the marker of the command line:
+
+  ```
+  ha find: caravan url=http://192.168.1.200 version=2026.11.3 host=<uuid>.local port=80
+  ha find: 1 found
+  OK: ha find
+  ```
+
+  URL = TXT `internal_url`, else `base_url` (each only if `http://`/`https://`, printable, no spaces, ≤ 100
+  chars), else `http://<A>` plus `:<SRV port>` unless 80, else `?`. Values are percent-encoded (space, `%`, `?`,
+  control and non-ASCII bytes as `%XX`); `?` = absent, empty or over its limit (name 64, url 100, version 24,
+  host 72). Errors: `ha find: wifi off|wifi not connected|mdns not running|busy|query failed` then `ERR: <line>`;
+  `wifi off`, `mdns stopped` (Wi-Fi reconnect re-inits mDNS) or `timeout` end a running one with `ERR`.
+  mDNS is not initialised by the command: `_wifiConnected()` starts it on every connect, so a connected
+  station without it means `MDNS.begin` failed, reported as `mdns not running`.
+- Not implemented: if nothing answers, also try a plain `homeassistant.local` A query (HA OS default hostname).
 - Wizard: the "Home Assistant" option runs `ha find` and fills the URL field (one instance: pre-selected; several:
-  drop-down by `location_name`). Typing a URL stays possible.
+  drop-down by the instance name, which HA sets to `location_name`). Typing a URL stays possible.
 - Port and URL come from the announcement, never an assumed `:8123`: the lab HA (Supervised, `location_name` caravan)
   announces port 80 with `internal_url=http://<ip>` (no port), and nothing listens on 8123 (2026-12-03).
 - Limits: mDNS stays on one L2 segment. A converter behind a NAT router or on a separate VLAN/guest network will not see

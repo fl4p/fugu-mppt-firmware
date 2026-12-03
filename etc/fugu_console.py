@@ -266,14 +266,16 @@ def load_known_verbs():
 
 
 def ro_allowed(entries, verb, args):
-    """Python twin of the firmware's roCmdAllowed(), matching `verb` against every alias; any
-    matching entry may allow (so _RO_HOST can widen a firmware entry)."""
+    """Python twin of the firmware's roCmdAllowed() (`v *`: v and any further arguments), matching `verb` against
+    every alias; any matching entry may allow (so _RO_HOST can widen a firmware entry)."""
     for e in entries:
         names, bar, vals = e.partition("|")
         if verb not in names.split(","):
             continue
+        a0 = args[0] if args else ""
         if (not args if not bar else vals == "*" or
-                len(args) <= 1 and (args[0] if args else "") in vals.split(",")):
+                any(v[:-2] == a0 and args if len(v) > 2 and v.endswith(" *") else len(args) <= 1 and v == a0
+                    for v in vals.split(","))):
             return True
     return False
 
@@ -281,7 +283,7 @@ def ro_allowed(entries, verb, args):
 def classify(cmd, entries, known=None):
     """('ro'|'rw'|'unknown', reason) for one console line; `;;` separates commands."""
     worst = ("ro", "")
-    for part in (p.strip() for p in cmd.split(";;")):
+    for part in (p.strip() for p in re.split(r";;|[\r\n]", cmd)):
         if not part:
             continue
         if part[0] in "+-":
@@ -844,6 +846,12 @@ MQTT_REPLY_TIMEOUT = 10.0
 
 def _timeout_for(cmd: str, default: float = 4.0) -> float:
     verb = cmd.split(None, 1)[0] if cmd else cmd
+    if verb == "ha" and cmd.split()[1:2] == ["find"]:
+        try:
+            ms = int(cmd.split()[2])
+        except (IndexError, ValueError):
+            ms = 3000
+        return min(max(ms, 500), 10000) / 1000 + 5.0
     if verb == "sleep":
         try:
             return min(max(float(cmd.split(None, 1)[1]) + 2.0, default), 62.0)

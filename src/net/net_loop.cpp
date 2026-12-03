@@ -14,6 +14,7 @@
 #include "ble/console_ble.h"
 #ifdef CONFIG_FUGU_WITH_NETW
 #include "mqtt/mqtt.h"
+#include "net/ha_find.h"
 #endif
 #include <ota_ble.h>
 
@@ -116,6 +117,7 @@ void wifiRelease() {
 void networkLoopTick() {
 #ifdef CONFIG_FUGU_WITH_NETW
     wifiScanTick(g_app.disableWifi);
+    haFindTick(g_app.disableWifi);
     if (g_app.disableWifi && g_app.wifiReenableMs && !otaBleActive()
         && (int32_t) (wallClockMs() - g_app.wifiReenableMs) >= 0) {
         g_app.wifiReenableMs = 0;

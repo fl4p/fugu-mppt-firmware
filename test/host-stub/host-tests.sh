@@ -16,6 +16,8 @@ TESTS=(
   "adc-stall-test|-std=gnu++20 -I src||"
   "adc-stall-parent|-std=gnu++20 -I src -DADC_STALL_HEADER='<adc-stall-parent.h>' -I $H|||$H/adc-stall-test.cpp"
   "bms-cutoff-test|-std=gnu++17 -fexceptions -I $H -I src|$VC|"
+  "ha-find-test|-std=gnu++20 -I src||"
+  "ha-find-bad|-std=gnu++20 -I src -DHA_FIND_KNOWN_BAD|||$H/ha-find-test.cpp"
   "calib-stall-test|-std=gnu++20 -O1 -fexceptions $SIM|$H/esp/sim_stubs.cpp|"
   "calib-noise-test|-std=gnu++20 -O1 -fexceptions $SIM|$H/esp/sim_stubs.cpp|"
   "charger-cap-test|-std=gnu++20 -fexceptions -I $H -I $H/arduino-shim -I src|src/conf/conf.cpp|"
@@ -65,6 +67,7 @@ TESTS=(
 known_fail() {
   case $1 in
     adc-stall-parent) echo "fail:known-bad reference, the RT-loop ADC watchdog of 4414cff4 (5 s delay, 15-min restart)" ;;
+    ha-find-bad) echo "fail:known-bad reference, ha find values without escaping" ;;
     bms-cutoff-test) echo "fail:open battery at 3 A not detected since fb64bb1a removed the plant's LC ring-up" ;;
   esac
 }
