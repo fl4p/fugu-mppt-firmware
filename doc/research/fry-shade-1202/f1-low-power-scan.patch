@@ -1,0 +1,118 @@
+diff --git a/src/control/peak_scan.h b/src/control/peak_scan.h
+index eb3e9c35..d18902ee 100644
+--- a/src/control/peak_scan.h
++++ b/src/control/peak_scan.h
+@@ -225,8 +225,9 @@ struct PeakScan {
+             const bool per = interval && now - tLast > interval * 1000u;
+             const bool due = force || per || (now - tOff > 15000 && now - tS > kSteadyMs && now - tLast > 60000);
+             // riseK above pLo the light rose, iEnv may miss the current of brighter substrings (shade on the others):
+-            // no current bound, down to pMin / 5
+-            const bool rise = pw > riseK * pLo;
++            // no current bound, down to pMin / 5. Below pMin a periodic scan counts as such unless the power fell
++            // below pLo: shaded substrings can hold it flat while the others brighten
++            const bool rise = pw > riseK * pLo || (per && pw < pMin && pw >= pLo);
+             if (!due || pw < (rise ? 0.2f : 1.f) * pMin || !begin(vin, pw, d, vMin, now, per, rise, vs0)) return NAN;
+         }
+         const float vt = phase == Near ? rv[k] : phase == Probe || phase == Go ? (ret ? rv[k] : vc[k]) : v0;
+diff --git a/test/host-stub/mppt-sim.cpp b/test/host-stub/mppt-sim.cpp
+index ec4e843e..b639b983 100644
+--- a/test/host-stub/mppt-sim.cpp
++++ b/test/host-stub/mppt-sim.cpp
+@@ -58,6 +58,9 @@
+ //     wx-shade-cloud    shaded substring under the cloud series (second peak comes and goes)
+ //     wx-shade-rise     dim unshaded boot sweep, then light rises on 4 of 6 substrings, 2 stay shaded: a lower-voltage
+ //                       peak grows from below the tracked one to ~3x it at low power (SIM_RISE, pv_substrings=6)
++//     wx-shade-rise-dark  the same with the 2 shaded substrings as dark as at the sweep (gS 0.03): the power at the
++//                       tracked peak stays flat, only the periodic low-power scan finds the lower one; "== RISE" PASS =
++//                       harvest >= 95 % of GMPP (fry 2026-11-28 08:26..08:40 UTC: tracked +13 %, the lower peak 2x)
+ //     wx-shade-learn    wx-shade2 shade for two sweeps (learns the substrings), clear at 1900 s, back at 2000..2300 s
+ //     wx-shade-gen      SIM_SHADE=k,s,mode[,k2,s0,tr]: k substrings at s, k2 at (1 + s) / 2; mode a: shade comes over
+ //                       120..120 + tr s (tr 300), l: lifts, r: ramps from s0, s: static, u: unshaded boot, steps
+@@ -1739,6 +1742,12 @@ static int runWx(const std::string &name, Wx &wx) {
+                g_calStarts, wx.maxCals, offMin, offMax, ePv * pc, ok ? "PASS" : "FAIL");
+         if (!ok) return 1;
+     }
++    if (name == "wx-shade-rise-dark") {
++        const bool ok = ePv * pc >= 95;
++        printf("== RISE %s: harvest %.1f %% of GMPP (want >= 95), %zu scans: %s\n", name.c_str(), ePv * pc, nScan,
++               ok ? "PASS" : "FAIL");
++        if (!ok) return 1;
++    }
+     if (name == "wx-dawn") {
+         // no-MPP backoff doubles 30..300 s and the converter stays off for all of it
+         unsigned n = 0;
+@@ -1855,12 +1864,12 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
+                                     {125 + tr, f}}
+                                       : Track{{120, f0}, {120 + tr, f}};
+         }
+-    } else if (sc == "wx-shade-rise") {
++    } else if (sc == "wx-shade-rise" || sc == "wx-shade-rise-dark") {
+         // morning shade (fry 2026-11-27 08:12..08:42 UTC): dim and unshaded at the boot sweep (~18 W), then light rises on
+         // 4 of 6 substrings while 2 stay shaded; the 4-substring peak (~45 V) grows past the full-string one (~65 V, <= 30 W)
+         // to ~3x it. SIM_RISE=g0,gU,gS,t0,t1 (0.03,0.24,0.048,60,1860); pv_substrings=6
+         fry6(getenv("SIM_P") ? atof(getenv("SIM_P")) : 600.f), wx.T = 2000;
+-        float g0 = 0.03f, gU = 0.24f, gS = 0.048f, t0 = 60, t1 = 1860;
++        float g0 = 0.03f, gU = 0.24f, gS = sc == "wx-shade-rise" ? 0.048f : 0.03f, t0 = 60, t1 = 1860;
+         if (const char *e = getenv("SIM_RISE")) sscanf(e, "%f,%f,%f,%f,%f", &g0, &gU, &gS, &t0, &t1);
+         for (int i = 0; i < 6; ++i) wx.sub[i] = {{t0, g0}, {t1, i < 4 ? gU : gS}};
+     } else if (sc == "wx-shade-learn") {
+@@ -5018,8 +5027,9 @@ static int simMain(int argc, char **argv) {
+     if (sc == "rcal-ov") setenv("SIM_CONF", "limits.conf:hv_max=77.5", 1);
+     if (sc == "rcal-sun") setenv("SIM_CONF", "coil.conf:L0=80e-6", 1);
+     const bool n1 = sc.size() > 3 && sc.compare(sc.size() - 3, 3, "-n1") == 0;
+-    if (sc == "wx-sweep-learn-off" || sc == "wx-sweep-scan" || sc == "wx-shade-rise" || n1) {
+-        std::string c = sc == "wx-sweep-scan" || sc == "wx-shade-rise" ? "tracker.conf:pv_substrings=6"
++    const bool rise = sc.rfind("wx-shade-rise", 0) == 0;
++    if (sc == "wx-sweep-learn-off" || sc == "wx-sweep-scan" || rise || n1) {
++        std::string c = sc == "wx-sweep-scan" || rise ? "tracker.conf:pv_substrings=6"
+                         : n1                  ? "tracker.conf:pv_substrings=1"
+                                               : "tracker.conf:sweep_verify=0";
+         if (const char *e = getenv("SIM_CONF")) c = c + "," + e;
+diff --git a/test/host-stub/mppt-sim.sh b/test/host-stub/mppt-sim.sh
+index a09ab63d..dcde58e3 100755
+--- a/test/host-stub/mppt-sim.sh
++++ b/test/host-stub/mppt-sim.sh
+@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ # per checkout: a shared path is rebuilt by other trees mid-run
+ OUT=${OUT:-/tmp/mppt-sim.$(printf %s "$ROOT" | cksum | cut -d" " -f1)}
+ DEFAULT="sanity a b c d-cloud d-cloud-ramp d-bus04 d-bus08 d-bus12 d-noise e e-bleed a-p0 b-p0 c-p0 e-p0 d-cloud-p0 d-cloud-ramp-p0 d-bus12-p0 d-noise-p0 
+-    wx-cloud wx-cloud-n1 wx-cloud-cv wx-cloud-cv-ripple wx-shade2 wx-shade3 wx-shade2-move wx-shade3-move wx-shade-walk wx-shade-cloud wx-shade-learn wx-shade-rise 
++    wx-cloud wx-cloud-n1 wx-cloud-cv wx-cloud-cv-ripple wx-shade2 wx-shade3 wx-shade2-move wx-shade3-move wx-shade-walk wx-shade-cloud wx-shade-learn wx-shade-rise wx-shade-rise-dark 
+     wx-dawn wx-dusk wx-low wx-low-slow wx-mid wx-calfail wx-sweep-fall wx-sweep-rise wx-sweep-fall-n1 wx-sweep-rise-n1 wx-sweep-one wx-sweep-shade wx-sweep-gust wx-sweep-preempt wx-sweep-learn wx-sweep-learn-off wx-sweep-scan wx-sweep-return wx-sweep-return-low wx-bms-late wx-bms-none wx-bms-full wx-bms-high wx-ovl-shade-hold wx-ovl-sun wx-ovl-ctl rcal rcal-bus rcal-cloud rcal-ov rcal-low rcal-low-bus rcal-sun rcal-flat idle-wake bat-auto bat-auto-nobat bat-auto-gap bat-auto-swap bat-swap-explicit 
+     hs-short hs-short-clamp hs-short-unidir hs-short-bfclosed hs-night hs-night-dsp hs-night-abort hs-night-ov hs-night-ovpend hs-night-ovhold hs-night-race hs-night-race0 hs-cal hs-dawn hs-dawn-nozero hs-volt hs-volt-clamp hs-run hs-run-lsdead hs-run-nodecl hs-unplug hs-glitch 
+     bf-rec bf-ok bf-ok-dcm bf-open bf-closed bf-nodecl bf-uni-ok bf-uni-closed bf-uni-open bf-uni-abort bf-uni-offdrop bf-uni-cloud bf-uni-dcm bf-uni-slow bf-uni-soft-ok bf-uni-soft-closed bf-uni-stale bf-uni-soft-vstep bf-nobat-ok bf-nobat-closed bf-nobat-reconnect bf-nobat-packsense bf-nobat-bms bf-nobat-sawbat bf-daily bf-daily-uni bf-daily-flat bf-daily-fail bf-daily-then-closed bf-abort bf-abort-cmd bf-flat-ccm bf-flat-ccm-open bf-flat-ccm-grow bf-flat-ccm-vinfall mc-flat mc-flat-lowf mc-flat-ramp mc-flat-ton mc-flat-f20 mc-flat-iofs-p mc-flat-iofs-n mc-flat-trip-pub mc-flat-trip-ramp mc-flat-trip-stray mc-flat-off mc-flat-revtick mc-flat-ls mc-flat-ls-trip-pub mc-flat-virt mc-flat-ls-revtick mc-flat-trip0 mc-flat-trip-close mc-flat-trip-late mc-flat-ring mc-flat-sync mc-flat-trip-pub-p0 mc-flat-trip-ramp-p0 mc-flat-trip-stray-p0 mc-flat-ls-trip-pub-p0 mc-flat-ls-repin mc-flat-latch-race mc-flat-ls-wrap mc-flat-ls-stale mc-flat-ls-wrap32 
+diff --git a/website/docs/internals/mppt-tracker.md b/website/docs/internals/mppt-tracker.md
+index 1dedebc0..fec2c7a9 100644
+--- a/website/docs/internals/mppt-tracker.md
++++ b/website/docs/internals/mppt-tracker.md
+@@ -509,7 +509,10 @@ that already gives several times the power is skipped.
+ 
+ A scan therefore counts as being in rising light when the power is more than 15 % above a reference. After a
+ sweep the reference is its MPP, or the power 5 s into tracking if that is higher (light that rose during the
+-sweep). A scan that moves raises it to the power of the probe it moves to. A scan in rising light:
++sweep). A scan that moves raises it to the power of the probe it moves to. Below 5 % of `limits.conf::p_max`, a
++scan due by its period (`scan_interval`) also counts as one when the power is at or above the reference: the
++shaded substrings can hold the power at the operating point flat while the others brighten. A scan in rising
++light:
+ 
+ * skips the current bound of step 2 and probes every reachable lower candidate;
+ * runs down to 1 % of `limits.conf::p_max` instead of 5 %;
+@@ -527,12 +530,15 @@ point, or brighter, therefore stays a candidate in the following scans once the
+ 
+ In falling light (dusk, a cloud) the power stays below the reference, so the floor stays at 5 % and the bound
+ applies. On an unshaded string the rising-light scans find nothing and only cost their probes. Between two
+-sweeps, a rise from $P$ to $P'$ adds at most about $\log(P'/P)/\log 1.15$ of them, plus the re-scans.
++sweeps, a rise from $P$ to $P'$ adds at most about $\log(P'/P)/\log 1.15$ of them, plus the re-scans, and below
++5 % of `p_max` at most one per `scan_interval`.
+ 
+ The detector sees only the power at the operating point. That power is limited by the shaded substrings, so it
+ rises only if their light rises too, for example with diffuse light in the morning. If the shaded substrings stay
+-as dark as at the sweep while the others brighten, the power stays below the reference, no scan in rising light
+-runs, and the lower maximum is found only by the next global sweep.
++as dark as at the sweep while the others brighten, the power stays near the reference: below 5 % of `p_max` the
++periodic scan still runs in rising light. If the power at the operating point falls below the reference, or
++stays above 5 % of `p_max` without a 15 % rise, the lower maximum is found only by a scan that the current bound
++lets through, or by the next global sweep.
+ 
+ ### Near-point probes
+ 
