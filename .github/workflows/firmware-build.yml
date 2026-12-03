@@ -66,6 +66,16 @@ jobs:
         run: |
           . "$IDF_PATH/export.sh" > /dev/null
           python etc/rt_callgraph.py check build/ci/fugu-firmware.elf --baseline main/rt_reach.baseline
+      - name: No TLS client
+        if: matrix.name == 'fleet'
+        shell: bash
+        # the esp-tls stub (src/sys/no_tls.cpp) keeps the mbedTLS client out, ~68 KB
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          xtensa-esp32s3-elf-nm build/ci/fugu-firmware.elf > build/ci/nm.txt
+          if grep -wE 'esp_create_mbedtls_handle|mbedtls_ssl_setup' build/ci/nm.txt; then
+            echo "::error::fleet image links the mbedTLS client (~68 KB): CONFIG_ESP_TLS_CUSTOM_STACK lost?"; exit 1
+          fi
       - name: Layout
         shell: bash
         run: |
