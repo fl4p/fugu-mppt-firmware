@@ -141,16 +141,28 @@ Regression (pgx93, both trees on the same host, `offload hold --tag stalepause -
 
 ## Field check 2026-12-03
 
-Builds: 1444 (10:30, OTA by another session) then 1448 (fry 11:33, flat 11:37); both contain bdb81214 and 1431df9b.
+Builds: 1444 (ecf98950, rebooted fry 10:30:13, flat 10:34:48) then 1448 (0ebdc464, fry 11:34:35, flat 11:39:11), both
+OTA'd by other sessions. Both contain 1431df9b and bdb81214 with identical `src/charge/`; the later charger commits
+(pack cap, atomics, `iout_max` rename) do not change the hold here (`Ibat_pack_max=off`, `bat_c=245` from conf).
+Tail threshold: 0.05 x 245 Ah = 12.25 A of smoothed BMS pack current, 180 s, with the cell in the band.
 
-- Entry: both at 10:54:58/10:55:00, vcHigh 3.502 > 3.500 @ iBat 38.6 A (ilim flat 21.9 A, fry 18.9 A).
-- Hold: max cell 3.502–3.507 V per 5 min (fry 3.512 V after its restart); pack current fell 38.6 → ~10 A.
-- flat: tail termination 11:32:57 (iBat 10.19 A < 14 A for 180 s), 38 min hold; OTA reboot at 11:37 restored the
-  termination ("full 388s ago").
-- fry: hold interrupted by another session's calibration (`dc 0` 11:25, `mppt` 11:30, `restart` 11:32:56, then
-  OTA 11:33). Re-entered 11:37:49 @ iBat 13.18 A, tail termination 11:41:58 (iBat 9.21 A).
-- First field `ibat step:` cut, fry 11:38:40: vcHigh 3.511 @ iBat 12.36, now 12.36 A, ilim 13.88 A. Not a load step
-  (dI = 0): the predictor cut on the re-entry overshoot alone (+11 mV). Harmless (1.4 A cut, relaxed on later
-  frames); the log wording "ibat step" is misleading for this case.
-- No stale pause (BMS cell frames during the hold: median 4.1 s, max 12.2 s apart; ibat median 4.0 s, max 12.1 s).
-- No ADC stall, INA timeout, loop-latency or panic lines. Boot-time "temperature stale, converter held off" only.
+- Entry: flat 10:54:58, fry 10:55:00, vcHigh 3.502 > 3.500 @ iBat 38.63 A (ilim flat 21.90 A, fry 18.92 A).
+- Hold: max cell 3.502-3.507 V per 5 min; fry 3.512 V after its re-entry. Ceiling 3.550 V never reached
+  (sampled at 4-12 s).
+- flat: tail termination 11:32:57 (iBat 10.19 A), 38 min. From fry's `dc 0` at 11:25 flat carried the pack alone
+  (fry ~0 A until its restart). The 1448 reboot restored the termination at 11:39:25 ("full 388s ago").
+- fry: hold interrupted by another session's calibration (`dc 0` 11:25, `mppt` 11:30, `restart` 11:32:56, OTA
+  reboot 11:34:35). Re-entered 11:37:49 @ iBat 13.18 A, tail termination 11:41:58 (iBat 9.21 A) after 4 min: by
+  design, hold and tail clocks are not kept over a reboot, only a latched termination is.
+- First field `ibat step:` cut, fry 11:38:40: vcHigh 3.511 @ iBat 12.36, now 12.36 A, ilim 13.88 A. The two printed
+  currents are the current paired with the last cell frame and the current now; the cut is bounded by the rise
+  since the previous cell frame (`_pI0`, not printed), so equal printed currents still allow a cut. The BMS current
+  rose 11.51 -> 12.36 A between 11:38:33 and 11:38:37. The cut was small (cell 1 mV above the predictor threshold,
+  <= 0.67 A at R_OHM 1.5 mOhm). The log line lacks `_pI0`, which makes such a cut hard to read.
+- Stale pause not exercised: BMS cell frames at most 12.2 s apart over 10:55-11:42 (median 8.1 s within the active
+  holds), ibat at most 12.1 s (median 4.0 s). bdb81214's pause/resume and stale latch stay field-unvalidated.
+- No ADC stall, INA timeout, loop-latency or panic lines (10:30-11:45) on fry or flat; boot-time "temperature stale,
+  converter held off" only. fry dropped 29 RT log lines at 11:33:16 (ring full, during the OTA), so that window is
+  not complete.
+- Review: an independent Codex review of the first version corrected the tail threshold (12.25 A, not 14 A), the
+  reading of the `ibat step` line, the OTA reboot times and the frame-gap window; no firmware defect found.
