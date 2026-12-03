@@ -138,3 +138,19 @@ Regression (pgx93, both trees on the same host, `offload hold --tag stalepause -
 - Only host-tested and simulated; not yet on hardware. The firmware (`cli.cpp` status string) was not built here.
 - `chg` now reports 1 during a pause (was 0), also for balance runs; mode time books that time by the limiter as
   for a hold.
+
+## Field check 2026-12-03
+
+Builds: 1444 (10:30, OTA by another session) then 1448 (fry 11:33, flat 11:37); both contain bdb81214 and 1431df9b.
+
+- Entry: both at 10:54:58/10:55:00, vcHigh 3.502 > 3.500 @ iBat 38.6 A (ilim flat 21.9 A, fry 18.9 A).
+- Hold: max cell 3.502–3.507 V per 5 min (fry 3.512 V after its restart); pack current fell 38.6 → ~10 A.
+- flat: tail termination 11:32:57 (iBat 10.19 A < 14 A for 180 s), 38 min hold; OTA reboot at 11:37 restored the
+  termination ("full 388s ago").
+- fry: hold interrupted by another session's calibration (`dc 0` 11:25, `mppt` 11:30, `restart` 11:32:56, then
+  OTA 11:33). Re-entered 11:37:49 @ iBat 13.18 A, tail termination 11:41:58 (iBat 9.21 A).
+- First field `ibat step:` cut, fry 11:38:40: vcHigh 3.511 @ iBat 12.36, now 12.36 A, ilim 13.88 A. Not a load step
+  (dI = 0): the predictor cut on the re-entry overshoot alone (+11 mV). Harmless (1.4 A cut, relaxed on later
+  frames); the log wording "ibat step" is misleading for this case.
+- No stale pause (BMS cell frames during the hold: median 4.1 s, max 12.2 s apart; ibat median 4.0 s, max 12.1 s).
+- No ADC stall, INA timeout, loop-latency or panic lines. Boot-time "temperature stale, converter held off" only.
