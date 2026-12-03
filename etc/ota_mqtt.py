@@ -47,7 +47,7 @@ from etc.fugu_console import (Locks, broker_endpoint, etc_file, free_port, load_
 from ota_common import (archive_elf, bootinfo_row, build_config, build_config_hint, build_config_sidecar,  # noqa: E402
                         build_gate_driver,
                         build_has_networking, build_is_plant_sim, device_driver_label,
-                        gate_driver_verdict, image_is_dirty, is_current, is_pending_verify, judge,
+                        gate_driver_verdict, image_is_dirty, is_current, is_pending_verify, judge, rebooted,
                         parse_bootinfo, parse_device_gate_driver, print_table, read_local_app_desc,
                         require_elf_archive, store_image)
 from ota_common import confirm as yes_no  # noqa: E402
@@ -772,7 +772,7 @@ def ota_device(args, name, image, server, gw, locks):
             if result != 'failed' or n + 1 == tries:
                 break
             if after:
-                rb = after['uptime'] < time.monotonic() - t_ota + 5
+                rb = rebooted(before, after, time.monotonic() - t_ota)
                 print(f"  device {'REBOOTED' if rb else 'did not reboot'} (uptime {after['uptime']} s, "
                       f"{after['version']}); image server: {server.status()}")
                 before = after

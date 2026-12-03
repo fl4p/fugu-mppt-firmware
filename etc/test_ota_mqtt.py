@@ -50,7 +50,8 @@ class Bootinfo(unittest.TestCase):
             (dict(uptime=20, version='new', partition='ota_0'), 60, 'old-image'),  # same slot
             (dict(uptime=5060, version='old', partition='ota_0'), 60, 'no-reboot'),
             (dict(uptime=5060, version='new', partition='ota_1'), 60, 'no-reboot'),
-            (dict(uptime=70, version='new', partition='ota_1'), 60, 'no-reboot'),  # booted before send
+            (dict(uptime=5070, version='new', partition='ota_1'), 60, 'no-reboot'),  # uptime kept growing
+            (dict(uptime=70, version='new', partition='ota_1'), 60, 'ok'),  # uptime fell below before's
         ]
         for after, elapsed, want in cases:
             self.assertEqual(M.judge(before, after, new, elapsed)[0], want, after)

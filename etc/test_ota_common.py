@@ -168,10 +168,19 @@ class Verify(unittest.TestCase):
             (dict(uptime=20, version='new'), 60, 'ok'),
             (dict(uptime=20, version='old', partition='ota_1'), 60, 'old-image'),
             (dict(uptime=20, version='new', partition='ota_0'), 60, 'old-image'),
-            (dict(uptime=66, version='new', partition='ota_1'), 60, 'no-reboot'),
+            (dict(uptime=5066, version='new', partition='ota_1'), 60, 'no-reboot'),
+            (dict(uptime=66, version='new', partition='ota_1'), 60, 'ok'),  # uptime fell below before's
             (dict(uptime=5060, version='new', partition='ota_1'), 60, 'no-reboot'),
+            (dict(uptime=400, version='new', partition='ota_1'), 390, 'ok'),  # uptime < before's: rebooted
+            (dict(uptime=400, version='new', partition='ota_0'), 390, 'old-image'),
         ]:
             self.assertEqual(C.judge(before, after, 'new', elapsed)[0], want, after)
+        retry = dict(uptime=20, version='old', partition='ota_0')  # before = a fresh boot's reply
+        self.assertEqual(C.judge(retry, dict(uptime=25, version='new', partition='ota_1'), 'new', 200)[0], 'ok')
+        self.assertEqual(C.judge(retry, dict(uptime=250, version='new', partition='ota_1'), 'new', 200)[0],
+                         'no-reboot')
+        same = dict(uptime=900, version='v')  # forced push, slot unknown
+        self.assertEqual(C.judge(same, dict(uptime=3, version='v'), 'v', 50)[0], 'old-image')
 
     def test_verify_versions(self):
         after = dict(a=dict(version='v2'), b=dict(version='v1'), c=None)

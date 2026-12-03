@@ -253,14 +253,22 @@ def confirm(prompt, refuse, accept=None, aborted=None):
 REBOOT_SLACK = 5.0
 
 
+def rebooted(before, after, elapsed):
+    """`after` (a `bootinfo` read `elapsed` s after `ota` was sent) is from a newer boot than `before`. An
+    uptime below `before`'s proves it on the device clock alone (the host's elapsed once disagreed and an
+    OTA that had landed was pushed again)."""
+    return after['uptime'] < elapsed + REBOOT_SLACK or after['uptime'] < before['uptime']
+
+
 def judge(before, after, image_version, elapsed):
     """('ok'|'old-image'|'no-reboot', text) for a `bootinfo` read `elapsed` s after `ota` was sent."""
-    rebooted = after['uptime'] < elapsed + REBOOT_SLACK
     slot = after.get('partition'), before.get('partition')
-    if not rebooted:
+    if not rebooted(before, after, elapsed):
         return 'no-reboot', f"still running {after['version']} (uptime {after['uptime']} s, no reboot)"
     if after['version'] != image_version:
         return 'old-image', f"rebooted into {after['version']}, not {image_version}"
+    if None in slot and before['version'] == image_version:
+        return 'old-image', 'rebooted, slot unknown: a forced same-version push is unverified'
     if None not in slot and slot[0] == slot[1]:
         return 'old-image', f'rebooted but still on slot {slot[0]} (rollback?)'
     return 'ok', f"running {after['version']} from {after.get('partition', '?')}"
