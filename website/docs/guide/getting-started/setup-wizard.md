@@ -116,7 +116,7 @@ once the controller is online.
 
 With MQTT, enter the broker URI and, if needed, the user name and password. An empty password field keeps the
 stored password. **Connect and find topics** writes the broker keys that changed with `set-config`, restarts the
-MQTT service (`svc rs mqtt`) and repeats `mqtt scan 5` for up to 20 s until the controller is connected. A broker
+MQTT service (`svc rs mqtt`) and repeats `mqtt scan 12` for up to 20 s until the controller is connected. A broker
 that is already configured and connected is not written again; the wizard lists its topics as soon as you choose
 MQTT.
 
@@ -124,8 +124,9 @@ A changed broker (URI, user name or a typed password) is written at once only wh
 yet. On a running installation the controller would otherwise lose its BMS data before the new settings are
 committed, so the wizard stages the broker with the other keys and asks for the topics as text.
 
-`mqtt scan` lists at most 48 topics. When the list is full and has no `<dev>/cell_voltages/max`, the wizard scans
-again for 8 s with the batmon-ha filters `+/cell_voltages/max`, `+/soc/#`, `+/temperatures/#` and
+Scans last 12 s because batmon-ha publishes a value only when it changes and does not retain it; an idle pack
+voltage can stay silent for several seconds. `mqtt scan` lists at most 48 topics. When the list is full, the wizard
+scans again for 12 s with the batmon-ha filters `+/cell_voltages/max`, `+/soc/#`, `+/temperatures/#` and
 `+/mosfet_status/capacity_ah` (one scan per filter on firmware that takes one filter), and merges the results.
 
 The wizard then offers the topics it found for each setting, with their current value:

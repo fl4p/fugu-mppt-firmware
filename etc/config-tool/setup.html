@@ -301,7 +301,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
 <script src="fugu-link.js"></script>
 <script>
 "use strict";
-const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000, mq:20000, scan:5, wscan:15000}, window.WIZ_T || {});
+const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000, mq:20000, scan:12, wscan:15000}, window.WIZ_T || {});
 const CHEMS = {
   lfp: {name:"LiFePO4 (LFP)", short:"LFP", vcell:[2.5, 3.65], typ:[3.0, 3.6], rest:3.3, nom:3.2, crate:0.5,
         preset:{cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"}},   // config/fmetal/conf/charger.conf
@@ -740,7 +740,8 @@ async function mqttGo(){
     if (!r.ok) throw new Error(`No connection to the MQTT broker (${r.err}). Check the URI, user name, password and the Wi-Fi.`);
     d.mq = true; W.brk = brkKey();
     let ts = topics(r.lines);
-    if (r.lines.some(l => /mqtt scan: truncated/.test(l)) && !ts.some(o => exact("cell", o.t) >= 0)){
+    // a full list may lack any role's topic, not only the cell's
+    if (r.lines.some(l => /mqtt scan: truncated/.test(l))){
       h.textContent = "Looking for BMS topics …";
       const more = await scanBms();
       ts = [...ts, ...more.filter(o => !ts.some(x => x.t === o.t))];
@@ -754,10 +755,11 @@ async function mqttGo(){
   finally { W.busy = false; renderSteps(); }
 }
 
-// batmon-ha topics after a broad scan filled up with others; firmware with one filter per scan: one scan each
+// batmon-ha topics after a broad scan filled up with others; firmware with one filter per scan: one scan each.
+// 12 s: batmon-ha publishes on change, unretained (pack voltage seen 5.7-7 s apart at rest)
 const BMS_FILTERS = ["+/cell_voltages/max", "+/soc/#", "+/temperatures/#", "+/mosfet_status/capacity_ah"];
 async function scanBms(){
-  const s = Math.max(T.scan, 8), run = f => link.command(`mqtt scan ${s} ${f}`, {timeout:T.cmd + s*1000});
+  const s = Math.max(T.scan, 12), run = f => link.command(`mqtt scan ${s} ${f}`, {timeout:T.cmd + s*1000});
   let r = await run(BMS_FILTERS.join(" "));
   if (r.ok || r.lines.some(l => /mqtt scan: /.test(l))) return r.ok ? topics(r.lines) : [];
   const out = [];

@@ -310,7 +310,7 @@ test('the broker is written before the scan and not staged again', async () => {
   const s = t.fw.sent, i = c => s.indexOf(c);
   assert.ok(i('set-config mqtt.conf broker_uri mqtt://broker:1883') > 0);
   assert.ok(i('set-config mqtt.conf broker_uri mqtt://broker:1883') < i('svc rs mqtt'));
-  assert.ok(i('svc rs mqtt') < i('mqtt scan 5'));
+  assert.ok(i('svc rs mqtt') < i('mqtt scan 12'));
   assert.ok(!s.some(c => /^set-config mqtt\.conf password/.test(c)), 'an empty password keeps the stored one');
   assert.ok(!t.w.wizState.plan.ops.some(o => /^(broker_uri|username|password)$/.test(o.key)));
   assert.match(t.$('r-tab').textContent, /MQTT broker mqtt:\/\/broker:1883/);
@@ -330,7 +330,7 @@ test('a broker that is already connected is scanned without writing it again', a
   await fill(t, { ...ANS, uri: undefined, cell: undefined, ibatTopic: undefined });
   assert.equal(step(t.w), 6, t.$('msg').textContent);
   assert.ok(!t.fw.sent.some(c => /^(set-config|svc )/.test(c)));
-  assert.ok(t.fw.sent.includes('mqtt scan 5'));
+  assert.ok(t.fw.sent.includes('mqtt scan 12'));
 });
 
 test('the picker pre-selects the best topic per role and shows its value', async () => {
@@ -777,7 +777,7 @@ test('a running installation: a new broker is staged, the BMS link stays until t
   const same = await start({ mq: true });
   await fill(same, { ...ANS, uri: 'mqtt://old:1883', cell: undefined, ibatTopic: undefined, temp: 'bms' });
   assert.equal(step(same.w), 6, same.$('msg').textContent);
-  assert.ok(same.fw.sent.includes('mqtt scan 5'), 'an unchanged broker is scanned');
+  assert.ok(same.fw.sent.includes('mqtt scan 12'), 'an unchanged broker is scanned');
   assert.ok(!same.fw.sent.some(c => /^set-config/.test(c)));
 });
 
@@ -928,11 +928,25 @@ for (const fw of ['scan', 'now'])
     assert.equal(t.$('m-cell-s').value, 'bat_caravan/cell_voltages/max');
     assert.equal(t.$('m-ibat-s').value, 'bat_caravan/soc/current');
     assert.deepEqual([...t.$('m-dev').options].map(o => o.value), ['bat_caravan', 'daly_bms']);
-    const more = t.fw.scans.slice(t.fw.scans.lastIndexOf('mqtt scan 5') + 1);
+    const more = t.fw.scans.slice(t.fw.scans.lastIndexOf('mqtt scan 12') + 1);
     if (fw === 'scan') {
       assert.equal(more.length, 4, 'one filter per scan');
-      assert.ok(more.every(c => +c.split(' ')[2] >= 8), more.join());
+      assert.ok(more.every(c => +c.split(' ')[2] >= 12), more.join());
     } else assert.equal(more.length, 0, 'the firmware skips discovery topics');
+  });
+
+// the cell topic fits under the firmware's 48-topic cap, the pack voltage arrives after it
+const FULL = { 'bat_caravan/cell_voltages/max': '3.312', 'bat_caravan/soc/current': '12.4',
+  ...Object.fromEntries([...Array(50)].map((_, i) => [`node${i}/value`, String(i)])),
+  'bat_caravan/soc/total_voltage': '26.5', 'bat_caravan/mosfet_status/capacity_ah': '201.0' };
+for (const fw of ['scan', 'now'])
+  test(`a truncated scan with the cell topic: the other role topics are still found (${fw} firmware)`, async () => {
+    const t = await start({ mq: true, topics: FULL, fw }, BUSY_CONF);
+    await fill(t, { ...ANS, cell: undefined, ibatTopic: undefined, temp: '' });
+    t.$('back').click();
+    assert.equal(t.$('m-cell-s').value, 'bat_caravan/cell_voltages/max');
+    assert.equal(t.$('m-vbat-s').value, 'bat_caravan/soc/total_voltage');
+    assert.equal(t.$('m-chg-s').value, 'bat_caravan/mosfet_status/capacity_ah');
   });
 
 test('scanned value topics: a list per role even without a batmon-ha match, never bare text fields', async () => {
@@ -1018,7 +1032,7 @@ test('BMS over MQTT needs Wi-Fi: off without a network, typed topics while not c
   const u = await start({ wifi: false, stored: 'van' }, FRESH);
   await fill(u, { ...ANS, temp: 'bms' });
   assert.equal(step(u.w), 6, u.$('msg').textContent);
-  assert.ok(!u.fw.sent.some(c => /^mqtt scan \d+ |^mqtt scan 5|^set-config mqtt/.test(c)), 'nothing listed or written early');
+  assert.ok(!u.fw.sent.some(c => /^mqtt scan \d+ |^mqtt scan 12$|^set-config mqtt/.test(c)), 'nothing listed or written early');
   assert.match(u.$('m-st').textContent, /not online yet/);
   assert.equal(u.w.wizState.a.tp.cell, 'bms/cell_max');
   const st = u.w.wizState.plan.ops.find(o => o.key === 'broker_uri');
