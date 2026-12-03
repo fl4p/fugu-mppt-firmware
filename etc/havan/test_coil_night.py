@@ -18,7 +18,7 @@ class Dev:
     def __init__(self, rx, host="fry", vin=6.8, drop=(), finish=True, fault=False, dead_after=None,
                  busy_s=0.0, end_line="measure-coil: done, manual PWM at duty 0 ('mppt' resumes tracking)",
                  refuse=False, pre_ok=True, boots=99, fail=(), psu_errs=0, k=1.0087, c=0.012, trip_at=None,
-                 gate=0.0, no_dt=False, d_err=0.0):
+                 gate=0.0, no_dt=False, d_err=0.0, pre_fault=False, trip_no_ok=False, nan_at=None, pre_v=28.0):
         self.rx, self.host, self.vin = rx, host, vin
         self.topo, self.conf_topo, self.hold, self.refuse, self.pre_ok, self.boots = \
             "buck", "buck", None, refuse, pre_ok, boots
@@ -29,6 +29,7 @@ class Dev:
         self.k, self.c, self.trip_at, self.forced = k, c, trip_at, False  # vincal plant: panel gain, duty offset
         self.duty, self.period = 0, 4103 + 32  # pwmMax + LS->HS dead band
         self.gate, self.no_dt, self.d_err = gate, no_dt, d_err  # engage duty, `dt` silent, reported-D error
+        self.pre_fault, self.trip_no_ok, self.nan_at, self.pre_v = pre_fault, trip_no_ok, nan_at, pre_v
 
     def _finish_later(self):
         time.sleep(self.busy_s)
@@ -95,7 +96,9 @@ class Dev:
                 self.rx.put((host, f"ERR: {cmd}"))
                 return
             if self.pre_ok and self.topo == "boost":
-                self.vin = 28.0
+                self.vin = self.pre_v
+            if self.pre_fault:
+                self.rx.put((host, "E (3) mppt: ADC stall 60 ms, shutdown"))
         elif cmd == "dt":
             if self.no_dt:
                 return
@@ -119,9 +122,13 @@ class Dev:
             d = self.duty / self.period
             if self.trip_at is not None and d >= self.trip_at:
                 self.rx.put((host, "E (2) mppt: Vout-OV TRIP"))
+                if self.trip_no_ok:
+                    return
             self.vin = self.k * (26.30 - 0.02 * 0.3) / (1 - d - self.c)  # read panel side
         elif cmd == "sensor avg":
-            self.rx.put((host, f"sens: vin=26.3000 iin=0.3000 vout={self.vin:.4f} iout=0.1000 ntc=20.0"))
+            bad = self.nan_at is not None and self.duty / self.period >= self.nan_at
+            vo = "nan" if bad else f"{self.vin:.4f}"
+            self.rx.put((host, f"sens: vin=26.3000 iin=0.3000 vout={vo} iout=0.1000 ntc=20.0"))
         elif cmd.startswith("measure-coil"):
             if self.refuse:
                 self.rx.put((host, f"measure-coil: need Vin>Vout+1 (Vin={self.vin:.2f} Vout=26.56)"))
@@ -574,10 +581,10 @@ def test_vincal_needs_forced_pwm_engaged_at_the_sent_duty():
 def test_vincal_stops_above_the_panel_limit():
     ok, dev, out = vincal_run(k=1.0, c=0.0)  # 0.50 -> 52.6 V, under the limit
     assert ok and f"dc {round(0.5 * 4135)}" in dev.sent
-    ok, dev, out = vincal_run(k=1.08, c=0.0)  # 0.45 -> 51.6 V; 0.50 predicted 58.5 V with the margin: never sent
+    ok, dev, out = vincal_run(k=1.09, c=0.0)  # 0.45 -> 52.1 V; 0.50 predicted 58.2 V with the c envelope: never sent
     assert ok, out
     assert f"dc {round(0.45 * 4135)}" in dev.sent and f"dc {round(0.5 * 4135)}" not in dev.sent
-    assert any("would put the panel side over" in o for o in out), out
+    assert any("could put the panel side over" in o for o in out), out
 
 
 def test_vincal_checks_the_first_step_too():
@@ -590,7 +597,35 @@ def test_vincal_checks_the_first_step_too():
     dev.status()
     assert not r.run([("fry", "vincal 0.55 0.6 0.05")])  # 26.3/(1-0.55) = 58.4 V
     assert not any(c.startswith("dc ") and c != "dc 0" for c in dev.sent), dev.sent
-    assert any("would put the panel side over" in o for o in out), out
+    assert any("could put the panel side over" in o for o in out), out
+
+
+def test_vincal_trip_without_ok_is_not_resent():
+    ok, dev, out = vincal_run(trip_at=0.3, trip_no_ok=True)
+    assert not ok
+    trip = next(c for c in dev.sent if c.startswith("dc ") and int(c.split()[1]) >= 0.3 * 4135)
+    assert dev.sent.count(trip) == 1, dev.sent
+    after = dev.sent[dev.sent.index(trip) + 1:]
+    assert after[:4] == ["dc 0", "sync off", "ovset 0", "bf 0"], dev.sent
+
+
+def test_vincal_refuses_after_a_precharge_fault():
+    ok, dev, out = vincal_run(pre_fault=True)
+    assert not ok and "sync forced" not in dev.sent, dev.sent
+
+
+def test_vincal_stops_on_a_bad_sample():
+    ok, dev, out = vincal_run(nan_at=0.1)
+    assert not ok
+    assert len([c for c in dev.sent if c.startswith("dc ") and c != "dc 0"]) == 1, dev.sent
+    assert any("bad sensor reading" in o for o in out), out
+
+
+def test_vincal_needs_the_panel_side_a_volt_above_the_battery():
+    ok, dev, out = vincal_run(pre_v=27.2)  # 0.9 V above 26.3
+    assert not ok and "sync forced" not in dev.sent
+    ok, dev, out = vincal_run(pre_v=27.4)
+    assert ok, out
 
 
 def test_vincal_needs_boost():

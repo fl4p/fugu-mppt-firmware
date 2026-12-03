@@ -138,18 +138,22 @@ Panel-side voltage calibration (`--step HOST:vincal [d0 d1 step]`, boost hosts o
 `psu 28`). It refuses unless the panel side reads at least 1 V above the battery and `dt` reports the timer period
 (the duty's denominator: an error there goes 1:1 into the result). It sends `ovset 60`, `bf 1`, `sync forced`, then
 raises the manual duty from 0.10 to 0.50 (by 0.05, d1 at most 0.6). After each step it waits until bare `sync`
-reports forced PWM `engaged` at the duty it sent, then averages three `sensor avg` reads. In forced CCM at low current
+reports forced PWM `engaged` at the duty it sent, then averages three `sensor avg` reads; any reading outside battery
+18..32 V, panel side 0..65 V or not finite ends the sweep. In forced CCM at low current
 Vbat/Vpanel = (1 - c)/k - D/k, so the slope gives the panel/battery reading ratio k whatever the duty offset c; it is
-the panel gain only when the battery side has been checked against a meter. No step goes where the panel side would
-exceed 58 V (predicted with a 3 % margin, the first step from the battery voltage). A fault line ends the sweep at
-once. Cleanup sends `dc 0` first (an immediate stop), then `sync off`, `ovset 0` and `bf 0`; when `dc 0` fails it
+the panel gain only when the battery side has been checked against a meter. A step is not sent when the panel side
+could exceed 58 V at it: a steady-state prediction from the last reading for a duty offset up to 0.03 (the first step
+from the battery voltage, for k up to 1.1). It is a heuristic in front of the `ovset 60` trip, not a bound on
+transients; the firmware ramps a manual duty change by pwmMax/512 per ADC sample. A fault line seen from the
+precharge on refuses the calibration or ends it at once, without resending a command. Cleanup sends `dc 0` first (an immediate stop), then `sync off`, `ovset 0` and `bf 0`; when `dc 0` fails it
 leaves forced PWM, `ovset 60` and the backflow switch alone (`sync off` at a nonzero duty would boost-pump the open
 panel side) and the topology revert's restart clears them. The fit is rejected for a non-negative slope, k outside
 0.9..1.1 or an uncertainty above 0.003. The result line is
 `vincal: k=... (panel/battery reading ratio ...%), c=..., path drop <= ...%, ...; ... hv_v_gain x ...`. A resistive
-drop between the two voltage taps scales like k, so the line gives a bound for it rather than a correction. The
-converter keeps its duty if the broker link drops mid-sweep (the panel side then holds about Vbat/(1 - D), under the
-`ovset 60` trip): the firmware has no lease on manual drive.
+drop between the two voltage taps scales like k, so the line gives a bound for it rather than a correction. If the
+broker link drops mid-sweep the converter keeps its duty (the firmware has no lease on manual drive). In the dark the
+panel side then sits near Vbat/(1 - D); at dawn the string becomes a source and only the firmware protections
+(averaged reverse current below -1 A, the OV trip) stop the converter, which does not clamp the string's own voltage.
 
 The marker lists hosts that are still flipped (`boost=fry`). `--watchdog` and `--boot-check` revert
 those as well.
