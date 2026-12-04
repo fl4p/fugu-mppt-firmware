@@ -496,7 +496,7 @@ there; copy it from the main checkout).
 
 Off the LAN, or when this Mac's agents get "No route to host" for every 192.168.x address (macOS Local Network
 privacy for the app hosting the agent, not a network fault; the Tailscale route is not affected), tunnel through havan:
-`etc/nat-tunnel.sh up` forwards the NAT ports to `127.0.0.1:12232`..`12235` (`status`, `down`; jump host
+`etc/nat-tunnel.sh up` forwards the NAT telnet ports to `127.0.0.1:12232`..`12235` and their scope ports to `12242`..`12245` (`status`, `down`; jump host
 `NAT_TUNNEL_HOST`, default ssh alias `havan-ts`). Then `etc/fugu_console.py --ip 127.0.0.1:12232` and check `hostname`.
 
 **IMPORTANT: fry & flat are both real power converters connected to solar panels and a battery.
