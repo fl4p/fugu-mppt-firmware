@@ -236,6 +236,7 @@ private:
         float slope = 0;   // [V/count] Vin fall per duty count there
         uint16_t dutyCycle = 0;
     } maxPowerPoint; // MPP during sweep
+    float _sweepVr = NAN; // Vin/Vout at the end of the last sweep with an MPP (its lowest point)
 
     // sweep verdict, RT: landed power vs the sweep MPP once settled
     uint8_t _svPhase = 0; // 1 landing, 2 settling, 3 return pass, 4 back to a scan's start point

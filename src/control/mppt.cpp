@@ -403,9 +403,10 @@ void MpptController::update() {
     if (controlMode == MpptControlMode::None && !_sweeping && !targetDutyCycle && !_svPhase && !g_app.psuMode() &&
         !batteryFull && !converter.boost()) {
         const uint16_t d = converter.getCtrlOnPwmCnt();
-        const float t = scan.update(nowMs, sensors.Vin->med3.get(), sensors.Vin->ewm.avg.get(), power, d,
-                                    1.05f * vinFloor(true), // a start runs from flash
-                                    flashOpActive() ? std::numeric_limits<float>::max() : 25 * sweepMinPower(),
+        // 5 % above the Vin floor, less where the last sweep ran (its end Vin / Vout)
+        const float vf = vinFloor(true), vMin = std::max(vf, std::min(1.05f * vf, _sweepVr * sensors.Vout->ewm.avg.get()));
+        const float t = scan.update(nowMs, sensors.Vin->med3.get(), sensors.Vin->ewm.avg.get(), power, d, vMin,
+                                    flashOpActive() ? std::numeric_limits<float>::max() : 25 * sweepMinPower(), // a start runs from flash
                                     [this] { return powerSettleMs(); },
                                     converter.lsFading() && !converter.forcedPwm_());
         if (!std::isnan(t)) {
@@ -2053,6 +2054,7 @@ void MpptController::_stopSweep(MpptControlMode controlMode, int limIdx, CVP *li
 
     _noMpp = {};
     _capV = 0;
+    _sweepVr = sensors.Vin->ewm.avg.get() / sensors.Vout->ewm.avg.get();
     if (controlMode == MpptControlMode::CV && limIdx == 1) capNote(limCtrl->target);
     targetDutyCycle = maxPowerPoint.dutyCycle;
     // dim: the MPP is the largest of noisy samples, biased high; such a sweep teaches nothing either

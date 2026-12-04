@@ -80,6 +80,8 @@
 //                       no substring count), no learning from a flagged sweep (-off: sweep_verify=0 learns from it),
 //                       scan on a flag, the return pass picking the better of two maxima after a cloud edge (-low:
 //                       the global peak near the Vin floor, three weaker maxima above it)
+//     wx-scan-low       -low's shade arriving after the boot sweep (pv_substrings=6): a scan reaches the peak within
+//                       1.05 x the Vin floor, as the sweep ran there ("== SCANLOW" harvest, wrong-peak)
 //     wx-bms-late, wx-bms-none, wx-bms-full   boot sweep under the 26.8 V fallback cap before BMS cell data (SIM_BMS_AT,
 //                       default 20 s): -late re-sweeps once the data lifts the cap, -none/-full keep the boot sweep ("== BMSCAP")
 //     wx-bms-high       wx-bms-late with the pack (27.1 V) above the cap at boot: the cap cuts the boot sweep at 0 W; its
@@ -1741,6 +1743,12 @@ static int runWx(const std::string &name, Wx &wx) {
                g_calStarts, wx.maxCals, offMin, offMax, ePv * pc, ok ? "PASS" : "FAIL");
         if (!ok) return 1;
     }
+    if (name == "wx-scan-low") {
+        const bool ok = ePv * pc >= 95 && tWrong < 60;
+        printf("== SCANLOW %s: harvest %.1f %% (want >= 95), wrong-peak %.1f s (want < 60): %s\n", name.c_str(), ePv * pc,
+               tWrong, ok ? "PASS" : "FAIL");
+        if (!ok) return 1;
+    }
     if (name == "wx-dawn") {
         // no-MPP backoff doubles 30..300 s and the converter stays off for all of it
         unsigned n = 0;
@@ -2032,6 +2040,12 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
         wx.sub[3] = {{0, 0.30f}}, wx.sub[4] = {{0, 0.25f}}, wx.sub[5] = {{0, 0.20f}};
         wx.sweepAt = wx.statsFrom = 60, wx.T = 240;
         wx.verdict = "ppppvppppv", wx.sweeps = 1; // the boot sweep too; 4 probes: the MPP is one
+    } else if (sc == "wx-scan-low") {
+        // wx-sweep-return-low's shade arriving after the sweep: the global peak (~31.5 V) is within 1.05 x the Vin
+        // floor; the scan reaches it as the sweep ran down there
+        fry6(250), wx.voc = 76.4f, wx.k = 0.84f, wx.vbat = 27.0f;
+        wx.sub[3] = {{180, 1}, {240, 0.30f}}, wx.sub[4] = {{180, 1}, {240, 0.25f}}, wx.sub[5] = {{180, 1}, {240, 0.20f}};
+        wx.statsFrom = 300, wx.T = 900;
     } else if (sc == "wx-sweep-shade" || sc == "wx-sweep-scan") {
         // two peaks, the 68.8 V one 10 % higher; a rising cloud edge during the sweep favours the later 57 V one.
         // The edge hides the dip between them: one maximum, no return pass, one re-sweep. -scan: substring count known
@@ -5065,8 +5079,8 @@ static int simMain(int argc, char **argv) {
     if (sc == "rcal-ov") setenv("SIM_CONF", "limits.conf:hv_max=77.5", 1);
     if (sc == "rcal-sun") setenv("SIM_CONF", "coil.conf:L0=80e-6", 1);
     const bool n1 = sc.size() > 3 && sc.compare(sc.size() - 3, 3, "-n1") == 0;
-    if (sc == "wx-sweep-learn-off" || sc == "wx-sweep-scan" || sc == "wx-shade-rise" || n1) {
-        std::string c = sc == "wx-sweep-scan" || sc == "wx-shade-rise" ? "tracker.conf:pv_substrings=6"
+    if (sc == "wx-sweep-learn-off" || sc == "wx-sweep-scan" || sc == "wx-shade-rise" || sc == "wx-scan-low" || n1) {
+        std::string c = sc == "wx-sweep-scan" || sc == "wx-shade-rise" || sc == "wx-scan-low" ? "tracker.conf:pv_substrings=6"
                         : n1                  ? "tracker.conf:pv_substrings=1"
                                               : "tracker.conf:sweep_verify=0";
         if (const char *e = getenv("SIM_CONF")) c = c + "," + e;

@@ -495,9 +495,11 @@ only (no limiter, sweep, fade, charge hold, rect-cal run, manual, PSU or PV emul
    operating point, which lifts it above $m$ shares, and below such a maximum the power falls about in proportion to the
    voltage (the weak substring limits the current).
 
-   A candidate below 1.05 times the input voltage floor (the input
-   undervoltage limit, and on a buck the start ratio of the low-side minimum pulse, about $1.2\,V_{out}$), or above
-   $0.95\,V_{oc}$, is skipped.
+   A candidate below the scan floor, or above $0.95\,V_{oc}$, is skipped. The scan floor is 1.05 times the input
+   voltage floor (the input undervoltage limit, and on a buck the start ratio of the low-side minimum pulse, about
+   $1.2\,V_{out}$). Where the last sweep ran lower, the floor drops to the Vin at the end of that sweep, scaled by
+   the present $V_{out}$ over the one then, but never below the input voltage floor itself. A shaded peak just
+   above the input voltage floor, found by the sweep, stays within the scan's reach.
 2. A lower candidate ($m < m_0$) delivers at most $m\,s$ times the largest current seen since the last sweep
    (the sweep passes every maximum; the probes of later scans count too). If that is below the present power
    plus the margin, the candidate is skipped. On an unshaded string in steady full sun this skips every candidate, and
@@ -557,7 +559,7 @@ runs, and the lower maximum is found only by the next global sweep.
 
 With `scan_near_v` above 0 (default 2 V), each scan first measures the start point ($P_a$), then probes
 $V_{in} \pm$ `scan_near_v` around it, each with the same settle and 100 ms average, before it measures $P_0$. A
-side below 1.05 times the input voltage floor or above $0.95\,V_{oc}$ is skipped; with both skipped, no near
+side below the scan floor or above $0.95\,V_{oc}$ is skipped; with both skipped, no near
 probe runs. Each side is compared with the start power interpolated linearly between $P_a$ and $P_0$ in
 measurement order, so a steady change of irradiance during the probes does not bias the ratio. The log line is
 
