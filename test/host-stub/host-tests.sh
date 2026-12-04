@@ -21,6 +21,7 @@ TESTS=(
   "ha-find-bad|-std=gnu++20 -I src -DHA_FIND_KNOWN_BAD|||$H/ha-find-test.cpp"
   "calib-stall-test|-std=gnu++20 -O1 -fexceptions $SIM|$H/esp/sim_stubs.cpp|"
   "calib-noise-test|-std=gnu++20 -O1 -fexceptions $SIM|$H/esp/sim_stubs.cpp|"
+  "fs-check-test|-std=gnu++20 -O1 -fexceptions $SIM|$H/esp/sim_stubs.cpp|"
   "charger-cap-test|-std=gnu++20 -fexceptions -I $H -I $H/arduino-shim -I src|src/conf/conf.cpp|"
   "charger-term-test|-std=gnu++20 -fexceptions -I $H -I $H/arduino-shim -I src|src/conf/conf.cpp|"
   "coil-fit-test|-std=gnu++20 -O2 -I src|$VC|"

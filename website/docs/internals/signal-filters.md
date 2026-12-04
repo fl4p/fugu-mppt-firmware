@@ -151,6 +151,17 @@ By default, the notch tunes itself (`sensor.conf::notch_adaptive=1`):
 - Detection and retuning run on the RT core, so filter coefficients never change under a running filter.
 - Retuning updates one sensor per sample and waits while a flash write or erase is in progress.
 
+Notch, comb and detector work in samples, so each depends on the sample rate its ADC reports at start-up. An INA226
+measures its rate at boot, and that measurement can be wrong: one board read 1689 sps against a real 1473. Its
+detector then labelled the 100 Hz tone as 114.7 Hz and moved every other channel's filter off the tone. To catch this,
+the sampler counts each channel's samples over 10 s windows:
+
+- When two windows in a row agree within 0.5 % and differ from the assumed rate by more than 2 %, the sampler takes
+  the counted rate, logs `<sensor> fs <old> -> <new>Hz (counted)` and retunes.
+- It skips windows that include a calibration or a halt.
+
+The console's `sensor` command shows the rate in use as `fs=`.
+
 With `notch_adaptive=0`, the notch stays at `notch_freq` (default 100 Hz). See
 [`sensor.conf`](../reference/config/sensor.md).
 

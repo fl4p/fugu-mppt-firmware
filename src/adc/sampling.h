@@ -197,6 +197,8 @@ struct PhysicalSensor : public Sensor {
     }
 
     float notchFs = 0; // sample rate this sensor's notch was tuned for
+    float fsChkPrev = 0; // counted rate of the last window, 0 = none
+    uint32_t fsChkN = 0; // numSamples at the window start
     bool notchOn = true;
     NotchFilter notchStore{}; // notchFilter points here once tuned (no heap on the RT core)
 
@@ -205,7 +207,10 @@ struct PhysicalSensor : public Sensor {
     void retuneNotch(float f0Hz, float Q, float amp) {
         if (notchFs <= 0 || f0Hz <= 0) return;
         float fNorm = f0Hz / notchFs;
-        if (comb) comb->tune(1.f / fNorm);
+        if (comb) {
+            comb->tune(1.f / fNorm);
+            if (!RippleComb<24>::fits(1.f / fNorm)) notchOn = true; // a corrected fs can push L out of range
+        }
         if (!notchOn || fNorm >= 0.45f) return;
         notchStore.tune(fNorm, amp, Q); // preserves filter state -> glitch-free retune
         notchFilter = &notchStore;
@@ -376,6 +381,7 @@ public:
     RippleFreqDetector<61> rippleDet{};
     const Sensor *rippleSrc = nullptr; // channel fed to the detector (Vout)
     float rippleSnr = 0;
+    bool rippleSteered_ = false; // notchFreq came from the detector, i.e. in units of the source's notchFs
     uint8_t notchRetunePos_ = 0xff; // next sensor to retune, past the end = none pending
 
     // ripple_filter value -> mode bits, 0 = unknown
@@ -549,14 +555,54 @@ public:
             calibGapUs_ = 5000000, calibMaxUs_ = kCalibAbsMaxUs;
         }
 
-        if (notchAdaptive && rippleSrc) {
-            float fs = effectiveSampleRate((PhysicalSensor *) rippleSrc);
-            // scan 80..140 Hz (50/60 Hz inverters -> 100/120 Hz, plus off-grid drift); ~0.75 s window
-            uint16_t blockN = (uint16_t) std::min(std::max(fs * 0.75f, 128.f), 1500.f);
-            rippleDet.configure(fs, RIPPLE_F_LO, RIPPLE_F_HI, blockN);
-            ESP_LOGI("sampling", "ripple notch auto-tune on %s fs=%.0fHz block=%u",
-                     rippleSrc->params.teleName, fs, blockN);
+        if (notchAdaptive && rippleSrc) configureRippleDet(effectiveSampleRate((PhysicalSensor *) rippleSrc));
+    }
+
+    void configureRippleDet(float fs) {
+        // scan 80..140 Hz (50/60 Hz inverters -> 100/120 Hz, plus off-grid drift); ~0.75 s window
+        uint16_t blockN = (uint16_t) std::min(std::max(fs * 0.75f, 128.f), 1500.f);
+        rippleDet.configure(fs, RIPPLE_F_LO, RIPPLE_F_HI, blockN);
+        ESP_LOGI("sampling", "ripple notch auto-tune on %s fs=%.0fHz block=%u", rippleSrc->params.teleName, fs, blockN);
+    }
+
+    // Notch, comb and detector are tuned in samples from the rate the ADC reported at begin(), which can
+    // be off (a boot-time INA226 measurement once read 1689 vs 1473 SPS). Counts each sensor's samples
+    // over 10 s windows; two windows within 0.5 % of each other and > 2 % off notchFs retune it.
+    static constexpr time_us FS_CHK_WIN_US = 10000000;
+    time_us fsChkUs_ = 0; // window start, 0 = restart
+    uint16_t fsChkDiv_ = 0;
+
+    void fsCheckTick() {
+        if (++fsChkDiv_ < 256) return;
+        fsChkDiv_ = 0;
+        const time_us now = wallClockUs();
+        if (fsChkUs_ && now - fsChkUs_ < FS_CHK_WIN_US) return;
+        if (flashOpActive()) return; // logs and cosf run from flash; the window just gets longer
+        RT_COLD(fsCheckWindow(now););
+    }
+
+    void fsCheckWindow(time_us now) {
+        const bool valid = fsChkUs_ && !isCalibrating() && calibStartUs_ < fsChkUs_;
+        const float dt = (float) (now - fsChkUs_) * 1e-6f;
+        bool retune = false;
+        for (auto s: realSensors) {
+            auto ps = (PhysicalSensor *) s;
+            const float fs = valid && ps->numSamples >= ps->fsChkN ? (float) (ps->numSamples - ps->fsChkN) / dt : 0.f;
+            if (fs > 0.f && ps->notchFs > 0.f && ps->fsChkPrev > 0.f && fabsf(fs / ps->fsChkPrev - 1.f) < 0.005f &&
+                fabsf(fs / ps->notchFs - 1.f) > 0.02f) {
+                ESP_LOGW("sampling", "%s fs %.1f -> %.1fHz (counted)", ps->params.teleName, ps->notchFs, fs);
+                if (ps == rippleSrc && notchAdaptive && rippleDet.configured()) {
+                    if (rippleSteered_) notchFreq *= fs / ps->notchFs; // labelled with the old fs
+                    configureRippleDet(fs);
+                }
+                ps->notchFs = fs;
+                retune = true;
+            }
+            ps->fsChkPrev = fs;
+            ps->fsChkN = ps->numSamples;
         }
+        if (retune) notchRetunePos_ = 0;
+        fsChkUs_ = now;
     }
 
     void startCalibration() {
@@ -832,6 +878,7 @@ public:
             const time_us now = wallClockUs(); // a halt does not count as calibration time
             if (calibrating_) calibStartUs_ += now - calibProgressUs_;
             calibProgressUs_ = now;
+            fsChkUs_ = 0;
             vTaskDelay(10);
             return res;
         }
@@ -873,6 +920,7 @@ public:
                     float target = notchFreq + 0.5f * (hz - notchFreq);
                     if (fabsf(target - notchFreq) > 0.3f && !flashOpActive()) { // else the next block retunes
                         notchFreq = target;
+                        rippleSteered_ = true;
                         notchRetunePos_ = 0;
                         ESP_LOGI("sampling", "ripple notch -> %.1fHz (snr=%.0f)", notchFreq, snr);
                     }
@@ -881,6 +929,7 @@ public:
         }
 
         despikeWarnTick();
+        fsCheckTick();
 
         return res;
     }

@@ -2,6 +2,7 @@
 # flash: flash functions called from IRAM code the RT loop and RT-core ISRs reach, as callee <- caller
 # sink: blocking or CPU-stopping calls from that IRAM code, as sink <- caller
 flash ADC_Sampler::begin() <- loopRT(void*)
+flash ADC_Sampler::fsCheckTick()::{lambda()#1}::operator()() const <- ADC_Sampler::update()
 flash AppState::setupFail(char const*, ...) <- loopRT(void*)
 flash MpptController::applyPendingPsuCommandSlow(bool) <- loopRT(void*)
 flash MpptController::applyPendingPwmFreqRt()::{lambda()#1}::operator()() const <- loopRT(void*)
