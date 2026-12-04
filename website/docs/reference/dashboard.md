@@ -47,7 +47,7 @@ Each converter gets a card, keyed by its hostname:
   header shows the status line's word for it (`start`, `uv`, `manu`, `psu`, `pvs`) instead of "N/A".
 - **Charger state**: from the `status` reply. The state (terminated, charging, partial hold, CV hold or blocked, with
   its reason) stands in the card header next to the mode: green while charging, blue when terminated, yellow in a
-  hold, orange when blocked or when a hold is paused on stale BMS data, and grey when idle. The firmware reports "charging" whenever the charger is not
+  hold, orange when blocked or when a hold is paused on [stale BMS data](../guide/charging/bms-integration.md#stale-data-and-fallback), and grey when idle. The firmware reports "charging" whenever the charger is not
   terminated; while the converter delivers less than 1 W, for example at night, the card shows "idle" instead. The
   more info box lists the effective output cap `Vout_max`, the highest BMS cell voltage and, once
   terminated, the depth of discharge since full against the recharge threshold; "holiday" is appended while the
