@@ -163,6 +163,101 @@ Caveats: one day, ~2 h of ≥300 W MPPT before CV hold. The near move fired 3 ti
 helped; most of the change against 12-02 comes from sweeps and scans that now finish (d1768856, 27c40c57) and keep
 flat at the peak. The root cause behind the backstop, P&O steps below the noise on the curve top, is unchanged.
 
+## Iout x slow Vout, 2026-12-04
+
+Both units ran fry-brk1-1473-gf48932fa all day. That image contains 1f2b4fce, where P&O and the peak scans judge power
+as Iout × an EWM of Vout (τ 20 s), and f48932fa. It was a partly cloudy day, with flat at 230–660 W within minutes.
+The pack discharged under a ~58 A load, so neither unit had a charger hold or a limiter field in `mppt`. Data runs to
+12:40 UTC.
+
+Excluded windows:
+
+- 09:40–09:50 on both units: another session ran `dc 0` and `measure-coil`.
+- From 12:35 on flat: a console `restart` (SW reset, no fault).
+
+MPPT minutes at ≥300 W: flat 138 (09:05–12:34), fry 110 (09:30–12:33). There were no ADC stall, ina22x timeout,
+loop-latency or panic lines on either unit.
+
+Near probes (havan `~/pv/near/2026-12-04.jsonl`; clean = `min(ref) ≥ 300 W`, no drift):
+
+| Converter | Day | Probes | Moves | Clean n | +2 V median, > 1.01 | −2 V median, > 1.01 | Both sides < 1 |
+|---|---|---|---|---|---|---|---|
+| flat | 12-03 (baseline) | 35 | 4 | 22 | 0.966, 1 | 0.990, 1 | 19 of 22 |
+| flat | 12-04 | 60 | 7 | 35 | **0.989**, 2 | 0.978, 1 | 25 of 35 |
+| fry | 12-03 (baseline) | 40 | 1 | 16 | 0.982, 0 | 0.986, 0 | 16 of 16 |
+| fry | 12-04 | 61 | 7 | 30 | 0.984, 1 | 0.989, 0 | 27 of 30 |
+
+- flat's medians are now nearly symmetric. A parabola through the two medians puts v0 about 0.3 V below the
+  probe-implied peak; on 12-03 it was about 0.55 V above. fry matches its baseline (about 0.2 V above the peak on
+  both days).
+- flat's moves at ≥300 W were 10:10 −, 10:34 +, 10:35 −, 11:19 +, 11:59 −, 12:29 −: three up and three down, so
+  no one-sided bias. The − moves had −2 V x1.006–1.012, the + moves x1.025–1.047.
+- fry's moves at ≥200 W were 09:47 − (inside the `measure-coil` window), 10:03 +, 10:32 + and 12:39 +, each with
+  x1.009–1.014. Its other three moves were below 200 W.
+- The higher move count on both units follows the cloud transitions (below) and the longer MPPT window. 12-03 was
+  clear and had a charger hold from 10:55.
+
+Tracking and parking (Influx `mppt` 1-min means, `sweep` point 0):
+
+- There was no park like 12-02's (46.7 V against 54.6 V for over 13 min).
+- flat had two real off-peak stretches, both during a cloud edge:
+  - 10:31–10:34: P 551 → 452 W, Vin 55.5 → 52.3 V.
+  - 11:16–11:19: P rising, Vin 56 → 52.0 V. This one included a single-tick `Limiting! idx=15` with pert −6.3.
+
+  In both, P&O walked the duty up by 150–170 counts within 1–2 min, and the next near probe moved it back
+  (+2 V x1.047 and x1.025). Cost was about 1 Wh each.
+- 10:02–10:09: flat sat ~2–3 V above the sweep MPP at 370–470 W. The 10:05 probe had both sides < 1, and the 10:10
+  probe moved it down (x1.006). That is < 1 % for 8 min.
+- fry did the same in milder form: 10:31–10:32 at 61.3 V against ~64 V (+2 V x1.014) and 11:03 at 61.6 V.
+- Vin minus the latest sweep `mpp_V`, median: flat −1.07 V (p10 −2.67, p90 +1.06), fry −0.66 V. On 12-03 these
+  were flat +0.16 V and fry −0.24 V, on a clear day.
+  - Minutes more than 2 V off: flat 47, fry 12. Most are against a sweep taken in a cloud dip (10:44: 293 W, MPP
+    57.9 V). Where a near probe falls in those stretches it has both sides < 1, for example flat at 54.3–54.9 V
+    from 11:36 to 12:05 against MPPs of 55.6 and 53.8 V.
+- The 1-min Vin range is wider than on 12-03: flat median 1.25 V (12-03: 0.73), fry 2.17 V (12-03: 2.26). The
+  clouds explain this; there is no clear-sky stretch to compare.
+- There was no fixed duty triangle. At 250 ms resolution, no minute had ≥60 reversals within a ≤6-count band; P&O
+  walks about one count per 0.5 s and reverses every few seconds.
+
+Sweeps (21 `sweep verified`, 0 `not verified`/`flagged`, 0 `scan: aborted`):
+
+- flat ≥60 W `land` vs `mpp_P`: −0.6…+1.4 %. At ≥500 W it was −0.6…−0.1 % over 4 sweeps.
+- fry: −4.3 % (08:54, 70 W) to +4.8 % (11:13, light rising during the sweep). At ≥500 W it was +0.1 %.
+
+Recovery after clouds (1-s means; a rise > 25 % within 30 s; 15 events on flat, 10 on fry):
+
+- Both units reached 97 % of the new level in 0–156 s with the same timing at the same moments (10:00:30: flat
+  123 s, fry 119 s). That is the irradiance ramp.
+- Vin was already within 1 V of its settled value at the start in all but three flat events: 09:01 (60.6 → 59.1 V),
+  10:56 (56.5 → 54.5 V) and 11:14, the 11:16–11:19 walk-off above.
+- There was no long climb, so the predicted slower recovery after a step up in light did not show.
+
+flat/fry power ratio (1-min, both in MPPT, both ≥300 W):
+
+| Window | 12-03 | 12-04 |
+|---|---|---|
+| 09:27–10:40 median (energy) | 1.141 (1.139), n 41 | 1.129 (1.138), n 22 |
+| 09 h / 10 h median | 1.125 / 1.142 | 1.125 / 1.131 |
+| 11 h / 12 h median | (charger hold) | 1.150 / 1.167 |
+
+The 12-03 baseline of 1.133 used a slightly different filter (n 47). Both units changed and the sky differed, so this
+is indicative only. There was no shift.
+
+Verdict for this day:
+
+- On flat the fix holds. There was no tooth park, the probe medians are centred, and landings are within 1 %.
+- On fry nothing changed (probes, landings and ratio), as the simulator predicted. There was no fry regression.
+- The remaining loss on both units comes from P&O drifting with irradiance during cloud edges. The 5-min near probe
+  corrects it, at about 1 Wh per event.
+- There is no evidence for moving the sweep MPP capture to the slow Vout. flat sits about 0.4 V further below the
+  sweep MPP than fry, which is about 0.1 % on this curve.
+
+Side notes:
+
+- Heap alloc failures from the wifi/tcpip tasks hit both units at 12:06–12:11 (min free about 4.5 KB). They are not
+  ADC errors and are tracked under the heap budget.
+- The single-tick `Limiting! idx=15` events (act 131–508 against tgt 800/1000) need a look at what idx 15 is.
+
 ## 30-day study band loss
 
 The ~22 Wh/day above 300 W reproduces at 21.4 Wh/day without sweep bins and 22.1 Wh/day on

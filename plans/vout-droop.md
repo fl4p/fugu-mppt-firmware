@@ -146,6 +146,10 @@ Captures are in `doc/research/2026-10-30-step0-console-{fry,flat}.txt`.
     `~/dev/ee/hw/Fugu2/HW Stories/flat.md`; flat's Vout sawtooth 0.4–1.5 V p-p vs fry ≤ 0.15) and check the
     sense ground. Record the part in `~/dev/pv/ee/dcdc-tools/boards/flat.yaml`. Afterwards re-run the landing
     statistics (`sweep` measurement, `land` vs `mpp_P`) and the fry−flat Vout comparison above.
+- **2026-12-04: firmware mitigation 1f2b4fce (P&O and scans use Iout × slow Vout) holds on flat.** On a cloudy day
+  with 138 MPPT minutes at ≥300 W there was no tooth park, near-probe medians were +2 V 0.989 / −2 V 0.978 (12-03:
+  0.966 / 0.990) and landings were within 1 %. fry was unchanged. The RC cap is still the real fix
+  (`doc/research/2026-11-24-mppt-tracking-at-limit.md`, "Iout x slow Vout, 2026-12-04").
 
 ## A. Droop on the CV setpoint (only if step 0 says so)
 
