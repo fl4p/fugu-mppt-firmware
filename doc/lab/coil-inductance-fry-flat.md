@@ -133,6 +133,8 @@ Data, plot script and plots: `doc/research/coil-dcbias/` (`mc-log-2026-11-24-28.
 | 12-02 18:28 | flat | boost (1385, `coil_night.py --boost`, firmware precharge) | 39 / 21.5 kHz | 48.70 / 48.54 µH | −338 / −349 ns FAIL | refused (on-time FAIL) |
 | 12-02 20:19 | fry | boost (1408, firmware step precharge) | 39 kHz | 74.68 µH | −194 ns | refused (2σ shift) |
 | 12-02 20:22 | flat | boost (1408, firmware step precharge) | 39 kHz | 48.79 µH | −343 ns FAIL | refused (on-time FAIL) |
+| 12-04 09:41 | fry | buck (1473, `hv_v_gain` 0.9914) | 39 / 21.5 kHz | 78.88 / 76.51 µH | +178 / +15 ns | refused (2σ shift) / passes |
+| 12-04 09:43 | flat | buck (1473, `hv_v_gain` 0.9960) | 39 / 21.5 kHz | 50.09 / 50.98 µH | +24 / +202 ns | refused (zero moved) / refused (2σ shift) |
 
 `flat`'s sync runs are distorted (slope +1 to +2.3 %/A); the 11-27 default run at 21.5 kHz shows the
 same pattern (+203 ns, +1.16 %/A), so it is not specific to sync. Its `Vout` reads 0.3–0.9 V low while
@@ -247,6 +249,20 @@ same evening refused before or at the first step, each restored to buck/`mppt`:
 - The method holds mechanically (9 engaged steps, panel side tracking 1/(1 - D) to within 30 mV), but as a gain-only
   calibration it needs either a known c or a known b. `fit_vincal` should report the c = 0 gain-plus-offset fit and
   flag the confound.
+
+### 12-04 buck runs after the panel-gain corrections
+
+`coil_night.py` day run, 09:40 UTC, `l0` at 39 and 21.5 kHz on each, `run ok`, both tracking again afterwards (rows
+above). The prediction from the 12-03 meter check was fry buck ~76.5 -> ~74.8 µH, closing the gap to boost to ~1 %.
+
+- fry: the one clean run (21.5 kHz, on-time offset +15 ns) gives 76.51 µH, against 76.95 µH on 11-28 (−0.6 %, inside
+  the run-to-run scatter). The 39 kHz run is 78.88 µH (uncorrected 75.51) and refused. Boost stays at 74.0-74.7 µH,
+  so the gap is still 2.5-3 %.
+- flat: 50.1 / 51.0 µH, both refused; boost 48.5-48.8 µH, gap ~3 % as before.
+- So the panel-side gain error measured on 12-03 (0.86 % on fry, 0.40 % on flat) is real but does not explain the
+  buck-boost gap. At ~51 V, where the fry run sat, the vincal c = 0 fit says the corrected panel reading is already
+  right, so a remaining HV gain or offset error cannot account for 2.5 % either. The gap stays open; `coil.conf` is
+  unchanged.
 
 ### 11-30 precharge follow-up
 
