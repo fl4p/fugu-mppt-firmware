@@ -264,6 +264,38 @@ above). The prediction from the 12-03 meter check was fry buck ~76.5 -> ~74.8 µ
   right, so a remaining HV gain or offset error cannot account for 2.5 % either. The gap stays open; `coil.conf` is
   unchanged.
 
+### 12-04 why `psu 28` fails its first boost arm on fry (log analysis, no device access)
+
+All `psu 28` boost arms on fry from the havan console log, panel side dark at 6.8 V, battery 26.5-26.6 V:
+
+| date | build | arm | result |
+|---|---|---|---|
+| 11-30 18:08 / 18:11 / 18:42 | 1322 | first after restart / later | conducted at pwm 604 / 290 / 621 within 0.1-0.35 s |
+| 12-02 18:24 | 1385 | first after restart | conducted at pwm 612 in 0.34 s |
+| 12-02 18:26 | 1385 | second | conducted after 1.6 s, at pwm 137 after a backflow off/on |
+| 12-03 18:46, 19:10, 19:31, 19:50, 20:10 | 1473 | first after restart | never conducted: duty ramped to 75 % (2773/3692) in ~1.4 s at 0.00 A, Vout 7.5 V, input-open guard shut it down |
+| 12-03 same five, retry 10 s later | 1473 | second | conducted at pwm ~608 in ~0.3 s |
+
+- Not firmware: nothing on the PSU arm, boost or backflow path changed between 1385 and 1473 (only scan, sweep,
+  mode-time, charger, BLE and measure-coil commits), and the input-open guard (8a09b78c) was already in 1385, where
+  the first arm passed. Duty ramp rates are the same (~2000 counts/s) in the failing first and passing second arms.
+- Not the pre-arm state: Vin, Vout and the boot current-offset calibrations (iin 0.558-0.562) match on 12-02 and 12-03.
+  The 12-02 18:24 pass came after a restart with no boost switching before it, so a drained C10 is not needed either.
+- Hardware: BflowG is charged only from the HS driver output HO through D8 and R21 200k (Q4 + R22 47k pull it to
+  ground when off, R24 1M to BflowS, DZ2 13 V clamp). In boost with `reverse_current_paranoia` the HS gets no pulses
+  (`pwmRectMin = 0`, sync rect off until current flows), so HO only follows the switch node, about Vout (6.8 V) plus
+  the LS turn-off overshoot. That leaves BflowG - BflowS near the FETs' threshold: the switch closes or not depending
+  on margins (overshoot, temperature: 21 C on 12-02, 18 C on 12-03). Same mechanism as the 11-30 ramp failures and the
+  12-02 slow-step failures that led to the measure-coil kick (e8c5f763).
+- Why the retry passes: unknown. Candidates are a charge left on BflowS/C10 or the gate network after 1.4 s at 75 %
+  (the 47k pull-down should empty BflowG within ms), or the panel side sitting slightly higher (7.5 vs 6.8 V).
+- The 12-03 note "does not conduct for ~1.4 s" above is wrong: on the first arm it never conducted; 1.4 s is the guard.
+
+Fix options: (a) a short HS pulse in boost while the backflow switch is on and the output is below the input, which
+pumps BflowG to SW + 12 V (deterministic, but changes the boost rectifier and needs a HW test); (b) the measure-coil
+kick for the PSU boost cold arm (empirical, worked 1/1 from cold on 12-02 20:18); (c) leave it: the guard plus the
+10 s retry recovers every time, and boost PSU is only used by lab night runs.
+
 ### 11-30 precharge follow-up
 
 - flat (1329): the firmware ramp closed its backflow switch at once; 48.75 / 48.55 µH reproduce 11-26 (48.89 / 48.65).
