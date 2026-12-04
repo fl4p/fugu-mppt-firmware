@@ -390,6 +390,26 @@ test('vin chart: the y axis holds while Vin wobbles inside it and moves once Vin
   assert.ok(ax1.at(-1) >= 50 && ax1.at(-1) > ax0.at(-1), ax1.join());
 });
 
+test('vin chart: a status line while telemetry flows adds no point (no input-power knee at the right edge)', async () => {
+  const { window, Dash, client } = await withBroker();
+  let t = 1_763_400_000_000;
+  window.Date.now = () => t;
+  const st = { syms: new Map() };
+  for (let i = 0; i < 50; i++){ t += 100; client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 652, Ui: 55.2 }, ts: t - 300 }], st)); }
+  const dev = Dash.devices.get('fry');
+  const n = dev.points.length;
+  log(client, 'fry', ['V=54.9/26.80 I=12.28/24.30A 674.2W 31℃42℃ 450sps 12㎅/s CCM(H|L|Lm)=1234|2345|2400 st=⇡MPPT,1 lag=2100㎲ N=123 rssi=-60']);
+  Dash.flush();
+  assert.equal(dev.points.length, n);
+  assert.equal(card(window, 'fry').querySelector('.vinbar .vinv').textContent, '55.2 V · 652 W');
+  // telemetry silent: the status line keeps the card current again
+  t += 11_000;
+  log(client, 'fry', ['V=54.9/26.80 I=12.28/24.30A 674.2W 31℃42℃ 450sps 12㎅/s CCM(H|L|Lm)=1234|2345|2400 st=⇡MPPT,1 lag=2100㎲ N=123 rssi=-60']);
+  Dash.flush();
+  assert.equal(dev.points.length, n + 1);
+  assert.equal(dev.tele.P, 674.2);
+});
+
 test('chart: a flagged sweep draws the curve dimmed and says so; the verdict line refetches', async () => {
   const { window, Dash, client } = await withBroker();
   log(client, 'fry', ['x']);

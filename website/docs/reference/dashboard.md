@@ -41,7 +41,9 @@ Each converter gets a card, keyed by its hostname:
   and **sc: lines** checkboxes are ticked.
 - **Live values from the status line**: the periodic `V=…` status line in the device log also updates power,
   voltages, current and mode, so a card stays current between telemetry points, for example while a device in
-  its idle profile sends telemetry only every `tele.conf idle_interval_ms`. While no control mode is active, the
+  its idle profile sends telemetry only every `tele.conf idle_interval_ms`. Within 10 s of a telemetry point the
+  line updates only the mode: its power is the input side (Vin·Iin, telemetry `P` is the output side) and its Vin a
+  single raw sample, so mixing it in drew steps in the Vin/P trace. While no control mode is active, the
   header shows the status line's word for it (`start`, `uv`, `manu`, `psu`, `pvs`) instead of "N/A".
 - **Charger state**: from the `status` reply. The state (terminated, charging, partial hold, CV hold or blocked, with
   its reason) stands in the card header next to the mode: green while charging, blue when terminated, yellow in a

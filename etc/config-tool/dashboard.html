@@ -233,7 +233,7 @@ const MODES = ["N/A", "CV", "CC", "CP", "MPPT", "Sweep"];
 const LEASE_S = 120, RENEW_MS = 60000, LEASE_WAIT_MS = 5000, SILENT_MS = 15000, PROBE_MS = 60000, CURVE_RETRIES = 2;
 const CFG = { curveTimeoutMs:4000, curveDebounceMs:1500, savedCurveMs:30000, bleBackoffMs:[1000, 3000, 9000], bleRetryMs:500,
               hostnameMs:8000, snapMs:10000, snapMax:16, wsProbeMs:3000, confMs:6000,
-              chargerMs:300000, chargerTimeoutMs:6000, chargingMinW:1 };
+              chargerMs:300000, chargerTimeoutMs:6000, chargingMinW:1, statusTeleMs:10000 };
 const SNAP_T = ["P","Ui","Uo","I","duty","state","stName","Pmax","Etoday","ntcT","mcuT","Ro","Rc","Rb"];
 const LOG_KEEP = 200, LOG_SHOW = 100;
 // live P-V reconstruction: bin width V, faded after ms, bin cap, overwrite radius bins, path break V
@@ -977,7 +977,15 @@ function ingestStatus(dev, m){
   if (st !== undefined) f.mppt_state = st;
   else if (/^(START|UV|MANU|PSU|PVS)$/.test(name)){ f.mppt_state = 0; f.st_name = name.toLowerCase(); }
   if (st !== undefined) f.st_name = undefined;
-  ingest(dev, { fields:f, ts:0 }, "status");
+  // with telemetry flowing keep only the mode: the line's P is Vin*Iin (input side), its Vin one raw sample,
+  // and a host-clock point among device-ts points drew a knee at the right edge of the Vin chart
+  const at = now(), t = dev.tele;
+  if (Object.entries(dev.arrivals).some(([s, a]) => s !== "status" && a.length && at - a[a.length - 1] < CFG.statusTeleMs)){
+    const prev = t.state;
+    if ("mppt_state" in f) t.state = f.mppt_state;
+    if ("st_name" in f) t.stName = f.st_name;
+    onPointState(dev, prev, t.state);
+  } else ingest(dev, { fields:f, ts:0 }, "status");
   scheduleRender(dev);
 }
 
