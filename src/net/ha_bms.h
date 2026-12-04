@@ -55,3 +55,9 @@ private:
 };
 
 extern HaBmsService haBmsService;
+
+// `ha scan [filter ...]`: sensors a role could use, from Home Assistant at the ha.conf url with its token (POST
+// /api/template), read on a task of its own and printed as they arrive. nullptr, or why it did not start.
+const char *haScanStart(const char *const *filters, uint8_t n, const char *line);
+void haScanTick(); // once the task is done: the summary and the line's OK/ERR marker
+void haScanCancel(); // silently

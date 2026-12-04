@@ -87,7 +87,7 @@ if (CONFIG_FUGU_WITH_TELE_MQTT)
     list(APPEND NETW_SRC "../src/tele/tele_mqtt.cpp")
 endif ()
 if (CONFIG_FUGU_WITH_HA_BMS)
-    list(APPEND NETW_SRC "../src/net/ha_bms.cpp")
+    list(APPEND NETW_SRC "../src/net/ha_bms.cpp" "../src/net/ha_scan.cpp")
 endif ()
 
 set(BLE_SRC

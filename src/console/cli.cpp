@@ -138,7 +138,7 @@ static SimpleCLI cli;
 // SimpleCLI's dispatch API has no return value
 
 static bool s_cmdFailed = false;
-enum : uint8_t { kDeferMqtt = 1, kDeferWifi = 2, kDeferHa = 4 };
+enum : uint8_t { kDeferMqtt = 1, kDeferWifi = 2, kDeferHa = 4, kDeferHaScan = 8 };
 static uint8_t s_cmdDeferred = 0; // scans started by this line: they print its OK/ERR marker later
 static const String *s_cmdLine = nullptr; // the line handleCommand() runs
 #define CMD_FAIL_RETURN(...) do { ESP_LOGW("main", __VA_ARGS__); s_cmdFailed = true; return; } while (0)
@@ -1195,16 +1195,34 @@ static void cmdMqtt(cmd *c) {
     s_cmdDeferred |= kDeferMqtt;
 }
 
+#if CONFIG_FUGU_WITH_HA_BMS
+#define HA_USAGE "ha: expected find [ms] or scan [filter]"
+#else
+#define HA_USAGE "ha: expected find [ms]"
+#endif
 // ha find [ms 500..10000]: Home Assistant instances announced over mDNS, printed by haFindTick()
+// ha scan [filter, up to 4]: sensors of the ha.conf Home Assistant, printed by its own task
 static void cmdHa(cmd *c) {
     Command cc(c);
     const int n = cc.countArgs();
     int ms = 3000;
 #if CONFIG_FUGU_WITH_HA_BMS
     if (!n) return haBmsService.printStatus();
+    if (cc.getArg(0).getValue() == "scan") {
+        if (n > 5) CMD_FAIL_RETURN("ha scan: up to 4 filters");
+        if (g_app.disableWifi) CMD_FAIL_RETURN("ha scan: wifi off");
+        if (!wifiIsConnected()) CMD_FAIL_RETURN("ha scan: wifi not connected");
+        String a[4];
+        const char *f[4];
+        for (int i = 1; i < n; ++i) a[i - 1] = cc.getArg(i).getValue(), f[i - 1] = a[i - 1].c_str();
+        if (const char *err = haScanStart(f, (uint8_t) (n - 1), s_cmdLine ? s_cmdLine->c_str() : "ha scan"))
+            CMD_FAIL_RETURN("ha scan: %s", err);
+        s_cmdDeferred |= kDeferHaScan;
+        return;
+    }
 #endif
     if (!n || cc.getArg(0).getValue() != "find" || n > 2 || (n > 1 && !argInt(cc, 1, ms)))
-        CMD_FAIL_RETURN("ha: expected find [ms]");
+        CMD_FAIL_RETURN(HA_USAGE);
     if (g_app.disableWifi) CMD_FAIL_RETURN("ha find: wifi off");
     if (!wifiIsConnected()) CMD_FAIL_RETURN("ha find: wifi not connected");
     if (const char *err = haFindStart((uint32_t) std::clamp(ms, 500, 10000), s_cmdLine ? s_cmdLine->c_str() : "ha find"))
@@ -3138,7 +3156,7 @@ void setupCli() {
     cli.addSingleArgCmd("wifi-add", cmdWifiAdd);
     cli.addSingleArgCmd("ota", bfGuarded<cmdOta>);
     cli.addBoundlessCmd("mqtt", cmdMqtt); // mqtt scan [seconds] [filter]
-    cli.addBoundlessCmd("ha", cmdHa); // ha [find [ms]]
+    cli.addBoundlessCmd("ha", cmdHa); // ha [find [ms] | scan [filter]]
 #endif
 #ifdef CONFIG_FUGU_WITH_NETTOOLS
     cli.addBoundlessCmd("curl", cmdCurl);   // curl [-X M] [-H k:v] [-d data] <url>
@@ -3304,6 +3322,9 @@ bool handleCommand(const String &inp, const char *ro) {
         if (s_cmdDeferred & kDeferMqtt) MQTT.scanCancel();
         if (s_cmdDeferred & kDeferWifi) wifiScanCancel();
         if (s_cmdDeferred & kDeferHa) haFindCancel();
+#if CONFIG_FUGU_WITH_HA_BMS
+        if (s_cmdDeferred & kDeferHaScan) haScanCancel();
+#endif
 #endif
         s_cmdDeferred = 0;
         return false;

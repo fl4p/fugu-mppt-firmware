@@ -1038,3 +1038,232 @@ test('BMS over MQTT needs Wi-Fi: off without a network, typed topics while not c
   const st = u.w.wizState.plan.ops.find(o => o.key === 'broker_uri');
   assert.equal(st && st.value, 'mqtt://broker:1883', 'the broker is written with the rest');
 });
+
+// ---------- BMS from Home Assistant ----------
+const TOK = 'eyJhbGciOiJIUzI1NiJ9.abcdefghijklmnop.qrs';
+const HA_CONF = { ...CONF, 'ha.conf': {} };
+// to the BMS step with Home Assistant chosen (ha find runs), then address and token; Next writes them and scans
+async function toHa(t, o = {}) {
+  const { w } = t;
+  await w.wizNext();
+  set(w, 'b-n', 8); set(w, 'b-c', o.cap ?? 280); set(w, 'b-i', 30);
+  await w.wizNext(); await idle(w);
+  set(w, 'n-ssid', ''); await w.wizNext();
+  assert.equal(step(w), 4, t.$('msg').textContent);
+  check(w, 'input[name=bms][value=ha]');
+  await idle(w);
+  if (o.url !== undefined) set(w, 'h-url', o.url);
+  if (o.token !== false) set(w, 'h-tok', o.token || TOK);
+  await w.wizNext(); await idle(w);
+}
+const pick = (t, r, v) => { const s = t.$(`m-${r}-s`); s.value = v; s.dispatchEvent(new t.w.Event('change', { bubbles: true })); };
+
+test('Home Assistant: offered only by firmware with the HA BMS source', async () => {
+  const old = await start({}, HA_CONF);
+  await fill(old, { ...ANS, temp: '' });
+  assert.equal(old.$('bms-ha').hidden, true);
+  assert.equal(old.w.document.querySelector('input[name=bms][value=ha]').disabled, true);
+  const t = await start({ ha: true }, HA_CONF);
+  await toHa(t);
+  assert.equal(t.$('bms-ha').hidden, false);
+  assert.equal(t.$('h-link').hidden, false);
+  assert.equal(t.$('m-broker').hidden, true);
+});
+
+test('Home Assistant: ha find fills the address, address and token are written, the entities scanned and pre-selected', async () => {
+  const t = await start({ ha: true }, HA_CONF);
+  await toHa(t);
+  const s = t.fw.sent;
+  assert.ok(s.includes('ha find'));
+  assert.equal(t.$('h-url').value, 'http://192.168.1.200');
+  const scan = s.indexOf('ha scan');
+  assert.ok(scan > s.indexOf('set-config ha.conf url http://192.168.1.200') && scan > s.indexOf('set-config ha.conf token ' + TOK));
+  assert.equal(t.fw.live['ha.conf'].token, TOK);
+  assert.equal(step(t.w), 4, 'Next scanned and stayed');
+  assert.match(t.$('h-st').textContent, /Connected\. 20 entities found/);
+  assert.equal(t.$('h-tok').value, '', 'token field emptied once stored');
+  assert.deepEqual([...t.$('m-dev').options].map(o => o.value), ['sensor.bat_caravan', 'sensor.ble_bms']);
+  assert.equal(t.$('m-cell-s').value, 'sensor.bat_caravan_cell_voltages_max');
+  assert.equal(t.$('m-cell-s').selectedOptions[0].textContent, 'cell_voltages_max = 3.312 V');
+  assert.match(t.$('m-cell-w').querySelector('label').textContent, /^Highest cell voltage entity/);
+  assert.equal(t.$('m-ibat-s').value, 'sensor.bat_caravan_current');
+  assert.equal(t.$('m-chg-s').value, 'sensor.bat_caravan_charge');
+  assert.equal(t.$('m-vbat-s').value, 'sensor.bat_caravan_voltage');
+  const all = r => [...t.$(`m-${r}-s`).options].map(o => o.value);
+  assert.ok(!all('cell').some(v => /min|delta/.test(v)), 'statistics are not cell candidates');
+  assert.ok(!all('ibat').some(v => /ev_plug/.test(v)), 'another device\'s current is not offered');
+  assert.ok(!all('vbat').some(v => /_current$|_capacity$/.test(v)), 'only volt entities for a voltage');
+});
+
+test('Home Assistant: stages the entities, bms_source=ha and the service, removes the MQTT BMS topics and verifies', async () => {
+  const t = await start({ ha: true }, HA_CONF);
+  await toHa(t);
+  await t.w.wizNext();
+  assert.equal(step(t.w), 5, t.$('msg').textContent);
+  check(t.w, 'input[name=temp][value=mqtt]');
+  assert.equal(t.$('t-topic').value, 'sensor.bat_caravan_temperatures_1,sensor.bat_caravan_temperatures_2');
+  assert.equal(t.$('t-topic-l').textContent, 'Temperature entities');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  assert.match(t.$('r-tab').textContent, /ha\.conf/);
+  assert.match(t.$('r-plate').textContent, /Home Assistant, highest cell voltage/);
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  const h = t.fw.live['ha.conf'], c = t.fw.live['charger.conf'], m = t.fw.live['mqtt.conf'];
+  assert.equal(h.cell_voltages_max_entity, 'sensor.bat_caravan_cell_voltages_max');
+  assert.equal(h.ibat_entity, 'sensor.bat_caravan_current');
+  assert.equal(h.bat_charge_entity, 'sensor.bat_caravan_charge');
+  assert.equal(h.bat_voltage_entity, 'sensor.bat_caravan_voltage');
+  assert.equal(h.bat_capacity_entity, undefined, 'capacity entered');
+  assert.equal(h.bat_temp_entity, 'sensor.bat_caravan_temperatures_1,sensor.bat_caravan_temperatures_2');
+  assert.equal(h.enabled, '1'); assert.equal(h.token, TOK);
+  assert.equal(c.bms_source, 'ha');
+  assert.equal(m.cell_voltages_max_topic, undefined); assert.equal(m.bat_temp_topic, undefined);
+  assert.ok(!t.fw.sent.some(x => /^conf-stage ha\.conf (url|token) /.test(x)), 'address and token already written');
+});
+
+test('Home Assistant: a second BMS (BMS_BLE-HA, cell in mV) is picked from the device list', async () => {
+  const t = await start({ ha: true }, HA_CONF);
+  await toHa(t);
+  t.$('m-dev').value = 'sensor.ble_bms'; t.$('m-dev').dispatchEvent(new t.w.Event('change'));
+  assert.equal(t.$('m-cell-s').value, 'sensor.ble_bms_highest_cell_voltage');
+  assert.equal(t.$('m-ibat-s').value, 'sensor.ble_bms_current');
+  assert.equal(t.$('m-vbat-s').value, 'sensor.ble_bms_voltage');
+  assert.equal(t.$('m-chg-w').hidden, true, 'no remaining charge entity');
+  await t.w.wizNext();
+  check(t.w, 'input[name=temp][value=mqtt]');
+  assert.equal(t.$('t-topic').value, 'sensor.ble_bms_sensor_1_cell_temperature');
+});
+
+test('Home Assistant: refuses an https address, a bad token and a missing current entity', async () => {
+  const t = await start({ ha: true }, HA_CONF);
+  await toHa(t, { url: 'https://ha.example' });
+  assert.match(t.$('msg').textContent, /without TLS/);
+  assert.ok(!t.fw.sent.some(x => /^set-config ha\.conf/.test(x)));
+  set(t.w, 'h-url', 'http://ha.local:8123'); set(t.w, 'h-tok', 'short');
+  await t.w.wizNext();
+  assert.match(t.$('msg').textContent, /not a long-lived access token/);
+  set(t.w, 'h-tok', TOK);
+  await t.w.wizNext(); await idle(t.w);
+  pick(t, 'ibat', '');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 4);
+  assert.match(t.$('msg').textContent, /battery current entity/);
+});
+
+test('Home Assistant: a refused token is reported at the BMS step', async () => {
+  const t = await start({ ha: true, haToken: 'eyJhbGciOiJIUzI1NiJ9.another.token123' }, HA_CONF);
+  await toHa(t);
+  assert.equal(step(t.w), 4);
+  assert.match(t.$('msg').textContent, /refused the access token/);
+});
+
+test('Home Assistant: a cut scan list is completed from the BMS devices\' cell entities', async () => {
+  const filler = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`sensor.plug${i}_current`, '1.0 A']));
+  const bms = { 'sensor.bat_caravan_cell_voltages_max': '3.312 V', 'sensor.bat_caravan_current': '12.4 A', 'sensor.bat_caravan_voltage': '26.45 V' };
+  const t = await start({ ha: true, haEnts: { ...filler, ...bms }, haMax: 10 }, HA_CONF);
+  await toHa(t);
+  assert.deepEqual(t.fw.scans, ['ha scan', 'ha scan cell_voltages_max highest_cell_voltage max_cell_voltage', 'ha scan sensor.bat_caravan']);
+  assert.equal(t.$('m-cell-s').value, 'sensor.bat_caravan_cell_voltages_max');
+  assert.equal(t.$('m-ibat-s').value, 'sensor.bat_caravan_current');
+});
+
+test('the BMS source in use is pre-selected: MQTT topics, or Home Assistant with its entities', async () => {
+  const at4 = async t => { await t.w.wizNext(); set(t.w, 'b-n', 8); set(t.w, 'b-c', 280); set(t.w, 'b-i', 30); await t.w.wizNext(); await idle(t.w); set(t.w, 'n-ssid', ''); await t.w.wizNext(); await idle(t.w); };
+  const q = await start({}, CONF);
+  await at4(q);
+  assert.equal(q.w.document.querySelector('input[name=bms]:checked').value, 'mqtt');
+  const none = await start({}, FRESH);
+  await at4(none);
+  assert.equal(none.w.document.querySelector('input[name=bms]:checked'), null, 'no BMS link set up: nothing chosen');
+  const live = { ...HA_CONF, 'charger.conf': { ...CONF['charger.conf'], bms_source: 'ha' },
+    'ha.conf': { url: 'http://192.168.1.200', token: TOK, enabled: '1', cell_voltages_max_entity: 'sensor.ble_bms_highest_cell_voltage', ibat_entity: 'sensor.ble_bms_current' } };
+  const h = await start({ ha: true }, live);
+  await at4(h);
+  assert.equal(h.w.document.querySelector('input[name=bms]:checked').value, 'ha');
+  assert.ok(h.fw.sent.includes('ha scan'), 'stored address and token: scanned at once');
+  assert.ok(!h.fw.sent.includes('ha find'));
+  assert.equal(h.$('m-dev').value, 'sensor.ble_bms', 'the device of the current setting');
+  assert.equal(h.$('m-cell-s').value, 'sensor.ble_bms_highest_cell_voltage');
+});
+
+test('leaving Home Assistant for MQTT resets bms_source and switches the ha service off', async () => {
+  const live = { ...FRESH, 'charger.conf': { ...CONF['charger.conf'], bms_source: 'ha' },
+    'ha.conf': { url: 'http://192.168.1.200', token: TOK, enabled: '1', cell_voltages_max_entity: 'sensor.bat_caravan_cell_voltages_max' } };
+  const t = await start({ ha: true }, live);
+  await fill(t, { ...ANS, cell: undefined, ibatTopic: undefined, temp: 'bms' });
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  assert.equal(t.fw.live['charger.conf'].bms_source, undefined);
+  assert.equal(t.fw.live['ha.conf'].enabled, undefined);
+  assert.equal(t.fw.live['mqtt.conf'].cell_voltages_max_topic, 'bat_caravan/cell_voltages/max');
+});
+
+test('a remaining charge above the entered capacity warns and offers the BMS capacity', async () => {
+  const t = await start({}, FRESH);
+  await t.w.wizNext();
+  set(t.w, 'b-n', 8); set(t.w, 'b-c', 150); set(t.w, 'b-i', 30);
+  await t.w.wizNext(); await idle(t.w); set(t.w, 'n-ssid', ''); await t.w.wizNext();
+  check(t.w, 'input[name=bms][value=mqtt]'); await idle(t.w);
+  set(t.w, 'm-uri', 'mqtt://broker:1883'); await t.w.mqttGo();
+  assert.equal(t.$('m-capw').hidden, false);
+  assert.match(t.$('m-capw').textContent, /192\.7 Ah remaining, more than the 150 Ah capacity/);
+  assert.equal(t.$('m-capu').textContent, 'Use 271.4 Ah from the BMS');
+  t.$('m-capu').click();
+  assert.equal(t.$('b-c').value, '271.4');
+  assert.equal(t.$('m-capw').hidden, true);
+  pick(t, 'chg', '');
+  set(t.w, 'b-c', 150); t.w.capWarn();
+  assert.equal(t.$('m-capw').hidden, true, 'no remaining charge chosen: no warning');
+});
+
+test('Home Assistant: no highest cell voltage entity: the hint says to enable it (BMS_BLE-HA)', async () => {
+  const t = await start({ ha: true, haEnts: { 'sensor.ble_bms_current': '-1.2 A', 'sensor.ble_bms_voltage': '26.4 V', 'sensor.ble_bms_design_capacity': '280 Ah' } }, HA_CONF);
+  await toHa(t);
+  assert.match(t.$('h-st').textContent, /3 entities found\. None is a highest cell voltage\. BMS_BLE-HA creates that entity disabled/);
+  assert.equal(t.$('h-st').className, 'hint');
+});
+
+test('Home Assistant: entities of a device whose name extends the chosen one (jk_bms_2) are not the chosen device\'s', async () => {
+  const e = { 'sensor.jk_bms_max_cell_voltage': '3.31 V', 'sensor.jk_bms_current': '5 A', 'sensor.jk_bms_temperature_sensor_1': '18 °C', 'sensor.jk_bms_power': '-1 V',
+    'sensor.jk_bms_2_max_cell_voltage': '3.30 V', 'sensor.jk_bms_2_current': '4 A', 'sensor.jk_bms_2_temperature_sensor_1': '19 °C', 'sensor.jk_bms_2_total_voltage': '26.4 V' };
+  const t = await start({ ha: true, haEnts: e }, HA_CONF);
+  await toHa(t);
+  assert.equal(t.$('m-dev').value, 'sensor.jk_bms');
+  assert.ok(![...t.$('m-vbat-s').options].some(o => /jk_bms_2/.test(o.value)), 'the other pack\'s voltage is not offered');
+  assert.equal(t.$('m-ibat-s').value, 'sensor.jk_bms_current');
+  await t.w.wizNext();
+  check(t.w, 'input[name=temp][value=mqtt]');
+  assert.equal(t.$('t-topic').value, 'sensor.jk_bms_temperature_sensor_1');
+});
+
+test('Home Assistant: a refused scan (non-admin token) lets the entities be typed', async () => {
+  const t = await start({ ha: true, haToken: 'eyJhbGciOiJIUzI1NiJ9.another.token123' }, HA_CONF);
+  await toHa(t);
+  assert.match(t.$('msg').textContent, /needs the token of an administrator/);
+  assert.equal(t.$('m-cell-s').hidden, true, 'text fields');
+  set(t.w, 'm-cell', 'sensor.bat_caravan_cell_voltages_max'); set(t.w, 'm-ibat', 'sensor.bat_caravan_current');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 5, t.$('msg').textContent);
+  check(t.w, 'input[name=temp][value=bms]');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  const rows = t.w.wizState.plan.rows['ha.conf'];
+  assert.equal(rows.find(r => r.key === 'token').why, 'already written');
+});
+
+test('Home Assistant: labels name entities; an address and token stored before are not "already written"', async () => {
+  const live = { ...HA_CONF, 'ha.conf': { url: 'http://192.168.1.200', token: TOK } };
+  const t = await start({ ha: true }, live);
+  await toHa(t, { token: false });
+  assert.match(t.$('m-chg-w').querySelector('label').textContent, /^Remaining charge entity/);
+  assert.match(t.$('m-cap-w').querySelector('label').textContent, /^Battery capacity entity/);
+  await t.w.wizNext();
+  check(t.w, 'input[name=temp][value=bms]');
+  await t.w.wizNext();
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  const rows = t.w.wizState.plan.rows['ha.conf'];
+  assert.equal(rows.find(r => r.key === 'url').why, 'not changed by the wizard');
+  assert.ok(!t.fw.sent.some(x => /^set-config ha\.conf/.test(x)));
+});

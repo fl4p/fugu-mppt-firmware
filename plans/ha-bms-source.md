@@ -3,7 +3,18 @@
 # Home Assistant as a BMS data source
 
 Status: firmware implemented 2026-12-03, bench-tested on bench139c against the lab HA 2026.11.3 and a scripted fake HA.
-Open: `ha scan` (entity listing) and the wizard's "Home Assistant" BMS option; a longer heap soak.
+`ha scan` and the wizard's "Home Assistant" BMS option implemented 2026-12-04 and bench-tested on bench139c (lab HA,
+38-49 entities, filters, 401, connect failure). Open: the 6 h heap soak result.
+
+- `ha scan` uses REST `POST /api/template` (not the WebSocket `render_template` of item 8) on a task of its own
+  (`hascan`, 4 KB stack, ~1.75 KB unused), buffers up to 4 KB of lines and prints them from the network loop's tick,
+  4 per tick with console pacing. Printing from the task fed the MQTT log mirror faster than lwip drained it
+  (min-ever 3 KB internal, 672 B DMA). Each scan leaves a TIME_WAIT PCB for 2 x MSL (120 s): free heap drops ~170 B
+  per scan and comes back.
+- Wizard: `ha find` fills the address, address and token are written with `set-config` (F6 rule), `ha scan` fills the
+  role lists; a cut list gets a second scan for the cell suffixes, then one for up to 4 device prefixes. Pre-selection
+  of the source in use (`bms_source=ha`, else MQTT with a cell topic) and a remaining-charge > capacity warning with
+  "Use N Ah from the BMS" came in the same change. No cell entity found: the hint says BMS_BLE-HA creates it disabled.
 
 Implementation notes (where it differs from the design below):
 

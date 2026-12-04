@@ -52,6 +52,8 @@ class Classifier(unittest.TestCase):
         self.assertGreater(F._timeout_for("ha find 10000"), 10.0 + 2)
         self.assertGreater(F._timeout_for("ha find"), 3.0 + 2)
         self.assertLess(F._timeout_for("ha find 99999"), 20.0)
+        self.assertGreaterEqual(F._timeout_for("ha scan"), 20.0)
+        self.assertGreaterEqual(F._timeout_for("ha scan sensor.bat"), 20.0)
 
     def test_unknown_fails_closed(self):
         kind, why = F.classify("frobnicate 3", E, K)

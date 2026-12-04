@@ -55,6 +55,8 @@ public:
 
     const char *name() const { return _name; }
 
+    const char *confPath() const { return _confPath; }
+
     ServiceState state() const { return liveState(); }
 
     esp_log_level_t logLevel() const { return _logLevel; }

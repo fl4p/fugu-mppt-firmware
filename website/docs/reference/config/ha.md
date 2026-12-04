@@ -16,7 +16,7 @@ Home Assistant, see [Telemetry & Home Assistant](../../guide/telemetry/index.md)
 | key                          | unit | type   | default | description |
 |------------------------------|------|--------|---------|-------------|
 | `url`                        |      | string | —       | Home Assistant address: `http://host[:port]` (the WebSocket API at `/api/websocket` below it) or `ws://host[:port][/path]`. Without a port, 80. Home Assistant usually listens on 8123. `https://` and `wss://` fail the service start |
-| `token`                      |      | string | —       | Long-lived access token, created in Home Assistant under the user profile, tab Security. Prints as `***` |
+| `token`                      |      | string | —       | Long-lived access token, created in Home Assistant under the user profile, tab Security: 20 to 512 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Prints as `***` |
 | `max_age`                    | s    | int    | 60      | The entities stay live while the newest report of any of them is at most this old, by Home Assistant's clock (5..300). See [Updates](#updates) |
 | `cell_voltages_max_entity`   |      | string | —       | Highest cell voltage, V or mV |
 | `ibat_entity`                |      | string | —       | Battery current, A or mA, positive while charging |
@@ -32,6 +32,11 @@ Each entity key has an `mqtt.conf` topic key with the same role in the
 [BMS integration](../../guide/charging/bms-integration.md#home-assistant) and feeds the same charger input. At least
 one entity is required. An entity id has the form `sensor.bat_cell_voltages_max`: lowercase letters, digits and `_`,
 one dot, at most 96 characters.
+
+To find the entity ids, run [`ha scan`](../console.md): it lists the Home Assistant sensors that fit a role, with
+their state and unit, from `url` with `token`. It needs the token of a Home Assistant administrator; the service
+itself also works with another user's token. The [setup wizard](../../guide/getting-started/setup-wizard.md#home-assistant)
+uses it to offer the entities and writes them to `ha.conf`.
 
 The service reads the keys when it starts (`svc rs ha`). A bad URL, token or entity id fails the start, and
 `svc list` then shows `Failed`, with the reason in the log. A cell entity removed at runtime still counts for the

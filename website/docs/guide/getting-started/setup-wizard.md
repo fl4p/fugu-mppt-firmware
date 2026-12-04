@@ -18,7 +18,8 @@ result on the device. For the other settings use the [config editor](../../refer
 - The battery connected, so the wizard can check the measured voltage against the cell count.
 - Firmware with the staged configuration commands (`conf-stage`, `conf-commit`). The topic picker needs the
   `mqtt scan` command; without it the wizard asks for the topics as text. The network list in the Wi-Fi step needs
-  `wifi scan`; without it the wizard shows the plain form. Other features are detected from `status`, see
+  `wifi scan`; without it the wizard shows the plain form. The Home Assistant BMS source needs a build with
+  `CONFIG_FUGU_WITH_HA_BMS`, which the wizard detects with `ha`. Other features are detected from `status`, see
   [Firmware features](#firmware-features).
 
 ## Connection
@@ -38,13 +39,13 @@ After the connection, the wizard goes through these steps:
 | Device | Reads the name, the firmware version, `topo`, [`limits.conf`](../../reference/config/limits.md) and `status` |
 | Battery | Battery type (LFP only for now), cell count, capacity, max charge current |
 | Wi-Fi | Optional: shows the current network and nearby ones, adds a network with `wifi add`, at once |
-| BMS | None, or MQTT: on a new installation writes the broker at once, then offers the topics found on it; a Bluetooth BMS is not available yet |
-| Temp. | Low temperature cut-off: pack temperature topics, or a statement that the BMS blocks cold charging |
-| Review | The charge settings, then every key of `charger.conf` and `mqtt.conf` with the action and the reason |
+| BMS | None, MQTT or Home Assistant: writes the broker, or the Home Assistant address and token, at once on a new installation, then offers the topics or entities found; a Bluetooth BMS is not available yet |
+| Temp. | Low temperature cut-off: pack temperature topics or entities, or a statement that the BMS blocks cold charging |
+| Review | The charge settings, then every key of `charger.conf`, `mqtt.conf` and `ha.conf` with the action and the reason |
 | Apply | Writes the keys as one transaction, restarts and checks `status` |
 
-The wizard writes Wi-Fi during its own step. It writes the MQTT broker during the BMS step, which needs the
-controller online to list the broker's topics; on a controller that already has BMS topics, a changed broker is
+The wizard writes Wi-Fi during its own step. It writes the MQTT broker, or the Home Assistant address and token,
+during the BMS step, which needs the controller online to list the topics or entities; on a controller that already has BMS topics, a changed broker is
 written at the end instead, see [BMS](#bms). All battery and charge keys, including the BMS topics, are written only
 at the end, after the review.
 
@@ -109,6 +110,11 @@ address.
 
 ### BMS
 
+The wizard pre-selects the BMS source in use: Home Assistant when `charger.conf` has `bms_source=ha`, else MQTT
+when `mqtt.conf` has a `cell_voltages_max_topic`.
+
+#### MQTT
+
 BMS over MQTT needs Wi-Fi. Without a network in the Wi-Fi step and none stored on the controller, the option is
 off and links to the Wi-Fi step; the temperature step then follows the no-BMS rules. With a network added but not
 connected yet, the wizard stages the broker with the other keys and asks for the topics as text: they can be listed
@@ -167,6 +173,58 @@ Firmware without `mqtt scan` shows text fields only and writes the broker with t
 Topics, the URI, the user name and the password can't contain `#`, `"`, or leading, trailing or double spaces.
 See [BMS integration](../charging/bms-integration.md) for the topics.
 
+#### Home Assistant
+
+**BMS from Home Assistant** reads the BMS values from Home Assistant entities, for example from BMS_BLE-HA,
+esphome-jk-bms or batmon-ha, see [`ha.conf`](../../reference/config/ha.md). It appears only on firmware with the
+Home Assistant BMS source and needs the controller online. For the other direction, the converter's own values in Home
+Assistant, see [Telemetry & Home Assistant](../telemetry/index.md).
+
+When no address is stored, the wizard runs `ha find` and fills in the address Home Assistant announces; with
+several instances it offers a list. Otherwise enter the address as `http://host:port`; Home Assistant usually
+listens on port 8123. The controller connects without TLS, so an `https://` address is refused. The access token
+is a long-lived token, created in Home Assistant under the user profile, tab Security. A stored token is not shown
+again; leave the field empty to keep it.
+
+**Connect and find entities** writes a changed address and token with `set-config` and runs `ha scan`, which lists
+the sensors with a number state and a unit of voltage, current, charge or temperature. When the list is truncated,
+the wizard scans again for the cell entities, then for all entities of up to four BMS devices found that way. While
+`bms_source=ha` already feeds the charger, the wizard writes a changed address or token with the other keys at the
+end instead, and you type the entities. When the scan fails, the wizard names the reason and you can type the entities instead.
+Listing needs the token of a Home Assistant administrator; with another user's token the scan is refused, while the
+BMS link itself works.
+
+The wizard takes the BMS device from the cell entity: the part of its id before the suffix. With several devices,
+choose the device first. These entities of that device are pre-selected:
+
+| Setting | Key in [`ha.conf`](../../reference/config/ha.md) | Pre-selected entity `sensor.<dev>_…` |
+|---|---|---|
+| Highest cell voltage | `cell_voltages_max_entity` | `cell_voltages_max`, `highest_cell_voltage`, `max_cell_voltage` |
+| Battery current | `ibat_entity` | `current` |
+| Battery capacity | `bat_capacity_entity` | `aged_capacity`, `capacity`, `design_capacity`, `total_battery_capacity_setting` |
+| Remaining charge | `bat_charge_entity` | `charge`, `capacity_remaining` |
+| Pack voltage | `bat_voltage_entity` | `voltage`, `total_voltage` |
+
+The wizard converts values in mV, mA, mAh, °F or K, then checks them against the plausible values of the
+[MQTT table](#mqtt). Other entities of the device in the setting's unit are listed under **Other entities in this
+unit**. Cell statistics other than the maximum, cycle capacity, MOSFET temperature and balancer entities are not
+offered.
+
+The cell and current entities are required. BMS_BLE-HA creates its highest cell voltage entity disabled; when the
+scan finds no such entity, the wizard says so. Enable it in Home Assistant, then find entities again.
+
+The wizard writes the entities to `ha.conf`, sets `bms_source=ha` in `charger.conf` and `enabled=1` in `ha.conf`,
+and removes the BMS topics and `bat_temp_topic` from `mqtt.conf`. A later run that chooses MQTT or no BMS deletes
+`bms_source` and `ha.conf::enabled`.
+
+#### Capacity check
+
+With a remaining charge chosen, the BMS step warns when it is more than 2 % above the capacity entered in the
+Battery step. When the BMS also reports a capacity at least as large as the remaining charge, **Use … Ah from the
+BMS** copies it to the Battery step.
+
+#### No BMS
+
 With no BMS, the wizard removes `cell_voltages_max_topic`, `ibat_topic`, `bat_charge_topic`, `bat_voltage_topic`,
 `bat_capacity_topic` and `cell_voltages_delta_topic`. The charger then works from the pack voltage alone, as
 described in [LFP charging](../charging/lfp-charging.md).
@@ -179,9 +237,12 @@ unbalanced cell can overcharge without the controller seeing it.
 
 LFP cells must not be charged below 0 °C. Choose one:
 
-- MQTT: the BMS publishes the pack temperature. The wizard offers the temperature topics it found
+- From the BMS: the BMS publishes the pack temperature. The wizard offers the temperature topics it found
   (`<dev>/temperatures/<n>` first, −30 to 90 °C) as checkboxes, up to 4, and pre-ticks the best matches. It sets
   `bat_temp_topic` in `mqtt.conf` and `bat_temp_min`, `bat_temp_derate` and `bat_temp_max` in `charger.conf`.
+  With Home Assistant the list holds the device's temperature entities (`<dev>_temperatures_<n>`,
+  `<dev>_temperature_sensor_<n>`, `<dev>_sensor_<n>_cell_temperature`) and the wizard sets `bat_temp_entity` in
+  `ha.conf` instead of the topic.
   After another BMS device or broker is chosen, its topics replace the ticked ones; a typed topic stays unless
   another device on the broker publishes it.
   This choice needs a BMS connection; with **No BMS connection** it is disabled.
@@ -196,7 +257,8 @@ the cold protection then comes from the BMS alone.
 On the way to the review, and again before writing, the wizard checks every earlier step once more: going back
 and changing an answer can change what a later one derived. The first step that no longer fits opens with the reason.
 
-The review lists every key of `charger.conf` and `mqtt.conf` with one of three actions:
+The review lists every key of `charger.conf`, `mqtt.conf` and, on firmware with the Home Assistant source,
+`ha.conf` with one of three actions:
 
 - **set:** the new value, the old value and the reason;
 - **reset to default:** the key is deleted;
@@ -204,8 +266,8 @@ The review lists every key of `charger.conf` and `mqtt.conf` with one of three a
 
 Each row names the setting in installer terms, such as "Absorption voltage, pack", with the key below it.
 The same preview as in the Battery step sits above the table, with the temperature source and the BMS link. With
-the capacity from the BMS, the preview shows the capacity topic's current value. The Wi-Fi network, and the broker
-when it was written in the BMS step, are listed as already written.
+the capacity from the BMS, the preview shows the capacity topic's current value. The Wi-Fi network, and the broker or the
+Home Assistant address and token when they were written in the BMS step, are listed as already written.
 
 With a BMS, three keys override the preset and are deleted unless you tick **Keep**: `cv_ceiling` and
 `vout_max_fallback` in `charger.conf`, and `iout_lim_topic` (or its old name `ibat_lim_topic`) in `mqtt.conf`. With
@@ -235,7 +297,8 @@ The check after the restart passes when all of these hold:
 - `status` shows no `setup: FAILED` line;
 - the cell count and `Vbat_max` equal the intended values;
 - with a BMS, the cell voltage age is a number below 180 s (`never` fails) and, with `ibat_topic`, the battery
-  current is past its warm-up;
+  current is past its warm-up. With Home Assistant, a failing check names the link state from `ha`; `auth refused`
+  ends the check at once;
 - `Iout_lim` equals the charge current, unless a kept `iout_lim_topic` may change it.
 
 The wizard waits up to 90 s for the BMS data. When the check fails, the new configuration is in place but needs

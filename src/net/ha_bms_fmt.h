@@ -4,8 +4,10 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 // roles, in template order: cell max, battery current, remaining charge, pack voltage, capacity, cell spread,
 // temperatures 1..4
@@ -24,6 +26,84 @@ inline bool haEntityOk(const char *e) {
     for (const char *p = e; *p; ++p)
         if (!(*p >= 'a' && *p <= 'z') && !(*p >= '0' && *p <= '9') && *p != '_' && p != dot) return false;
     return true;
+}
+
+// ws://host[:port][/path] or http://host[:port][/base] (no TLS) into host, port and the WebSocket path (a ws:// path
+// as given, else <base>/api/websocket). nullptr, or why not.
+inline const char *haUrlParse(const std::string &url, std::string &host, uint16_t &port, std::string &path) {
+    std::string rest;
+    bool http = false;
+    if (url.rfind("ws://", 0) == 0) rest = url.substr(5);
+    else if (url.rfind("http://", 0) == 0) rest = url.substr(7), http = true;
+    else if (url.rfind("wss://", 0) == 0 || url.rfind("https://", 0) == 0) return "url: no TLS in this build, use ws:// or http://";
+    else return "url must start with ws:// or http://";
+    const auto slash = rest.find('/');
+    host = rest.substr(0, slash), path = slash == std::string::npos ? "" : rest.substr(slash);
+    const auto colon = host.rfind(':');
+    long p = 80;
+    if (colon != std::string::npos) {
+        char *e;
+        p = strtol(host.c_str() + colon + 1, &e, 10);
+        if (*e || p <= 0 || p >= 65536) return "url: bad port";
+        host.resize(colon);
+    }
+    if (host.empty()) return "url: no host";
+    while (!path.empty() && path.back() == '/') path.pop_back();
+    if (http || path.empty()) path += "/api/websocket";
+    port = (uint16_t) p;
+    return nullptr;
+}
+
+// a long-lived access token: 20..512 characters of a JWT
+inline bool haTokenOk(const std::string &t) {
+    if (t.size() < 20 || t.size() > 512) return false;
+    for (char c: t)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'))
+            return false;
+    return true;
+}
+
+// `ha scan` filter: part of an entity id
+inline bool haFilterOk(const char *f) {
+    const size_t l = strlen(f);
+    if (!l || l > 48) return false;
+    for (const char *p = f; *p; ++p)
+        if (!(*p >= 'a' && *p <= 'z') && !(*p >= '0' && *p <= '9') && *p != '_' && *p != '.') return false;
+    return true;
+}
+
+// JSON body for POST /api/template: one "<entity>=<state>|<unit>\n" per sensor with a numeric state and a unit
+// some role takes, without per-cell voltages; with filters, only entity ids containing one of them. Returns the
+// length, 0 when it does not fit (cap includes the NUL).
+inline size_t haScanBody(char *out, size_t cap, const char *const *f, uint8_t nf) {
+    size_t n = 0;
+    auto put = [&](const char *s) {
+        const size_t l = strlen(s);
+        if (n + l < cap) memcpy(out + n, s, l);
+        n += l;
+    };
+    put("{\"template\":\"{%for s in states.sensor if s.state is is_number and s.attributes.unit_of_measurement in "
+        "['V','mV','A','mA','Ah','mAh','\xC2\xB0" "C','\xC2\xB0" "F','K'] and not s.entity_id is search('cell_?volt[a-z]*_[0-9]+$')");
+    for (uint8_t i = 0; i < nf; ++i) put(i ? " or '" : " and ('"), put(f[i]), put("' in s.entity_id");
+    if (nf) put(")");
+    put("%}{{s.entity_id}}={{s.state}}|{{s.attributes.unit_of_measurement}}\\n{%endfor%}\"}");
+    if (n >= cap) return 0;
+    out[n] = 0;
+    return n;
+}
+
+// "sensor.x=3.31|V" into "sensor.x = 3.31 V"; 0 when the line is not of that form (cap includes the NUL)
+inline size_t haScanLine(char *out, size_t cap, const char *s, size_t len) {
+    const char *eq = (const char *) memchr(s, '=', len), *end = s + len;
+    const char *bar = eq ? (const char *) memchr(eq, '|', end - eq) : nullptr;
+    if (!bar || eq - s > 96 || bar - eq - 1 < 1 || bar - eq - 1 > 24 || end - bar - 1 < 1 || end - bar - 1 > 8) return 0;
+    char e[97];
+    memcpy(e, s, eq - s), e[eq - s] = 0;
+    if (!haEntityOk(e)) return 0;
+    for (const char *p = eq + 1; p < end; ++p)
+        if ((unsigned char) *p < 0x20 || *p == ' ') return 0;
+    const int n = snprintf(out, cap, "%s = %.*s %.*s", e, (int) (bar - eq - 1), eq + 1, (int) (end - bar - 1), bar + 1);
+    return n > 0 && (size_t) n < cap ? (size_t) n : 0;
 }
 
 // A macro, then "<key>=<state>|<unit>|<last_reported, epoch s>;" per configured role and "z=<HA now, epoch s>".

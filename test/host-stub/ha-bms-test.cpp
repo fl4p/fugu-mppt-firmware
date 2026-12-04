@@ -152,6 +152,47 @@ int main() {
         CHECK(!(haDeliver(x, roles, g, 300000, 60, 10000) & 1u << HrVpack));
     }
 
+    // url and token
+    {
+        std::string h, p;
+        uint16_t port = 0;
+        CHECK(!haUrlParse("ws://ha.local:8123/api/websocket", h, port, p) && h == "ha.local" && port == 8123 && p == "/api/websocket");
+        CHECK(!haUrlParse("http://192.168.1.200", h, port, p) && h == "192.168.1.200" && port == 80 && p == "/api/websocket");
+        CHECK(!haUrlParse("http://h:8123/base/", h, port, p) && p == "/base/api/websocket");
+        CHECK(!haUrlParse("ws://h/custom", h, port, p) && p == "/custom");
+        CHECK(!haUrlParse("ws://h", h, port, p) && p == "/api/websocket");
+        CHECK(haUrlParse("https://h", h, port, p) && haUrlParse("wss://h", h, port, p));
+        CHECK(haUrlParse("h:8123", h, port, p));
+        CHECK(haUrlParse("ws://h:0", h, port, p) && haUrlParse("ws://h:65536", h, port, p) && haUrlParse("ws://h:8x", h, port, p));
+        CHECK(haUrlParse("ws://:80/x", h, port, p));
+        CHECK(haTokenOk("eyJhbGciOiJIUzI1NiJ9.eyJpc3Mi.Xy-z_09"));
+        CHECK(!haTokenOk("short") && !haTokenOk("eyJhbGciOiJIUzI1NiJ9.eyJpc3Mi\"x") && !haTokenOk(std::string(513, 'a')));
+    }
+
+    // scan request and lines
+    {
+        CHECK(haFilterOk("bat_caravan") && haFilterOk("sensor.jk") && !haFilterOk("") && !haFilterOk("Bat") &&
+              !haFilterOk("a'b") && !haFilterOk(std::string(49, 'a').c_str()));
+        char b[640];
+        size_t n = haScanBody(b, sizeof b, nullptr, 0);
+        CHECK(n && n == strlen(b) && b[n - 1] == '}');
+        CHECK(!strchr(b + 13, '"') || strchr(b + 13, '"') == b + n - 2); // no quote inside the template string
+        CHECK(strstr(b, "\\n{%endfor%}") && !strstr(b, " in s.entity_id"));
+        const char *f[] = {"bat_caravan", "jk"};
+        n = haScanBody(b, sizeof b, f, 2);
+        CHECK(n && strstr(b, " and ('bat_caravan' in s.entity_id or 'jk' in s.entity_id)%}"));
+        CHECK(!haScanBody(b, 300, f, 2));
+        char o[160];
+        const char *l = "sensor.bat_caravan_cell_voltages_max=3.155|V";
+        CHECK(haScanLine(o, sizeof o, l, strlen(l)) && !strcmp(o, "sensor.bat_caravan_cell_voltages_max = 3.155 V"));
+        l = "sensor.t=21.5|\xC2\xB0" "C";
+        CHECK(haScanLine(o, sizeof o, l, strlen(l)) && !strcmp(o, "sensor.t = 21.5 \xC2\xB0" "C"));
+        for (const char *bad: {"sensor.t=|V", "sensor.t=1|", "sensor.t 1|V", "Sensor.t=1|V", "sensor.t=1 2|V", "sensor.t=1|Vabcdefgh",
+                               "sensor.t=1234567890123456789012345|V", "OK: x", ""})
+            CHECK(!haScanLine(o, sizeof o, bad, strlen(bad)));
+        CHECK(!haScanLine(o, 12, "sensor.t=1|V", 12));
+    }
+
     if (fails) printf("%d failure(s)\n", fails);
     else printf("ha-bms-test: all passed\n");
     return fails != 0;

@@ -80,32 +80,8 @@ bool HaBmsService::onStart() {
     assert_throw(age >= 5 && age <= 300, "ha.conf max_age must be 5..300 s");
     _maxAge = (uint16_t) age;
 
-    // ws://host[:port][/path] or http://host[:port][/base]; no TLS
-    std::string rest;
-    bool http = false;
-    if (url.rfind("ws://", 0) == 0) rest = url.substr(5);
-    else if (url.rfind("http://", 0) == 0) rest = url.substr(7), http = true;
-    else if (url.rfind("wss://", 0) == 0 || url.rfind("https://", 0) == 0)
-        throw std::runtime_error("ha.conf url: no TLS in this build, use ws:// or http://");
-    else throw std::runtime_error("ha.conf url must start with ws:// or http://");
-    const auto slash = rest.find('/');
-    std::string hp = rest.substr(0, slash), path = slash == std::string::npos ? "" : rest.substr(slash);
-    const auto colon = hp.rfind(':');
-    long port = 80;
-    if (colon != std::string::npos) {
-        char *e;
-        port = strtol(hp.c_str() + colon + 1, &e, 10);
-        assert_throw(*e == 0 && port > 0 && port < 65536, "ha.conf url: bad port");
-        hp.resize(colon);
-    }
-    assert_throw(!hp.empty(), "ha.conf url: no host");
-    while (!path.empty() && path.back() == '/') path.pop_back();
-    if (http || path.empty()) path += "/api/websocket";
-    _host = hp, _port = (uint16_t) port, _path = path;
-
-    assert_throw(_token.size() >= 20 && _token.size() <= 512, "ha.conf token missing");
-    for (char ch: _token)
-        assert_throw(isalnum((unsigned char) ch) || ch == '.' || ch == '_' || ch == '-', "ha.conf token: bad character");
+    if (const char *why = haUrlParse(url, _host, _port, _path)) throw std::runtime_error(std::string("ha.conf ") + why);
+    assert_throw(haTokenOk(_token), "ha.conf token missing or bad");
 
     std::string ent[HrN];
     const char *why = nullptr;

@@ -852,6 +852,8 @@ def _timeout_for(cmd: str, default: float = 4.0) -> float:
         except (IndexError, ValueError):
             ms = 3000
         return min(max(ms, 500), 10000) / 1000 + 5.0
+    if verb == "ha" and cmd.split()[1:2] == ["scan"]:
+        return max(default, 20.0)  # 5 s HTTP timeout, then up to ~60 lines paced to the console
     if verb == "sleep":
         try:
             return min(max(float(cmd.split(None, 1)[1]) + 2.0, default), 62.0)

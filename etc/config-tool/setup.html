@@ -240,6 +240,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
     <p id="m-vc-h" class="hint" aria-live="polite"></p>
   </div>
   <label class="opt"><input type="radio" name="bms" value="mqtt"> <span><b>BMS over MQTT</b><small>For example batmon-ha publishing your BMS data</small></span></label>
+  <label class="opt" id="bms-ha" hidden><input type="radio" name="bms" value="ha"> <span><b>BMS from Home Assistant</b><small>Any BMS that Home Assistant shows, for example through BMS_BLE-HA, esphome-jk-bms or batmon-ha</small></span></label>
   <p id="m-net" class="hint bad" hidden>Needs Wi-Fi: set it up in the <button type="button" id="m-net-go" class="lk">Wi-Fi step</button>.</p>
   <label class="opt"><input type="radio" name="bms" value="ble" disabled> <span><b>Bluetooth BMS</b><small>Not available yet</small></span></label>
   <fieldset id="m-broker" class="sub" hidden><legend class="sr">MQTT broker</legend>
@@ -252,9 +253,19 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
     <button id="m-go" class="b2">Connect and find topics</button>
     <p id="m-st" class="hint" aria-live="polite"></p>
   </fieldset>
+  <fieldset id="h-link" class="sub" hidden><legend class="sr">Home Assistant</legend>
+    <div id="h-instw" hidden><label class="f" for="h-inst">Home Assistant on this network</label><select id="h-inst"></select></div>
+    <label class="f" for="h-url">Home Assistant address<small>The address you open Home Assistant with, for example http://homeassistant.local:8123</small></label>
+    <input type="text" id="h-url" placeholder="http://homeassistant.local:8123" autocapitalize="off" spellcheck="false" inputmode="url">
+    <label class="f" for="h-tok">Access token<small id="h-tok-h">In Home Assistant: your profile, Security, Long-lived access tokens, Create token</small></label>
+    <input type="password" id="h-tok" autocomplete="off">
+    <button id="h-go" class="b2">Connect and find entities</button>
+    <p id="h-st" class="hint" aria-live="polite"></p>
+  </fieldset>
   <fieldset id="m-bms" class="sub" hidden><legend class="sr">BMS topics</legend>
-    <div id="m-devw" hidden><label class="f" for="m-dev">BMS device<small>Several devices publish on this broker</small></label><select id="m-dev"></select></div>
+    <div id="m-devw" hidden><label class="f" for="m-dev">BMS device<small>Several BMS found</small></label><select id="m-dev"></select></div>
     <div id="m-roles"></div>
+    <p id="m-capw" class="hint bad" hidden><span></span> <button type="button" id="m-capu" class="lk"></button></p>
     <div id="m-pm-w" hidden><label class="f" for="m-pm">Max battery charge current (all chargers)<small>Optional. Needs the battery current topic: every charger on this battery reduces its output when the BMS measures more. Empty = no limit.</small></label>
       <div class="unit"><input type="number" id="m-pm" min="1" step="any" inputmode="decimal"><span>A</span></div></div>
   </fieldset>
@@ -264,10 +275,10 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
   <h2 id="h-temp" tabindex="-1">Low temperature cut-off</h2>
   <p class="lead"><span class="chem"></span> cells must not be charged below 0 °C. Either the controller reads the pack temperature from the BMS, or the BMS
     blocks cold charging itself.</p>
-  <label class="opt"><input type="radio" name="temp" value="mqtt"> <span><b>Read the pack temperature from the BMS</b><small id="t-mqtt-h">The BMS publishes it over MQTT. The controller stops charging when the pack is too cold.</small></span></label>
+  <label class="opt"><input type="radio" name="temp" value="mqtt"> <span><b>Read the pack temperature from the BMS</b><small id="t-mqtt-h">The controller stops charging when the pack is too cold.</small></span></label>
   <div id="t-mqtt" class="sub" hidden>
     <div id="t-pick"></div>
-    <label class="f" for="t-topic">Temperature topic(s)<small>Up to 4, separated by commas</small></label>
+    <label class="f" for="t-topic"><span id="t-topic-l">Temperature topic(s)</span><small>Up to 4, separated by commas</small></label>
     <input type="text" id="t-topic" autocapitalize="off" spellcheck="false">
     <label class="f" for="t-min">Low temperature cut-off<small>No charging below this pack temperature</small></label>
     <div class="unit"><input type="number" id="t-min" value="0" step="any" inputmode="decimal"><span>°C</span></div>
@@ -301,7 +312,7 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
 <script src="fugu-link.js"></script>
 <script>
 "use strict";
-const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000, mq:20000, scan:12, wscan:15000}, window.WIZ_T || {});
+const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000, mq:20000, scan:12, wscan:15000, hscan:20000}, window.WIZ_T || {});
 const CHEMS = {
   lfp: {name:"LiFePO4 (LFP)", short:"LFP", vcell:[2.5, 3.65], typ:[3.0, 3.6], rest:3.3, nom:3.2, crate:0.5,
         preset:{cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"}},   // config/fmetal/conf/charger.conf
@@ -320,8 +331,17 @@ const ROLES = {cell:["cell_voltages_max_topic", 2, 4.5, ["cell_voltages/max"], /
 // other batmon-ha topics (bmslib/wire/fields.py, mqtt_util.py): never a candidate for a role
 const BATMON = /(^|\/)(cell_voltages\/(\d+|min|max_index|min_index|delta|average|median)|soc\/(balance_current|soc_percent|power|soh|cycle_capacity|num_cycles|total_charge_net)|mosfet_status\/temperature|bms\/(uptime|runtime)|meter\/\w+|json\/.*|total_(energy\w*|charge|cycles))$|energy|wh$/i;
 const PICK = ["cell", "ibat", "cap", "chg", "vbat"];
+// Home Assistant: ha.conf key, entity-id suffixes (batmon-ha, BMS_BLE-HA, esphome-jk-bms; only these are pre-selected)
+// and the unit kind per role
+const HA = {cell:["cell_voltages_max_entity", ["cell_voltages_max", "highest_cell_voltage", "max_cell_voltage"], "V"],
+  ibat:["ibat_entity", ["current"], "A"], cap:["bat_capacity_entity", ["aged_capacity", "capacity", "design_capacity", "total_battery_capacity_setting"], "Ah"],
+  chg:["bat_charge_entity", ["charge", "capacity_remaining"], "Ah"], vbat:["bat_voltage_entity", ["voltage", "total_voltage"], "V"],
+  temp:["bat_temp_entity", [/_(temperatures|temperature_sensor)_\d+$/, /_sensor_\d+_cell_temperature$/], "C"]};
+// other BMS entities: never a candidate for a role
+const HA_OTHER = /(cell_voltages_(min|average|median|delta)|(min|lowest|average|delta)_cell_voltage|cycle_capacity|charge_meter|mos(fet)?_temperature|balanc\w*)$/;
 const RETIRE = [["charger.conf", "cv_ceiling"], ["charger.conf", "vout_max_fallback"], ["mqtt.conf", "ibat_lim_topic"], ["mqtt.conf", "iout_lim_topic"]];
 const FILES = ["charger.conf", "mqtt.conf"];
+const files = d => d.ha ? [...FILES, "ha.conf"] : FILES;
 const STEPS = ["connect", "device", "battery", "net", "bms", "temp", "review", "apply"];
 const NAMES = ["Connect", "Device", "Battery", "Wi-Fi", "BMS", "Temp.", "Review", "Apply"];
 const LBL = {vout_max:["Absorption voltage, pack", "V"], cv_eoc:["End-of-charge voltage, highest cell", "V"], cv_float:["Float voltage, per cell", "V"],
@@ -330,9 +350,12 @@ const LBL = {vout_max:["Absorption voltage, pack", "V"], cv_eoc:["End-of-charge 
   bat_temp_max:["High temperature cut-off", "°C"], cv_ceiling:["Cell voltage ceiling", "V"], vout_max_fallback:["Charge voltage without BMS data", "V"],
   cell_voltages_max_topic:["BMS highest cell voltage topic"], ibat_topic:["BMS battery current topic"], ibat_lim_topic:["BMS charge current limit topic"], ibat_pack_max:["Max battery charge current, all chargers", "A"], iout_lim_topic:["BMS charge current limit topic"],
   bat_temp_topic:["BMS temperature topic(s)"], bat_charge_topic:["BMS remaining charge topic (Ah)"], bat_voltage_topic:["BMS pack voltage topic"],
-  cell_voltages_delta_topic:["BMS cell voltage spread topic"], bat_capacity_topic:["BMS battery capacity topic (Ah)"], broker_uri:["MQTT broker"], username:["MQTT user name"], password:["MQTT password"]};
+  cell_voltages_delta_topic:["BMS cell voltage spread topic"], bat_capacity_topic:["BMS battery capacity topic (Ah)"], broker_uri:["MQTT broker"], username:["MQTT user name"], password:["MQTT password"],
+  cell_voltages_max_entity:["BMS highest cell voltage entity"], ibat_entity:["BMS battery current entity"], bat_charge_entity:["BMS remaining charge entity (Ah)"],
+  bat_voltage_entity:["BMS pack voltage entity"], bat_capacity_entity:["BMS battery capacity entity (Ah)"], bat_temp_entity:["BMS temperature entities"],
+  url:["Home Assistant address"], token:["Home Assistant access token"], bms_source:["BMS data from"], enabled:["Service on"]};
 const link = FuguLink.create();
-const W = window.wizState = {step:0, conn:null, dev:null, a:{}, keep:{}, plan:null, busy:false, nEst:null, nAlt:[], iEst:null, iMan:false, tPick:new Set()};
+const W = window.wizState = {step:0, conn:null, dev:null, a:{}, keep:{}, plan:null, busy:false, nEst:null, nAlt:[], iEst:null, iMan:false, tPick:new Set(), devs:[], hwrote:new Set()};
 const $ = id => document.getElementById(id);
 const val = id => $(id).value.trim();
 const num = id => { const v = val(id); return v === "" ? NaN : +v; };
@@ -412,7 +435,7 @@ async function wizConnect(kind, opts = {}){
     if (kind === "ble" && !opts.device && !("bluetooth" in navigator)) throw new Error("This browser cannot open Bluetooth connections. Open this page in Chrome or Edge, with Bluetooth switched on.");
     const h = await link.connect(kind, Object.assign({onRetry:(i, n) => say(`Bluetooth attempt ${i}/${n} failed, retrying …`)}, opts));
     W.conn = {kind, handle:h};
-    W.dev = W.nets = W.wcur = null; renderNets(); $("n-sst").hidden = $("n-scan").hidden = $("n-cur").hidden = true;
+    W.dev = W.nets = W.wcur = W.ents = W.hauto = W.hbrk = null; W.devs = []; W.hwrote = new Set(); renderNets(); $("n-sst").hidden = $("n-scan").hidden = $("n-cur").hidden = true;
     $("dev-info").innerHTML = $("d-v").innerHTML = $("d-vl").textContent = "";
     go(1);
     W.dev = await readDevice();
@@ -446,6 +469,9 @@ async function readDevice(){
   d.scan = r.ok || r.lines.some(l => /mqtt scan: mqtt not connected/.test(l));
   d.iout = "ioutLim" in d.status; d.cbatAuto = d.status.cbatAuto; d.packCap = d.status.packCap;
   d.mq = r.ok; d.topics = topics(r.lines);
+  // a bare `ha` answers OK only on firmware with the Home Assistant BMS source
+  d.ha = (await link.command("ha", {timeout:T.cmd})).ok;
+  d["ha.conf"] = d.ha ? await link.getConfig("ha.conf", {timeout:T.cfg}) : {};
   d.topo = d["converter.conf"].topo || "buck";
   d.lvMax = +d["limits.conf"].lv_max;
   d.lvIMax = +d["limits.conf"].lv_i_max;
@@ -467,9 +493,14 @@ function showDevice(d){
   if (d.packCap && !$("m-pm").value && d["charger.conf"].ibat_pack_max) $("m-pm").value = d["charger.conf"].ibat_pack_max;
   const fb = +d["charger.conf"].vout_max_fallback, nc = Math.floor(+d["charger.conf"].vout_max / +d["charger.conf"].cv_eoc);
   if (fb > 0 && nc > 0 && fb/nc >= 3.35 && fb/nc <= 3.5) $("m-vc").value = +(fb/nc).toFixed(3);
-  const q = d["mqtt.conf"];
+  const q = d["mqtt.conf"], hq = d["ha.conf"];
   for (const [id, k] of [["m-uri", "broker_uri"], ["m-user", "username"]]) if (!$(id).value && q[k] && q[k] !== "***") $(id).value = q[k];
-  for (const r of PICK) if (!$("m-"+r).value) $("m-"+r).value = curTopic(r);
+  if (!val("h-url") && hq.url) $("h-url").value = hq.url;
+  $("h-tok").placeholder = hq.token ? "Stored; leave empty to keep it" : "";
+  // the source the controller uses now
+  const src = d.ha && d["charger.conf"].bms_source === "ha" ? "ha" : q.cell_voltages_max_topic ? "mqtt" : "";
+  if (!radio("bms") && src) document.querySelector(`input[name=bms][value=${src}]`).checked = true;
+  W.src = null;
   prefillCells();
   bHints();
 }
@@ -539,6 +570,7 @@ function bHints(){
 
 /* ---------- step checks: "" = ok, else the reason ---------- */
 // The console joins arguments with single spaces and parses quotes; a conf file cuts at "#".
+const ENT = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const badValue = v => /^\s|\s$|\s\s|["#]/.test(v) ? "A topic, URI, user name or password with '#', '\"', leading, trailing or double spaces cannot be set here." : "";
 const CHECK = {
   device(){ return W.dev ? "" : "Connect to a buck converter first."; },
@@ -568,7 +600,7 @@ const CHECK = {
   },
   async bms(){
     const b = radio("bms"), a = W.a, d = W.dev;
-    for (const id of ["m-uri", "m-user", "m-pass", ...PICK.map(r => "m-"+r)]){ const w = badValue($(id).value); if (w) return bad(id, w); }
+    for (const id of ["m-uri", "m-user", "m-pass", "h-url", ...PICK.map(r => "m-"+r)]){ const w = badValue($(id).value); if (w) return bad(id, w); }
     if (!b) return bad("bms", "Choose a BMS link.");
     a.bms = b; a.uri = val("m-uri"); a.user = val("m-user"); a.pass = $("m-pass").value; a.tp = {};
     for (const r of PICK) a.tp[r] = $(`m-${r}-w`).hidden ? "" : val("m-"+r);
@@ -576,8 +608,20 @@ const CHECK = {
     if (b === "mqtt" && d.scan && W.brk !== brkKey()){ await mqttGo(); return true; }
     if (b === "mqtt" && !a.tp.cell) return bad("m-cell", "Enter the highest cell voltage topic.");
     if (b === "mqtt" && !a.brk && !/^mqtts?:\/\/\S+/.test(a.uri)) return bad("m-uri", "Enter the broker URI (mqtt://host:port).");
-    a.packMax = b === "mqtt" && d.packCap ? num("m-pm") : NaN;
-    if (val("m-pm") && b === "mqtt" && d.packCap){
+    if (b === "ha"){
+      const u = haUrlBad(val("h-url")), t = haTokBad($("h-tok").value.trim());
+      if (u || t) return bad(u ? "h-url" : "h-tok", u || t);
+      if (!$("h-tok").value.trim() && !d["ha.conf"].token) return bad("h-tok", "Enter the access token.");
+      if (W.hbrk !== haKey()){ await haGo(); return true; }
+      a.hch = haCh();
+      if (!a.tp.cell) return bad("m-cell", "Enter the highest cell voltage entity.");
+      if (!a.tp.ibat) return bad("m-ibat", "Choose the battery current entity: its updates show that Home Assistant still receives data from the BMS.");
+      const r = PICK.find(r => a.tp[r] && !ENT.test(a.tp[r]));
+      if (r) return bad("m-"+r, `${a.tp[r]} is not an entity id (sensor.name).`);
+    }
+    const lk = b === "mqtt" || b === "ha";
+    a.packMax = lk && d.packCap ? num("m-pm") : NaN;
+    if (val("m-pm") && lk && d.packCap){
       if (!(a.packMax >= 1)) return bad("m-pm", "The max battery charge current must be at least 1 A, or empty for no limit.");
       if (!a.tp.ibat) return bad("m-pm", "The max battery charge current needs the battery current topic. Choose it, or leave the field empty.");
     }
@@ -586,7 +630,7 @@ const CHECK = {
       if (!(vc >= 3.35 && vc <= 3.5)) return bad("m-vc", "The charge voltage per cell must be between 3.35 and 3.50 V.");
       a.vfb = +(a.n * vc).toFixed(2);
     }
-    if (a.cap === "auto" && !a.tp.cap) return bad(b === "mqtt" ? "m-cap" : "bms", "Without the capacity the charge cannot end by tail current. Choose a capacity topic, or go back and enter the capacity in Ah.");
+    if (a.cap === "auto" && !a.tp.cap) return bad(lk ? "m-cap" : "bms", `Without the capacity the charge cannot end by tail current. Choose a capacity ${b === "ha" ? "entity" : "topic"}, or go back and enter the capacity in Ah.`);
     return "";
   },
   temp(){
@@ -596,8 +640,10 @@ const CHECK = {
     if (t === "mqtt"){
       const w = badValue($("t-topic").value); if (w) return bad("t-topic", w);
       W.a.tempTopic = val("t-topic"); W.a.tempMin = num("t-min");
-      if (!W.a.tempTopic) return bad("t-topic", "Enter the temperature topic.");
-      if (W.a.tempTopic.split(",").length > 4) return bad("t-topic", "Choose at most 4 temperature topics.");
+      const ha = isHa(), ts = W.a.tempTopic.split(",").map(t => t.trim());
+      if (!W.a.tempTopic) return bad("t-topic", `Enter the temperature ${ha ? "entity" : "topic"}.`);
+      if (ts.length > 4) return bad("t-topic", `Choose at most 4 temperature ${ha ? "entities" : "topics"}.`);
+      if (ha && ts.some(t => !ENT.test(t))) return bad("t-topic", "Separate the entity ids (sensor.name) with commas.");
       if (!isFinite(W.a.tempMin) || W.a.tempMin < -20 || W.a.tempMin >= 45) return bad("t-min", "The minimum charge temperature must be between -20 and 45 °C.");
     }
     return "";
@@ -607,25 +653,49 @@ const CHECK = {
 // the controller's network for MQTT: "up", "stored" (added, not connected yet) or "none"; not read yet: up
 const netState = () => W.dev && W.dev.mq ? "up" : W.net || "up";
 function syncFields(){
-  const mq = document.querySelector("input[name=bms][value=mqtt]"), off = netState() === "none";
-  mq.disabled = off; $("m-net").hidden = !off;
-  if (off) mq.checked = false;
-  const b = radio("bms"), d = W.dev || {}, tm = document.querySelector("input[name=temp][value=mqtt]");
+  const off = netState() === "none", d = W.dev || {};
+  $("bms-ha").hidden = !d.ha;
+  for (const v of ["mqtt", "ha"]){
+    const e = document.querySelector(`input[name=bms][value=${v}]`);
+    e.disabled = off || v === "ha" && !d.ha;
+    if (e.disabled) e.checked = false;
+  }
+  $("m-net").hidden = !off;
+  const b = radio("bms"), tm = document.querySelector("input[name=temp][value=mqtt]");
+  if ((b === "mqtt" || b === "ha") && W.src !== b && W.dev) srcSwitch(b);
   tm.disabled = b === "none";
   $("m-none").hidden = b !== "none";
   const vc = num("m-vc"), n = W.a.n;
   $("m-vc-h").textContent = okN(n) && vc > 0 ? `${(n*vc).toFixed(2)} V for ${n} cells.${vc > 3.45 ? " Above 3.45 V an unbalanced cell can overcharge unseen." : ""}` : "";
   if (tm.disabled) tm.checked = false;
   const th = $("t-mqtt-h"); th.dataset.t ||= th.textContent;
-  th.textContent = tm.disabled ? "Needs a BMS connection" : th.dataset.t;
+  th.textContent = tm.disabled ? "Needs a BMS connection" : (b === "ha" ? "Home Assistant has it from the BMS. " : "The BMS publishes it over MQTT. ") + th.dataset.t;
+  $("t-topic-l").textContent = b === "ha" ? "Temperature entities" : "Temperature topic(s)";
   const t = radio("temp");
   $("t-mqtt").hidden = t !== "mqtt";
-  $("m-bms").hidden = $("m-broker").hidden = b !== "mqtt";
+  $("m-bms").hidden = b !== "mqtt" && b !== "ha";
+  $("m-broker").hidden = b !== "mqtt";
+  $("h-link").hidden = b !== "ha";
   $("m-cap-w").hidden = W.a.cap !== "auto";
   $("m-go").hidden = !d.scan;
   $("m-pm-w").hidden = !d.packCap;
   if (W.dev && !d.scan) $("m-st").textContent = "This firmware cannot list the broker's topics: type them, or update the firmware to pick them from a list.";
   if (b === "mqtt" && d.scan && !W.topics && STEPS[W.step] === "bms" && (d.mq || netState() !== "up")) mqttGo();
+  if (b === "ha" && !W.ents && STEPS[W.step] === "bms") haAuto();
+  capWarn();
+}
+// another BMS source: its own settings in the pickers and the temperature field
+function srcSwitch(b){
+  W.src = b;
+  const ha = b === "ha";
+  for (const r of PICK){
+    $("m-"+r).value = curTopic(r);
+    const l = $(`m-${r}-w`).querySelector("label").firstChild;
+    l.nodeValue = l.nodeValue.replace(/ (topic|entity)(?= \(|$)/, ha ? " entity" : " topic");
+  }
+  $("t-topic").value = ha ? W.dev["ha.conf"].bat_temp_entity || "" : W.dev["mqtt.conf"].bat_temp_topic || "";
+  W.tPick = new Set();
+  renderPick();
 }
 
 /* ---------- Wi-Fi and broker: written at once ---------- */
@@ -767,18 +837,117 @@ async function scanBms(){
   return out;
 }
 
+/* ---------- Home Assistant: address and token written at once, entities from `ha scan` ---------- */
+const ents = ls => ls.map(l => l.match(/^ha scan: (\S+) = (\S+) (\S+)$/)).filter(Boolean).map(m => ({t:m[1], v:m[2], u:m[3]}));
+const haUrlBad = u => /^(https|wss):\/\//.test(u) ? "This controller connects without TLS: use the http:// address of Home Assistant on your network."
+  : /^(http|ws):\/\/[^\s/:]+(:\d+)?(\/\S*)?$/.test(u) ? "" : "Enter the Home Assistant address (http://host:port).";
+const haTokBad = t => t && !/^[A-Za-z0-9._-]{20,512}$/.test(t) ? "This is not a long-lived access token. Copy it again from Home Assistant." : "";
+const haKey = () => [val("h-url"), $("h-tok").value.trim()].join("\n");
+const haCh = () => { const q = W.dev["ha.conf"]; return [["url", val("h-url")], ["token", $("h-tok").value.trim()]].filter(([k, v]) => v && v !== q[k]); };
+// while Home Assistant feeds the charger, a changed address or token is written with the other settings
+const haLive = () => !(haCh().length && W.dev["charger.conf"].bms_source === "ha");
+// first visit: find Home Assistant on the network, scan once address and token are stored
+async function haAuto(){
+  const d = W.dev, q = d["ha.conf"];
+  if (W.busy || W.hauto || netState() !== "up") return;
+  W.hauto = true;
+  if (!val("h-url")) await haFind();
+  if (q.url && q.token && val("h-url") === q.url && !$("h-tok").value) await haGo();
+}
+async function haFind(){
+  const h = $("h-st");
+  W.busy = true; renderSteps(); h.className = "hint"; h.textContent = "Looking for Home Assistant …";
+  try {
+    const r = await link.command("ha find", {timeout:T.cmd + 4000});
+    const fs = r.lines.map(l => l.match(/^ha find: (\S+) url=(\S+) /)).filter(m => m && m[2] !== "?").map(m => ({n:decodeURIComponent(m[1]), u:decodeURIComponent(m[2])}));
+    $("h-inst").innerHTML = fs.map(f => `<option value="${esc(f.u)}">${esc(f.n)} (${esc(f.u)})</option>`).join("");
+    $("h-instw").hidden = fs.length < 2;
+    if (fs.length && !val("h-url")) $("h-url").value = fs[0].u;
+    h.textContent = fs.length ? "" : "Home Assistant was not found on this network: type its address.";
+  } finally { W.busy = false; renderSteps(); }
+}
+function haErr(r){
+  const m = r.lines.map(l => l.match(/^ha scan: (.*)$/)).filter(Boolean).pop(), w = m ? m[1] : r.err;
+  if (/auth refused/.test(w)) return "Home Assistant refused the access token. Listing the entities needs the token of an administrator; create one and paste it here, or type the entities.";
+  if (/connect .* failed|no reply/.test(w)) return `No connection to Home Assistant at ${val("h-url")}. Check the address, and that the controller is on the same network.`;
+  return `Home Assistant did not list its entities (${w}).`;
+}
+async function haGo(){
+  const d = W.dev, h = $("h-st");
+  if (W.busy || !d || !d.ha) return;
+  const w = haUrlBad(val("h-url")) || haTokBad($("h-tok").value.trim()) || (!$("h-tok").value.trim() && !d["ha.conf"].token ? "Enter the access token." : "");
+  if (w) return say(w, true);
+  if (netState() !== "up" || !haLive()){
+    W.hbrk = haKey(); W.ents = [];
+    renderPick();
+    h.className = "hint"; h.textContent = netState() !== "up" ? "The controller is not online yet: type the entities. They can be listed once it is."
+      : "The new address or token is written with the other settings, so the BMS link keeps running until then. Type the entities.";
+    return;
+  }
+  W.busy = true; W.hbrk = null; renderSteps(); say(""); h.className = "hint"; h.textContent = "Connecting to Home Assistant …";
+  try {
+    for (const [k, v] of haCh()){
+      const r = await link.command(`set-config ha.conf ${k} ${v}`, {timeout:T.cmd});
+      if (!r.ok) throw new Error(`ha.conf ${k} was refused (${r.err}).`);
+      d["ha.conf"][k] = masked(k, v) ? "***" : v;
+      W.hwrote.add(k);
+      if (k === "token"){ $("h-tok").value = ""; $("h-tok").placeholder = "Stored; leave empty to keep it"; }
+    }
+    const scan = f => link.command("ha scan" + (f.length ? " " + f.join(" ") : ""), {timeout:T.cmd + T.hscan});
+    let r = await scan([]);
+    if (!r.ok) throw new Error(haErr(r));
+    let es = ents(r.lines);
+    // a cut list: the BMS devices from their cell entities, then all entities of up to 4 of them
+    if (r.lines.some(l => /^ha scan: truncated/.test(l))){
+      h.textContent = "Looking for BMS entities …";
+      const devs = [...new Set(ents((await scan(HA.cell[1])).lines).map(o => devOf(o.t)).filter(Boolean))].slice(0, 4);
+      if (devs.length && (r = await scan(devs)).ok){ const ds = ents(r.lines); es = [...ds, ...es.filter(o => !ds.some(x => x.t === o.t))]; }
+    }
+    W.ents = es; $("h-tok").value = ""; W.hbrk = haKey();
+    $("h-tok").placeholder = "Stored; leave empty to keep it";
+    const nc = es.length && !es.some(o => devOf(o.t) && isFinite(haNum(o, "cell")));
+    h.className = es.length && !nc ? "hint ok" : "hint"; h.textContent = !es.length ? "Connected. No sensor with a voltage, current, capacity or temperature found: type the entities."
+      : `Connected. ${es.length} entities found.` + (nc ? " None is a highest cell voltage. BMS_BLE-HA creates that entity disabled: enable it in Home Assistant, then find entities again." : "");
+    $("h-go").textContent = "Find entities again";
+    renderPick();
+  // a failed scan: the entities can still be typed (a non-admin token works for the link, not for the list)
+  } catch(e){ W.hbrk = haKey(); W.ents = []; renderPick(); h.className = "hint"; h.textContent = "Type the entities, or fix the problem and find entities again."; say(e.message, true); }
+  finally { W.busy = false; renderSteps(); }
+}
+
 /* ---------- topic picker ---------- */
 // a payload the firmware reads as a number (strntof: the whole payload, < 32 chars), else NaN
 const fwNum = v => v.length < 32 && /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(v) ? +v : NaN;
-const exact = (r, t) => ROLES[r][3].findIndex(e => typeof e === "string" ? t === e || t.endsWith("/" + e) : e.test(t));
-// s: rank of the batmon-ha suffix, 99 = another name match (listed, not pre-selected)
+const isHa = () => radio("bms") === "ha";
+// the scanned topics or entities of the chosen source: [{t, v[, u]}]
+const items = () => isHa() ? W.ents || [] : W.topics || W.dev && W.dev.topics || [];
+// HA: "_" also occurs in device names, so an entity of a longer device (jk_bms_2_…) is not jk_bms's
+const mine = t => !W.pre || t.startsWith(W.pre + (isHa() ? "_" : "/")) && !(isHa() && W.devs.some(d => d.length > W.pre.length && d.startsWith(W.pre + "_") && t.startsWith(d + "_")));
+// an entity's value in the unit of role r (V, A, Ah, °C), NaN for a unit of another kind
+function haNum(o, r){
+  const x = +o.v, u = o.u, k = HA[r][2];
+  if (!isFinite(x)) return NaN;
+  if (k === "C") return u === "°C" || u === "C" ? x : u === "°F" || u === "F" ? (x - 32)*5/9 : u === "K" ? x - 273.15 : NaN;
+  return u === k ? x : u === "m" + k ? x/1000 : NaN;
+}
+const exactMq = (r, t) => ROLES[r][3].findIndex(e => typeof e === "string" ? t === e || t.endsWith("/" + e) : e.test(t));
+// an entity of the chosen device (any device for the cell, whose entity names the device)
+const exactHa = (r, t) => HA[r][1].findIndex(e => typeof e !== "string" ? e.test(t) && mine(t) : W.pre ? t === W.pre + "_" + e : r === "cell" && t.endsWith("_" + e));
+const exact = (r, t) => isHa() ? exactHa(r, t) : exactMq(r, t);
+// the BMS device of a topic or of a cell entity, else null
+function devOf(t){
+  if (!isHa()) return t ? t.split("/")[0] : null;
+  const e = HA.cell[1].find(e => t.endsWith("_" + e));
+  return e ? t.slice(0, -e.length - 1) : null;
+}
+// s: rank of the known suffix, 99 = another name match (listed, not pre-selected)
 function cand(r){
-  const [, lo, hi, , re] = ROLES[r], v = W.dev && W.dev.vout, out = [];
-  for (const o of W.topics || W.dev && W.dev.topics || []){
-    const x = fwNum(o.v);
+  const [, lo, hi, , re] = ROLES[r], v = W.dev && W.dev.vout, out = [], ha = isHa();
+  for (const o of items()){
+    const x = ha ? haNum(o, r) : fwNum(o.v);
     let s = exact(r, o.t);
-    if (s < 0) s = re.test(o.t) && !BATMON.test(o.t) && !Object.keys(ROLES).some(q => exact(q, o.t) >= 0) ? 99 : -1;
-    if (s < 0 || !(x >= lo && x <= hi) || W.pre && !o.t.startsWith(W.pre + "/")) continue;
+    if (s < 0) s = re.test(o.t) && !(ha ? HA_OTHER : BATMON).test(o.t) && !Object.keys(ROLES).some(q => exact(q, o.t) >= 0) ? 99 : -1;
+    if (s < 0 || !(x >= lo && x <= hi) || !mine(o.t)) continue;
     if (r === "vbat" && Math.abs(x - v) > Math.max(2, v*.15)) continue;
     out.push({...o, x, s});
   }
@@ -788,38 +957,50 @@ function capNow(){
   const t = W.a.tp && W.a.tp.cap, c = cand("cap"), o = t ? c.find(o => o.t === t) : c.find(o => o.s < 99);
   return o ? o.x : NaN;
 }
-// the role's topic in mqtt.conf now, "" when unset or masked
-const curTopic = r => { const v = ((W.dev || {})["mqtt.conf"] || {})[ROLES[r][0]]; return v && v !== "***" ? v : ""; };
+// the role's topic in mqtt.conf (entity in ha.conf) now, "" when unset or masked
+const curTopic = r => { const v = ((W.dev || {})[isHa() ? "ha.conf" : "mqtt.conf"] || {})[isHa() ? HA[r][0] : ROLES[r][0]]; return v && v !== "***" ? v : ""; };
 // a list per role when the scan saw value topics: the current setting of the chosen device, else an exact batmon-ha
 // match, else a "Choose" placeholder (None for an optional role); then name matches and the other value topics
 function renderPick(){
-  const e = $("m-dev"), keep = e.value, cc = curTopic("cell").split("/")[0];
+  const e = $("m-dev"), keep = e.value, cc = devOf(curTopic("cell")), ha = isHa();
   W.pre = null;
-  const devs = [...new Set(cand("cell").map(o => o.t.split("/")[0]))];
+  const devs = W.devs = [...new Set(cand("cell").map(o => devOf(o.t)).filter(Boolean))];
   W.pre = devs.includes(keep) ? keep : devs.includes(cc) ? cc : devs[0] || null;
-  e.innerHTML = devs.map(p => `<option>${esc(p)}</option>`).join(""); e.value = W.pre;
+  e.innerHTML = devs.map(p => `<option value="${esc(p)}">${esc(p.replace(/^sensor\./, ""))}</option>`).join(""); e.value = W.pre;
   $("m-devw").hidden = devs.length < 2;
-  const vals = (W.topics || []).filter(o => isFinite(fwNum(o.v))), mine = t => !W.pre || t.startsWith(W.pre + "/");
+  const vals = ha ? W.ents || [] : (W.topics || []).filter(o => isFinite(fwNum(o.v)));
   for (const r of PICK){
     const c = cand(r), opt = r !== "cell" && r !== "cap", s = $(`m-${r}-s`), i = $("m-"+r), cur = curTopic(r);
     s.hidden = !vals.length;
     if (r === "chg" || r === "vbat") $(`m-${r}-w`).hidden = !!vals.length && !c.length && !cur;
     if (!vals.length){ if (!i.value) i.value = cur; pickSync(r); continue; }
-    const lab = t => esc(W.pre && t.startsWith(W.pre + "/") ? t.slice(W.pre.length + 1) : t);
-    const o = l => l.map(o => `<option value="${esc(o.t)}">${lab(o.t)} = ${esc(o.v)}</option>`).join("");
-    // known batmon-ha topics of another meaning are left out
+    const lab = t => esc(W.pre && mine(t) ? t.slice(W.pre.length + 1) : t);
+    const o = l => l.map(o => `<option value="${esc(o.t)}">${lab(o.t)} = ${esc(o.v)}${o.u ? " " + esc(o.u) : ""}</option>`).join("");
+    // known BMS topics or entities of another meaning are left out; entities only in a unit of the role's kind
     const k = c.filter(o => o.s < 99), x = c.filter(o => o.s === 99), rest = vals.filter(o => mine(o.t) && !c.some(z => z.t === o.t) &&
-      !BATMON.test(o.t) && !Object.keys(ROLES).some(q => exact(q, o.t) >= 0));
+      !(ha ? HA_OTHER : BATMON).test(o.t) && !Object.keys(ROLES).some(q => exact(q, o.t) >= 0) && (!ha || isFinite(haNum(o, r))));
     const useCur = cur && mine(cur), listed = [...c, ...rest].some(o => o.t === cur);
     s.innerHTML = (useCur && !listed ? `<option value="${esc(cur)}">${esc(cur)} (current setting)</option>` : "") +
-      (opt || useCur || k.length ? "" : `<option value="" disabled>Choose a topic …</option>`) + o(k) +
-      (x.length ? `<optgroup label="Other topics">${o(x)}</optgroup>` : "") +
-      (rest.length ? `<optgroup label="All value topics">${o(rest)}</optgroup>` : "") +
-      (opt ? `<option value="">None</option>` : "") + `<option value="*">Enter a topic …</option>`;
+      (opt || useCur || k.length ? "" : `<option value="" disabled>Choose ${ha ? "an entity" : "a topic"} …</option>`) + o(k) +
+      (x.length ? `<optgroup label="Other ${ha ? "entities" : "topics"}">${o(x)}</optgroup>` : "") +
+      (rest.length ? `<optgroup label="${ha ? "Other entities in this unit" : "All value topics"}">${o(rest)}</optgroup>` : "") +
+      (opt ? `<option value="">None</option>` : "") + `<option value="*">Enter ${ha ? "an entity" : "a topic"} …</option>`;
     s.value = useCur ? cur : k.length ? k[0].t : "";
     pickSync(r);
   }
   bHints();
+  capWarn();
+}
+// the BMS's remaining charge above the capacity entered: a wrong capacity; offer the BMS's
+function capWarn(){
+  const e = $("m-capw"), c = num("b-c"), b = radio("bms");
+  if (!W.dev || b !== "mqtt" && b !== "ha" || $("b-ca").checked || !(c > 0)){ e.hidden = true; return; }
+  const o = items().find(o => o.t === val("m-chg")), rem = o ? (isHa() ? haNum(o, "chg") : fwNum(o.v)) : NaN, bc = cand("cap").find(o => o.s < 99);
+  e.hidden = !(rem > c*1.02);
+  e.firstChild.textContent = `The BMS reports ${+rem.toFixed(1)} Ah remaining, more than the ${c} Ah capacity entered in the Battery step.`;
+  W.capBms = bc && bc.x !== c && bc.x >= rem ? +bc.x.toFixed(1) : null;
+  $("m-capu").hidden = !W.capBms;
+  $("m-capu").textContent = `Use ${W.capBms} Ah from the BMS`;
 }
 function pickSync(r){
   const s = $(`m-${r}-s`), i = $("m-"+r), m = s.hidden || s.value === "*";
@@ -830,15 +1011,15 @@ function pickSync(r){
 // a picked topic (W.tPick) stays while it is a candidate of the chosen device and broker, a typed one unless
 // another scanned device publishes it
 function renderTemp(){
-  const c = cand("temp"), e = $("t-topic"), all = c.map(o => o.t), seen = W.topics || W.dev && W.dev.topics || [];
-  const other = t => !!W.pre && !t.startsWith(W.pre + "/") && seen.some(o => o.t === t);
+  const c = cand("temp"), e = $("t-topic"), all = c.map(o => o.t), seen = items(), ha = isHa();
+  const other = t => !mine(t) && seen.some(o => o.t === t);
   e.value = e.value.split(",").map(t => t.trim()).filter(t => t && (all.includes(t) || !W.tPick.has(t) && !other(t))).join(",");
   if (!e.value && c.length && c[0].s < 99) e.value = c.filter(o => o.s === c[0].s).slice(0, 4).map(o => o.t).join(",");
   all.forEach(t => { if (e.value.split(",").includes(t)) W.tPick.add(t); });
   const on = e.value.split(",");
-  const mos = seen.some(o => /mosfet_status\/temperature$/.test(o.t) && (!W.pre || o.t.startsWith(W.pre + "/")));
-  $("t-pick").innerHTML = c.length || !seen.length ? c.map(o => `<label class="opt"><input type="checkbox" value="${esc(o.t)}"${on.includes(o.t) ? " checked" : ""}> <span><b>${esc(o.t)}</b><small>${esc(o.v)} °C now</small></span></label>`).join("")
-    : `<p class="hint">No pack temperature topic found on the broker${mos ? " (the BMS's MOSFET temperature is not the pack temperature)" : ""}. Type one, or choose the option below if the BMS blocks cold charging.</p>`;
+  const mos = seen.some(o => (ha ? /mos(fet)?_temperature$/ : /mosfet_status\/temperature$/).test(o.t) && mine(o.t));
+  $("t-pick").innerHTML = c.length || !seen.length ? c.map(o => `<label class="opt"><input type="checkbox" value="${esc(o.t)}"${on.includes(o.t) ? " checked" : ""}> <span><b>${esc(o.t)}</b><small>${esc(o.v)} ${esc(o.u || "°C")} now</small></span></label>`).join("")
+    : `<p class="hint">No pack temperature ${ha ? "entity found in Home Assistant" : "topic found on the broker"}${mos ? " (the BMS's MOSFET temperature is not the pack temperature)" : ""}. Type one, or choose the option below if the BMS blocks cold charging.</p>`;
   $("t-pick").onchange = () => {
     e.value = [...e.value.split(",").filter(t => t && !all.includes(t)), ...[...$("t-pick").querySelectorAll(":checked")].map(x => x.value)].join(",");
   };
@@ -858,34 +1039,47 @@ function buildPlan(a, d, keep = {}){
   // firmware printing Iout_lim reads iout_max (ibat_max: its old name, both set fails setup); older firmware ibat_max only
   if (d.iout){ set("charger.conf", "iout_max", a.ibat, "charge current"); del("charger.conf", "ibat_max", "renamed iout_max"); }
   else set("charger.conf", "ibat_max", a.ibat, "charge current");
+  const lk = a.bms === "mqtt" || a.bms === "ha", ha = a.bms === "ha";
   if (d.packCap){
     if (a.packMax > 0) set("charger.conf", "ibat_pack_max", a.packMax, "all chargers on the battery");
-    else del("charger.conf", "ibat_pack_max", a.bms === "mqtt" ? "no total limit" : "no BMS");
+    else del("charger.conf", "ibat_pack_max", lk ? "no total limit" : "no BMS");
   }
   for (const k in TEMP_KEYS)
     if (a.temp === "mqtt") set("charger.conf", k, k === "bat_temp_min" ? a.tempMin : TEMP_KEYS[k], "temperature source");
     else del("charger.conf", k, "no temperature source");
-  if (a.bms === "mqtt"){
+  if (lk){
+    const f = ha ? "ha.conf" : "mqtt.conf";
     for (const r of PICK){
-      const k = ROLES[r][0], v = a.tp[r];
-      if (r === "cap" && a.cap !== "auto") del("mqtt.conf", k, "capacity entered");
-      else if (v) set("mqtt.conf", k, v, "BMS"); else del("mqtt.conf", k, "not selected");
+      const k = ha ? HA[r][0] : ROLES[r][0], v = a.tp[r];
+      if (r === "cap" && a.cap !== "auto") del(f, k, "capacity entered");
+      else if (v) set(f, k, v, "BMS"); else del(f, k, "not selected");
     }
-  } else for (const k of BMS_TOPICS) del("mqtt.conf", k, "no BMS");
-  if (a.temp === "mqtt") set("mqtt.conf", "bat_temp_topic", a.tempTopic, "temperature source");
-  else del("mqtt.conf", "bat_temp_topic", "no temperature source");
+  }
+  if (!lk || ha) for (const k of BMS_TOPICS) del("mqtt.conf", k, ha ? "BMS from Home Assistant" : "no BMS");
+  if (a.temp === "mqtt") set(ha ? "ha.conf" : "mqtt.conf", ha ? "bat_temp_entity" : "bat_temp_topic", a.tempTopic, "temperature source");
+  if (a.temp !== "mqtt" || ha) del("mqtt.conf", "bat_temp_topic", a.temp === "mqtt" ? "BMS from Home Assistant" : "no temperature source");
+  if (d.ha && (!ha || a.temp !== "mqtt")) del("ha.conf", "bat_temp_entity", ha ? "no temperature source" : "BMS not from Home Assistant");
+  if (ha){
+    set("charger.conf", "bms_source", "ha", "BMS from Home Assistant");
+    set("ha.conf", "enabled", "1", "BMS from Home Assistant");
+    for (const [k, v] of a.hch) set("ha.conf", k, v, "Home Assistant link");
+  } else if (d.ha){
+    del("charger.conf", "bms_source", a.bms === "mqtt" ? "BMS over MQTT" : "no BMS");
+    if (cur("ha.conf").enabled === "1") del("ha.conf", "enabled", "not the BMS source");
+  }
   if (a.bms === "mqtt" && !a.brk){
     set("mqtt.conf", "broker_uri", a.uri, "MQTT link");
     if (a.user) set("mqtt.conf", "username", a.user, "MQTT link");
     if (a.pass) set("mqtt.conf", "password", a.pass, "MQTT link");
   }
   for (const [f, k] of RETIRE) if (a.bms === "none" && k === "vout_max_fallback") set(f, k, a.vfb, "charge voltage without BMS");
-    else if (a.bms !== "mqtt" || !keep[f+":"+k]) del(f, k, a.bms === "mqtt" ? "overrides the preset" : "no BMS");
-  for (const f of FILES){
+    else if (!lk || !keep[f+":"+k]) del(f, k, lk ? "overrides the preset" : "no BMS");
+  for (const f of files(d)){
     const r = rows[f] = [], c = cur(f), mine = ops.filter(o => o.file === f);
     for (const o of mine) r.push({key:o.key, act:o.act, value:o.value, was:c[o.key], why:o.why});
     for (const k in c) if (!mine.some(o => o.key === k))
-      r.push({key:k, act:"keep", was:c[k], why:RETIRE.some(([rf, rk]) => rf === f && rk === k) ? "kept by you" : a.brk && /^(broker_uri|username|password)$/.test(k) ? "already written" : "not changed by the wizard"});
+      r.push({key:k, act:"keep", was:c[k], why:RETIRE.some(([rf, rk]) => rf === f && rk === k) ? "kept by you" : a.brk && f === "mqtt.conf" && /^(broker_uri|username|password)$/.test(k) ||
+        f === "ha.conf" && W.hwrote.has(k) ? "already written" : "not changed by the wizard"});
   }
   return {ops, rows, files:[...new Set(ops.map(o => o.file))]};
 }
@@ -893,16 +1087,18 @@ function buildPlan(a, d, keep = {}){
 function renderReview(){
   const d = W.dev, a = W.a;
   // all four only act with BMS data (cell ceiling, fallback voltage, BMS current limit): no Keep without a BMS
-  $("r-keep").innerHTML = RETIRE.filter(([f, k]) => a.bms === "mqtt" && k in (d[f] || {})).map(([f, k]) =>
+  const lk = a.bms === "mqtt" || a.bms === "ha";
+  $("r-keep").innerHTML = RETIRE.filter(([f, k]) => lk && k in (d[f] || {})).map(([f, k]) =>
     `<label class="att"><input type="checkbox" data-keep="${f}:${k}"${W.keep[f+":"+k] ? " checked" : ""}> <span><b>Keep ${(LBL[k] || [k])[0].replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())}</b><code>${k}</code> = ${esc(d[f][k])} in ${f}. It overrides the preset; leave this unticked to remove it.</span></label>`).join("");
   $("r-keep").querySelectorAll("input").forEach(e => { e.onchange = () => { W.keep[e.dataset.keep] = e.checked; renderReview(); }; });
   W.plan = buildPlan(a, d, W.keep);
-  a.ilimKept = a.bms === "mqtt" && ["ibat_lim_topic", "iout_lim_topic"].some(k => W.keep["mqtt.conf:"+k] && k in (d["mqtt.conf"] || {}));
+  a.ilimKept = lk && ["ibat_lim_topic", "iout_lim_topic"].some(k => W.keep["mqtt.conf:"+k] && k in (d["mqtt.conf"] || {}));
   const tm = a.temp === "mqtt" ? `${a.tempMin} °C, from the BMS` : "BMS blocks cold charging";
   plate($("r-plate"), {n:a.n, vmax:a.vmax, cap:a.cap, ibat:a.ibat,
-    more:`<dt>Low temp. cut-off</dt><dd>${esc(tm)}</dd><dt>BMS connection</dt><dd>${a.bms === "mqtt" ? "MQTT, highest cell voltage" : "none, pack voltage only"}</dd>` +
+    more:`<dt>Low temp. cut-off</dt><dd>${esc(tm)}</dd><dt>BMS connection</dt><dd>${{mqtt:"MQTT, highest cell voltage", ha:"Home Assistant, highest cell voltage"}[a.bms] || "none, pack voltage only"}</dd>` +
       (a.packMax > 0 ? `<dt>Max battery charge current, all chargers</dt><dd>${a.packMax} A</dd>` : "")});
-  const ok = [W.wifi && `Wi-Fi network <code>${esc(W.wifi)}</code>`, a.brk && `MQTT broker <code>${esc(a.uri.replace(/\/\/[^@/]*@/, "//***@"))}</code>`].filter(Boolean);
+  const ok = [W.wifi && `Wi-Fi network <code>${esc(W.wifi)}</code>`, a.brk && `MQTT broker <code>${esc(a.uri.replace(/\/\/[^@/]*@/, "//***@"))}</code>`,
+    a.bms === "ha" && !a.hch.length && `Home Assistant address and token`].filter(Boolean);
   const show = (k, v) => v === undefined ? "" : FuguLink.isSecretKey(k) ? "***" : esc(v);
   const unit = (k, v) => v && isFinite(v) && LBL[k] && LBL[k][1] && !FuguLink.isSecretKey(k) ? " " + LBL[k][1] : "";
   const row = r => `<tr class="a-${r.act}"><td class="k"><span class="lb">${(LBL[r.key] || [""])[0]}</span><code>${r.key}</code></td>` +
@@ -910,7 +1106,7 @@ function renderReview(){
     `<td class="v">${r.act === "set" ? show(r.key, r.value) + unit(r.key, r.value) : ""}</td><td class="w">${show(r.key, r.was)}</td><td class="y">${esc(r.why)}</td></tr>`;
   const head = `<thead><tr><th>Setting</th><th>Action</th><th>New value</th><th>Was</th><th>Why</th></tr></thead>`;
   let h = "";
-  for (const f of FILES){
+  for (const f of files(d)){
     const rs = W.plan.rows[f], ch = rs.filter(r => r.act !== "keep"), kp = rs.filter(r => r.act === "keep");
     h += `<h3><code>${f}</code></h3>`;
     h += ch.length ? `<table class="rt">${head}<tbody>${ch.map(row).join("")}</tbody></table>` : `<p class="note">No changes.</p>`;
@@ -994,7 +1190,7 @@ function statusProblem(s, a){
   if (s.setupFailed) return {why:"setup FAILED: " + s.setupFailed};
   if (s.nCells !== a.n) return {why:`the device counts ${s.nCells === undefined ? "no" : s.nCells} cells, not ${a.n}`};
   if (!(Math.abs(s.vbatMax - a.vmax) < 0.006)) return {why:`the charge voltage reads ${s.vbatMax} V, not ${a.vmax} V`};
-  if (a.bms === "mqtt"){
+  if (a.bms === "mqtt" || a.bms === "ha"){
     if (s.cellAge === "never" || s.cellAge === undefined) return {why:"no cell voltage from the BMS yet", retry:true};
     if (!(s.cellAge < 180)) return {why:`the BMS cell voltage is ${s.cellAge} s old`, retry:true};
     if (a.tp.ibat && s.ibat !== "ok") return {why:`the battery current from the BMS is ${s.ibat || "missing"}`, retry:true};
@@ -1011,6 +1207,12 @@ async function verify(a){
     const s = parseStatus(r.lines), p = r.ok ? statusProblem(s, a) : {why:"no status reply", retry:true};
     if (!p){ if (s.cbat) log("battery capacity " + s.cbat); return s; }
     if (p.pending && Date.now() >= end){ log("battery capacity pending"); return Object.assign(s, {capPending:true}); }
+    // the Home Assistant link's state says why no data comes; a refused token does not heal
+    if (p.retry && a.bms === "ha"){
+      const h = (await link.command("ha", {timeout:T.cmd})).lines.map(l => l.match(/^ha: ([^,]+)/)).find(Boolean);
+      if (h) p.why += ` (Home Assistant link: ${h[1]})`;
+      if (h && /auth refused/.test(h[1])) p.retry = false;
+    }
     if (!p.retry || Date.now() >= end) throw new Error("Applied, but the check failed: " + p.why + ".");
     log(p.why + ", waiting …");
     await sleep(T.poll);
@@ -1056,7 +1258,7 @@ async function wizNext(){
 $("m-roles").innerHTML = PICK.map(r => `<div id="m-${r}-w"><label class="f" for="m-${r}">${LBL[ROLES[r][0]][0].slice(4).replace(/./, c => c.toUpperCase())}<small>${r === "cap" ?
   "Needed to end the charge by tail current" : r === "cell" ? "" : "Optional"}</small></label>` +
   `<select id="m-${r}-s" hidden></select><input type="text" id="m-${r}" autocapitalize="off" spellcheck="false"></div>`).join("");
-$("m-roles").onchange = e => { const m = e.target.id.match(/^m-(\w+)-s$/); if (m) pickSync(m[1]); };
+$("m-roles").onchange = e => { const m = e.target.id.match(/^m-(\w+)-s$/); if (m) pickSync(m[1]); capWarn(); };
 $("m-dev").onchange = renderPick;
 $("n-nets").onchange = e => {
   const n = W.nets[+e.target.value];
@@ -1068,6 +1270,9 @@ $("n-ssid").oninput = () => { const s = val("n-ssid"); document.querySelectorAll
 $("n-scan").onclick = wifiScan;
 $("n-go").onclick = async () => { const w = await wifiGo(); if (w && w !== true) say(w, true); };
 $("m-go").onclick = mqttGo;
+$("h-go").onclick = haGo;
+$("h-inst").onchange = () => { $("h-url").value = $("h-inst").value; };
+$("m-capu").onclick = () => { $("b-c").value = W.capBms; bHints(); capWarn(); say(`Battery capacity set to ${W.capBms} Ah.`); };
 $("m-net-go").onclick = () => { if (!W.busy) go(STEPS.indexOf("net")); };
 $("c-usb").onclick = () => wizConnect("serial");
 $("c-ble").onclick = () => wizConnect("ble");
