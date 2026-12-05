@@ -1096,7 +1096,8 @@ auto-managed blocks in `conf-editor.html`. They are delimited by
 
 Each getter's receiver is resolved to its `.conf` file from the code: the path
 of its `ConfFile{...}` / `loadConfSafe(...)` declaration or temporary, a
-service's own conf for `_confPath`, or what the callers pass for a
+service's own conf for `_confPath` (and for `<obj>.confPath()` when `obj` is declared
+as exactly one service class), or what the callers pass for a
 `const ConfFile &` parameter; a key held in a helper parameter is followed to
 the callers' literals. Anything left unresolved is an error (exit 2), never
 skipped. The report also lists keys read by firmware without a `META[]`

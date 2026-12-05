@@ -432,6 +432,17 @@ class Repo:
                 return {self.service_conf[cls]}
             raise Unresolved(f'_confPath in class {cls!r}, which has no `: Service("...", "/littlefs/conf/X.conf")` '
                              f'constructor')
+        m = re.fullmatch(r'(\w+)\s*(?:\.|->)\s*confPath\s*\(\s*\)', expr)
+        if m:
+            obj = m.group(1)
+            # every declared type counts: an unknown one (Service *x) makes it ambiguous, never outvoted
+            decl = r'\b(\w+)(?:\s+|\s*[*&]\s*)' + re.escape(obj) + r'\s*[;{(=]'
+            kw = {'return', 'else', 'case', 'delete', 'throw', 'new', 'sizeof', 'co_return', 'goto'}
+            classes = {c for s in self.sources.values() for c in re.findall(decl, s.mask) if c not in kw}
+            if len(classes) == 1 and next(iter(classes)) in self.service_conf:
+                return {self.service_conf[classes.pop()]}
+            raise Unresolved(f'{expr!r}: {obj!r} is not declared as an object of one Service subclass with a '
+                             f'literal conf path')
         if IDENT.fullmatch(expr):
             lits = self.literal_values(src, expr, pos)
             if lits:

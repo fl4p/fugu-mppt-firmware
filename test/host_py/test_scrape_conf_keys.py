@@ -109,6 +109,38 @@ def test_service_conf_path_and_base(bare):
     assert "enabled" not in s.defaults and s.defaults["log_level"] == '"info"'
 
 
+def test_service_object_conf_path(bare):
+    files = {
+        "src/ha.h": """
+            class HaBmsService : public Service {
+                HaBmsService() : Service("ha", "/littlefs/conf/ha.conf", true, false) {}
+            };
+            extern HaBmsService haBmsService;
+        """,
+        "src/scan.cpp": """
+            void scan() { ConfFile c{haBmsService.confPath(), true}; c.getString("url", ""); }
+        """,
+    }
+    s = bare(files)
+    assert not s.errors, s.errors
+    assert s.file_keys == {"ha.conf": {"url"}}
+    files["src/scan.cpp"] = 'void scan() { ConfFile c{other.confPath(), true}; c.getString("url", ""); }'
+    assert any("'other' is not declared as an object of one Service subclass" in e for e in bare(files).errors)
+    files["src/scan.cpp"] = """
+        static MqttService svc;
+        int f() { return svc; }
+        const char *t = "HaBmsService q;";
+        void g() { Service *svc = find(); ConfFile c{svc->confPath(), true}; c.getString("k", ""); }
+        void h() { ConfFile c{q.confPath(), true}; c.getString("k2", ""); }
+        void i() { HaBmsService *p = &haBmsService; ConfFile c{p->confPath(), true}; c.getString("url", ""); }
+    """
+    files["src/mqtt.h"] = 'class MqttService : public Service { MqttService() : Service("mqtt", "/littlefs/conf/mqtt.conf") {} };'
+    s = bare(files)
+    assert any("'svc' is not declared" in e for e in s.errors), s.errors      # Service * makes it ambiguous
+    assert any("'q' is not declared" in e for e in s.errors), s.errors        # a string literal is no declaration
+    assert s.file_keys.get("ha.conf") == {"url"} and "mqtt.conf" not in s.file_keys
+
+
 def test_temporaries(bare):
     s = bare({"src/t.cpp": """
         void a() { ConfFile{"/littlefs/conf/tele.conf"}.getLong("adv_ms", 500); }
