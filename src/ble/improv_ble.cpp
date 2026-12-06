@@ -52,6 +52,8 @@ static uint16_t rxLen = 0;
 static bool rxOverflow = false;
 static uint32_t rxMs = 0; // millis()
 
+bool improvProvisioning() { return state == ST_PROVISIONING; }
+
 static void notify(BLECharacteristic *c, const uint8_t *d, size_t n) {
     c->setValue((uint8_t *) d, n);
     // Same floor as the console drain: an MTU notify into an empty mbuf pool asserts in NimBLE.

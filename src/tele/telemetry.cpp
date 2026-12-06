@@ -33,6 +33,7 @@
 #include "net/wifi_auth.h"
 #include "net/wifi_scan_list.h"
 #include "net/ha_find.h"
+#include "ble/improv_ble.h"
 #include "console/console.h"
 #include "console/logging.h"
 #include <esp_wifi.h>
@@ -78,7 +79,11 @@ static void addAp(const std::string &ssid, const std::string &psk) {
 
 // Scan at the driver's default dwell (coexistence-safe), join the strongest configured AP.
 static wl_status_t wifiRun() {
-    if (WiFi.status() == WL_CONNECTED) return WL_CONNECTED;
+    if (WiFi.status() == WL_CONNECTED || improvProvisioning()) return WiFi.status();
+    // The core counts NO_AP_FOUND as reconnectable and would retry the lost AP forever; a
+    // connecting station refuses scans, so we would never roam. Reconnects are ours (stick).
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect();
     WiFi.setScanActiveMinTime(0);
     const int n = WiFi.scanNetworks(false, false, false, 0);
     int best = -1, bestAp = -1;
