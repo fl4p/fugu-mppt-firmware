@@ -319,7 +319,7 @@ board**. Details: Bench Operations.
 
 `wifi.conf` is gitignored repo-wide (it holds the lab PSK), so **no profile in a fresh clone has
 one** and a board provisioned from it comes up with no credentials — set them with
-`wifi-add <ssid>:<psk>` over serial/BLE, creds are in the global `~/.claude/CLAUDE.md`, not the repo.
+`wifi add <ssid>:<psk>` over serial/BLE, creds are in the global `~/.claude/CLAUDE.md`, not the repo.
 Keys: `website/docs/reference/config/<file>.md`. For the same reason, don't assert on `wifi.conf` in a host test.
 
 `open_output` vs plain `buck_bench` is a real distinction: with the output open Vout floats

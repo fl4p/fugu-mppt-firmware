@@ -159,7 +159,7 @@ timeout 30 .venv/bin/python3 etc/fugu_console.py -p PORT -c "status" -c "svc" | 
 - The deployed `/littlefs/conf/` **drifts from `config/` in the repo** — provisioning is the only
   thing that syncs them; `get-config` is ground truth for what a board is actually using.
 - WiFi keys (`ssid_<tag>` / `ssid_<tag>_psk`) are only loaded at boot (`wifi_load_conf`), so after
-  `wifi-add`/`set-config wifi.conf …` a `restart` is required before the board will associate.
+  `wifi add`/`set-config wifi.conf …` a `restart` is required before the board will associate.
 - A checksum boot-loop (`Checksum failed. Calculated 0x.. read 0x..`) straight after a
   `provision.py` run was recovered by one full `idf.py flash`; the board was not dead.
 - Read a live config partition back with `.venv/bin/python3 etc/dump_littlefs.py <outdir>`

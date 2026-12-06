@@ -16,7 +16,7 @@ OK: <cmd>
 # General Commands
 
 * `wifi on`, `wifi off` disable wifi and telemetry. disabled wifi usually increases the control loop rate.
-* `wifi-add <ssid>:<password>`
+* `wifi add <ssid>:<password>`
 * `ip` show IP address
 * `restart`: reset the MCU
 * `speed <float>` set tracking speed (default 1.0)
