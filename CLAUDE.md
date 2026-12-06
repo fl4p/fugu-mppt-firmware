@@ -84,7 +84,7 @@ the rest. It reads the broker and credentials from `etc/mqtt.env` (main checkout
 behind their pins (refused unless `--allow-stale-tools`; a stale checkout once lost a failed OTA's ELF), image flags (from the image's sha-matched sidecar, else `config/sdkconfig.json` in its build dir; a copied .bin
 without either is gate-driver UNVERIFIED), a `PENDING_VERIFY` running image, a `-dirty` image (refused for fry/flat unless `--allow-dirty` when the tree it was built in has
 uncommitted firmware inputs; non-firmware dirt does not block), conf keys the image fails setup on (renamed or role
-keys, `wire_protect=2` for an image without the wire guard, from `get-config`; refused even with `--yes`, prints the `migrate_side_keys.py` two-step fix; an unreadable conf
+keys, `wire_protect=2` for an image without the wire guard, `bms_source=ha` for one without HA BMS, from `get-config`; refused even with `--yes`, prints the `migrate_side_keys.py` two-step fix; an unreadable conf
 file asks), rect-cal running/unsaved, a sweep or top-balance run
 (need `--yes`), the RTC symbol layout vs the running build's archived ELF (UNVERIFIED, never "unchanged", when that ELF
 is missing or is another build), the device's previous OTA record, and

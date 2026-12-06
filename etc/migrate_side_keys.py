@@ -375,6 +375,7 @@ GATE_MOVED = b" is no longer read, move it to sensor.conf"
 GATE_ROLE = b" is no longer read; with topo="
 GATE_ALIAS = b" and its old name "  # ConfFile::aliasKey
 GATE_NO_WIRE = b"wire_protect=2 needs CONFIG_FUGU_WITH_WIRE_GUARD"  # only in guard-less images
+GATE_NO_HA_BMS = b"bms_source=ha needs a build with CONFIG_FUGU_WITH_HA_BMS"  # only in images without HA BMS
 # renamed keys an image still reads under the old name alone, but fails setup on with both set: {file: {old: new}}.
 # Not limits.conf iout_max (a removed role key, see LIMIT_KEYS); mqtt.conf ibat_lim_topic -> iout_lim_topic never fails.
 ALIAS_KEYS = {"charger.conf": {"ibat_max": "iout_max"}}
@@ -404,7 +405,7 @@ def setup_blockers(files, image=None):
     """Messages for the keys in `files` ({file: {key: value}}, as parse_get_config) that make
     `image` (the app .bin bytes) fail setup, the firmware's rules: a renamed key without its new
     name, an INA226 key left in board.conf without an equal sensor.conf copy, any role key,
-    wire_protect=2 for an image without the wire guard."""
+    wire_protect=2 for an image without the wire guard, bms_source=ha for one without HA BMS."""
     out = []
     board, sens = files.get("board.conf", {}), files.get("sensor.conf", {})
     if _gate(image, GATE_INA):
@@ -433,6 +434,10 @@ def setup_blockers(files, image=None):
             conf_byte(files.get("limits.conf", {}).get("wire_protect", "")) == 2:
         out.append("limits.conf: wire_protect=2 but the image is built without CONFIG_FUGU_WITH_WIRE_GUARD "
                    "(set-config limits.conf wire_protect 1, or use an image with the guard)")
+    if image is not None and GATE_NO_HA_BMS in image and \
+            files.get("charger.conf", {}).get("bms_source", "").strip() == "ha":
+        out.append("charger.conf: bms_source=ha but the image is built without CONFIG_FUGU_WITH_HA_BMS "
+                   "(set-config charger.conf bms_source mqtt, or use an image with HA BMS)")
     if _gate(image, GATE_ROLE):
         try:
             boost = topo_of(files.get("converter.conf", {}), None)

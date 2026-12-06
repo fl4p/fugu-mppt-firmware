@@ -157,6 +157,18 @@ class ConfKeys(unittest.TestCase):
             ok, a = self.run_check({"limits.conf": conf["limits.conf"].replace("'2'", f"'{v}'")}, image=guardless)
             self.assertFalse(ok, v)
 
+    def test_bms_source_ha_refused_for_image_without_ha_bms(self):
+        conf = {"charger.conf": "I (1) main: Conf '/littlefs/conf/charger.conf:bms_source' = 'ha'"}
+        no_ha = b"bms_source=ha needs a build with CONFIG_FUGU_WITH_HA_BMS (src != \"ha\") is false\0"
+        ok, a = self.run_check(conf, image=no_ha, yes=True)
+        self.assertFalse(ok)
+        self.assertTrue(a.would_refuse)
+        ok, a = self.run_check(conf)
+        self.assertTrue(ok)
+        mqtt = {"charger.conf": conf["charger.conf"].replace("'ha'", "'mqtt'")}
+        ok, a = self.run_check(mqtt, image=no_ha)
+        self.assertTrue(ok)
+
     def test_unread_file_is_unverified_not_clean(self):
         ok, a = self.run_check({"sensor.conf": None})
         self.assertFalse(ok)
