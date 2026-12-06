@@ -9,7 +9,9 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include <cstdio>
