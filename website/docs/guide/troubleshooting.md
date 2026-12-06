@@ -113,7 +113,7 @@ The following table lists Wi-Fi and telnet symptoms and their fixes.
 
 | Symptom | Fix |
 |---|---|
-| Never joins Wi-Fi | `wifi-add <ssid>:<password>`, then `restart`. `wifi off` without minutes persists across reboots; `wifi on` undoes it. |
+| Never joins Wi-Fi | `wifi add <ssid>:<password>`, then `restart`. `wifi off` without minutes persists across reboots; `wifi on` undoes it. |
 | No IP shown | `ip` on the serial console. Several networks can be stored in `wifi.conf`. |
 | Wi-Fi drops when hot | Above 95 °C chip temperature the device shuts Wi-Fi down; it does not reconnect while above 80 °C. |
 | Telnet refuses the connection | The `telnet` service is off by default: `svc on telnet`. |

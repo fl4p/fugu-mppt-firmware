@@ -28,7 +28,7 @@ A device joins the networks listed in [`wifi.conf`](../reference/config/wifi.md)
 On any transport, add the network and restart:
 
 ```
-wifi-add <ssid>:<password>
+wifi add <ssid>:<password>
 restart
 ```
 
@@ -44,7 +44,7 @@ Two clients support it:
 - [improv-wifi.com](https://www.improv-wifi.com/) in Chrome on Android or desktop.
 - Home Assistant's Improv via BLE integration, which discovers the device on its own.
 
-The device stores the network with `wifi-add` semantics and joins it. If the join fails within about 25 s, the
+The device stores the network with `wifi add` semantics and joins it. If the join fails within about 25 s, the
 client shows an error and you can retry.
 
 Improv has no authentication of its own. The device offers it only while it is offline, and accepts credentials only
@@ -104,7 +104,7 @@ the board, depending on how its USB-UART bridge drives RTS/DTR.
 
 ### Telnet
 
-Before you connect over telnet, add a network with `wifi-add <ssid>:<password>` and `restart`. Get the address with
+Before you connect over telnet, add a network with `wifi add <ssid>:<password>` and `restart`. Get the address with
 `ip` on the serial console, then connect:
 
 ```bash

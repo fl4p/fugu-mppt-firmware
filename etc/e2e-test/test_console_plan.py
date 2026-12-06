@@ -131,7 +131,7 @@ PLAN = [
     ("tele-mqtt 20", "lease", GROUP_NET, True),  # needs CONFIG_FUGU_WITH_TELE_MQTT + a connected broker
     ("tele-mqtt 0", "off", GROUP_NET, True),
     ("hostname fugu-test", None, GROUP_NET, False),
-    # `ota <url>` and `wifi off`/`wifi-add` intentionally omitted: they flash/reboot or wipe NVS.
+    # `ota <url>` and `wifi off`/`wifi add` intentionally omitted: they flash/reboot or wipe NVS.
     # `wifi off <minutes>` (temporary, keeps the SSID) has its own test: test_wifi_off_timeout.py
 ]
 

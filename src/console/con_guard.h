@@ -18,7 +18,7 @@ inline bool isSecretKey(const char *k) { return isSecretKey(k, strlen(k)); }
 static inline bool cgSpace(char c) { return c == ' ' || c == '\t'; }
 
 // Offset where the secret part of a console or conf line starts (print s[0..cut) + "***"), -1 if none.
-// `key=v` with a secret key; `wifi-add ssid:psk`, `wifi add ssid:psk`; `scheme://user:pw@`; after a secret-key word (`set-config f psk v`,
+// `key=v` with a secret key; `wifi add ssid:psk` (and the removed `wifi-add`); `scheme://user:pw@`; after a secret-key word (`set-config f psk v`,
 // `token=v`).
 // Mirrored in etc/fugu/console.py mask_secrets() and conf-editor.html maskSecrets().
 inline int secretCut(const char *s) {

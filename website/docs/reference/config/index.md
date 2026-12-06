@@ -40,7 +40,7 @@ You can read and change the configuration in these ways:
 - `board`, `sensor`, `limits`, `coil`, `converter`, `charger`, `tracker`, `pprof`, and `vconv` are
   read at boot, so reboot after `set-config`. Console verbs (`vset`, `iset`, `dt`, `pwm-freq`, …)
   change RAM only.
-- `wifi.conf` is read when Wi-Fi first connects. `wifi-add` stores a network and adds it at once;
+- `wifi.conf` is read when Wi-Fi first connects. `wifi add` stores a network and adds it at once;
   other edits take effect at the next boot.
 - For service confs, `svc rs <name>` re-reads the service-specific keys. To change `enabled`, use
   `svc on|off`, and to change `log_level`, use `svc log`. A hand-edited value of either takes effect

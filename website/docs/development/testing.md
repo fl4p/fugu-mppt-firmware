@@ -190,7 +190,7 @@ In the console, run these commands:
 uptime
 sensor
 status
-wifi-add <ssid>:<password>
+wifi add <ssid>:<password>
 restart
 ```
 

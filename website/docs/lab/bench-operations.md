@@ -174,7 +174,7 @@ Config edits on a live board have these pitfalls:
 - The deployed `/littlefs/conf/` drifts from `config/` in the repo. Provisioning is the only
   thing that syncs them, and `get-config` is ground truth for what a board actually uses.
 - WiFi keys (`ssid_<tag>` and `ssid_<tag>_psk`) are only loaded at boot (`wifi_load_conf`). After
-  `wifi-add` or `set-config wifi.conf …`, run `restart` before the board will associate.
+  `wifi add` or `set-config wifi.conf …`, run `restart` before the board will associate.
 - A checksum boot-loop (`Checksum failed. Calculated 0x.. read 0x..`) straight after a
   `provision.py` run does not mean a dead board; one full `idf.py flash` recovers it.
 - `python3 etc/dump_littlefs.py <outdir>` reads a live config partition back. It writes the raw

@@ -29,7 +29,7 @@ RW = ["restart", "reset", "reboot", "dc 0", "dc 100 50", "mppt", "psu 13.5", "ps
       "ota-ble begin", "bf 1", "panel 0", "fan 1", "sync on", "svc on mqtt", "svc off tele",
       "svc restart mqtt", "rect-cal", "rect-cal force", "rect-cal abort", "measure-coil l0", "selftest bflow",
       "selftest abort", "balance now", "balance skip", "hn newname", "coredump erase", "pwr cpu 80",
-      "wifi off", "wifi-add a:b", "log main info", "status;;restart", "status ;; dc 0",
+      "wifi off", "wifi add a:b", "log main info", "status;;restart", "status ;; dc 0",
       "ha scan", "ha scan x", "ha finds", "wifi scan", "mqtt scan",
       "ha find\nrestart", "ha find\rrestart", "status\nrestart", "ha find 3000\r\nwifi off"]
 

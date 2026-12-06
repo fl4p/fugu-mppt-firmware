@@ -175,7 +175,7 @@ Wi-Fi network:
 
 ```
 idf.py monitor
-> wifi-add <ssid>:<password>
+> wifi add <ssid>:<password>
 > restart
 ```
 

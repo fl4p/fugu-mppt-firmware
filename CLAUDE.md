@@ -367,7 +367,7 @@ registers them. `MqttService` *is* the service (`src/tele/mqtt.*`), with a
 Single command dispatcher `handleCommand()` in `src/console/cli.cpp` handles input from UART, USB-CDC, telnet, **and** MQTT (
 same string protocol). Notable commands: `+N`/`-N` (PWM step), `dc N` (manual duty, switches to manual mode),
 `sweep`, `mppt` (re-enable auto), `psu <V>` (constant-voltage PSU mode), `sync on/off/forced`, `bf 0/1` (backflow switch), `fan N`, `set-config`/`get-config`,
-`ota <url>`, `rt-stats`, `sensor`, `status` (charger/battery snapshot), `wifi-add ssid:psk`, `restart`,
+`ota <url>`, `rt-stats`, `sensor`, `status` (charger/battery snapshot), `wifi add ssid:psk`, `restart`,
 `iset <A>`/`vset <V>` (output current/voltage limit, RAM only, effective at once; a reboot restores the conf
 value; with `mqtt.conf::iout_lim_topic` (old name `ibat_lim_topic`) set, the next message on it replaces `iset`: fry
 ran 39 A from it vs `charger.conf::iout_max` (old name `ibat_max`) 100, so read `status` `Iout_lim` (`Ibat_lim` on

@@ -70,7 +70,7 @@ rm -f /tmp/mock/conf/mqtt.conf    # lab broker settings, not yours (if present)
 ./provision.py /tmp/mock
 ```
 
-Then set your own network settings from the console. Use `wifi-add <ssid>:<password>` for Wi-Fi, and
+Then set your own network settings from the console. Use `wifi add <ssid>:<password>` for Wi-Fi, and
 `set-config mqtt.conf <key> <value>` / `set-config tele.conf <key> <value>` for the broker and telemetry host. See
 [Provisioning](../guide/getting-started/provisioning.md).
 

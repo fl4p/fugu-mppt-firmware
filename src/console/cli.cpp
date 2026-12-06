@@ -636,9 +636,7 @@ static void wifiAdd(const String &ssidAndPw) {
         CMD_FAIL_RETURN("wifi add: not stored (bad chars or write error)");
 }
 
-static void cmdWifiAdd(cmd *c) { wifiAdd(Command(c).getArg(0).getValue()); }
-
-// wifi [on | off [minutes] | scan | add <ssid>:<password>]  (single-arg: `add` keeps the line's spaces like wifi-add)
+// wifi [on | off [minutes] | scan | add <ssid>:<password>]  (single-arg: `add` keeps the line's spaces)
 static void cmdWifi(cmd *c) {
     String arg = Command(c).getArg(0).getValue();
     arg.trim();
@@ -3153,7 +3151,6 @@ void setupCli() {
 #endif
 #ifdef CONFIG_FUGU_WITH_NETW
     cli.addSingleArgCmd("wifi", cmdWifi); // wifi [on | off [minutes] | scan | add <ssid>:<password>]
-    cli.addSingleArgCmd("wifi-add", cmdWifiAdd);
     cli.addSingleArgCmd("ota", bfGuarded<cmdOta>);
     cli.addBoundlessCmd("mqtt", cmdMqtt); // mqtt scan [seconds] [filter]
     cli.addBoundlessCmd("ha", cmdHa); // ha [find [ms] | scan [filter]]

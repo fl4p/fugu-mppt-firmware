@@ -120,7 +120,7 @@ class Dut:
         return out
 
     def wifi_add(self, ssid: str, psk: str):
-        self.cmd(f"wifi-add {ssid}:{psk}", timeout=4.0)
+        self.cmd(f"wifi add {ssid}:{psk}", timeout=4.0)
 
     def wait_associated(self, timeout: float) -> bool:
         t0 = time.monotonic()
