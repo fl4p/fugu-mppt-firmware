@@ -126,13 +126,14 @@ and the same timeout applies to `ibat`. The following table shows the output vol
 | Cell topic (or entity) configured, no data yet (boot) | `Vbat_fallback` − `vout_offset_max` |
 | Cell data goes stale | glides to `Vbat_fallback` − `vout_offset_max` over 5 s |
 | Cell data goes stale while charging: highest cell below `cv_float` + 0.05 V, `bat_c` set, not terminated | held at bus voltage + 0.1 V, lowered to `Vbat_fallback` − `vout_offset_max` over 600 s |
+| Cell data goes stale while terminated, in a CV hold, or with the highest cell within 0.05 V of `cv_eoc` | converter off ([stale near full](../../internals/charger.md#stale-near-full)) |
 | No cell topic, or fresh cells with `bat_c` missing (or `auto` with no capacity yet) | `Vbat_fallback` |
 
 `Vbat_fallback` is `charger.conf::vout_max_fallback`, by default `N_cells × cv_float`. This float voltage does not
 overcharge a full pack. Without cell data the limit applies to the converter's own Vout reading, so a configured BMS
 whose cells are missing or stale lowers it by `vout_offset_max`: a reading that is low by up to that much then still
 keeps the pack at or below float, and a full pack carries the load until the data returns. The effective limit is never above `charger.conf::vout_max`. A CV hold at `cv_eoc` pauses
-at this limit and resumes on fresh data within 600 s ([stale pause](../../internals/charger.md#stale-pause)). See also
+with the converter off and resumes on fresh data within 600 s ([stale pause](../../internals/charger.md#stale-pause)). See also
 [stale cell data](../../internals/charger.md#stale-cell-data).
 
 :::note

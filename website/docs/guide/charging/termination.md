@@ -104,7 +104,9 @@ Only the `cv_ceiling` latch can still flag termination, and it does not lower th
 
 Cell voltages older than 180 s count as stale. The output limit then drops to `vout_max_fallback − vout_offset_max`.
 When the data goes stale before termination with the highest cell below `cv_float` + 50 mV, it ramps there over
-600 s instead. See [Stale cell data](../../internals/charger.md#stale-cell-data).
+600 s instead. A pack that is terminated, in a CV hold or near `cv_eoc` gets no charge until the data returns: the
+converter switches off ([stale near full](../../internals/charger.md#stale-near-full)). See
+[Stale cell data](../../internals/charger.md#stale-cell-data).
 
 ## Parallel chargers
 
@@ -130,7 +132,7 @@ The hold terminates the charge, and the pack counts as full, when:
 
 When the highest cell stays below `cv_float` for 4 frames (sun gone), the charger returns to charging instead.
 
-Stale BMS data pauses the hold; it resumes when the data returns. Data that stays stale for 600 s more terminates the
+Stale BMS data pauses the hold with the converter off; it resumes when the data returns. Data that stays stale for 600 s more terminates the
 charge without counting the pack as full. `status` reports `CV HOLD (<seconds>s, ilim <amps>A)`, or
 `CV HOLD paused, BMS stale (...)`. [CV hold](../../internals/charger.md#cv-hold) describes the control loops, the
 approach before the hold, and the [stale pause](../../internals/charger.md#stale-pause).

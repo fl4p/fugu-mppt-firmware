@@ -546,6 +546,10 @@ class BatteryCharger {
     bool _wasTerminated = false;
     float _staleCap = NAN; // [V] bus cap latched for the cell-data gap that began at _staleCapTicks
     uint32_t _staleCapTicks = 0;
+    // BMS cells stale at or near full: 1 converter held off, 2 released until fresh cells (no re-latch)
+    volatile uint8_t _staleFull = 0;
+    float _staleFullAh = NAN; // ahSinceFull at the hold-off
+    uint32_t _staleLowT = 0; // wallClockTicks() since the idle pack voltage is below the release level, 0 none
     // terminated without authority, joined at float because the pack discharges; also read on the RT core
     std::atomic<bool> _termJoin{false};
     uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched
@@ -750,10 +754,12 @@ public:
     // full with fresh cells: the converter stays off (a start sweeps into the full pack), unless the pack discharges
     // with its highest cell below float and the join current limit is in place
     [[nodiscard]] bool fullHoldsOff() const {
-        return bool(termCond) && batSt.haveValidCellVoltage()
+        return staleFull() || (bool(termCond) && batSt.haveValidCellVoltage()
                && !(_termJoin.load(std::memory_order_relaxed) && std::isfinite(_joinIlim.load(std::memory_order_relaxed))
-                    && batSt.vcell_high < params.cv_min);
+                    && batSt.vcell_high < params.cv_min));
     }
+    // BMS cells went stale with the pack full, in the CV hold or near cv_eoc: the converter stays off
+    [[nodiscard]] bool staleFull() const { return _staleFull == 1; }
     // a kept latch is back and its cell data fresh: stops a converter that did not start on a discharging pack
     [[nodiscard]] bool restoredFull() const {
         return _termRestore >= 2 && bool(termCond) && batSt.haveValidCellVoltage()
@@ -763,6 +769,43 @@ public:
     // console requests, applied on the next update()
     void balanceNow() { _balReq = 1; }
     void balanceSkip() { _balReq = 2; }
+
+    // A Vout reading low by more than vout_offset_max lets the stale-cell float pin overcharge a full pack
+    // (2026-12-06), so a pack that was full, held or near cv_eoc gets no charge until the cells are fresh. Without
+    // the BMS feed the discharge is counted when ibat stays fresh, else read from the idle pack voltage.
+    void _updateStaleFull(float vout, float iout, bool psu) {
+        constexpr float NEAR_EOC = 0.05f, REL_CELL_DROP = 0.1f; // [V/cell] below cv_eoc, cv_min
+        constexpr uint32_t REL_S = 300;
+        if (psu || !_bmsCellSource || batSt.haveValidCellVoltage()) {
+            if (_staleFull == 1) ESP_LOGW("charger", "stale-full hold-off ended: %s", psu ? "PSU" : "cells fresh");
+            _staleFull = 0;
+            return;
+        }
+        if (_staleFull == 0) {
+            if (!(bool(termCond) || termCond.cvHold() || termCond.stalePaused() || _termRestore == 1 ||
+                  batSt.vcell_high >= params.cv_eoc - NEAR_EOC))
+                return;
+            _staleFull = 1;
+            _staleFullAh = batSt.coulombCounter.ahSinceFull();
+            _staleLowT = 0;
+            ESP_LOGW("charger", "BMS cells stale near full (vcell %.3f%s): converter held off", batSt.vcell_high,
+                     bool(termCond) ? ", terminated" : _termRestore == 1 ? ", kept latch" : "");
+        }
+        if (_staleFull != 1) return;
+        const char *why = nullptr;
+        if (std::isfinite(params.Cbat) && params.recharge_dod > 0.f && ibatFresh() &&
+            batSt.coulombCounter.ahSinceFull() - _staleFullAh > params.recharge_dod * params.Cbat)
+            why = "DoD";
+        if (params.n_cells && std::isfinite(iout) && iout < 0.05f &&
+            vout < params.n_cells * (params.cv_min - REL_CELL_DROP)) {
+            if (!_staleLowT) _staleLowT = wallClockTicks() | 1;
+            else if (wallClockTicks() - _staleLowT > secToCoarseTicks(REL_S)) why = "idle Vout";
+        } else _staleLowT = 0;
+        if (why) {
+            _staleFull = 2;
+            ESP_LOGW("charger", "stale-full hold-off released (%s, Vout %.2f)", why, vout);
+        }
+    }
 
     // Top-balancing run: while due and not deferred, a line crossing enters the CV hold (termCond.balance) and
     // it holds the highest cell at cv_eoc. Done after balance_hold_s in band or balance_delta on
@@ -1701,6 +1744,7 @@ public:
             if (const float ah = _cbatIn.exchange(NAN); !std::isnan(ah)) setCapacity(ah);
         batSt.update(vout, iout);
         _updateTermination();
+        _updateStaleFull(vout, iout, psu);
         _updateTempLimit();
         _updateHoliday();
         _updateBalance();
@@ -1737,9 +1781,9 @@ public:
         return bool(termCond) ? 5 : _coldBlocked ? 4 : _partialHold ? 3
                : termCond.cvHold() || termCond.stalePaused() ? 1 + balanceRunning() : 0;
     }
-    // the pack wants no charge (terminated, at the partial ceiling, or too cold) or is held at cv_eoc
+    // the pack wants no charge (terminated, at the partial ceiling, too cold, stale near full) or is held at cv_eoc
     [[nodiscard]] bool chargeHold() const {
-        return bool(termCond) || _partialHold || _coldBlocked || termCond.cvHold() || termCond.stalePaused();
+        return bool(termCond) || staleFull() || _partialHold || _coldBlocked || termCond.cvHold() || termCond.stalePaused();
     }
     [[nodiscard]] time_us lastFullUs() const { return _lastFullUs; }
 

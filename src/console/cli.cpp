@@ -2527,7 +2527,7 @@ static void cmdStatus(cmd *) {
                  (unsigned long) chg.termCond.cvHoldS(), chg.Iout_max());
     const char *const st[]{"charging", hold, hold, "PARTIAL HOLD (load-following)", "BLOCKED (pack cold)",
                            "TERMINATED (float)"};
-    UART_LOG("Charger: %s", st[chg.state()]);
+    UART_LOG("Charger: %s%s", st[chg.state()], chg.staleFull() ? ", OFF (BMS stale near full)" : "");
     {
         char b[128];
         int n = snprintf(b, sizeof b, "Mode time:");

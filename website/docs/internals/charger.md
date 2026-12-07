@@ -69,8 +69,32 @@ before termination (with `bat_c` set) and the last highest cell was below
 `cv_float` + 50 mV, the limit ramps instead of dropping at once: it starts at the bus
 voltage plus 0.1 V (at most the previous limit) and ramps down to
 `vout_max_fallback` − `vout_offset_max` over 600 s, so the charger does not fall below a charging
-pack. A [CV hold](#stale-pause) that goes stale pauses and takes the float
-limit of a termination instead, without the 600 s ramp.
+pack.
+
+### Stale near full
+
+Without cell feedback, a Vout reading that is low by more than
+`vout_offset_max` would charge a full pack past float. The converter therefore
+switches off when the cell data goes stale and one of these holds:
+
+- the charger is terminated;
+- a [CV hold](#stale-pause) runs or is paused;
+- the last highest cell was within 50 mV of `cv_eoc`;
+- after a software reset, a kept termination latch waits for its first cell frame.
+
+Loads run from the pack while it is off. It starts again when one of these
+happens:
+
+- fresh cell data arrives;
+- with the BMS pack current still fresh, the pack discharges by
+  `recharge_dod` × `bat_c` from the switch-off;
+- the converter stays idle (output below 0.05 A) with its Vout reading below
+  `N_cells` × (`cv_float` − 0.1 V) for 300 s.
+
+After a restart by discharge or idle voltage, the stale limits above apply,
+and the converter does not switch off again until the cell data has been fresh.
+The stop logs `backoff 4s [stale-full]`, and `status` adds
+`OFF (BMS stale near full)` to the charger state.
 
 ## Recharge release
 
@@ -510,10 +534,9 @@ without coordination. The gains are sized for that:
 When the BMS cell voltage or pack current goes stale (older than 180 s)
 during a hold, the hold pauses instead of terminating:
 
-- The charger leaves the hold and holds the float fallback, as a termination
-  would: the output voltage limit glides from the bus voltage to the float
-  voltage and the hold's current limit is dropped. It does not mark the pack
-  full.
+- The charger leaves the hold and switches the converter off
+  ([stale near full](#stale-near-full)); loads run from the pack. It does not
+  mark the pack full.
 - With fresh cell and current data again, the hold resumes on the next cell
   frame. Its current limit restarts at the output current and ramps up, so
   the output does not step. The hold time stops during the pause, so
