@@ -14,8 +14,9 @@ struct NoiseFp {
     static constexpr uint8_t MaxS = 6;
     static constexpr uint32_t WinMs = 60000;
     static constexpr uint16_t MinSnaps = 10;
+    static constexpr uint32_t MinN = 60; // samples per window below which a channel counts as stalled
 
-    struct Chan { float resid; uint32_t spikes, n; };   // last kept window
+    struct Chan { float resid; uint32_t spikes, n; };   // last kept window; resid NaN: under MinN samples (stalled)
     struct Dec { float sd, xr; uint16_t n; uint32_t tMs; }; // sd [W], crossing fraction, pairs, window end (0 = none)
 
     Chan ch[MaxS]{};
@@ -35,6 +36,11 @@ struct NoiseFp {
     bool bad_ = false; // all-zero init keeps the instance in .bss; t0_ = 0 starts the first window
 
     void tick(const ADC_Sampler &s, const DecisionNoise &d, uint32_t nowMs);
+
+    // the sensor's despike clips mean something: despike on, not the NTC (plain median)
+    static bool spikesValid(const Sensor &s) { return Sensor::despikeK > 0.f && s.params.unit != 'C'; }
+    // s since t (0 = none: -1); a t a little ahead of now (read on another core) reads 0
+    static long ageS(uint32_t now, uint32_t t) { return t ? (int32_t) (now - t) > 0 ? (long) ((now - t) / 1000) : 0L : -1L; }
 
 private:
     void restart(const ADC_Sampler &s, uint32_t nowMs);

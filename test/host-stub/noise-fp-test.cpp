@@ -119,6 +119,12 @@ void test_tone_and_harmonic() {
     CHECK(fabsf(q.sampler.rippleLastHz_[0] - 120.f) < 0.3f, "hz %.2f", q.sampler.rippleLastHz_[0]);
     CHECK(std::isnan(q.sampler.rippleDet.h21()), "h21 %.3f", q.sampler.rippleDet.h21());
 
+    // a peak in the band-edge bin (140 Hz) has no interpolated f: h2/h1 n/a
+    Rig e(1473.f, 139.6f, 0.2f, 0.06f, 0.002f);
+    e.run(10000000);
+    std::printf("tone 139.6 Hz (edge bin): hz %.2f h21 %.3f (n/a)\n", e.sampler.rippleLastHz_[0], e.sampler.rippleDet.h21());
+    CHECK(std::isnan(e.sampler.rippleDet.h21()), "h21 %.3f at the band edge", e.sampler.rippleDet.h21());
+
     // no tone: steadiness stays 0
     Rig z(1473.f, 100.f, 0.f, 0.f, 0.01f);
     z.run(10000000);
@@ -144,6 +150,9 @@ void test_noise_level() {
     r.run(130000000);
     std::printf("despike off: resid %.5f (expect %.5f)\n", r.fp.ch[0].resid, u * 0.01f);
     CHECK(fabsf(r.fp.ch[0].resid / (u * 0.01f) - 1.f) < 0.06f, "resid %.5f", r.fp.ch[0].resid);
+    CHECK(!NoiseFp::spikesValid(*r.s), "spikes reported with despike off");
+    r.sampler.configureDespike(8);
+    CHECK(NoiseFp::spikesValid(*r.s), "spikes n/a with despike on");
 }
 
 void test_spikes() {
@@ -181,6 +190,46 @@ void test_filter_change_invalidates() {
                 (unsigned) (r.sampler.filtVer() - v1));
     CHECK(r.fp.kept == k1 && r.fp.dropped == d1 + 1, "kept %u dropped %u", r.fp.kept, r.fp.dropped);
     CHECK(r.sampler.filtVer() - v1 >= 2, "filt_ver +%u", (unsigned) (r.sampler.filtVer() - v1));
+}
+
+// a channel that stops delivering samples keeps a frozen despikeScale: its residual must read NaN, the others stay
+void test_stalled_channel() {
+    SigADC a(512.f, 25.f, 100.f, 0.f, 0.f, 0.005f), b(458.f, 2.f, 100.f, 0.f, 0.f, 0.01f);
+    ADC_Sampler sampler;
+    CalibrationConstraints c{.maxAbsValue = 100.f, .maxStddev = 2.f, .calibrateOffset = false};
+    sampler.addSensor(&b, SensorParams{0, {1.f, 0.f}, c, "iout", 'A', false}, 100.f, 10);
+    auto v = (const PhysicalSensor *) sampler.addSensor(&a, SensorParams{0, {1.f, 0.f}, c, "vout", 'V', false}, 100.f, 10);
+    sampler.configureNotch(true, 100.f, 20.f, -15.f, 1);
+    sampler.configureDespike(8);
+    sampler.setRippleSource(v);
+    time_us t = 1000000;
+    setWallClockUs(t);
+    sampler.begin();
+    a.next = b.next = (double) t;
+    NoiseFp fp{};
+    DecisionNoise dn{};
+    uint32_t last = 0;
+    for (; t < 200000000; ) {
+        if (t >= 65000000) b.next = 1e18; // iout stalls in the second window
+        t = (time_us) std::ceil(std::min(a.next, b.next));
+        setWallClockUs(t);
+        sampler.update();
+        const uint32_t ms = (uint32_t) (t / 1000);
+        if (ms - last >= 3000) fp.tick(sampler, dn, ms), last = ms;
+    }
+    std::printf("stalled iout: kept %u, iout resid %.5f n %u, vout resid %.5f n %u\n", fp.kept, fp.ch[0].resid,
+                (unsigned) fp.ch[0].n, fp.ch[1].resid, (unsigned) fp.ch[1].n);
+    CHECK(fp.kept >= 2, "kept %u", fp.kept);
+    CHECK(std::isnan(fp.ch[0].resid) && fp.ch[0].n < NoiseFp::MinN, "stalled resid %.5f n %u", fp.ch[0].resid,
+          (unsigned) fp.ch[0].n);
+    CHECK(std::isfinite(fp.ch[1].resid) && fp.ch[1].n > 30000, "vout resid %.5f", fp.ch[1].resid);
+}
+
+// a window end read on another core can be a little ahead of now
+void test_age() {
+    CHECK(NoiseFp::ageS(5000, 5001) == 0, "age ahead %ld", NoiseFp::ageS(5000, 5001));
+    CHECK(NoiseFp::ageS(5000, 0) == -1, "age none");
+    CHECK(NoiseFp::ageS(65000, 5000) == 60, "age %ld", NoiseFp::ageS(65000, 5000));
 }
 
 // the tracker's power at 1 kHz: P0 + N(0, sdTick); period means over 500 ms, dP sd = sqrt(2/n) sdTick
@@ -253,6 +302,8 @@ int main() {
     test_noise_level();
     test_spikes();
     test_filter_change_invalidates();
+    test_stalled_channel();
+    test_age();
     test_tracker_crossings();
     std::printf(g_fail ? "FAILED (%d)\n" : "OK\n", g_fail);
     return g_fail ? 1 : 0;

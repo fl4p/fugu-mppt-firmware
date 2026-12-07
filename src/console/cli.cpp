@@ -1891,7 +1891,7 @@ static void cmdSensor(cmd *c) {
     }
     const uint32_t nowMs = (uint32_t) wallClockMs();
     const auto &fp = noiseFp;
-    auto age = [nowMs](uint32_t t) { return t ? (long) ((nowMs - t) / 1000) : -1L; }; // s, -1 = none
+    auto age = [nowMs](uint32_t t) { return NoiseFp::ageS(nowMs, t); };
     uint8_t pi = 0;
     for (auto s: adcSampler.sensors) {
         auto u = s->params.unit;
@@ -1916,8 +1916,10 @@ static void cmdSensor(cmd *c) {
                      ((const PhysicalSensor *) s)->notchFs);
             if (pi < NoiseFp::MaxS) {
                 const auto &c = fp.ch[pi++];
-                UART_LOG("  noise: resid=%.5f %c  spikes=%lu of %lu  (window %lds ago)", c.resid, u,
-                         (unsigned long) c.spikes, (unsigned long) c.n, age(fp.tMs));
+                char sp[12] = "n/a";
+                if (NoiseFp::spikesValid(*s)) snprintf(sp, sizeof sp, "%lu", (unsigned long) c.spikes);
+                UART_LOG("  noise: resid=%.5f %c  spikes=%s of %lu  (window %lds ago)", c.resid, u, sp,
+                         (unsigned long) c.n, age(fp.tMs));
             }
         }
     }

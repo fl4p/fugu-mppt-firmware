@@ -46,16 +46,17 @@ void NoiseFp::tick(const ADC_Sampler &s, const DecisionNoise &d, uint32_t nowMs)
         i = 0;
         for (auto *x: s.realSensors) {
             if (i >= MaxS) break;
-            ch[i] = {rSum_[i] / snaps_, x->despikeTrips - trips0_[i], x->numSamples - n0_[i]};
+            const uint32_t n = x->numSamples - n0_[i];
+            ch[i] = {n >= MinN ? rSum_[i] / snaps_ : NAN, x->despikeTrips - trips0_[i], n};
             ++i;
         }
         for (uint8_t m = 0; m < 2; ++m) {
             const float n = dn_[m];
             if (dn_[m] < 2) continue;
             const float mean = s1_[m] / n, var = (s2_[m] - n * mean * mean) / (n - 1);
-            dec[m] = {sqrtf(var > 0 ? var : 0), dx_[m] / n, dn_[m], nowMs | 1};
+            dec[m] = {sqrtf(var > 0 ? var : 0), dx_[m] / n, dn_[m], nowMs ? nowMs : 1};
         }
-        tMs = nowMs | 1, ver = ver0_, ++kept;
+        tMs = nowMs ? nowMs : 1, ver = ver0_, ++kept;
     }
     restart(s, nowMs);
 }

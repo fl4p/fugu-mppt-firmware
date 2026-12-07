@@ -874,30 +874,31 @@ void MpptController::telemetry() {
         point.addField("cv_lim_idx", limIdxSampled.pop());
     }
 
-    static uint16_t fpSent = 0; // noise fingerprint: once per kept window, while the point time is near its end
-    if (noiseFp.kept != fpSent && (fpSent = noiseFp.kept, (uint32_t) wallClockMs() - noiseFp.tMs < NoiseFp::WinMs)) {
-        point.addField("fv", (int) noiseFp.ver);
+    // noise fingerprint: the last kept window with its id, at the 20th-point cadence (any producer, any interval)
+    if (noiseFp.kept && (all || (_teleNumPoints % 20) == 0)) {
+        point.addField("fp_id", (int) noiseFp.kept);
+        point.addField("fp_age", (int) NoiseFp::ageS((uint32_t) wallClockMs(), noiseFp.tMs));
         char k[16];
         uint8_t i = 0;
         for (auto *x: sampler.realSensors) {
             if (i >= NoiseFp::MaxS) break;
             const auto &c = noiseFp.ch[i++];
+            if (x->params.unit == 'C' || std::isnan(c.resid)) continue;
             snprintf(k, sizeof k, "nz_%s", x->params.teleName);
             point.addField(k, c.resid, 5);
+            if (!NoiseFp::spikesValid(*x)) continue;
             snprintf(k, sizeof k, "sp_%s", x->params.teleName);
             point.addField(k, (int) c.spikes);
         }
-        static const char *const dk[2][3] = {{"dp0_s", "dpx_s", "dpn_s"}, {"dp0_h", "dpx_h", "dpn_h"}};
+        static const char *const dk[2][2] = {{"dp0_s", "dpx_s"}, {"dp0_h", "dpx_h"}};
         for (uint8_t m = 0; m < 2; ++m) {
             const auto &d = noiseFp.dec[m];
             if (d.tMs != noiseFp.tMs) continue;
             point.addField(dk[m][0], d.sd, 3);
             point.addField(dk[m][1], d.xr, 3);
-            point.addField(dk[m][2], (int) d.n);
         }
         if (sampler.rippleDet.configured()) {
             point.addField("r_hz", sampler.rippleLastHz_[0], 2);
-            point.addField("r_snr", sampler.rippleSnr, 1);
             point.addField("r_st", (int) sampler.rippleHeld_);
             if (std::isfinite(sampler.rippleDet.h21())) point.addField("r_h21", sampler.rippleDet.h21(), 3);
         }

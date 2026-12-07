@@ -79,16 +79,15 @@ interval of 1 s or more, every point carries all fields.
 | `pwm_dcm`     |        | bool  | every 10th, converter enabled | Converter operates in discontinuous conduction mode              |
 | `Vset`        | V      | float | every 10th, PSU mode | Output voltage setpoint (moves in PV emulator mode)                            |
 | `cv_lim_idx`  |        | int   | when a limiter was active | Lowest index of the limiters that were active since the last point, see below |
-| `fv`          |        | int   | once per kept fingerprint window | Filter version of the [noise fingerprint](../internals/signal-filters.md#noise-fingerprint) window (60 s) these fields come from; the fields below share its rate |
-| `nz_<sensor>` | sensor unit | float | per window | Residual noise of each physical sensor: mean \|v − median\| after notch and comb (`nz_vout`, `nz_iout`, …) |
-| `sp_<sensor>` |        | int   | per window    | Despike clips of each physical sensor in the window                              |
-| `dp0_s`, `dp0_h` | W   | float | per window, when the mode had 2+ pairs | Standard deviation of the power change between 500 ms periods at a held duty, [slow P&O](../internals/mppt-tracker.md) (`_s`) or a CV or charge hold (`_h`) |
+| `fp_id`       |        | int   | every 20th, after the first kept window | Number of the last kept [noise fingerprint](../internals/signal-filters.md#noise-fingerprint) window (60 s); the window fields below repeat until the next one is kept, so dedupe by `fp_id` |
+| `fp_age`      | s      | int   | as `fp_id`    | Age of that window's end                                                        |
+| `nz_<sensor>` | sensor unit | float | as `fp_id`, when not stalled | Residual noise of each physical sensor except the NTC: mean \|v − median\| after notch and comb (`nz_vout`, `nz_iout`, …); absent for a channel with under 60 samples in the window |
+| `sp_<sensor>` |        | int   | as `nz_<sensor>`, despike on | Despike clips of that sensor in the window                                 |
+| `dp0_s`, `dp0_h` | W   | float | as `fp_id`, when the mode had 2+ pairs in that window | Standard deviation of the power change between 500 ms periods at a held duty, [slow P&O](../internals/mppt-tracker.md) (`_s`) or a CV or charge hold (`_h`) |
 | `dpx_s`, `dpx_h` |     | float | as `dp0_*`    | Fraction of those changes past the slow-mode threshold                           |
-| `dpn_s`, `dpn_h` |     | int   | as `dp0_*`    | Number of period pairs                                                           |
-| `r_hz`        | Hz     | float | per window, adaptive notch on | Ripple detector frequency of the last block; 0 below SNR 15                  |
-| `r_snr`       |        | float | as `r_hz`     | Ripple detector peak-to-mean ratio                                               |
+| `r_hz`        | Hz     | float | as `fp_id`, adaptive notch on | Ripple detector frequency of the last block (live, not windowed); 0 below SNR 15 |
 | `r_st`        | blocks | int   | as `r_hz`     | Consecutive detector blocks (about 0.75 s each) with a held tone                 |
-| `r_h21`       |        | float | as `r_hz`, when defined | Second-to-first harmonic amplitude ratio of the tone; absent where 2f ≥ fs/2 or the tone moved |
+| `r_h21`       |        | float | as `r_hz`, when defined | Second-to-first harmonic amplitude ratio of the tone; absent where 2f ≥ fs/2, at a band-edge peak or when the tone moved |
 
 Source: `MpptController::telemetry()` in [`src/control/mppt.cpp`](https://github.com/fl4p/fugu-mppt-firmware/blob/main/src/control/mppt.cpp).
 

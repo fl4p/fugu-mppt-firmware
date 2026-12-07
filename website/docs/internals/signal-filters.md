@@ -241,8 +241,8 @@ where the ripple frequency is not well known.
 ## Noise fingerprint
 
 The firmware measures the noise on its sensors and on the tracker's decision signal. These are diagnostics only: no
-filter, limiter or tracker setting reads them. The console's `sensor` command prints them, and telemetry sends them
-once per window (see [Telemetry fields](../reference/telemetry-fields.md)).
+filter, limiter or tracker setting reads them. The console's `sensor` command prints them, and telemetry repeats the
+last kept window with its number (see [Telemetry fields](../reference/telemetry-fields.md)).
 
 The RT core adds only per-sample arithmetic. The statistics are computed on the other core from snapshots taken
 every 3 s and collected over windows of 60 s. A window is dropped when one of these happens inside it:
@@ -259,9 +259,12 @@ filter-state resets (calibration start, end or failure, `adc-restart`).
 
 | field | meaning |
 |---|---|
-| residual | Mean of \|v − median\| over the window, where v is the sample after notch and comb and the median is the 5-sample running median it enters. It is the despike stage's running mean deviation, kept with despike off too. For white Gaussian noise of standard deviation σ it reads about 0.66 σ; a filter ahead of it (notch, comb) lowers it. |
-| spikes | Despike clips in the window. With k = 8, white Gaussian noise alone clips about 2 in 10 000 samples. |
+| residual | Mean of \|v − median\| over the window, where v is the sample after notch and comb and the median is the 5-sample running median it enters. It is the despike stage's running mean deviation, kept with despike off too. For white Gaussian noise of standard deviation σ it reads about 0.66 σ; a filter ahead of it (notch, comb) lowers it. A channel with fewer than 60 samples in the window (stalled) reads `nan`. |
+| spikes | Despike clips in the window. With k = 8, white Gaussian noise alone clips about 2 in 10 000 samples. `n/a` with despike off and on the NTC. |
 | samples | Samples taken in the window. |
+
+The residual is the mean of snapshots of a fast running average (about 10 samples), one every 3 s. It sees only a small
+fraction of the samples and can miss short bursts between snapshots.
 
 ### Tone
 
@@ -273,8 +276,13 @@ The ripple detector on `Vout` reports:
 - the amplitude ratio of the second to the first harmonic.
 
 The ratio comes from two extra detector bins placed at f1 and 2·f1 of the previous block's estimate. It is reported
-only while the tone moved by at most 0.2 Hz since that block, and only where 2·f1 < fs/2 (`n/a` otherwise, for example
-a 120 Hz tone at 458 sps). A drift of up to 0.2 Hz biases the ratio low by up to about 10 %.
+only under these conditions (`n/a` otherwise):
+
+- the tone moved by at most 0.2 Hz since that block,
+- 2·f1 < fs/2 (a 120 Hz tone at 458 sps fails this), and
+- the peak is not in the first or last bin of the band, where f1 is not interpolated.
+
+A drift close to the 0.2 Hz limit makes the ratio read up to about 11 % low.
 
 ### Decision noise
 

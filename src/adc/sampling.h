@@ -933,7 +933,8 @@ public:
                 // a tone holds its frequency from block to block, a noise peak does not
                 const bool held = fabsf(hz - rippleLastHz_[0]) <= 1.f && fabsf(hz - rippleLastHz_[1]) <= 1.f;
                 rippleHeld_ = snr >= NOTCH_SNR_MIN && held ? rippleHeld_ + (rippleHeld_ < UINT16_MAX) : 0;
-                ripplePollMs_ = (uint32_t) wallClockMs() | 1;
+                const uint32_t pollMs = (uint32_t) wallClockMs();
+                ripplePollMs_ = pollMs ? pollMs : 1;
                 rippleLastHz_[1] = rippleLastHz_[0];
                 rippleLastHz_[0] = snr >= NOTCH_SNR_MIN ? hz : 0.f;
                 if (snr >= NOTCH_SNR_MIN && held) {

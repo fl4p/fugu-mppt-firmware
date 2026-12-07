@@ -23,13 +23,14 @@ class RippleFreqDetector {
     float dc_ = NAN;             // one-pole DC estimate (high-pass)
     uint16_t blockN_ = 512, pos_ = 0;
     float hz_ = NAN, snr_ = 0;
-    float hzH_ = 0, h21_ = NAN;  // f1 of the harmonic bins (0 = 2*f1 above fs/2), |X(2f1)|/|X(f1)|
+    float hzH_ = 0, h21_ = NAN;  // f1 of the harmonic bins (0 = none: 2*f1 above fs/2 or a band-edge peak), |X(2f1)|/|X(f1)|
     bool ready_ = false;
 
 public:
     [[nodiscard]] bool configured() const { return fStep_ > 0; }
 
-    // amplitude ratio 2nd/1st harmonic of the last block, NaN when 2f >= fs/2 or f moved > 0.2 Hz since the block before
+    // amplitude ratio 2nd/1st harmonic of the last block, NaN when 2f >= fs/2, the peak is a band-edge bin (f not
+    // interpolated) or f moved > 0.2 Hz since the block before
     [[nodiscard]] float h21() const { return h21_; }
 
     // fs: sample rate of the fed channel [Hz]; band [fLo,fHi] scanned across NBINS bins.
@@ -103,9 +104,10 @@ private:
             }
         }
         hz_ = fLo_ + fStep_ * (bi + delta);
-        h21_ = hzH_ > 0 && fabsf(hz_ - hzH_) <= 0.2f && mags[NBINS] > 0 ? sqrtf(mags[NBINS + 1] / mags[NBINS]) : NAN;
+        const bool edge = bi == 0 || bi == NBINS - 1;
+        h21_ = !edge && hzH_ > 0 && fabsf(hz_ - hzH_) <= 0.2f && mags[NBINS] > 0 ? sqrtf(mags[NBINS + 1] / mags[NBINS]) : NAN;
         // next block: f1 = hz_, cos rotated from the peak bin by delta bins (small angle, no cosf on the RT core)
-        hzH_ = 4 * hz_ < fs_ ? hz_ : 0;
+        hzH_ = !edge && 4 * hz_ < fs_ ? hz_ : 0;
         if (hzH_ > 0) {
             const float c = 0.5f * coef_[bi], sn = sqrtf(fmaxf(1 - c * c, 0)), x = 2 * (float) M_PI * delta * fStep_ / fs_;
             const float c1 = c * (1 - 0.5f * x * x) - sn * x;
