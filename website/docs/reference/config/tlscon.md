@@ -8,8 +8,8 @@ sidebar_position: 12.5
 `tlscon.conf` configures the TLS-PSK console, which runs as the service `tlscon`. It is the console over TCP,
 encrypted and authenticated with TLS 1.2 and a pre-shared key (cipher suite `TLS-PSK-WITH-AES-128-GCM-SHA256`). It
 exists only in builds with `CONFIG_FUGU_WITH_TLS_CONSOLE` (off by default, see
-[Build options](../../guide/getting-started/build-options.md#feature-flags)). Its keys `enabled` (0/1) and
-`log_level` (`error`, `warn` or `info`) are the common service keys described in
+[Build options](../../guide/getting-started/build-options.md#feature-flags)). Its keys `enabled` and
+`log_level` are the common service keys described in
 [Service architecture](../services.md#per-service-conf-file).
 
 The following table lists the keys in `tlscon.conf`.
@@ -17,7 +17,7 @@ The following table lists the keys in `tlscon.conf`.
 | key         | unit | type   | default | description                                                    |
 |-------------|------|--------|---------|----------------------------------------------------------------|
 | `enabled`   |      | bool   | 0       | Start this service at boot                                     |
-| `log_level` |      | enum   | info    | Verbosity: `error`, `warn` or `info`                           |
+| `log_level` | `error`, `warn`, `info` | enum   | info    | Verbosity                                                      |
 | `port`      |      | int    | 992     | TCP port                                                       |
 | `psk_id`    |      | string | `""`    | PSK identity the client must present                           |
 | `psk`       |      | string | `""`    | Key as an even number of 32 to 64 hex digits (16 to 32 bytes)  |

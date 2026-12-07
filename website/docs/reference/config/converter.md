@@ -14,7 +14,7 @@ and the control-loop gains. The firmware reads it at boot, so reboot after `set-
 | key          | unit | type  | default | description                                                |
 |--------------|------|-------|---------|------------------------------------------------------------|
 | `topo` | `buck`, `boost` | enum | buck | Converter topology; another value fails setup. Maps the `hv_` and `lv_` keys of `sensor.conf` and `limits.conf` to roles |
-| `mode` | `mppt`, `psu`, `pvemu` | enum | mppt    | Operating mode: `mppt` (default), `psu` (constant-voltage supply; see `psu` console command) or `pvemu` (PV emulator: output follows a PV curve; see `pv` console command). See [Operating modes](../../guide/operating-modes.md). `psu` and `pvemu` need a build with `CONFIG_FUGU_WITH_PSU`; an unknown value, an invalid `psu_vout` or an invalid PV curve fails setup. `tracker.conf::target_duty_cycle` overrides `psu` and `pvemu` |
+| `mode` | `mppt`, `psu`, `pvemu` | enum | mppt    | Operating mode: `mppt` (default), `psu` (constant-voltage supply; see the [`psu` console command](../console.md#cmd-psu)) or `pvemu` (PV emulator: output follows a PV curve; see the [`pv` console command](../console.md#cmd-pv)). See [Operating modes](../../guide/operating-modes.md). `psu` and `pvemu` need a build with `CONFIG_FUGU_WITH_PSU`; an unknown value, an invalid `psu_vout` or an invalid PV curve fails setup. `tracker.conf::target_duty_cycle` overrides `psu` and `pvemu` |
 
 `pwm_driver` is no longer read: the gate driver is a build-time choice (Kconfig `FUGU_GATE_DRIVER`), and a set value is ignored with a warning.
 

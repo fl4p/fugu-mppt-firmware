@@ -5,9 +5,12 @@ sidebar_position: 3
 
 # limits.conf
 
-`limits.conf` holds the protection cutouts. The firmware reads it at boot, so reboot after `set-config` (see
-[When changes take effect](index.md#when-changes-take-effect)). A missing required key or a failed check stops setup
-and the converter stays off; `conf-check` reports the same errors without a reboot.
+`limits.conf` holds the [protection](../../internals/protection.md) cutouts. The firmware reads it at boot, so
+reboot after `set-config` (see [When changes take effect](index.md#when-changes-take-effect)). A missing required key
+or a failed check stops setup and the converter stays off; `conf-check` reports the same errors without a reboot. The
+keys are grouped by function below.
+
+## Voltage, current and power
 
 Voltage and current ratings of the hardware are named by board side, HV or LV. `converter.conf::topo`
 maps them to the converter roles:
@@ -29,6 +32,8 @@ example
 `limits.conf: vout_max is no longer read; with topo=boost use hv_max`. See
 [Migrating from role keys](sensor.md#migrating-from-role-keys).
 
+The following keys set the voltage, current and power limits:
+
 | key                        | unit | type  | default | description                                       |
 |----------------------------|------|-------|---------|---------------------------------------------------|
 | `hv_max`                   | V    | float | (required) | Maximum HV-side voltage before protection cutout       |
@@ -38,21 +43,66 @@ example
 | `lv_i_max`                 | A    | float | (required) | Maximum LV-side current                           |
 | `iout_short`               | A    | float | (required) | Output short-circuit threshold: Iout above this with Vout below 1 V |
 | `p_max`                    | W    | float | (required) | Maximum power; sets thermal derating and the sweep's minimum MPP power (0.2 %). Vin max × Iin max must lie between `p_max` and 4 × `p_max` |
+
+### Examples
+
+The profile of the standard board (`config/fmetal`, a buck) sets these limits:
+
+```ini title="limits.conf"
+vin_min=10.5
+hv_max=85
+lv_max=60
+hv_i_max=30
+lv_i_max=32
+iout_short=6
+p_max=1000
+```
+
+Vin max 85 V × Iin max 30 A = 2550 W lies between `p_max` and 4 × `p_max`.
+
+From the console, change a limit with `set-config` and reboot:
+
+```
+set-config limits.conf lv_i_max 35
+restart
+```
+
+## Temperature
+
+| key                        | unit | type  | default | description                                       |
+|----------------------------|------|-------|---------|---------------------------------------------------|
 | `temp_max`                 | °C   | float | 90      | NTC or MCU temperature that shuts the converter down; 20 < x < 120 |
-| `temp_derate`              | °C   | float | (required) | Temperature where power derating begins (linear to 0 at `temp_max`); must be below `temp_max` |
-| `reverse_current_paranoia` |      | bool  | 1       | Enable aggressive reverse-current protection; also sets the derived output OV threshold to 1.03 × the charge target or PSU setpoint (1.5 × when 0), capped at the output's side max |
-| `wire_protect`             |      | byte  | 1       | Output wire-fault protection: 0 off, 1 warn only, 2 warn, derate and trip. See [Output wire-fault protection](#output-wire-fault-protection) |
+| `temp_derate`              | °C   | float | (required) | Temperature where power derating begins (linear to 0 at `temp_max`); must be below `temp_max`. A fitted NTC without a valid reading caps power at 25 % of `p_max` |
+
+The profile of the standard board starts derating at 70 °C and shuts down at 90 °C:
+
+```ini title="limits.conf"
+temp_max=90
+temp_derate=70
+```
+
+## Reverse current
+
+| key                        | unit | type  | default | description                                       |
+|----------------------------|------|-------|---------|---------------------------------------------------|
+| `reverse_current_paranoia` |      | bool  | 1       | Enable aggressive reverse-current protection (see [Sub-trip reverse current](../../internals/protection.md#sub-trip-reverse-current)); also sets the derived [output OV threshold](../../internals/protection.md#output-over-voltage-threshold) to 1.03 × the charge target or PSU setpoint (1.5 × when 0), capped at the output's side max |
+
+## Output wire-fault protection
+
+A loose or corroded connection between the converter and the battery heats up with the extra power
+ΔR·I² it dissipates. The protection compares the output-path resistance against a baseline learned
+on the board itself and grades the excess power. The following keys set it:
+
+| key                        | unit | type  | default | description                                       |
+|----------------------------|------|-------|---------|---------------------------------------------------|
+| `wire_protect`             |      | byte  | 1       | 0 off, 1 warn only, 2 warn, derate and trip |
 | `wire_p_warn`              | W    | float | 2       | Excess wiring power that raises a warning. Needs 0 < `wire_p_warn` ≤ `wire_p_derate` ≤ `wire_p_trip` |
 | `wire_p_derate`            | W    | float | 4       | Excess wiring power that caps the output current at √(`wire_p_derate`/ΔR) |
 | `wire_p_trip`              | W    | float | 8       | Excess wiring power that stops the converter until `wire-reset` or a reboot |
 | `wire_dr_min`              | mΩ   | float | 4       | Minimum excess resistance ΔR for any level; twice this ΔR as a day's median raises the day warning. Must be > 0 |
 | `wire_r_max`               | mΩ   | float | 0       | Absolute cap on the learned converter-to-pack resistance baseline; 0 = none, must be ≥ 0 |
 
-## Output wire-fault protection
-
-A loose or corroded connection between the converter and the battery heats up with the extra power
-ΔR·I² it dissipates. The protection compares the output-path resistance against a baseline learned
-on the board itself and grades the excess power:
+The levels:
 
 | level  | condition                                                  | action |
 |--------|------------------------------------------------------------|--------|
@@ -104,9 +154,10 @@ together (a single charger, steady loads), the converter can't tell a fault in t
 from one in its own wire, and the excess-drop and slope estimates grade it as its own.
 
 On days with little current a fault can stay below `wire_p_warn`. At the end of each day after the
-learning phase, the median excess resistance of the day's one-minute excess drops (with fewer than 4
-excess-drop values that day: of the day's sweep fits against their baseline, once that baseline holds 3 days) is checked on its own: at 2 × `wire_dr_min` or more
-it raises a warning, regardless of current. The day warning never derates or trips, survives a
+learning phase, the median excess resistance of the day's one-minute excess drops is checked on its
+own. With fewer than 4 excess-drop values that day, the median of the day's sweep fits against their
+baseline takes its place, once that baseline holds 3 days. At 2 × `wire_dr_min` or more the median
+raises a warning, regardless of current. The day warning never derates or trips, survives a
 reboot, and clears after a judged day below 1.5 × `wire_dr_min`.
 
 When no estimate has data (no BMS data and no qualifying sweep) and no level is held, telemetry `wf`
@@ -151,3 +202,16 @@ minute after a restart.
 The baseline is kept in NVS and written at most once a day, only while the converter is stopped;
 reprovisioning the config partition doesn't touch it. `wire-reset` clears the trip, the baseline and
 the open day and restarts learning.
+
+### Examples
+
+The defaults only warn. To let the protection also derate and trip, with the default thresholds:
+
+```ini title="limits.conf"
+wire_protect=2
+wire_p_warn=2
+wire_p_derate=4
+wire_p_trip=8
+```
+
+Derating and tripping start only after the [learning phase](#baseline-and-learning).

@@ -11,16 +11,40 @@ service keys. For details, see [Service architecture](../services.md#per-service
 
 | key         | unit | type | default | description |
 |-------------|------|------|---------|-------------|
-| `mode`      |      | enum | off     | `off` (service runs, port idle) or `vedirect`. Any other value fails the service start |
+| `mode`      | `off`, `vedirect` | enum | off     | `off`: the service runs and the port stays idle. `vedirect`: [VE.Direct output](#vedirect-output). Any other value fails the service start |
 | `tx_pin`    |      | int  | —       | GPIO of the port's TX line. Required: a missing or invalid pin, or the same pin as `rx_pin`, fails the service start |
-| `rx_pin`    |      | int  | -1      | GPIO of the port's RX line, used as the wrong-adapter guard (below). -1 = no guard |
+| `rx_pin`    |      | int  | -1      | GPIO of the port's RX line, used by the [wrong-adapter guard](#wrong-adapter-guard). -1 = no guard |
 | `pid`       |      | int  | 0xA056  | Product ID sent in the `PID` field. The default is the SmartSolar MPPT 100/30 |
 | `enabled`   |      | bool | 0       | Start this service at boot |
-| `log_level` |      | enum | info    | Verbosity: `error`, `warn`, or `info` |
+| `log_level` | `error`, `warn`, `info` | enum | info    | Verbosity |
 
 `mode`, `tx_pin`, `rx_pin` and `pid` are read when the service starts (`svc rs extport`). A failed start shows `Failed` in `svc list`, with the reason in the log.
 
-## VE.Direct output
+## Examples
+
+To send VE.Direct output, set the mode and both pins. `<tx>` and `<rx>` stand for the GPIO numbers of
+your board's port; there is no default pin:
+
+```ini title="extport.conf"
+mode=vedirect
+tx_pin=<tx>
+rx_pin=<rx>
+```
+
+From the console, `svc on extport` saves `enabled=1` and starts the service. On a service that is already enabled,
+`svc rs extport` re-reads the keys instead:
+
+```
+set-config extport.conf mode vedirect
+set-config extport.conf tx_pin <tx>
+set-config extport.conf rx_pin <rx>
+svc on extport
+```
+
+On a successful start with the default `pid`, the log shows `vedirect tx=<tx> rx=<rx> pid=0xA056`, and `svc list` counts the blocks sent
+(`vedirect <n> blocks`). Without `rx_pin`, the start also logs the warning `no rx_pin: wrong-adapter guard off`.
+
+## VE.Direct output {#vedirect-output}
 
 With `mode=vedirect` the port sends one VE.Direct text-mode block per second on UART1 at 19200 baud, 8N1, as
 specified in Victron's VE.Direct Protocol 3.34. Each block ends in a `Checksum` field that makes the sum of all its

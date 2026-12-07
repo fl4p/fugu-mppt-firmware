@@ -265,7 +265,7 @@ These commands report the charger state and set battery limits, PSU mode, and PV
 
 | Command | Description |
 | --- | --- |
-| `status` | Print a charger/battery snapshot, preceded by `setup: FAILED: <reason>` when setup failed: charger state (`TERMINATED (float)`, `BLOCKED (pack cold)`, `PARTIAL HOLD (load-following)`, `CV HOLD (<s>s, ilim <A>A)`, `CV HOLD paused, BMS stale (<s>s, ilim <A>A)`, `CV HOLD balance (<in band>/<hold>s, ilim <A>A)` or `charging`; `, OFF (BMS stale near full)` appended while the converter is held off by [stale cell data](../internals/charger.md#stale-near-full)), the time spent in each control mode during the current solar day (`Mode time: off=… sweep=… mppt=… low=… ilim=… derate=… cv=… float=… s`, see [Dashboard](dashboard.md#mode-time)), effective limits (`Vbat_max`/`Vout_max`, `Iout_lim`/`Iout_max`: the configured output-current limit from `charger.conf::iout_max`, `iset` or `mqtt.conf::iout_lim_topic`, then the limit in effect; firmware before the rename printed `Ibat_lim`) and the series cell count `n_cells` (0 while `vout_max=auto` has not detected the pack); a line `Ibat_pack_max=<A>A` with `(limiting, ilim <A>A)`, `(engaged, ilim <A>A)` (another limit is lower), `(not limiting)` or `(off, no fresh ibat)`, or `Ibat_pack_max=off` when `charger.conf::ibat_pack_max` is unset; the OV limit (explicit `ovset` or derived), the termination line (`v_term`/`cv_float`/`cv_eoc`/`Cbat`/`recharge_dod`) and the BMS feed: `vcell_high` and `ibat`, each with a state and its age (`(ok, 3s ago)`; the age reads `never` before the first frame), `ahSinceFull` with its source, `vout_avg`. The `ibat` state is `warmup <n>/8` until 8 frames have filled its smoothing, then `ok` or `stale/na`. When configured, also the depth of discharge since full, the charge ceiling, the holiday and balance state and the pack temperature; then the high-side short and backflow switch state (as in `selftest`). In PSU mode also prints the setpoint, trip count and escalation state, and in PV emulator mode the curve. |
+| `status` | Print a charger and battery snapshot; see [`status` output](#status-output). |
 | `holiday [auto\|on\|off]` | Holiday ceiling (`charger.conf:holiday_charge`): `on` applies it now, `off` disables it, `auto` (default) follows the detection. Without an argument, prints the state, the mode and the ceiling in effect. Setting a mode fails when `holiday_charge` is 0. The mode survives a software reset, not a power loss. See [Holiday auto mode](../guide/charging/termination.md#holiday-auto-mode-holiday_charge). |
 | `balance [now\|skip]` | Top-balancing run (`charger.conf:balance_interval`): without an argument prints `balance off`, the days to the next run, or `due` with `running`, the deferral reason or `next charge` and the in-band time. `now` makes a run due, `skip` marks it done; both fail when `balance_interval` is 0. See [Top balancing](../guide/charging/termination.md#top-balancing). |
 | `wire` | Print the output wire-fault protection state: mode, level and effective level, trip latch, `wf`, excess power, current cap, the learned baseline (days, learning, `Rc`, offset, `Rb`, `Ro`), each estimate's ΔR and excess power with its freshness, the offset and slope of the offset regression against the baseline, the day warning, the reference current, today's sample counts, the spread of today's output current and whether today counts toward learning. See [limits.conf](config/limits.md#baseline-and-learning). Needs `CONFIG_FUGU_WITH_WIRE_GUARD` (on by default), as does `wire-reset`. |
@@ -273,10 +273,10 @@ These commands report the charger state and set battery limits, PSU mode, and PV
 | `vset <float>` | Set the battery max voltage (`Vbat_max`), range (0, 999]. Marks the setpoint as explicit so the persistent-OV auto-detect will not silently discard it. Refused while `charger.conf::vout_max=auto` has not detected the pack. |
 | `iset <float>` | Set this converter's output-current limit (`Iout_lim`, from `charger.conf::iout_max`), range 0–999. With `mqtt.conf::iout_lim_topic` set, the next message on that topic replaces it. |
 | `ovset <float>` | Set an independent hard output over-voltage trip limit, range 0–999. 0 clears it (reverts to the derived threshold: `Vbat_max` × 1.5, or × 1.03 with `reverse_current_paranoia`). When set, the OV threshold is min(`ovset`, Vout max) (the `limits.conf` output voltage limit: `lv_max` in a buck, `hv_max` in a boost) regardless of the CV setpoint. Refused when the PSU setpoint is at or above 98 % of the value. |
-| `psu <float>` | Enter PSU (constant-voltage) mode and set the output voltage setpoint. The limiter chain regulates Vout to the setpoint with CV/CC foldback, without the MPP tracker, periodic sweep or charger-layer battery semantics. Trips use a fast 100 ms auto-retry with escalation to a hard latch after repeated faults. Range-checks against the output voltage limit (`limits.conf::lv_max` in a buck, `hv_max` in a boost). A lower setpoint is approached at `converter.conf::psu_slew_down` (2 V/s default), a higher one and every converter start ramp up from Vout at `psu_slew_up` (5 V/s in a boost, immediate in a buck). `psu` alone prints the setpoint, the ramp, the trip count and the latch state. A buck does not start while the setpoint is at or above about Vin / 1.18 (start-block reason `minpulse-M`, [LS minimum pulse near unity ratio](../internals/diode-emulation.md#ls-minimum-pulse-near-unity-ratio)). |
+| <a id="cmd-psu"></a>`psu <float>` | Enter PSU (constant-voltage) mode and set the output voltage setpoint. The limiter chain regulates Vout to the setpoint with CV/CC foldback, without the MPP tracker, periodic sweep or charger-layer battery semantics. Trips use a fast 100 ms auto-retry with escalation to a hard latch after repeated faults. Range-checks against the output voltage limit (`limits.conf::lv_max` in a buck, `hv_max` in a boost). A lower setpoint is approached at `converter.conf::psu_slew_down` (2 V/s default), a higher one and every converter start ramp up from Vout at `psu_slew_up` (5 V/s in a boost, immediate in a buck). `psu` alone prints the setpoint, the ramp, the trip count and the latch state. A buck does not start while the setpoint is at or above about Vin / 1.18 (start-block reason `minpulse-M`, [LS minimum pulse near unity ratio](../internals/diode-emulation.md#ls-minimum-pulse-near-unity-ratio)). |
 | `psu off` | Exit PSU mode, return to MPPT tracking. |
 | `psu` | Print PSU mode state: setpoint, trip count, escalation/latch state. |
-| `pv <isc> <voc> [k]` | Enter PV emulator mode: the output follows the panel curve V=f(Iout) with `Voc` at no load and MPP at `k·Voc` (k default 0.8, range [0.5,0.95]). Runs on the PSU machinery (same trips/latch); the setpoint moves along the curve, slew-limited, clamped to [Vin+0.5, min(Voc, Vout max)] (Vout max: `limits.conf::hv_max` in a boost, `lv_max` in a buck); a boost can only emulate the curve above Vin. The Iout limiter is capped at 1.1·Isc; **below the Vin floor the body diode passes current firmware cannot limit**, so keep the input supply's current limit low. Re-issuing while active updates the curve in place (no setpoint jump) and clears a trip latch/backoff, which makes it the escape hatch, as with `psu <V>`. A buck does not start while the setpoint is at or above about Vin / 1.18, as with `psu <V>`. |
+| <a id="cmd-pv"></a>`pv <isc> <voc> [k]` | Enter PV emulator mode: the output follows the panel curve V=f(Iout) with `Voc` at no load and MPP at `k·Voc` (k default 0.8, range [0.5,0.95]). Runs on the PSU machinery (same trips/latch); the setpoint moves along the curve, slew-limited, clamped to [Vin+0.5, min(Voc, Vout max)] (Vout max: `limits.conf::hv_max` in a boost, `lv_max` in a buck); a boost can only emulate the curve above Vin. The Iout limiter is capped at 1.1·Isc; **below the Vin floor the body diode passes current firmware cannot limit**, so keep the input supply's current limit low. Re-issuing while active updates the curve in place (no setpoint jump) and clears a trip latch/backoff, which makes it the escape hatch, as with `psu <V>`. A buck does not start while the setpoint is at or above about Vin / 1.18, as with `psu <V>`. |
 | `pv scale <s>` | Irradiance knob: re-apply the curve with `Isc = s ×` the last full `pv` command's Isc, s in (0,1.2]. Scales don't compound, and a scale does **not** clear a trip latch or fault backoff. |
 | `pv shade <g1,g2,…>` | Turn the curve into a series string of 2..6 equal substrings, each with a bypass diode (0.5 V); `g` scales each substring's Isc, in (0,1], e.g. `pv shade 1,1,0.4`. The P-V curve then has up to one peak per distinct factor, and the Iout limiter follows the string's Isc. `pv shade off` restores the single panel. Needs an active curve; `pv scale` and a re-issued `pv <isc> <voc>` keep the shading. |
 | `pv off` | Ramp to 0 duty and enter manual mode (deliberately not the MPPT fallback of `psu off`, since this is a bench source). |
@@ -288,6 +288,41 @@ limit, and the firmware rejects `vset 24V` rather than reading it as 24. `ovset`
 error. To clear the limit, use `ovset 0`.
 
 The charger commands change RAM only. To persist a setting, set the matching conf key: `vset` → `charger.conf vout_max`, `iset` → `charger.conf iout_max`, `psu <V>` → `converter.conf mode=psu` + `psu_vout`, `pv …` → `converter.conf mode=pvemu` + `pvemu_isc`/`pvemu_voc`/`pvemu_k`. `ovset` has no conf key. For a persistent hard limit, use the `limits.conf` output voltage limit (`lv_max` in a buck, `hv_max` in a boost).
+
+### `status` output {#status-output}
+
+When setup failed, `status` first prints `setup: FAILED: <reason>`. It then prints the following, in order:
+
+| Part | Content |
+| --- | --- |
+| Charger state | One of the states listed below |
+| Mode time | Time spent in each control mode during the current solar day: `Mode time: off=… sweep=… mppt=… low=… ilim=… derate=… cv=… float=… s` (see [Dashboard](dashboard.md#mode-time)) |
+| Effective limits | `Vbat_max`/`Vout_max`; `Iout_lim`/`Iout_max`, the configured output-current limit (from `charger.conf::iout_max`, `iset` or `mqtt.conf::iout_lim_topic`), then the limit in effect; the series cell count `n_cells` (0 while `vout_max=auto` has not detected the pack) |
+| Pack current limit | `Ibat_pack_max=<A>A` with `(limiting, ilim <A>A)`, `(engaged, ilim <A>A)` (another limit is lower), `(not limiting)` or `(off, no fresh ibat)`; `Ibat_pack_max=off` when `charger.conf::ibat_pack_max` is unset |
+| OV limit | Explicit (`ovset`) or derived |
+| Termination line | `v_term`, `cv_float`, `cv_eoc`, `Cbat`, `recharge_dod` |
+| BMS feed | `vcell_high` and `ibat`, each with a state and its age, e.g. `(ok, 3s ago)`; then `ahSinceFull` with its source, and `vout_avg` |
+| When configured | Depth of discharge since full, charge ceiling, holiday and balance state, pack temperature |
+| Power stage | High-side short and backflow switch state (as in `selftest`) |
+| PSU mode only | Setpoint, trip count and escalation state |
+| PV emulator mode only | The curve |
+
+The charger state is one of:
+
+- `charging`
+- `TERMINATED (float)`
+- `BLOCKED (pack cold)`
+- `PARTIAL HOLD (load-following)`
+- `CV HOLD (<s>s, ilim <A>A)`
+- `CV HOLD paused, BMS stale (<s>s, ilim <A>A)`
+- `CV HOLD balance (<in band>/<hold>s, ilim <A>A)`
+
+While [stale cell data](../internals/charger.md#stale-near-full) holds the converter off, the state line ends
+in `, OFF (BMS stale near full)`.
+
+A BMS feed age reads `never` before the first frame. The `ibat` state is `warmup <n>/8` until 8 frames have
+filled its smoothing, then `ok` or `stale/na`. Firmware before the output-current rename printed `Ibat_lim` in place
+of `Iout_lim`.
 
 ## Manual PWM Commands
 

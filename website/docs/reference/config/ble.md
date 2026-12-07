@@ -7,7 +7,7 @@ sidebar_position: 15
 
 `ble.conf` configures the BLE/NUS console, which is the service `ble` in `CONFIG_FUGU_WITH_BLE` builds. The service is off by default because it exposes the console; the Fugu2 board config (`config/fmetal`) turns it on.
 
-`enabled` (0/1) and `log_level` (`error`/`warn`/`info`) are the common service keys. For how services use them, see [service architecture](../services.md#per-service-conf-file).
+`enabled` and `log_level` are the common service keys. For how services use them, see [service architecture](../services.md#per-service-conf-file).
 
 The BLE stack applies `ble_security`, `ble_passkey` and `pair_window_s` when it first starts after boot. `svc rs ble`
 only resumes advertising, so a change needs `restart`. `idle_adv_ms` is read at boot. The console masks
@@ -15,12 +15,12 @@ only resumes advertising, so a change needs `restart`. `idle_adv_ms` is read at 
 
 | key             | unit | type   | default   | description |
 |-----------------|------|--------|-----------|-------------|
-| `ble_security`  |      | string | justworks | `justworks` (encrypted; the first bond needs no passkey, later ones the [setup code](#setup-code)) or `passkey` (bond + MITM); any other value, e.g. `none`, means no pairing and a read-only console (see [Trusted consoles](../console.md#trusted-consoles)). Also applies to the [Improv](../../guide/connecting.md#improv-over-ble) command characteristic |
+| `ble_security`  | `justworks`, `passkey`, `none` | string | justworks | `justworks` (encrypted; the first bond needs no passkey, later ones the [setup code](#setup-code)) or `passkey` (bond + MITM); any other value, e.g. `none`, means no pairing and a read-only console (see [Trusted consoles](../console.md#trusted-consoles)). Also applies to the [Improv](../../guide/connecting.md#improv-over-ble) command characteristic |
 | `ble_passkey`   |      | int    | setup code | Static passkey for `passkey` mode, 0..999999. Absent or out of range: the [setup code](#setup-code) |
 | `pair_window_s` | s    | int    | 300       | How long new devices can pair after boot, see [Pairing window](#pairing-window). 0 = only after `ble pair`; max 86400 |
 | `idle_adv_ms`   | ms   | int    | 1000      | Connectable advertising interval while the idle power profile is on (see [`board.conf::idle_cpu_mhz`](board.md#idle-power-profile)), 20..10240; the stack default (30–60 ms) returns when the profile ends. In connectable mode the `tele.conf::adv_ms` payload rides this interval. 0 = unchanged |
 | `enabled`       |      | bool   | 0         | Start this service at boot |
-| `log_level`     |      | enum   | info      | Verbosity: `error`, `warn` or `info` |
+| `log_level`     | `error`, `warn`, `info` | enum   | info      | Verbosity |
 
 ## Pairing window
 
@@ -115,3 +115,20 @@ only good until the first wrong passkey.
 
 A peer that re-pairs with the address of a bonded peer makes the BLE stack delete that bond before the new pairing
 runs, even if the new pairing then fails. This costs the bonded client its bond, never access: it pairs again.
+
+## Example
+
+To require a static passkey for every new bond:
+
+```ini title="ble.conf"
+enabled=1
+ble_security=passkey
+ble_passkey=123456
+```
+
+From the console, set the key with `set-config` and reboot, because the BLE stack reads it only when it first starts:
+
+```
+set-config ble.conf ble_security passkey
+restart
+```

@@ -6,11 +6,11 @@ sidebar_position: 7
 # tracker.conf
 
 `tracker.conf` configures the MPPT tracker. The file is optional; the firmware reads it at boot, so reboot after
-`set-config` (see [When changes take effect](index.md#when-changes-take-effect)). It has the following keys.
+`set-config` (see [When changes take effect](index.md#when-changes-take-effect)).
 
 | key                 | unit | type  | default | description                                                          |
 |---------------------|------|-------|---------|----------------------------------------------------------------------|
-| `target_duty_cycle` |      | float | absent  | Fixed duty cycle fraction (0–1 of pwmMaxDriver); if set, boots into manual PWM mode with hard-fixed duty (no PD control, no MPPT tracking); an explicit `0` boots manual at duty 0 (converter off). Overrides `converter.conf` `mode=psu` and `mode=pv`. Absent, or outside 0..1 (logged): MPPT |
+| `target_duty_cycle` |      | float | absent  | Fixed duty cycle fraction (0–1 of pwmMaxDriver); if set, boots into manual PWM mode with hard-fixed duty (no PD control, no MPPT tracking); an explicit `0` boots manual at duty 0 (converter off). Overrides `converter.conf` `mode=psu` and `mode=pvemu`. Absent, or outside 0..1 (logged): MPPT |
 | `sweep_speed`       |      | float | 4.0     | Global-sweep speed; scales both per-tick cap and limit-tracking gain (clamp ≥ 0.1) |
 | `sweep_pace`        |      | float | 4.0     | Largest [sweep](../../internals/mppt-tracker.md#global-sweep) speed-up where Vin moves slowly with the duty (near Voc, and towards the Vin floor), 1..8; 1 = off (a ramp linear in duty). Bounded further by the sensor filter delay: none at low sample rates with long filters |
 | `sweep_interval`    | s    | long  | 1800    | Period of the [global sweep](../../internals/mppt-tracker.md#global-sweep) (60..65535) |
@@ -19,3 +19,26 @@ sidebar_position: 7
 | `scan_interval`     | s    | long  | 300     | Period of the [partial peak scan](../../internals/mppt-tracker.md#partial-peak-scan) (0..65535); 0 = triggered scans only |
 | `scan_trigger`      |      | byte  | 1       | 1 = also scan after a sustained change of Vin or power since the last scan or sweep |
 | `scan_near_v`       | V    | float | 2.0     | Offset of the [near-point probes](../../internals/mppt-tracker.md#near-point-probes) at Vin ± this value at the start of each peak scan, or alone once per `scan_interval` when no scan candidate is left (0..25.5, 0.1 V steps). A side more than 0.5 % above the start power moves the operating point there ([near move](../../internals/mppt-tracker.md#near-move)); 0 = off |
+
+## Examples
+
+To sweep once an hour and scan only on a trigger:
+
+```ini title="tracker.conf"
+sweep_interval=3600
+scan_interval=0
+```
+
+On a bench board, an explicit `target_duty_cycle=0` boots into manual PWM at duty 0, as after `dc 0`, so the
+converter stays off on power-up instead of sweeping:
+
+```ini title="tracker.conf"
+target_duty_cycle=0
+```
+
+From the console, set a key with `set-config` and reboot:
+
+```
+set-config tracker.conf sweep_interval 3600
+restart
+```
