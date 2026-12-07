@@ -5,7 +5,7 @@
   etc/rt_callgraph.py confirm <elf> # from the OTA-confirm calls to cache-disable / other-CPU stall / IPC
   etc/rt_callgraph.py path <elf> --root RE --sink RE
   etc/rt_callgraph.py flash <elf>   # flash functions reachable from the rt roots (direct edges only by default)
-  etc/rt_callgraph.py check <elf> --baseline main/rt_reach.baseline [--update]
+  etc/rt_callgraph.py check <elf> [--baseline main/rt_reach.baseline] [--update]
                                     # CI guard: flash calls and blocking sinks of the IRAM RT path vs a baseline
 
 Each function is decoded from its symbol for its symbol size (literal pools sit between functions), so the decode
@@ -33,7 +33,8 @@ ap.add_argument('--edges', help='extra edges file')
 ap.add_argument('--iram-only', action='store_true', help='walk only through IRAM/ROM functions (what can run while flash is busy)')
 ap.add_argument('--sites', action='store_true', help='list every reachable call site into each sink, with source lines')
 ap.add_argument('--all-paths', action='store_true', help='print every reached sink, not only the first per name')
-ap.add_argument('--baseline', help='check: baseline file')
+ap.add_argument('--baseline', default=os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'main', 'rt_reach.baseline')),
+                help='check: baseline file (default: main/rt_reach.baseline of this checkout)')
 ap.add_argument('--update', action='store_true', help='check: rewrite the baseline from this ELF')
 ap.add_argument('--nm', default='xtensa-esp32s3-elf-nm')
 a = ap.parse_args()
@@ -73,8 +74,6 @@ if a.mode == 'flash':
 elif a.mode == 'check':
     roots_re, sinks_re = DEF['rt']
     a.kinds, a.iram_only = 'call,ptr', True
-    if not a.baseline:
-        sys.exit('check needs --baseline')
 elif a.mode == 'path':
     roots_re, sinks_re = a.root, a.sink
 else:
