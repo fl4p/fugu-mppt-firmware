@@ -44,10 +44,16 @@ html[data-theme='dark'] .navbar__search [role='option'][aria-selected='true'][cl
 }
 
 /* config key rows are link targets (#key): clear the sticky navbar, mark the target */
-tr[id] {
+td:has(> a[id]) {
+  position: relative;
+}
+
+td > a[id] {
+  position: absolute;
+  top: 0;
   scroll-margin-top: calc(var(--ifm-navbar-height) + 0.5rem);
 }
 
-tr[id]:target {
+tr:has(> td > a[id]:target) {
   background-color: color-mix(in srgb, var(--ifm-color-primary) 15%, transparent);
 }

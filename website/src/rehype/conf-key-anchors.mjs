@@ -1,5 +1,5 @@
-// Gives each row of a `| key | ... |` table on a config reference page the id of its key,
-// so `charger.conf#vout_offset_max` links the row. An element that already has that id keeps it.
+// Puts an `<a id=key>` (the form the broken-anchor check sees) into the key cell of each
+// `| key | ... |` table row on a config reference page, so `charger.conf#vout_offset_max` links the row. An element that already has that id keeps it.
 import path from 'node:path';
 import {visit} from 'unist-util-visit';
 
@@ -20,10 +20,11 @@ export default function confKeyAnchors() {
       const th = kids(kids(kids(table, 'thead')[0], 'tr')[0], 'th')[0];
       if (!th || text(th).trim() !== 'key') return;
       for (const tr of kids(kids(table, 'tbody')[0], 'tr')) {
-        const code = kids(kids(tr, 'td')[0], 'code')[0];
+        const td = kids(tr, 'td')[0];
+        const code = kids(td, 'code')[0];
         const key = code && text(code);
         if (key && /^[A-Za-z0-9_]+$/.test(key) && !taken.has(key)) {
-          tr.properties = {...tr.properties, id: key};
+          td.children.unshift({type: 'element', tagName: 'a', properties: {id: key}, children: []});
           taken.add(key);
         }
       }
