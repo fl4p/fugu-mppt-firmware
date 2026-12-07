@@ -145,7 +145,8 @@ By default, the notch tunes itself (`sensor.conf::notch_adaptive=1`):
 
 - A ripple detector watches `Vout` before its notch, removes DC with a high-pass, and scans 80–140 Hz over blocks of
   about 0.75 s (fs·0.75, clamped to 128–1500 samples).
-- An estimate is used only if its peak-to-mean ratio (SNR) is at least 15.
+- An estimate is used only if its peak-to-mean ratio (SNR) is at least 15 and the two blocks before it also passed and
+  lie within 1 Hz of it. An inverter tone holds its frequency from block to block; a peak in broadband noise moves.
 - The notch moves halfway toward each accepted estimate, and only when that step exceeds 0.3 Hz, which limits how far
   one noisy block can pull it.
 - Detection and retuning run on the RT core, so filter coefficients never change under a running filter.

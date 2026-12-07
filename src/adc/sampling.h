@@ -381,6 +381,7 @@ public:
     RippleFreqDetector<61> rippleDet{};
     const Sensor *rippleSrc = nullptr; // channel fed to the detector (Vout)
     float rippleSnr = 0;
+    float rippleLastHz_[2] = {}; // the two previous blocks' estimates if they passed NOTCH_SNR_MIN, else 0
     bool rippleSteered_ = false; // notchFreq came from the detector, i.e. in units of the source's notchFs
     uint8_t notchRetunePos_ = 0xff; // next sensor to retune, past the end = none pending
 
@@ -562,6 +563,7 @@ public:
         // scan 80..140 Hz (50/60 Hz inverters -> 100/120 Hz, plus off-grid drift); ~0.75 s window
         uint16_t blockN = (uint16_t) std::min(std::max(fs * 0.75f, 128.f), 1500.f);
         rippleDet.configure(fs, RIPPLE_F_LO, RIPPLE_F_HI, blockN);
+        rippleLastHz_[0] = rippleLastHz_[1] = 0;
         ESP_LOGI("sampling", "ripple notch auto-tune on %s fs=%.0fHz block=%u", rippleSrc->params.teleName, fs, blockN);
     }
 
@@ -915,7 +917,11 @@ public:
             if (rippleDet.poll(hz, snr)) {
                 rtcount("adc.update.ripplePoll");
                 rippleSnr = snr;
-                if (snr >= NOTCH_SNR_MIN) {
+                // a tone holds its frequency from block to block, a noise peak does not
+                const bool held = fabsf(hz - rippleLastHz_[0]) <= 1.f && fabsf(hz - rippleLastHz_[1]) <= 1.f;
+                rippleLastHz_[1] = rippleLastHz_[0];
+                rippleLastHz_[0] = snr >= NOTCH_SNR_MIN ? hz : 0.f;
+                if (snr >= NOTCH_SNR_MIN && held) {
                     // slew toward the estimate so a single noisy block can't yank the notch
                     float target = notchFreq + 0.5f * (hz - notchFreq);
                     if (fabsf(target - notchFreq) > 0.3f && !flashOpActive()) { // else the next block retunes

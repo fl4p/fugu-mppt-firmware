@@ -15,10 +15,14 @@ namespace {
 int g_fail = 0;
 #define CHECK(c, ...) do { if (!(c)) { std::printf("  FAIL %s: ", #c); std::printf(__VA_ARGS__); std::printf("\n"); ++g_fail; } } while (0)
 
-// one channel, a sample every 1/fsTrue s, reports fsReported; a 100 Hz tone on a DC level
+// one channel, a sample every 1/fsTrue s, reports fsReported; a 100 Hz tone on a DC level, or with hopUs a tone that
+// jumps to a pseudo-random 80-140 Hz every hopUs (a noise peak that moves between detector blocks)
 struct ToneADC : AsyncADC<float> {
     float fsTrue, fsReported, dc, amp;
     double next = 0; // us
+    uint64_t hopUs = 0;
+    uint32_t rng = 1;
+    double ph = 0, hz = 100, lastT = 0;
     ToneADC(float fsTrue, float fsReported, float dc, float amp) : fsTrue(fsTrue), fsReported(fsReported), dc(dc), amp(amp) {}
     AdcReadMode readMode() const override { return AdcReadMode::MuxedRoundRobin; }
     bool init(const ConfFile &) override { return true; }
@@ -28,7 +32,10 @@ struct ToneADC : AsyncADC<float> {
     float getSample() override {
         const time_us t = wallClockUs();
         while (next <= (double) t) next += 1e6 / fsTrue; // conversions keep their own clock
-        return dc + amp * sinf(2.f * (float) M_PI * 100.f * (float) (t % 1000000) * 1e-6f);
+        if (hopUs && (uint64_t) lastT / hopUs != t / hopUs) rng = rng * 1664525u + 1013904223u, hz = 80 + 60 * (rng >> 8) / 16777216.0;
+        ph += 2 * M_PI * hz * ((double) t - lastT) * 1e-6;
+        lastT = (double) t;
+        return dc + amp * (float) sin(ph);
     }
     void setMaxExpectedVoltage(uint8_t, float) override {}
     float getInputImpedance(uint8_t) override { return 1e6f; }
@@ -37,8 +44,9 @@ struct ToneADC : AsyncADC<float> {
 
 struct Res { float voutFs, vinFs, notchHz, vinL; };
 
-Res run(float voutReported, uint64_t haltFromUs = 0, uint64_t haltToUs = 0) {
+Res run(float voutReported, uint64_t haltFromUs = 0, uint64_t haltToUs = 0, uint64_t hopUs = 0) {
     ToneADC ina(1473.f, voutReported, 25.f, 0.2f), esp(458.3f, 458.3f, 60.f, 0.4f);
+    ina.hopUs = esp.hopUs = hopUs;
     ADC_Sampler sampler;
     CalibrationConstraints c{.maxAbsValue = 100.f, .maxStddev = 2.f, .calibrateOffset = false};
     auto vin = (const PhysicalSensor *) sampler.addSensor(&esp, SensorParams{0, {1.f, 0.f}, c, "vin", ' ', false}, 100.f, 10);
@@ -48,7 +56,7 @@ Res run(float voutReported, uint64_t haltFromUs = 0, uint64_t haltToUs = 0) {
     const time_us t0 = 1000000;
     setWallClockUs(t0);
     sampler.begin();
-    ina.next = esp.next = (double) t0;
+    ina.next = esp.next = ina.lastT = esp.lastT = (double) t0;
     for (time_us t = t0; t < t0 + 60000000; t = (time_us) std::ceil(std::min(ina.next, esp.next))) {
         if (sampler.halted) t = std::max(t, (time_us) (t0 + haltToUs));
         setWallClockUs(t);
@@ -94,6 +102,13 @@ void test_halt() {
     CHECK(r.voutFs == 1473.f && r.vinFs == 458.3f, "fs changed by a halt");
 }
 
+// a peak that jumps every 0.5 s passes the SNR gate but never holds for two blocks: the notch stays put
+void test_hopping_peak() {
+    const Res r = run(1473.f, 0, 0, 500000);
+    report("peak hopping every 0.5 s", r);
+    CHECK(r.notchHz == 100.f, "notch moved to %.1f", r.notchHz);
+}
+
 } // namespace
 
 int main() {
@@ -101,6 +116,7 @@ int main() {
     test_right_rate();
     test_small_error();
     test_halt();
+    test_hopping_peak();
     std::printf(g_fail ? "FAILED (%d)\n" : "OK\n", g_fail);
     return g_fail ? 1 : 0;
 }
