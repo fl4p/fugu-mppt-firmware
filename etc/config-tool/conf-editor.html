@@ -1055,6 +1055,7 @@ const FILE_META = {
     in_bf:{unit:"",desc:"1 = boost fed from a battery behind its backflow switch: C_in charges only up to the switch gate, Vin senses the battery side",type:"int",opts:["0","1"]},
     in_bf_tau:{unit:"s",desc:"Time constant of that switch gate after turn-on (soft battery connect); it rises only while the converter switches",type:"float"},
     in_bf_iq:{unit:"A",desc:"Load on the bootstrap supply of that gate pump, 0 = ideal; above 0 the switch closes only above a minimum low-side duty",type:"float"},
+    in_bf_ho:{unit:"",desc:"1 = the gate pump runs from the high-side driver output: the gate charges only while the high side is on (Vgs = 8.2 V·5d/(5d+1)); takes precedence over in_bf_iq",type:"int"},
     i_unidir:{unit:"",desc:"1 = the Iout channel clips at 0 (one-direction current amplifier): selftest bflow runs its toggle variant, hs_clamp is ignored",type:"bool"},
     hs_short:{unit:"",desc:"1 = buck high side conducts permanently (with the low side on, the input cap is shorted); 2 = the same and the low side never turns on",type:"int",opts:["0","1","2"]},
     adc_freq:{unit:"Hz",desc:"Sampling tick; unset = board.conf adc_freq, then 3000",type:"int"},
