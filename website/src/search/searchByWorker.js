@@ -25,7 +25,7 @@ function keyRowHit(kw, results) {
     const t = r.document.t.slice(m.index + m[1].length);
     return {
       ...r,
-      document: {...r.document, t},
+      document: {...r.document, t, h: `#${key}`},
       metadata: {[key]: {t: {position: [[0, key.length]]}}},
     };
   }

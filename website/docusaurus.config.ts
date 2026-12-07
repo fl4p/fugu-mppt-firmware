@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import repoLinks from './src/remark/repo-links.mjs';
 import docsLint from './src/remark/docs-lint.mjs';
 import docsXlink from './src/remark/docs-xlink.mjs';
+import confKeyAnchors from './src/rehype/conf-key-anchors.mjs';
 import {parseFrontMatter} from './src/search/conf-keywords.mjs';
 
 const repo = 'https://github.com/fl4p/fugu-mppt-firmware';
@@ -73,7 +74,7 @@ const config: Config = {
             docsXlink,
           ],
           remarkPlugins: [remarkMath],
-          rehypePlugins: [rehypeKatex],
+          rehypePlugins: [rehypeKatex, confKeyAnchors],
           showLastUpdateTime: true,
         },
         blog: false,

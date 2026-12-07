@@ -42,3 +42,12 @@
 html[data-theme='dark'] .navbar__search [role='option'][aria-selected='true'][class*='cursor'] {
   background-color: #1e4f59;
 }
+
+/* config key rows are link targets (#key): clear the sticky navbar, mark the target */
+tr[id] {
+  scroll-margin-top: calc(var(--ifm-navbar-height) + 0.5rem);
+}
+
+tr[id]:target {
+  background-color: color-mix(in srgb, var(--ifm-color-primary) 15%, transparent);
+}
