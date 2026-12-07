@@ -296,6 +296,21 @@ pumps BflowG to SW + 12 V (deterministic, but changes the boost rectifier and ne
 kick for the PSU boost cold arm (empirical, worked 1/1 from cold on 12-02 20:18); (c) leave it: the guard plus the
 10 s retry recovers every time, and boost PSU is only used by lab night runs.
 
+### 12-07 option (a) on fry: `bf_pump` (1532-g98162ae7)
+
+Fix (a) landed as `board.conf::bf_pump` (1b65dbe9, review fixes 98162ae7, default 0.2). fry OTA'd 19:07 CET,
+`topo boost` + `target_duty_cycle 0` + `restart`, panel side dark at 6.8 V, battery 26.5 V, 20 C. Two cold arms,
+each first `psu 28` after a restart:
+
+| arm | BF pump on -> current above threshold | pwm | then |
+|---|---|---|---|
+| 1 (18:14:46 UTC) | 71 ms | 113 | sync rect on, pump off; the usual PSU `Vout-OV` fast retry (29.0 V), then held 27.8-28.1 V |
+| 2 (18:17:33 UTC) | 68 ms | 114 | sync rect on, pump off; current dipped below threshold once (pump on again 12.5 ms), held 28.1-28.3 V, no retry |
+
+- Against 0 of 5 first arms on 12-03, where the duty ran to 2773 at 0 A until the input-open guard. Two runs, one evening.
+- No fault lines besides the retry. `lag` ~2.97 ms in PSU mode, as in every 12-03 PSU run (pre-existing).
+- Restored: `topo buck`, `target_duty_cycle` removed, `restart`; fry back in `START` (dark).
+
 ### 11-30 precharge follow-up
 
 - flat (1329): the firmware ramp closed its backflow switch at once; 48.75 / 48.55 µH reproduce 11-26 (48.89 / 48.65).
