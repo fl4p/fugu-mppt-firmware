@@ -23,6 +23,7 @@
 //                              # psu-boost-dark: fry in boost, battery in, dark PV string out, `psu` 32..80 V (SIM_DWELL)
 //                              # psu-boost-cold: the same, `psu 32` from the night state: string at 6.85 V, battery behind the open backflow switch
 //                              # psu-boost-cold-ho: its gate pumped from HO (in_bf_ho), so only HS pulses close it (board.conf bf_pump)
+//                              # psu-boost-cold-ho-short: the HV side shorts on the first pump tick; the pump must stop before BF closes
 //                              # hs-short, hs-short-bfclosed, hs-cal, hs-dawn, hs-dawn-nozero: HS-short check
 //                              # bf-ok, bf-open, bf-closed: `selftest bflow` (vconv.conf bflow_model=1)
 //                              # bf-daily-flat: the daily run from MPPT at ~160 W in CCM on flat's plant
@@ -4284,6 +4285,38 @@ static int runPsuBoostCold(const std::string &name) {
     return !ok;
 }
 
+// psu-boost-cold-ho-short: as psu-boost-cold-ho, the HV side shorted (2 mOhm) on the first BF pump tick, before the
+// switch closes. Pass: the pump ends within 5 ms and stays off for 1 s, battery current below 1 A
+static int runPsuBoostShort(const std::string &name) {
+    g_vconv.setVin(6.85f), g_vconv.setVout(6.85f);
+    run(5, 0);
+    if (!simPsuWait(mppt.queuePsuSetpoint(32.f))) {
+        printf("== SUMMARY %s: FAILED (request refused)\n", name.c_str());
+        return 1;
+    }
+    bool on = false;
+    for (const double t0 = tNow(); tNow() - t0 < 2 && !(on = converter.bfPumping());) run(0.0005, 0);
+    if (!on) {
+        printf("== SUMMARY %s: FAILED (pump never started)\n", name.c_str());
+        return 1;
+    }
+    g_vconv.setBat(0, 2e-3f);
+    double tOff = -1, tPump = 0;
+    float iMax = 0;
+    for (const double ts = tNow(); tNow() - ts < 1;) {
+        const double t1 = tNow();
+        run(0.0005, 0);
+        if (converter.bfPumping()) tPump += tNow() - t1;
+        else if (tOff < 0) tOff = tNow() - ts;
+        iMax = std::max(iMax, std::fabs(g_vconv.getIinAvg()));
+    }
+    const bool ok = tOff >= 0 && tOff < 0.005 && tPump < 0.005 && iMax < 1.f;
+    printf("== SHORT: pump off after %.1f ms, pump on %.1f ms in 1 s, |Iin| max %.2f A, HV %.2f V\n", tOff * 1e3,
+           tPump * 1e3, iMax, g_vconv.getVout());
+    printf("== SUMMARY %s: %s\n", name.c_str(), ok ? "OK" : "FAILED");
+    return !ok;
+}
+
 // ---- top of charge on a shared bus (cv-hold-*) ----
 // Vout sensor error [V]: idle, both units converting, converting alone; linear in 0..2 A own and 0..5 A sibling
 // current, so no step at a threshold
@@ -5225,7 +5258,7 @@ static int simMain(int argc, char **argv) {
               {"plant_c_out", "1.2e-3"}, {"out_d_i0", "1.2e-4"}, {"out_d_vt", "8.3"}};
     if (sc.rfind("psu-boost-cold", 0) == 0) {
         ov.push_back({"in_bf", "1"});
-        if (sc == "psu-boost-cold-ho") ov.push_back({"in_bf_ho", "1"});
+        if (sc.rfind("psu-boost-cold-ho", 0) == 0) ov.push_back({"in_bf_ho", "1"});
         if (const char *e = getenv("SIM_BFSTUCK"); e && *e) ov.push_back({"bflow_stuck", e});
     }
     if (mcBoost) // battery 26.6 V as a stiff source, Vout divider 207.5 kOhm, dark string I = 23 nA (exp(V / 4.45 V) - 1): fit to
@@ -5258,7 +5291,9 @@ static int simMain(int argc, char **argv) {
     }
     if (sc == "ring-coil" || sc == "ring-coil-weak") return runRingCoil(name, sc == "ring-coil-weak");
     if (isWx) return runWx(name, wx);
-    if (psuBoost) return sc.rfind("psu-boost-cold", 0) == 0 ? runPsuBoostCold(name) : runPsuBoostDark(name);
+    if (psuBoost)
+        return sc == "psu-boost-cold-ho-short" ? runPsuBoostShort(name)
+               : sc.rfind("psu-boost-cold", 0) == 0 ? runPsuBoostCold(name) : runPsuBoostDark(name);
     if (mcBoost) return runMcBoost(name);
     if (cvHold) return runCvHold(name, sc);
     if (sc.rfind("shade", 0) == 0) g_vconv.setPvShade(0.68f);
