@@ -5,42 +5,76 @@ sidebar_position: 5
 
 # converter.conf
 
-`converter.conf` sets the converter topology and operating mode, the gate driver, the forced-PWM gate,
+`converter.conf` sets the converter topology and operating mode, the forced-PWM gate,
 wired clock sync, and the control-loop gains. The firmware reads it at boot, so reboot after `set-config` (see
-[When changes take effect](index.md#when-changes-take-effect)). The following table lists its keys.
+[When changes take effect](index.md#when-changes-take-effect)). The keys are grouped by function below.
+
+## Topology and mode
 
 | key          | unit | type  | default | description                                                |
 |--------------|------|-------|---------|------------------------------------------------------------|
-| `topo`       |      | enum  | buck    | Converter topology: `buck` or `boost`; another value fails setup. Maps the `hv_` and `lv_` keys of `sensor.conf` and `limits.conf` to roles |
-| `mode`       |      | enum  | mppt    | Operating mode: `mppt` (default, also when empty), `psu` (constant-voltage supply; see `psu` console command) or `pv` (PV emulator: output follows a PV curve; see `pv` console command). See [Operating modes](../../guide/operating-modes.md). `psu` and `pv` need a build with `CONFIG_FUGU_WITH_PSU`; an unknown value, an invalid `psu_vout` or an invalid PV curve fails setup. `tracker.conf::target_duty_cycle` overrides `psu` and `pv` |
-| `psu_vout`   | V    | float | (required with `mode=psu`) | PSU mode output voltage setpoint, > 0 and at most the output voltage limit (`limits.conf::lv_max` in a buck, `hv_max` in a boost) |
-| `psu_slew_down` | V/s | float | 2   | PSU mode: a lower setpoint is approached at this rate (min 0.1). A boost returns the output charge to its input when it pulls Vout down, so a step can pump a supply that cannot sink. While Vout is above the new band the OV threshold stays at the old setpoint |
-| `psu_slew_up` | V/s | float | 5 (boost), 0 (buck) | PSU mode: a higher setpoint, and every start of the converter, ramps up from the measured Vout (a boost from at least Vin + 0.5 V) at this rate; 0 = immediate, negative counts as 0. The output is regulated against the ramp while the OV threshold and the boost feasibility check use the commanded setpoint. See [PSU (constant voltage)](../../guide/operating-modes.md#psu-constant-voltage) |
-| `pv_isc`     | A    | float | (required with `mode=pv`) | PV emulator short-circuit current, > 0 (also caps the Iout limiter at 1.1×) |
-| `pv_voc`     | V    | float | (required with `mode=pv`) | PV emulator open-circuit voltage, > 0 and at most the output voltage limit (`lv_max` in a buck, `hv_max` in a boost); carries the OV threshold and boost feasibility |
-| `pv_k`       |      | float | 0.8     | PV emulator Vmp/Voc curve factor, valid range [0.5, 0.95] |
-| `pv_slew`    | V/s  | float | 200     | PV emulator setpoint slew limit (min 10) |
-| `pv_shade`   |      | string | (unshaded) | PV emulator string: 2..6 comma-separated Isc factors in (0,1], one per substring with a bypass diode, e.g. `1,1,0.4`; `off` or absent = one panel. An invalid value fails setup. See [PV emulator](../../guide/operating-modes.md#pv-emulator) |
-| `pv_iout_span` |    | float | 16      | PV emulator EWMA span of the Iout feedback for the curve (min 1; separate from the Iout sensor `_filt_len`) |
+| `topo` | `buck`, `boost` | enum | buck | Converter topology; another value fails setup. Maps the `hv_` and `lv_` keys of `sensor.conf` and `limits.conf` to roles |
+| `mode` | `mppt`, `psu`, `pvemu` | enum | mppt    | Operating mode: `mppt` (default), `psu` (constant-voltage supply; see `psu` console command) or `pvemu` (PV emulator: output follows a PV curve; see `pv` console command). See [Operating modes](../../guide/operating-modes.md). `psu` and `pvemu` need a build with `CONFIG_FUGU_WITH_PSU`; an unknown value, an invalid `psu_vout` or an invalid PV curve fails setup. `tracker.conf::target_duty_cycle` overrides `psu` and `pvemu` |
+
+`pwm_driver` is no longer read: the gate driver is a build-time choice (Kconfig `FUGU_GATE_DRIVER`), and a set value is ignored with a warning.
+
+## PSU mode
+
+These keys apply with `mode=psu`. For lower output noise and better load regulation, also set
+[`forced_pwm`](#forced_pwm).
+
+| key          | unit | type  | default | description                                                |
+|--------------|------|-------|---------|------------------------------------------------------------|
+| `psu_vout`   | V    | float | (required with `mode=psu`) | Output voltage setpoint, > 0 and at most the output voltage limit (`limits.conf::lv_max` in a buck, `hv_max` in a boost) |
+| `psu_slew_down` | V/s | float | 2   | A lower setpoint is approached at this rate (min 0.1). A boost returns the output charge to its input when it pulls Vout down, so a step can pump a supply that cannot sink. While Vout is above the new band the OV threshold stays at the old setpoint |
+| `psu_slew_up` | V/s | float | 5 (boost), 0 (buck) | A higher setpoint, and every start of the converter, ramps up from the measured Vout (a boost from at least Vin + 0.5 V) at this rate; 0 = immediate, negative counts as 0. The output is regulated against the ramp while the OV threshold and the boost feasibility check use the commanded setpoint. See [PSU (constant voltage)](../../guide/operating-modes.md#psu-constant-voltage) |
+
+## PV emulator
+
+These keys apply with `mode=pvemu`.
+
+| key          | unit | type  | default | description                                                |
+|--------------|------|-------|---------|------------------------------------------------------------|
+| `pvemu_isc`     | A    | float | (required with `mode=pvemu`) | Short-circuit current, > 0 (also caps the Iout limiter at 1.1×) |
+| `pvemu_voc`     | V    | float | (required with `mode=pvemu`) | Open-circuit voltage, > 0 and at most the output voltage limit (`lv_max` in a buck, `hv_max` in a boost); carries the OV threshold and boost feasibility |
+| `pvemu_k`       |      | float | 0.8     | Vmp/Voc curve factor, valid range [0.5, 0.95] |
+| `pvemu_slew`    | V/s  | float | 200     | Setpoint slew limit (min 10) |
+| `pvemu_shade`   |      | string | (unshaded) | Shaded string: 2..6 comma-separated Isc factors in (0,1], one per substring with a bypass diode, e.g. `1,1,0.4`; `off` or absent = one panel. An invalid value fails setup. See [PV emulator](../../guide/operating-modes.md#pv-emulator) |
+| `pvemu_iout_span` |    | float | 16      | EWMA span of the Iout feedback for the curve (min 1; separate from the Iout sensor `_filt_len`) |
+
+Older firmware named these keys `pv_*` and the mode `pv`. An old key without its new name, or
+`mode=pv`, fails setup with a message naming the replacement. `etc/migrate_side_keys.py dir <dir>`
+renames them in a config directory.
+
+## Input capacitance
+
+| key          | unit | type  | default | description                                                |
+|--------------|------|-------|---------|------------------------------------------------------------|
 | `c_in`       | F    | float | 1e-3    | Input capacitance, board caps plus the array's. The sweep slows down so that the caps' discharge power C·V·dV/dt stays under 5 % of the input power, and subtracts that power from the power it records. Set it to the board's real input capacitance (2 × 470 µF on the standard board). 0 turns both off; a value outside 0..0.02 F or not a number is rejected with an error and the default is used. See [Global sweep](../../internals/mppt-tracker.md#global-sweep) |
-| `forced_pwm` |      | bool  | 0       | Force CCM PWM even at light loads (see notes below)        |
-| `fpwm_gate`  |      | bool  | 1       | Hold `forced_pwm` off until the duty reaches the voltage ratio (bring-up gate, see notes below) |
-| `fpwm_gate_margin` |  | float | 0.01    | Duty margin the gate requires on top of the measured ratio; a value outside 0 ≤ x < 0.5 uses 0.01 |
-| `fpwm_gate_hold` |    | long  | 192     | Samples the gate must see a passing duty before it engages (the ramp is held meanwhile); clamped to 1..65535 |
-| `sync_role`  |      | enum  | none    | Wired MCPWM clock sync (`CONFIG_FUGU_WITH_WSYNC`, MCPWM gate driver): `none`, `leader` (emit TEZ pulse on `board.conf::pwm_sync_pin`) or `follower` (phase-reload timer from that pin). Another value fails setup; a build without wired sync only warns. See [Wired clock sync](../../development/sync/wired-sync.md) |
+
+## Wired clock sync
+
+These keys need a build with `CONFIG_FUGU_WITH_WSYNC` and the MCPWM gate driver.
+
+| key          | unit | type  | default | description                                                |
+|--------------|------|-------|---------|------------------------------------------------------------|
+| `sync_role` | `none`, `leader`, `follower` | enum | none    | Role in wired MCPWM clock sync: `none`, `leader` (emit TEZ pulse on `board.conf::pwm_sync_pin`) or `follower` (phase-reload timer from that pin). Another value fails setup; a build without wired sync only warns. See [Wired clock sync](../../development/sync/wired-sync.md) |
 | `sync_phase_deg` | ° | float | 0      | Leader only: pulse offset from its TEZ as an angle (= follower period-start shift; `180` for interleave), within ±360. Ignored on a follower (reload fixed at 0) |
 | `sync_phase_ns` | ns | float | 0      | Leader only: additive trim on `sync_phase_deg`, for wire and receiver propagation delay (a time, so it does not scale with `pwm_freq`), within ± one PWM period |
-| `ctrl_<n>_kp`  |      | float | see below | Proportional gain of control unit `<n>` ∈ {`vin`, `vout`, `iin`, `iout`, `power`}; a non-finite value keeps the default |
-| `ctrl_<n>_kd`  |      | float | see below | Derivative gain of unit `<n>`, applied to the **per-sample** error difference |
-| `ctrl_<n>_td`  | s    | float | (unset)   | Derivative *time* of unit `<n>`. When set it replaces `_kd` and makes the D component sample-rate invariant; a negative value is ignored |
-| `pwm_driver`   |      |       | —         | Removed: the gate driver is a build-time choice (Kconfig `FUGU_GATE_DRIVER`). A set value is ignored with a warning |
 
 ## Control-loop gains
 
 The five PD units in `src/control/mppt.h` limit duty against Vin (under-voltage), Vout (over-voltage and CV),
-Iin, Iout, and power. Each unit produces a control value every tick, and the smallest response wins.
+Iin, Iout, and power. Each unit produces a control value every tick, and the smallest response wins
+(see [Control loop](../../internals/control-loop.md)).
 Gains live here rather than in `charger.conf` because they are a property of the plant (L, output
-capacitance, `pwm_freq`, `pwmMax`, buck vs boost), not of the battery.
+capacitance, `pwm_freq`, `pwmMax`, buck vs boost), not of the battery. The following keys set them:
+
+| key          | unit | type  | default | description                                                |
+|--------------|------|-------|---------|------------------------------------------------------------|
+| `ctrl_<n>_kp`  |      | float | see below | Proportional gain of control unit `<n>` ∈ {`vin`, `vout`, `iin`, `iout`, `power`}; a non-finite value keeps the default |
+| `ctrl_<n>_kd`  |      | float | see below | Derivative gain of unit `<n>`, applied to the **per-sample** error difference |
+| `ctrl_<n>_td`  | s    | float | (unset)   | Derivative *time* of unit `<n>`. When set it replaces `_kd` and makes the D component sample-rate invariant; a negative value is ignored |
 
 The following table lists the compiled-in defaults:
 
@@ -57,22 +91,16 @@ This fixed reference keeps the response to an ampere of error constant as the ch
 current limit during a CV hold. At a settled 40 A limit, the gains match the previous relative-error
 controller. Changing the battery's current limit leaves this reference unchanged.
 
-A per-path constant in `mppt.cpp` scales the controller output into a duty slew rate, so these gains
-are not the whole loop gain. The following table lists that constant:
-
-| path | constant | effective scale |
-|------|----------|-----------------|
-| limiter (`update()`)  | `kCtrlSlewLimit` = 0.025 | 0.025 |
-
-The limiter path is the only duty-slew path. The minimum control value of the five PD controllers
-wins, and `kCtrlSlewLimit` scales it into a duty step.
+These gains are not the whole loop gain. The limiter (`update()` in `mppt.cpp`) is the only duty-slew
+path: it takes the minimum control value of the five PD controllers and scales it into a duty step by
+`kCtrlSlewLimit` = 0.025.
 
 PSU mode runs the same chain. When no limiter binds, the Vout controller's output drives duty toward
 the setpoint (CV). When a current or power limit binds, it folds back (CC).
 
-`mode=pv` runs the identical chain, but it recomputes the Vout setpoint each tick from the PV curve
-V=f(Iout). The setpoint is clamped to [Vin+0.5, min(`pv_voc`, Vout max)] (Vout max: `limits.conf::hv_max` in a boost) and slew-limited by
-`pv_slew`. The OV threshold and feasibility checks stay pinned at `pv_voc`, not at the moving setpoint.
+`mode=pvemu` runs the identical chain, but it recomputes the Vout setpoint each tick from the PV curve
+V=f(Iout). The setpoint is clamped to [Vin+0.5, min(`pvemu_voc`, Vout max)] and slew-limited by `pvemu_slew`; Vout max
+is `limits.conf::lv_max` in a buck and `hv_max` in a boost. The OV threshold and feasibility checks stay pinned at `pvemu_voc`, not at the moving setpoint.
 
 ### `_kd` and `_td`
 
@@ -86,15 +114,54 @@ board's current control period. `Ts` is 1 / the Vout sensor's sample rate, since
 per Vout sample. Setting `_td` makes `_kd` unused. The firmware logs both at boot
 (`ctrl vout: Kp=… Td=…`).
 
-## Notes and examples
+### Examples
+
+Each key overrides one gain of one unit; an absent key keeps its compiled-in default. To halve both
+gains of the Vout unit (defaults 1500 and 12000):
+
+```ini title="converter.conf"
+ctrl_vout_kp=750
+ctrl_vout_kd=6000
+```
+
+To change only the Iout unit's proportional gain, set that key alone. `ctrl_iout_kd` stays at 400:
+
+```ini title="converter.conf"
+ctrl_iout_kp=100
+```
+
+To make the Vout unit's D term independent of the sample rate, convert its `_kd` to `_td`. With the
+Vout sensor at 1 kHz, `Ts` is 1 ms, and the defaults give `_td = (12000 / 1500) × 1 ms = 8 ms`:
+
+```ini title="converter.conf"
+ctrl_vout_td=0.008
+```
+
+The boot log then shows `ctrl vout: Kp=1500 Td=0.008s (Kd ignored)`.
+
+From the console, set a gain with `set-config` and reboot:
+
+```
+set-config converter.conf ctrl_vout_kp 750
+restart
+```
+
+## Forced PWM
+
+| key          | unit | type  | default | description                                                |
+|--------------|------|-------|---------|------------------------------------------------------------|
+| `forced_pwm` |      | bool  | 0       | Force CCM PWM even at light loads; see [`forced_pwm`](#forced_pwm) |
+| `fpwm_gate`  |      | bool  | 1       | Hold `forced_pwm` off until the duty reaches the voltage ratio (bring-up gate); see [`fpwm_gate`](#fpwm_gate-fpwm_gate_margin) |
+| `fpwm_gate_margin` |  | float | 0.01    | Duty margin the gate requires on top of the measured ratio; a value outside 0 ≤ x < 0.5 uses 0.01 |
+| `fpwm_gate_hold` |    | long  | 192     | Samples the gate must see a passing duty before it engages (the ramp is held meanwhile); clamped to 1..65535 |
 
 ### `forced_pwm`
 
 With the default value `0`, the converter runs in DCM under light load. The controller uses the coil
-inductance (`coil.conf::L0`) plus the input and output voltages to decide whether to operate in DCM
-or CCM.
+inductance (`coil.conf::L0`) plus the input and output voltages to [decide whether to operate in DCM
+or CCM](../../internals/diode-emulation.md#ccmdcm-decision).
 
-Forced PWM is useful if you want to use the converter as power supply. Set `forced_pwm` to `1` to
+Forced PWM is useful if you want to use the converter as a power supply. Set `forced_pwm` to `1` to
 disable [diode emulation](../../internals/diode-emulation.md) and always run in CCM (*forced PWM* mode). This mode has the following
 characteristics:
 
@@ -148,7 +215,7 @@ step the duty all the way to zero in one step, so the firmware also re-runs that
 there, the same call also puts the rectifier back into diode emulation, rather than leaving one more
 control interval of complementary low side behind.
 
-#### Cost of the settled path
+#### Reverse current on a stiff output
 
 A still duty shows that the converter has settled, but it doesn't show that its output is floating.
 A stiff load, a manual target, or plain quantisation can hold `D` below the true `D₀` just as well.
@@ -178,7 +245,7 @@ new voltage data. A stalled sensor therefore cannot be mistaken for a settled op
 
 While the gate is counting out `fpwm_gate_hold`, the duty ramp is held. The hold applies upward only,
 and a retreat is never blocked. It applies in manual PWM and in the automatic control loop alike, so
-a gated boost running `mode=pv` or MPPT gets the same treatment. The hold lets the voltage filters
+a gated boost running `mode=pvemu` or MPPT gets the same treatment. The hold lets the voltage filters
 settle. The gate compares an instantaneous duty against EWMA averages that are the Vin and Vout
 sensors' `_filt_len` samples long, and on a moving duty that lag is a steady-state error, not noise. Sizing the hold
 below the filter length defeats it.
