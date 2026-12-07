@@ -4,8 +4,9 @@ measurement keys (ina226_resistor, ina226_conv_time_us, ina226_ov) from board.co
 rename the board.conf backflow switch pins panel_en/panel_sd to bflow_en/bflow_sd, rename the
 INA226 keys ina22x_* to ina226_* (board.conf alert/addr, sensor.conf resistor/conv_time_us/ov), and
 rename board.conf adc_fake_freq, the vconv.conf keys and the converter.conf PV emulator keys pv_* to
-pvemu_* (RENAMED_KEYS) with mode=pv to mode=pvemu. setup_blockers() lists the
-keys a given image fails setup on (etc/ota_mqtt.py pre-flight).
+pvemu_* (RENAMED_KEYS) with mode=pv to mode=pvemu, and move the wired-sync keys of converter.conf
+(sync_role, sync_phase_deg/_ns -> wired_*) and all of bsync.conf into sync.conf (SYNC_KEYS).
+setup_blockers() lists the keys a given image fails setup on (etc/ota_mqtt.py pre-flight).
 
 Firmware from the sensor-hv-lv change on reads only side keys (src/converter/conv_side.h). A sensor.conf or
 limits.conf that still has a role key (vin_ch, iout_factor, vin_max, ...) fails setup at boot, so
@@ -25,19 +26,20 @@ Offline, rewrite conf directories in place (comments, order and inline comments 
 migrated files are left unchanged; a role key next to its own side key is refused; ina22x_* lines are
 renamed in place first, so a board.conf ina22x_resistor moves to sensor.conf as ina226_resistor; moved
 INA226 lines are appended to sensor.conf with their comments; panel_en/panel_sd lines are renamed in
-place, or dropped when the new key already holds the same value):
+place, or dropped when the new key already holds the same value; converter.conf sync_* lines and
+bsync.conf move to sync.conf, bsync.conf is deleted):
   etc/migrate_side_keys.py dir config/lab/buck_bench [more dirs...] [--topo buck|boost] [--check]
 
 Live board, still on the old firmware: capture the configs, then print the console commands:
   get-config converter.conf / get-config sensor.conf / get-config limits.conf / get-config board.conf
-  -> save to board.log
+  / get-config bsync.conf / get-config sync.conf -> save to board.log
   etc/migrate_side_keys.py live board.log [--topo buck|boost] [--rollback]
 Run the printed set-config/del-config lines over BLE or telnet, then OTA straight away: after role
 key deletes the old firmware keeps its sensors only until the next reboot (no config suits both
 firmwares there). The INA226 keys and panel_en/panel_sd get two steps: step 1, before the OTA, only
-adds the sensor.conf INA226 copies and the bflow_* keys, which the old firmware ignores; step 2,
-once the board runs the new image and bootinfo shows it VALID, deletes the board.conf INA226 keys
-and panel_*. Between the steps either firmware boots. An INA226 key whose sensor.conf value differs
+adds the sensor.conf INA226 copies, the bflow_* keys and sync.conf, which the old firmware ignores; step 2,
+once the board runs the new image and bootinfo shows it VALID, deletes the board.conf INA226 keys,
+panel_*, converter.conf sync_* and the bsync.conf keys. Between the steps either firmware boots. An INA226 key whose sensor.conf value differs
 from board.conf is flagged (the new firmware would fail setup); step 1 overwrites it with the
 board.conf value, the one the old firmware uses. --rollback prints the inverse sequence for the
 same capture.
@@ -66,6 +68,10 @@ RENAMED_KEYS = {
 }
 # converter.conf mode values: old -> new (src/control/mppt.cpp)
 RENAMED_MODES = {"pv": "pvemu"}
+
+# src/converter/buck.h: moved to sync.conf, {file: {old: new}}; every bsync.conf key keeps its name
+SYNC_KEYS = {"converter.conf": {"sync_role": "wired_role", "sync_phase_deg": "wired_phase_deg",
+                                "sync_phase_ns": "wired_phase_ns"}}
 
 
 class MigrationError(Exception):
@@ -258,13 +264,69 @@ def rename_mode_lines(text):
     return "".join(out), changes
 
 
+def sync_new(file, key):
+    return key if file == "bsync.conf" else SYNC_KEYS.get(file, {}).get(key)
+
+
+def sync_moves(files):
+    """[(file, old, new, value)] for the keys `files` ({file: {key: value}}) has to move to sync.conf."""
+    sync = files.get("sync.conf", {})
+    out = []
+    for file in ("converter.conf", "bsync.conf"):
+        for k, v in files.get(file, {}).items():
+            if (n := sync_new(file, k)) is None:
+                continue
+            if n in sync and sync[n] != v:
+                raise MigrationError(f"{file} {k}={v} and sync.conf {n}={sync[n]} differ; "
+                                     "delete the wrong one, then rerun")
+            out.append((file, k, n, v))
+    return out
+
+
+def sync_merge(texts):
+    """{file: text} -> ({file: new text, or None to delete it}, [(file, old, new, value)]): the sync keys
+    of converter.conf, commented-out lines too, and all of bsync.conf (comments kept) renamed and
+    appended to sync.conf; bsync.conf is deleted."""
+    sync_text = texts.get("sync.conf") or ""
+    changes = sync_moves({f: parse_conf(t) for f, t in texts.items() if t is not None})
+    have = parse_conf(sync_text)
+    listed = {m["key"] for m in map(LINE.match, sync_text.splitlines()) if m}
+    out = {}
+    for file, title in (("converter.conf", "# wired sync"), ("bsync.conf", "# beacon sync (bsync service)")):
+        text = texts.get(file)
+        if text is None:
+            continue
+        whole = file == "bsync.conf"
+        keep, moved = [], []
+        for line in text.splitlines(keepends=True):
+            m = LINE.match(line.rstrip("\r\n"))
+            n = m and sync_new(file, m["key"])
+            if n:
+                if n not in (listed if "#" in m["pre"] else have):
+                    moved.append(m["pre"] + n + m["eq"] + m["val"] + m["post"] + "\n")
+            elif whole:
+                moved.append(line if line.endswith("\n") else line + "\n")
+            else:
+                keep.append(line)
+        if whole:
+            out[file] = None
+        elif len(keep) != len(text.splitlines()):
+            out[file] = "".join(keep)
+        if "".join(moved).strip():
+            sep = "" if not sync_text or sync_text.endswith("\n") else "\n"
+            sync_text += sep + ("\n" if sync_text else "") + title + "\n" + "".join(moved).strip("\n") + "\n"
+    if sync_text != (texts.get("sync.conf") or ""):
+        out["sync.conf"] = sync_text
+    return out, changes
+
 def conf_dir(path):
     p = Path(path)
     return p / "conf" if not (p / "sensor.conf").exists() and (p / "conf").is_dir() else p
 
 
 def migrate_dir(path, forced_topo=None, write=True):
-    """Rewrite sensor.conf and limits.conf of one conf dir. Returns [(file, role, side, old, new)]."""
+    """Rewrite sensor.conf and limits.conf of one conf dir and merge the sync keys into sync.conf.
+    Returns [(file, role, side, old, new)]."""
     d = conf_dir(path)
     conv = d / "converter.conf"
     conv_kv = parse_conf(conv.read_text()) if conv.exists() else None
@@ -310,10 +372,19 @@ def migrate_dir(path, forced_topo=None, write=True):
             texts[conv] = ctext
             done += [("converter.conf", o, n, v, v) for o, n, v in changes]
             done += [("converter.conf", "mode", "mode", o, n) for o, n in mchanges]
+    files = {n: (texts[d / n] if d / n in texts else (d / n).read_text()) if (d / n).exists() else None
+             for n in ("converter.conf", "bsync.conf", "sync.conf")}
+    new, changes = sync_merge(files)
+    for n, text in new.items():
+        texts[d / n] = text
+    done += [(f, o, "sync.conf " + n, v, v) for f, o, n, v in changes]
     if write:
         for f, text in texts.items():
-            if not f.exists() or f.read_text() != text:
+            if text is not None and (not f.exists() or f.read_text() != text):
                 f.write_text(text)
+        for f, text in texts.items():  # deletes last: bsync.conf goes once sync.conf is written
+            if text is None:
+                f.unlink(missing_ok=True)
     return done
 
 
@@ -337,8 +408,9 @@ def live_steps(text, forced_topo=None, rollback=False, warnings=None):
     appended to `warnings` (a list) if given."""
     warn = warnings.append if warnings is not None else lambda _: None
     files = parse_get_config(text)
-    if not {"sensor.conf", "limits.conf", "board.conf"} & files.keys():
-        raise MigrationError("no sensor.conf, limits.conf or board.conf lines in the get-config output")
+    if not {"sensor.conf", "limits.conf", "board.conf", "converter.conf", "bsync.conf"} & files.keys():
+        raise MigrationError("no sensor.conf, limits.conf, board.conf, converter.conf or bsync.conf lines "
+                             "in the get-config output")
     sets, dels, after = [], [], []
     board_raw = files.get("board.conf", {})
     sens_raw = files.get("sensor.conf", {})
@@ -388,6 +460,17 @@ def live_steps(text, forced_topo=None, rollback=False, warnings=None):
             if sv is None or differs:
                 sets.append(f"set-config sensor.conf {k} {v}")
             after.append(f"del-config board.conf {k}")
+    # sync keys: sync.conf is new, so step 1 only adds it; step 2 drops the old copies
+    sync_had = files.get("sync.conf", {})
+    for file, old, new, v in sync_moves(files):
+        if rollback:
+            sets.append(f"set-config {file} {old} {v}")
+            if new not in sync_had:
+                after.append(f"del-config sync.conf {new}")
+        else:
+            if new not in sync_had:
+                sets.append(f"set-config sync.conf {new} {v}")
+            after.append(f"del-config {file} {old}")
     roles = [f for f in ("sensor.conf", "limits.conf") if f in files]
     boost = topo_of(files.get("converter.conf"), forced_topo) if roles else False
     for file in roles:
@@ -410,6 +493,7 @@ GATE_INA = b"ina22x_* was renamed to ina226_*"
 GATE_MOVED = b" is no longer read, move it to sensor.conf"
 GATE_ROLE = b" is no longer read; with topo="
 GATE_ALIAS = b" and its old name "  # ConfFile::aliasKey
+GATE_SYNC = b" was moved to sync.conf "
 GATE_NO_WIRE = b"wire_protect=2 needs CONFIG_FUGU_WITH_WIRE_GUARD"  # only in guard-less images
 GATE_NO_HA_BMS = b"bms_source=ha needs a build with CONFIG_FUGU_WITH_HA_BMS"  # only in images without HA BMS
 GATE_MODE = b"mode=pv was renamed to mode=pvemu"
@@ -442,7 +526,8 @@ def setup_blockers(files, image=None):
     """Messages for the keys in `files` ({file: {key: value}}, as parse_get_config) that make
     `image` (the app .bin bytes) fail setup, the firmware's rules: a renamed key without its new
     name, an INA226 key left in board.conf without an equal sensor.conf copy, any role key,
-    wire_protect=2 for an image without the wire guard, bms_source=ha for one without HA BMS."""
+    a converter.conf sync_* or bsync.conf key without the same value in sync.conf, wire_protect=2 for
+    an image without the wire guard, bms_source=ha for one without HA BMS."""
     out = []
     board, sens = files.get("board.conf", {}), files.get("sensor.conf", {})
     if _gate(image, GATE_INA):
@@ -464,6 +549,12 @@ def setup_blockers(files, image=None):
         for k in MOVED_KEYS:
             if k in board and (k not in sens or not same_value(board[k], sens[k])):
                 out.append(f"board.conf {k} is no longer read, move it to sensor.conf")
+    if _gate(image, GATE_SYNC):
+        sync = files.get("sync.conf", {})
+        for file in ("converter.conf", "bsync.conf"):
+            for k, v in files.get(file, {}).items():
+                if (n := sync_new(file, k)) and sync.get(n) != v:
+                    out.append(f"{file}: {k} was moved to sync.conf {n}")
     if _gate(image, GATE_ALIAS):
         for file, ren in ALIAS_KEYS.items():
             kv = files.get(file, {})
@@ -507,7 +598,7 @@ def main(argv=None):
     b.add_argument("log", nargs="?", default="-", help="get-config output (default stdin)")
     b.add_argument("--topo", choices=("buck", "boost"), help="needed when converter.conf was not captured")
     b.add_argument("--rollback", action="store_true", help="print the inverse sequence (side -> role keys, bflow_* -> panel_*, "
-                   "ina226_* -> ina22x_*, INA226 keys back to board.conf)")
+                   "ina226_* -> ina22x_*, INA226 keys back to board.conf, sync.conf back to converter.conf/bsync.conf)")
     args = ap.parse_args(argv)
 
     try:

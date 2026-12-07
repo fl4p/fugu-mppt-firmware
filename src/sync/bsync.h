@@ -27,7 +27,7 @@
 
 class BeaconSyncService : public Service {
 public:
-    BeaconSyncService() : Service("bsync", "/littlefs/conf/bsync.conf",
+    BeaconSyncService() : Service("bsync", "/littlefs/conf/sync.conf",
                                   /*requiresNetwork*/ false, /*enabledDefault*/ false) {}
 
     std::string statusDetail() const override;

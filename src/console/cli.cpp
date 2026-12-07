@@ -1556,11 +1556,11 @@ static void cmdWsync(cmd *c) {
         UART_LOG("wsync: no edge counter, mode=%s%s", wsyncModeStr(converter.wsyncMode),
                  converter.wsyncArmRequest ? " (armed this boot)" : "");
 #else
-        UART_LOG("wsync: no edge counter (sync_role=none, or CONFIG_FUGU_WITH_WSYNC off)");
+        UART_LOG("wsync: no edge counter (wired_role=none, or CONFIG_FUGU_WITH_WSYNC off)");
 #endif
         return;
     }
-    // The RUNNING role, which only the driver knows: sync_role is read once at boot while
+    // The RUNNING role, which only the driver knows: sync.conf wired_role is read once at boot while
     // set-config edits the file live, and a leader counts its own outgoing pulse at exactly
     // pwm_freq -- indistinguishable from a locked follower unless the reply says which this is.
     UART_LOG("wsync role=%s%s", converter.wsyncFollower ? "follower" : "leader",

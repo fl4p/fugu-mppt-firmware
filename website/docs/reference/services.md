@@ -241,7 +241,7 @@ The following table lists each service's conf file, network dependency, and hook
 | `scope` | `scope.conf` | yes | require Wi-Fi, begin the TCP server on port 24, add the `_scope._tcp` mDNS record | end the server, remove the mDNS record | accept clients, then pump (the pump blocks ~1 tick and serves as the loop's yield) |
 | `ble` | `ble.conf` | no (disabled by default) | first start after boot: bring up the stack and NUS, named after the hostname (`fugu-` prefixed unless it already starts with it), with `ble_security`, `ble_passkey` and `pair_window_s`; later starts only resume advertising | stop the BLE telemetry stream, stop advertising and drop the client (the stack stays up) | drive the RX queue |
 | `extport` | [`extport.conf`](config/extport.md) | no (disabled by default) | read `mode`/pins/`pid` (fails unless `mode=vedirect` and `tx_pin` is valid), install the UART1 driver | delete the driver, reset the pins | once a second: check RX (wrong-adapter guard), send a VE.Direct text block |
-| `bsync` | `bsync.conf` | no (sniffs beacons without association; disabled by default) | parse `bssid`/`channel`/loop gains, bring up the RX-only sniffer, start the period dither | restore the nominal period, stop the sniffer | 1 Hz servo; re-arms the sniffer radio if it went down |
+| `bsync` | `sync.conf` | no (sniffs beacons without association; disabled by default) | parse `bssid`/`channel`/loop gains, bring up the RX-only sniffer, start the period dither | restore the nominal period, stop the sniffer | 1 Hz servo; re-arms the sniffer radio if it went down |
 
 `MqttService` is the MQTT module itself rather than a separate wrapper; a `preStart`
 `std::function<void(const ConfFile&)>` set in `setup()` keeps the charger / Home-Assistant coupling

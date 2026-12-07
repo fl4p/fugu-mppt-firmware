@@ -797,7 +797,7 @@ const META = {
   pwm_deadtime_lh_ns:{unit:"ns",desc:"LS->HS dead-time override (rect-off to ctrl-on at the period wrap); defaults to pwm_deadtime_ns. Reserved out of pwmMax; realized one tick wider",type:"float"},
   pwm_fault_pin:{unit:"GPIO",desc:"GPIO for HW OST brake (MCPWM); 255 = disabled",type:"int"},
   pwm_fault_active_high:{unit:"",desc:"1 if fault asserts high, 0 if low",type:"bool"},
-  pwm_sync_pin:{unit:"GPIO",desc:"Wired-sync pulse pin (CONFIG_FUGU_WITH_WSYNC, MCPWM): leader out / follower in; required when converter.conf sync_role is not none",type:"int"},
+  pwm_sync_pin:{unit:"GPIO",desc:"Wired-sync pulse pin (CONFIG_FUGU_WITH_WSYNC, MCPWM): leader out / follower in; required when sync.conf wired_role is not none",type:"int"},
   pwm_in:{unit:"GPIO",desc:"Gate driver IN pin (InEn mode)",type:"int"},
   pwm_en:{unit:"GPIO",desc:"Gate driver EN pin (InEn mode)",type:"int"},
   bflow_en:{unit:"GPIO",desc:"Backflow switch enable pin (high = on); 0 = no switch",type:"int"},
@@ -861,9 +861,6 @@ const META = {
   fpwm_gate:{unit:"",desc:"Hold forced PWM off until the duty reaches the voltage ratio (bring-up gate)",type:"bool"},
   fpwm_gate_margin:{unit:"",desc:"Duty margin the forced-PWM gate requires on top of the measured ratio",type:"float"},
   fpwm_gate_hold:{unit:"",desc:"Samples of passing duty before the forced-PWM gate engages (ramp held meanwhile)",type:"long"},
-  sync_role:{unit:"",desc:"Wired MCPWM clock sync (CONFIG_FUGU_WITH_WSYNC, MCPWM gate driver): none, leader or follower; another value fails setup, a build without wired sync only warns",type:"enum",opts:["none","leader","follower"]},
-  sync_phase_deg:{unit:"deg",desc:"Leader only: pulse offset as an angle (180 = interleave); ignored on follower",type:"float"},
-  sync_phase_ns:{unit:"ns",desc:"Leader only: additive trim on sync_phase_deg for wire propagation delay",type:"float"},
   mode:{unit:"",desc:"Operating mode: mppt, psu or pvemu (PV emulator: output follows a PV curve)",type:"enum",opts:["mppt","psu","pvemu"]},
   psu_vout:{unit:"V",desc:"PSU mode output voltage setpoint (used when mode=psu)",type:"float"},
   psu_slew_down:{unit:"V/s",desc:"PSU mode: a lower setpoint is approached at this rate (min 0.1). A boost returns the output charge to its input when it pulls Vout down",type:"float"},
@@ -978,7 +975,11 @@ const META = {
   // pprof.conf
   sprofiler_hz:{unit:"Hz",desc:"Sampling profiler frequency (needs OpenOCD attached)",type:"int"},
 
-  // bsync.conf
+  // sync.conf: wired sync (read at boot)
+  wired_role:{unit:"",desc:"Wired MCPWM clock sync (CONFIG_FUGU_WITH_WSYNC, MCPWM gate driver): none, leader or follower; another value fails setup, a build without wired sync only warns",type:"enum",opts:["none","leader","follower"]},
+  wired_phase_deg:{unit:"deg",desc:"Leader only: pulse offset as an angle (180 = interleave); ignored on follower",type:"float"},
+  wired_phase_ns:{unit:"ns",desc:"Leader only: additive trim on wired_phase_deg for wire propagation delay",type:"float"},
+  // sync.conf: beacon sync (bsync service; enabled/log_level are the service's)
   bssid:{unit:"",desc:"Sync AP BSSID aa:bb:cc:dd:ee:ff (same on all devices)",type:"string"},
   channel:{unit:"",desc:"WiFi channel of the sync AP, 1-14 (used only while unassociated)",type:"int"},
   phase_us:{unit:"µs",desc:"Per-device target phase offset on the shared grid",type:"float"},
@@ -1077,13 +1078,17 @@ const META_VOUT_MAX = {unit:"V",desc:"Maximum output voltage",type:"float"};
 // When a pushed key takes effect (default "reboot"): "live" = read when used, else the services whose
 // `svc restart` re-reads it (their onStart; enabled/log_level only at registration, service.h:139-150).
 const APPLY = {
-  "mqtt.conf":"mqtt", "http.conf":"http", "tlscon.conf":"tlscon", "bsync.conf":"bsync",
+  "mqtt.conf":"mqtt", "http.conf":"http", "tlscon.conf":"tlscon",
+  "sync.conf":{"":"bsync", wired_role:"reboot", wired_phase_deg:"reboot", wired_phase_ns:"reboot"},
   "tele.conf":{"":"tele", ble:"live", adv_ms:"ble", idle_interval_ms:"reboot"},
   "ftp.conf":{"":"ftp", ftp_user:"ftp http", ftp_pass:"ftp http"},
   "telnet.conf":"telnet", "lcd.conf":"lcd", "extport.conf":"extport", "ha.conf":"ha",
 };
 // <name>.conf of these services: enabled/log_level are pushed as `svc on|off|log`, which writes and applies
 const SERVICES = ["mqtt","tele","ftp","http","telnet","tlscon","lcd","scope","ble","bsync","extport","ha"];
+const SVC_CONF = {bsync:"sync"};   // services whose conf is not <name>.conf
+const svcConf = name => (SVC_CONF[name]||name)+".conf";
+const svcOfConf = base => SERVICES.find(n => svcConf(n)===base);
 const LINK_SVC = {mqtt:"mqtt", ble:"ble"};   // service an editor transport runs through
 // enabledDefault of each service's constructor (service.h:51), for a conf without `enabled`
 const SVC_ON_DEFAULT = {mqtt:1, tele:0, ftp:1, http:1, telnet:0, tlscon:0, lcd:0, scope:1, ble:0, bsync:0, extport:0, ha:0};
@@ -1217,7 +1222,7 @@ const FILE_KEYS = {
     "ctrl_vin_kp","ctrl_vin_td","ctrl_vout_kd","ctrl_vout_kp","ctrl_vout_td","forced_pwm",
     "fpwm_gate","fpwm_gate_hold","fpwm_gate_margin","mode","psu_slew_down","psu_slew_up",
     "psu_vout","pvemu_iout_span","pvemu_isc","pvemu_k","pvemu_shade","pvemu_slew","pvemu_voc",
-    "sync_phase_deg","sync_phase_ns","sync_role","topo"],
+    "topo"],
   "charger.conf":["balance_delta","balance_hold_s","balance_interval","bat_c","bat_temp_derate",
     "bat_temp_max","bat_temp_min","bms_source","cv_ceiling","cv_eoc","cv_float","cv_hold_band",
     "cv_hold_max_s","full_charge_interval","holiday_band","holiday_charge","holiday_days",
@@ -1236,7 +1241,8 @@ const FILE_KEYS = {
   "telnet.conf":["enabled","log_level","trusted"],
   "tlscon.conf":["enabled","log_level","port","psk","psk_id"],
   "scope.conf":["enabled","log_level"],
-  "bsync.conf":["bssid","bw","channel","enabled","hw_only","ki","kp","log_level","phase_us"],
+  "sync.conf":["bssid","bw","channel","enabled","hw_only","ki","kp","log_level","phase_us",
+    "wired_phase_deg","wired_phase_ns","wired_role"],
   "lcd.conf":["addr","enabled","log_level"],
   "ble.conf":["ble_passkey","ble_security","enabled","idle_adv_ms","log_level","pair_window_s"],
   "pprof.conf":["sprofiler_hz"],
@@ -1287,18 +1293,18 @@ const TYPE_KEYS = {
     "pvemu_voc","pwm_deadtime_hl_ns","pwm_deadtime_lh_ns","pwm_deadtime_ns","r_bat","r_hs",
     "r_ls","recharge_dod","recharge_vfloor_band","rect_offset_ns","ring_c","ring_cexp","ring_ct",
     "ring_q","ring_v","scan_near_v","sun_day_s","sun_night_s","sun_peak","sweep_pace",
-    "sweep_speed","sweep_verify","sync_phase_deg","sync_phase_ns","t_dead","t_hs_ext","t_on_ofs",
-    "t_sw","tail_c_rate","target_duty_cycle","temp_derate","temp_max","v_bat","vbat_ac_amp",
-    "vbat_ac_freq","vin_min","vout_max","vout_max_fallback","vout_offset_max","wire_dr_min",
-    "wire_p_derate","wire_p_trip","wire_p_warn","wire_r_max"]),
+    "sweep_speed","sweep_verify","t_dead","t_hs_ext","t_on_ofs","t_sw","tail_c_rate",
+    "target_duty_cycle","temp_derate","temp_max","v_bat","vbat_ac_amp","vbat_ac_freq","vin_min",
+    "vout_max","vout_max_fallback","vout_offset_max","wire_dr_min","wire_p_derate","wire_p_trip",
+    "wire_p_warn","wire_r_max","wired_phase_deg","wired_phase_ns"]),
   string: new Set(["adc","bat_c","bat_capacity_entity","bat_capacity_topic","bat_charge_entity",
     "bat_charge_topic","bat_temp_entity","bat_temp_topic","bat_voltage_entity",
     "bat_voltage_topic","ble_security","bms_source","broker_uri","bssid","ca_file",
     "cell_voltages_delta_entity","cell_voltages_delta_topic","cell_voltages_max_entity",
     "cell_voltages_max_topic","ftp_pass","ftp_user","ibat_entity","ibat_topic","influxdb_host",
     "iout_lim_topic","log_level","mcu","mode","password","psk","psk_id","pvemu_shade",
-    "pwm_driver_logic","rect_offset_drv","ripple_filter","sync_role","token","topo","url",
-    "username","vout_max"]),
+    "pwm_driver_logic","rect_offset_drv","ripple_filter","token","topo","url","username",
+    "vout_max","wired_role"]),
 };
 // SCRAPER:END TYPE_KEYS
 const CHAN_SUFFIX_TYPE = { adc:"string", ch:"byte", rh:"float", rl:"float", factor:"float", midpoint:"float", filt_len:"long", gain:"float", offset:"float" };
@@ -1330,8 +1336,7 @@ const DEFAULTS = {
   "ctrl_vin_kp":"-100","ctrl_vout_kd":"12000","ctrl_vout_kp":"1500","forced_pwm":"0",
   "fpwm_gate":"1","fpwm_gate_hold":"192","fpwm_gate_margin":"0.01","psu_slew_down":"2.0",
   "psu_vout":"0.0","pvemu_iout_span":"16.0","pvemu_isc":"0.0","pvemu_k":"0.8",
-  "pvemu_shade":"\"\"","pvemu_slew":"200.0","pvemu_voc":"0.0","sync_phase_deg":"0.0",
-  "sync_phase_ns":"0.0","sync_role":"\"none\"","topo":"\"buck\"",
+  "pvemu_shade":"\"\"","pvemu_slew":"200.0","pvemu_voc":"0.0","topo":"\"buck\"",
   // charger.conf
   "balance_delta":"0.01","balance_hold_s":"7200","balance_interval":"0.0",
   "bat_temp_derate":"45.0","bat_temp_max":"55.0","bat_temp_min":"0.0","bms_source":"\"mqtt\"",
@@ -1357,9 +1362,9 @@ const DEFAULTS = {
   "trusted":"0",
   // tlscon.conf
   "psk":"\"\"","psk_id":"\"\"",
-  // bsync.conf
+  // sync.conf
   "bssid":"\"\"","bw":"1.0","channel":"1","hw_only":"0","ki":"2.5e-07","kp":"5e-06",
-  "phase_us":"0.0",
+  "phase_us":"0.0","wired_phase_deg":"0.0","wired_phase_ns":"0.0","wired_role":"\"none\"",
   // lcd.conf
   "addr":"0",
   // ble.conf
@@ -1402,7 +1407,7 @@ function lookupDefault(file, key){
   const base = file.split("/").pop(), fk = base+"|"+key, fd = FILE_DEFAULTS[fk] ?? FILE_DEFAULTS_SCRAPED[fk];
   if (fd!==undefined) return fd;
   if (sideKeyFor(file, key, false)) return undefined; // a removed role key (limits.conf iout_max is not charger.conf's)
-  if (key==="enabled" && SERVICES.includes(base.replace(/\.conf$/,""))) return String(SVC_ON_DEFAULT[base.replace(/\.conf$/,"")]);
+  if (key==="enabled" && svcOfConf(base)) return String(SVC_ON_DEFAULT[svcOfConf(base)]);
   if (key in DEFAULTS) return DEFAULTS[key];
   const m = key.match(CHAN_RE);
   if (m && (m[2] in CHAN_SUFFIX_DEFAULT)) return CHAN_SUFFIX_DEFAULT[m[2]];
@@ -1708,7 +1713,7 @@ const FILE_DESC = {
   lcd:"Character LCD.",
   extport:"External comms port (VE.Direct output).",
   ha:"BMS values from Home Assistant entities.",
-  bsync:"PWM clock sync from Wi-Fi beacons.",
+  sync:"PWM clock sync: wired (wired_*, read at boot) and from Wi-Fi beacons (bsync service).",
   pprof:"Sampling profiler.",
 };
 // unset keys still shown in the short view
@@ -2179,9 +2184,9 @@ function depWarnings(cmds){
     if (msg && [[r.file, key], ...d.ctl].some(([f,k])=>changed.has(f+":"+k))) out.push(`${r.file} ${key}: ${msg}`);
   }
   for (const c of cmds){
-    const svc = c.path.split("/").pop().slice(0,-5);
+    const base = c.path.split("/").pop(), svc = svcOfConf(base);
     if (c.key==="enabled" && c.cur.trim()==="0" && SVC_OFF_WARN[svc])
-      out.push(`${svc}.conf enabled=0: ${svc} stops ${c.when==="now" ? "now" : "after reboot"}. ${SVC_OFF_WARN[svc]}`);
+      out.push(`${base} enabled=0: ${svc} stops ${c.when==="now" ? "now" : "after reboot"}. ${SVC_OFF_WARN[svc]}`);
   }
   return out.sort();
 }
@@ -3129,7 +3134,7 @@ let svcMissing = {link:null, names:new Set()};   // answered `svc: unknown '<nam
 // Whether `name` is off on the push target: its saved enabled (loaded/pushed conf, else the
 // firmware default) or, if the Services sheet listed it on this link, its runtime state.
 function svcOff(name){
-  const t = pushTarget(), f = fileOf(name+".conf"), v = f ? f.original.enabled : undefined;
+  const t = pushTarget(), f = fileOf(svcConf(name)), v = f ? f.original.enabled : undefined;
   if (v!==undefined && v.trim()==="0") return true;
   const r = svcRows && t && svcLink===t && svcRows.find(x=>x.name===name);
   if (r) return !r.enabled;
@@ -3154,11 +3159,11 @@ function pendingCommands(){
   const t = pushTarget(), own = t && LINK_SVC[t.transport], listed = svcListed(t);
   const missing = t && svcMissing.link===t ? svcMissing.names : new Set();
   for (const path of state.confPaths){
-    const f = state.files[path], base = path.split("/").pop(), name = base.slice(0,-5);
-    const svc = SERVICES.includes(name) && (!listed || listed.has(name)) && !missing.has(name) && name;
+    const f = state.files[path], base = path.split("/").pop(), name = svcOfConf(base);
+    const svc = name && (!listed || listed.has(name)) && !missing.has(name) && name;
     for (const {key,cur,orig} of changedFields(f)){
       const v = cur.trim(), c = { label:base+":"+key, f, key, path, base, orig, cur, when:applyOf(base, key), note:APPLY_NOTE[base+":"+key] };
-      if (SERVICES.includes(name) && (key==="enabled" || key==="log_level")) c.when = "reboot";
+      if (name && (key==="enabled" || key==="log_level")) c.when = "reboot";
       if (v===""){ c.del = true; c.str = `del-config ${base} ${key}`; }
       else {
         c.str = `set-config ${base} ${key} ${cur}`; c.problem = valueProblem(key, cur, base);
@@ -3704,9 +3709,9 @@ async function svcRefresh(quiet){
   return !!(await withDevice("svc list", ()=>svcList(!quiet)));
 }
 
-// Mirror a saved service setting into the loaded <name>.conf, unless that field has a pending edit.
+// Mirror a saved service setting into the loaded service conf, unless that field has a pending edit.
 function svcSyncConf(name, key, val){
-  const path = state && state.confPaths.find(p=>p.split("/").pop()===name+".conf");
+  const path = state && state.confPaths.find(p=>p.split("/").pop()===svcConf(name));
   if (!path) return;
   const f=state.files[path], l=lineOf(f.model, key), orig=f.original[key];
   const cur = l ? l.value : (f.extras[key]||"");

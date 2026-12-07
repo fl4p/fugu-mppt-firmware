@@ -22,7 +22,7 @@ const CONF = () => ({
   'tele.conf': { enabled: '1', influxdb_host: 'a', log_level: 'info' },
   'ftp.conf': { enabled: '0' },
   'ble.conf': { enabled: '1' },
-  'bsync.conf': { enabled: '0' },
+  'sync.conf': { enabled: '0' },
 });
 const SERVICES = () => [
   { name: 'mqtt', state: 'Running', log: 'info', enabled: true },
@@ -295,23 +295,23 @@ test('Services sheet: a restart whose start fails says so', async () => {
 
 test('push: svc unknown → falls back to set-config, after reboot', async () => {
   const { w, dev } = await overMqtt();
-  showTab(w, 'conf/bsync.conf'); toggle(w, 'enabled');
+  showTab(w, 'conf/sync.conf'); toggle(w, 'enabled');
   await w.uploadChanged({ reviewed: true });
-  assert.deepEqual(after(dev, 0).slice(-2), ['svc on bsync', 'set-config bsync.conf enabled 1']);
+  assert.deepEqual(after(dev, 0).slice(-2), ['svc on bsync', 'set-config sync.conf enabled 1']);
   assert.match(status(w), /uploaded 1\/1 changed field — takes effect after: reboot/);
   assert.equal(w.pendingCount(), 0);
   // next time it goes as set-config straight away
   edit(w, 'log_level', 'warn');
-  assert.deepEqual([...w.pendingCommands().map(c => c.str)], ['set-config bsync.conf log_level warn']);
+  assert.deepEqual([...w.pendingCommands().map(c => c.str)], ['set-config sync.conf log_level warn']);
 });
 
 test('with a svc list read, only listed services go as svc commands', async () => {
   const { w } = await overMqtt();
   await openSheet(w);
-  showTab(w, 'conf/bsync.conf'); toggle(w, 'enabled');
+  showTab(w, 'conf/sync.conf'); toggle(w, 'enabled');
   showTab(w, 'conf/tele.conf'); edit(w, 'log_level', 'warn');
   const cmds = w.pendingCommands();
-  assert.deepEqual([...cmds.map(c => c.str)].sort(), ['set-config bsync.conf enabled 1', 'svc log tele warn']);
+  assert.deepEqual([...cmds.map(c => c.str)].sort(), ['set-config sync.conf enabled 1', 'svc log tele warn']);
   w.openReview();
   const when = [...w.document.querySelectorAll('#review-body .diff .when')].map(e => e.textContent);
   assert.ok(when.includes('after reboot') && when.includes('now'), JSON.stringify(when));

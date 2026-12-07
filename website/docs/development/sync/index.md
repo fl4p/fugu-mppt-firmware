@@ -40,7 +40,7 @@ The following table compares the two methods.
 | Actuation | Software servo (1 Hz) trims the period by dithering it between P and P+1 | Hardware: the follower reloads its timer counter on each sync edge |
 | Relative phase | ~±1–3 µs; ±0.5 µs p2p with a dedicated beacon node | Up to one timer tick (6.25 ns) |
 | Wiring | None | AC-coupled sync wire and a GPIO per board |
-| Configuration | [`bsync.conf`](../../reference/config/bsync.md): `bssid`, `channel`, `phase_us`, `hw_only`, `bw` (`kp`, `ki`), `enabled` | `board.conf` `pwm_sync_pin`; `converter.conf` `sync_role`, `sync_phase_deg`, `sync_phase_ns` |
+| Configuration | [`sync.conf`](../../reference/config/sync.md): `bssid`, `channel`, `phase_us`, `hw_only`, `bw` (`kp`, `ki`), `enabled` | [`sync.conf`](../../reference/config/sync.md): `wired_role`, `wired_phase_deg`, `wired_phase_ns`; `board.conf` `pwm_sync_pin` |
 | Radio | Sniffs beacons receive-only; keeps the receiver on after `wifi off`. An associated STA link stays up and pins the channel unless `wifi off` | Not used |
 | Suited for | Frequency lock and coarse phase, no wiring | Degree-level phase, e.g. interleaved current sharing |
 
@@ -92,5 +92,5 @@ The following page covers wired sync in detail:
 
 ## Combining both
 
-`bsync` and `sync_role=follower` are mutually exclusive. The `bsync` service refuses to start on a follower. Run
+`bsync` and `wired_role=follower` are mutually exclusive. The `bsync` service refuses to start on a follower. Run
 `bsync` on the leader, or in wireless-only setups.

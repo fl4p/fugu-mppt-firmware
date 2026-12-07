@@ -5,8 +5,8 @@ sidebar_position: 5
 
 # converter.conf
 
-`converter.conf` sets the converter topology and operating mode, the forced-PWM gate,
-wired clock sync, and the control-loop gains. The firmware reads it at boot, so reboot after `set-config` (see
+`converter.conf` sets the converter topology and operating mode, the forced-PWM gate
+and the control-loop gains. The firmware reads it at boot, so reboot after `set-config` (see
 [When changes take effect](index.md#when-changes-take-effect)). The keys are grouped by function below.
 
 ## Topology and mode
@@ -52,15 +52,6 @@ renames them in a config directory.
 |--------------|------|-------|---------|------------------------------------------------------------|
 | `c_in`       | F    | float | 1e-3    | Input capacitance, board caps plus the array's. The sweep slows down so that the caps' discharge power C·V·dV/dt stays under 5 % of the input power, and subtracts that power from the power it records. Set it to the board's real input capacitance (2 × 470 µF on the standard board). 0 turns both off; a value outside 0..0.02 F or not a number is rejected with an error and the default is used. See [Global sweep](../../internals/mppt-tracker.md#global-sweep) |
 
-## Wired clock sync
-
-These keys need a build with `CONFIG_FUGU_WITH_WSYNC` and the MCPWM gate driver.
-
-| key          | unit | type  | default | description                                                |
-|--------------|------|-------|---------|------------------------------------------------------------|
-| `sync_role` | `none`, `leader`, `follower` | enum | none    | Role in wired MCPWM clock sync: `none`, `leader` (emit TEZ pulse on `board.conf::pwm_sync_pin`) or `follower` (phase-reload timer from that pin). Another value fails setup; a build without wired sync only warns. See [Wired clock sync](../../development/sync/wired-sync.md) |
-| `sync_phase_deg` | ° | float | 0      | Leader only: pulse offset from its TEZ as an angle (= follower period-start shift; `180` for interleave), within ±360. Ignored on a follower (reload fixed at 0) |
-| `sync_phase_ns` | ns | float | 0      | Leader only: additive trim on `sync_phase_deg`, for wire and receiver propagation delay (a time, so it does not scale with `pwm_freq`), within ± one PWM period |
 
 ## Control-loop gains
 

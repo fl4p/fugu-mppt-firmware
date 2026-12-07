@@ -261,7 +261,7 @@ The repo's standing rules (lock, dirty tree) are in the skill; these are the git
 `etc/fugu` (fl4p/fugu-py) and `etc/idf-devtools` (fl4p/idf-devtools) are git **submodules**,
 normally checked out detached. A firmware-repo commit only moves the pointer — a fix inside them
 needs a branch + commit + push in the submodule's own repo first, then the pointer bump. The
-`bsync` service is default-on on MCPWM builds and no profile ships a `bsync.conf`, so a board can
+`bsync` service is default-on on MCPWM builds and no profile shipped a `bsync.conf` (now `sync.conf`), so a board can
 sit with bsync `Failed` forever (stale BSSID, sniffer re-arming every 10 s); `svc off bsync`
 persists. (Investigated and refuted as a cause of flaky BLE connects, n=30 — don't re-derive.)
 

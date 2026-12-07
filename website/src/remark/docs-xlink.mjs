@@ -46,7 +46,7 @@ const TOPICS = {
 // A link to one of these pages also counts as a link to the target.
 const ALSO = {
   'development/simulation.md': ['reference/config/vconv.md'],
-  'development/sync/beacon-sync.md': ['development/sync/index.md', 'reference/config/bsync.md'],
+  'development/sync/beacon-sync.md': ['development/sync/index.md', 'reference/config/sync.md'],
   'development/sync/wired-sync.md': ['development/sync/index.md'],
   'guide/telemetry/index.md': ['reference/telemetry-fields.md', 'reference/config/tele.md'],
   'guide/charging/bms-integration.md': ['reference/config/mqtt.md'],

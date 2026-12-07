@@ -190,10 +190,10 @@ bool BeaconSyncService::radioUp() {
 
 bool BeaconSyncService::onStart() {
     // conf first: these early failure returns must leave no side effects behind
-    ConfFile c{"/littlefs/conf/bsync.conf", true};
+    ConfFile c{"/littlefs/conf/sync.conf", true};
     auto bs = c.getString("bssid", "");
     if (!parseBssid(bs, bssid_)) {
-        ESP_LOGE(name(), "bssid missing/malformed ('%s'); set-config bsync.conf bssid aa:bb:cc:dd:ee:ff",
+        ESP_LOGE(name(), "bssid missing/malformed ('%s'); set-config sync.conf bssid aa:bb:cc:dd:ee:ff",
                  bs.c_str());
         return false;
     }

@@ -32,7 +32,7 @@ the timestamps µs-accurate with no software in the loop, and it has two consequ
   queueing jitter, and the measured slow wander was ~4× worse.
 
 The node firmware still runs the 20 ms injector from that experiment. Receivers filter it out
-with `bsync.conf::hw_only=1`, which tells the frames apart by length: a full-IE beacon is
+with `sync.conf::hw_only=1`, which tells the frames apart by length: a full-IE beacon is
 >80 B and the injected skeleton is 47 B, and `hw_only` drops frames shorter than 64 B. Set
 `hw_only=1` on every receiver.
 
@@ -74,10 +74,10 @@ idf.py -p /dev/cu.usbmodemXXX flash
 Run these console commands on each converter.
 
 ```
-set-config bsync.conf bssid <node mac>
-set-config bsync.conf channel 13
-set-config bsync.conf hw_only 1
-set-config bsync.conf enabled 1
+set-config sync.conf bssid <node mac>
+set-config sync.conf channel 13
+set-config sync.conf hw_only 1
+set-config sync.conf enabled 1
 wifi off          # else the STA re-associates and drags the sniffer off the node's
 svc rs bsync      # channel; bare `wifi off` persists across reboots until `wifi on`
 ```

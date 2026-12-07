@@ -519,7 +519,8 @@ def guards(args, con, image, before, name=''):
     return ok
 
 
-CONF_FILES = ('board.conf', 'sensor.conf', 'limits.conf', 'converter.conf', 'vconv.conf', 'charger.conf')
+CONF_FILES = ('board.conf', 'sensor.conf', 'limits.conf', 'converter.conf', 'vconv.conf', 'charger.conf',
+              'bsync.conf', 'sync.conf')
 
 
 def conf_keys_check(args, con, name):

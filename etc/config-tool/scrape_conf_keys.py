@@ -93,6 +93,8 @@ DYNAMIC_KEY_SITES = {
     **{('src/adc/sensor_setup.cpp', f'key + \'_\' + "{sfx}"'): _CHAN
        for sfx in ('ch', 'adc', 'rh', 'rl', 'gain', 'offset', 'factor', 'midpoint', 'filt_len')},
     ('src/adc/sensor_setup.cpp', 'k'): 'migration guard: throws on board.conf ina226_* leftovers (now sensor.conf)',
+    ('src/converter/buck.h', 'o'): 'migration guard: converter.conf sync_* / bsync.conf leftovers (now sync.conf)',
+    ('src/converter/buck.h', 'n'): 'migration guard: the sync.conf copy of a moved key',
     ('src/converter/conv_side.h', 'key'): 'limits.conf side keys from limitSideKey(): INDIRECT_KEYS',
     ('src/control/pd_control.h', 'key'): 'pdReadGain(conf, "ctrl_<name>_kp|kd"): scan_pd_gains',
     ('src/control/pd_control.h', 'p + "td"'): 'ctrl_<name>_td: scan_pd_gains',
@@ -1068,7 +1070,7 @@ def _recv_start(src: Source, dot: int) -> int:
 TAB_ORDER = ['board.conf', 'sensor.conf', 'limits.conf', 'coil.conf',
              'converter.conf', 'charger.conf', 'tracker.conf', 'mqtt.conf',
              'tele.conf', 'ftp.conf', 'http.conf', 'telnet.conf', 'tlscon.conf',
-             'scope.conf', 'bsync.conf', 'lcd.conf', 'ble.conf', 'pprof.conf', 'wifi.conf']
+             'scope.conf', 'sync.conf', 'lcd.conf', 'ble.conf', 'pprof.conf', 'wifi.conf']
 
 
 def file_order(files):

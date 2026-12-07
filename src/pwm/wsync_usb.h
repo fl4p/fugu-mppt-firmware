@@ -14,9 +14,9 @@
 #if CONFIG_FUGU_WITH_WSYNC
 
 // Why the run ended up where it did. Reported by `wsync`, which otherwise cannot tell a USB
-// fallback from a configured sync_role=none.
+// fallback from a configured wired_role=none.
 enum class WsyncMode : uint8_t {
-    configured_none,   // sync_role=none, or not a USB pin: nothing was probed
+    configured_none,   // wired_role=none, or not a USB pin: nothing was probed
     usb_host_active,   // a host was talking to us; the pad was never touched
     probe_no_edges,    // pad taken, line silent
     probe_bad_rate,    // edges present but wrong rate or irregular spacing

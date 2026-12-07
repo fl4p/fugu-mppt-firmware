@@ -311,7 +311,7 @@ public:
     // PIN filter (~2 IO-MUX clocks, ~25 ns at 80 MHz) -- not the flex filter, so a 200 ns window
     // is not reachable in hardware here. That rejects fast spikes only; slow ringing on the
     // high-impedance bias node needs the optional external Schmitt buffer. The filter's own
-    // propagation delay is fixed and lands in what sync_phase_ns exists to trim out.
+    // propagation delay is fixed and lands in what wired_phase_ns exists to trim out.
     void initSyncFilter(int gpio) {
 #if SOC_GPIO_SUPPORT_PIN_GLITCH_FILTER // classic ESP32 has none: only the optional external Schmitt buffer filters
         gpio_pin_glitch_filter_config_t fc = {

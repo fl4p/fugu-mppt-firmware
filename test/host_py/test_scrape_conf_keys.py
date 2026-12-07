@@ -260,7 +260,7 @@ def test_repo_resolves_everything(repo_scan):
 
 @pytest.mark.parametrize("conf,key", [
     ("converter.conf", "ctrl_vin_kp"), ("converter.conf", "ctrl_power_td"),
-    ("bsync.conf", "bssid"), ("bsync.conf", "hw_only"), ("bsync.conf", "enabled"),
+    ("sync.conf", "bssid"), ("sync.conf", "hw_only"), ("sync.conf", "enabled"), ("sync.conf", "wired_role"),
     ("tele.conf", "adv_ms"), ("tele.conf", "binary"), ("tele.conf", "ble"), ("tele.conf", "idle_interval_ms"),
     ("ble.conf", "ble_passkey"), ("ble.conf", "idle_adv_ms"), ("wifi.conf", "improv_offline_s"),
     ("tlscon.conf", "psk"), ("tlscon.conf", "psk_id"), ("board.conf", "pwm_deadtime_hl_ns"),

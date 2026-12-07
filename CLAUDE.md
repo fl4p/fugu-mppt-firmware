@@ -83,7 +83,7 @@ the rest. It reads the broker and credentials from `etc/mqtt.env` (main checkout
 `-n`): its own checkout behind origin/main in the OTA tooling or with `etc/fugu`/`etc/idf-devtools` checked out
 behind their pins (refused unless `--allow-stale-tools`; a stale checkout once lost a failed OTA's ELF), image flags (from the image's sha-matched sidecar, else `config/sdkconfig.json` in its build dir; a copied .bin
 without either is gate-driver UNVERIFIED), a `PENDING_VERIFY` running image, a `-dirty` image (refused for fry/flat unless `--allow-dirty` when the tree it was built in has
-uncommitted firmware inputs; non-firmware dirt does not block), conf keys the image fails setup on (renamed or role
+uncommitted firmware inputs; non-firmware dirt does not block), conf keys the image fails setup on (renamed, moved or role
 keys, `wire_protect=2` for an image without the wire guard, `bms_source=ha` for one without HA BMS, from `get-config`; refused even with `--yes`, prints the `migrate_side_keys.py` two-step fix; an unreadable conf
 file asks), rect-cal running/unsaved, a sweep or top-balance run
 (need `--yes`), the RTC symbol layout vs the running build's archived ELF (UNVERIFIED, never "unchanged", when that ELF
@@ -217,7 +217,7 @@ The set of conf files the firmware reads at boot (from `src/setup.cpp::setup()`)
 `limits.conf`, `coil.conf`, `converter.conf`, `charger.conf`, `tracker.conf`, `mqtt.conf`, `tele.conf`, `pprof.conf`.
 Each `ConfFile` is a flat key=value parser (`src/conf/conf.h`). Additionally each *service* (see Service architecture below)
 reads its own conf file for `enabled` (0/1) and `log_level` (error/warn/info): `mqtt.conf`, `tele.conf` (telemetry),
-`ftp.conf`, `telnet.conf`, `lcd.conf`, `scope.conf`, `ha.conf`.
+`ftp.conf`, `telnet.conf`, `lcd.conf`, `scope.conf`, `ha.conf`, `sync.conf` (bsync; it also holds the wired-sync keys).
 
 `set-config <file>.conf <key> <value>` from the serial/telnet/MQTT console edits these in place without re-flashing —
 useful when iterating. FTP is also enabled when Wi-Fi is up (Filezilla; 2 sessions; passive data port `ftp.conf::pasv_port`, default 50009, active mode also works).

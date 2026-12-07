@@ -1293,7 +1293,7 @@ changed field (`pendingCommands`), in file-list order:
 * `del-config <file> <key>` for fields that are now empty
 * `set-config <file> <key> <value>` for fields the user added or edited
 * `svc on|off <name>` for `enabled` = 1/0, and `svc log <name> <error|warn|info>`
-  for `log_level`, in the conf file of a service (`<name>.conf`, `SERVICES`:
+  for `log_level`, in the conf file of a service (`<name>.conf`, bsync: `sync.conf`, `SERVICES`:
   mqtt, tele, ftp, http, telnet, tlscon, lcd, scope, ble, bsync). These write
   the conf like `set-config` and apply it at once (`src/console/cli.cpp:2193-2205`),
   and reply `OK:` / `ERR:` like every command. Exceptions, sent as
@@ -1363,7 +1363,8 @@ The firmware applies nothing on `set-config`/`del-config`. `APPLY` maps a file
 | ftp.conf | `ftp_user`, `ftp_pass` | after `svc restart ftp` and `svc restart http` (HTTP login); ignored while credentials are stored in NVS (`src/net/conf_creds.h`) |
 | http.conf | all | after `svc restart http` |
 | tlscon.conf | all | after `svc restart tlscon` |
-| bsync.conf | all | after `svc restart bsync` |
+| sync.conf | beacon keys (`bssid`, `channel`, `phase_us`, `bw`, `kp`, `ki`, `hw_only`) | after `svc restart bsync` |
+| sync.conf | `wired_role`, `wired_phase_deg`, `wired_phase_ns` | after reboot |
 | any service conf | `enabled`, `log_level` | now when pushed as `svc …`, else after reboot |
 | everything else (board, sensor, limits, coil, converter, charger, tracker, pprof, wifi, ble, lcd, …) | all | after reboot |
 

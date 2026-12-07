@@ -333,7 +333,8 @@ The firmware writes a pushed key to its file but does not apply it. When it take
 | mqtt.conf | After `svc restart mqtt` |
 | tele.conf | After `svc restart tele`; `adv_ms` after `svc restart ble`; `ble` the next time the stream is started; `idle_interval_ms` after a reboot |
 | ftp.conf | After `svc restart ftp`; `ftp_user` and `ftp_pass` also after `svc restart http`, which uses the same login |
-| http.conf, tlscon.conf, bsync.conf | After restarting that service |
+| http.conf, tlscon.conf | After restarting that service |
+| sync.conf | Beacon keys after `svc restart bsync`; `wired_role`, `wired_phase_deg` and `wired_phase_ns` after a reboot |
 | Everything else, and a cleared `enabled` or `log_level` | After a reboot |
 
 Switching off the service the editor is connected through (mqtt over MQTT, ble over Bluetooth) is sent as

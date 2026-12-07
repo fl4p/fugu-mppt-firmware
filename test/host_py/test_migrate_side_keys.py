@@ -444,3 +444,66 @@ class SetupBlockersTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SyncMergeTest(unittest.TestCase):
+    CONV = "topo=boost\nsync_role=leader  # wire\n#sync_phase_ns=12\nsync_phase_deg=180\n"
+    BSYNC = "# beacon AP\nenabled=0\nbssid=10:20:ba:05:4c:8d\nchannel=13\n"
+
+    def test_dir_merges_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "sensor.conf").write_text("")
+            (d / "converter.conf").write_text(self.CONV)
+            (d / "bsync.conf").write_text(self.BSYNC)
+            done = m.migrate_dir(d)
+            self.assertEqual(len(done), 5)
+            self.assertFalse((d / "bsync.conf").exists())
+            self.assertEqual((d / "converter.conf").read_text(), "topo=boost\n")
+            self.assertEqual((d / "sync.conf").read_text(),
+                             "# wired sync\nwired_role=leader  # wire\n#wired_phase_ns=12\nwired_phase_deg=180\n\n"
+                             "# beacon sync (bsync service)\n# beacon AP\nenabled=0\nbssid=10:20:ba:05:4c:8d\nchannel=13\n")
+            self.assertEqual(m.migrate_dir(d, write=False), [])
+
+    def test_dir_refuses_conflicting_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "converter.conf").write_text("sync_role=leader\n")
+            (d / "sync.conf").write_text("wired_role=follower\n")
+            with self.assertRaises(m.MigrationError):
+                m.migrate_dir(d)
+
+    def test_dir_keeps_equal_copy_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            (d / "converter.conf").write_text("sync_role=leader\n")
+            (d / "sync.conf").write_text("wired_role=leader\n")
+            m.migrate_dir(d)
+            self.assertEqual((d / "converter.conf").read_text(), "")
+            self.assertEqual((d / "sync.conf").read_text(), "wired_role=leader\n")
+
+    def test_live_two_steps_and_rollback(self):
+        text = cap(converter_conf=dict(topo="buck", sync_role="follower"), bsync_conf=dict(enabled="1", bssid="aa"))
+        now, after = m.live_steps(text)
+        self.assertEqual(now, ["set-config sync.conf wired_role follower", "set-config sync.conf enabled 1",
+                               "set-config sync.conf bssid aa"])
+        self.assertEqual(after, ["del-config converter.conf sync_role", "del-config bsync.conf enabled",
+                                 "del-config bsync.conf bssid"])
+        now, after = m.live_steps(text, rollback=True)
+        self.assertEqual(after, ["del-config sync.conf wired_role", "del-config sync.conf enabled",
+                                 "del-config sync.conf bssid"])
+
+    def test_blockers(self):
+        img = b"\0" + m.GATE_SYNC + b"\0"
+        b = lambda **f: m.setup_blockers(m.parse_get_config(cap(**f)), img)
+        self.assertEqual(b(converter_conf=dict(sync_role="leader"), bsync_conf=dict(bssid="aa")),
+                         ["converter.conf: sync_role was moved to sync.conf wired_role",
+                          "bsync.conf: bssid was moved to sync.conf bssid"])
+        # between the two steps: equal copies only warn on the device
+        self.assertEqual(b(converter_conf=dict(sync_role="leader"), bsync_conf=dict(bssid="aa"),
+                           sync_conf=dict(wired_role="leader", bssid="aa")), [])
+        self.assertEqual(b(converter_conf=dict(sync_role="leader"), sync_conf=dict(wired_role="follower")),
+                         ["converter.conf: sync_role was moved to sync.conf wired_role"])
+        # an image before the merge reads the old places
+        self.assertEqual(m.setup_blockers(m.parse_get_config(cap(converter_conf=dict(sync_role="leader"))),
+                                          b"\0other\0"), [])

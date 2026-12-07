@@ -368,7 +368,7 @@ class SynchronousConverter {
             }
 #if CONFIG_FUGU_WITH_WSYNC
             // Wired inter-chip clock sync, armed before start() so the timer never free-runs with
-            // the sync half-configured. Leader: TEZ-locked pulse on pwm_sync_pin, sync_phase_deg
+            // the sync half-configured. Leader: TEZ-locked pulse on pwm_sync_pin, wired_phase_deg
             // shifts the pulse (= follower period start) for interleaving. Follower: pulse edge
             // = period boundary, no shift.
             // syncPin and its guards were validated above, before the USB pad decision.
@@ -406,7 +406,7 @@ class SynchronousConverter {
                 if (syncFollower) {
                     // follower reload is fixed at count 0 (see initSyncIn); phase shifts live on the leader
                     if (syncPhaseNs != 0)
-                        ESP_LOGW("converter", "%s", "sync_phase_* is leader-only, ignored on follower");
+                        ESP_LOGW("converter", "%s", "wired_phase_* is leader-only, ignored on follower");
                     // armed here, before start(): both gates are still idle, so the one
                     // unavoidable arbitrary-phase jump (first lock) happens with nothing switching
                     mcpwmDrv.initSyncFilter(syncPin);
@@ -654,7 +654,7 @@ public:
     // Raw leg access for the beacon-sync servo (period trim + live count); null when LEDC active.
     MCPWM_SyncLeg *mcpwmLeg() { return useMcpwm ? &mcpwmDrv : nullptr; }
 #endif
-    // true when this converter is a wired-sync follower (sync_role=follower): the wire owns
+    // true when this converter is a wired-sync follower (sync.conf wired_role=follower): the wire owns
     // the period, so period-trimming servos (bsync) must not run.
     bool wsyncFollower = false;
     // true while the beacon-sync servo is running: it caches the nominal period at start and dithers
@@ -671,14 +671,14 @@ public:
 #if CONFIG_FUGU_WITH_WSYNC
     pcnt_unit_handle_t wsyncPcnt_ = nullptr;
     // Why wired sync ended up in the state it did. Without this, `wsync` cannot tell a USB-pad
-    // fallback from a configured sync_role=none -- both simply have no edge counter.
+    // fallback from a configured wired_role=none -- both simply have no edge counter.
     WsyncMode wsyncMode = WsyncMode::configured_none;
     // Set by setup() from the `wsync arm` NVS one-shot, before init(). Skips the USB host
     // pre-check for this boot only; the line still has to qualify. Owned by main.cpp so the
     // flag is consumed (cleared + committed) before anything here touches the pad.
     bool wsyncArmRequest = false;
 #endif
-    // A wired-sync edge counter exists (sync_role != none on a WSYNC build). Separate from the
+    // A wired-sync edge counter exists (wired_role != none on a WSYNC build). Separate from the
     // count itself: a count is a valid non-negative number, so it cannot double as a sentinel.
     [[nodiscard]] bool wsyncHasCounter() const {
 #if CONFIG_FUGU_WITH_WSYNC
@@ -911,7 +911,7 @@ public:
         // follower's period is baked wsyncLeadTicks short in init(); neither has a re-arm path, and
         // the pad qualifier assumes both ends run the same pwm_freq.
         if (wsyncMode == WsyncMode::leader || wsyncMode == WsyncMode::armed_follower)
-            return "wired sync owns the period (converter.conf::sync_role)";
+            return "wired sync owns the period (sync.conf::wired_role)";
 #endif
         if (!(hz > 5000u && hz < 500000u)) return "expected 5..500 kHz";
         // The prescaler is fixed when the timer is created and setPeriod() writes the period
@@ -1275,26 +1275,42 @@ public:
             throw std::runtime_error("unrecognized pwm_driver_logic " + drvInpLogic);
         }
 
+        // wired + beacon sync settings moved to sync.conf: an old key fails setup unless sync.conf
+        // holds the same value (between the two migration steps), then it only warns
+        ConfFile syncConf{"/littlefs/conf/sync.conf", true};
+        auto moved = [&syncConf](const ConfFile &from, const char *fn, const std::string &o, const char *n) {
+            if (!from.has(o)) return;
+            if (!syncConf.has(n) || syncConf.getString(n) != from.getString(o))
+                throw std::runtime_error(std::string(fn) + ": " + o + " was moved to sync.conf " + n);
+            ESP_LOGW("converter", "%s: %s is a leftover copy (del-config)", fn, o.c_str());
+        };
+        static const char *const movedSync[][2] = {
+            {"sync_role", "wired_role"}, {"sync_phase_deg", "wired_phase_deg"}, {"sync_phase_ns", "wired_phase_ns"}};
+        for (auto &m: movedSync) moved(converterConf, "converter.conf", m[0], m[1]);
+        {
+            ConfFile bsyncConf{"/littlefs/conf/bsync.conf", true};
+            for (auto &k: bsyncConf.keys()) moved(bsyncConf, "bsync.conf", k, k.c_str());
+        }
         std::string syncRole = "none";
         float syncPhaseNs = 0;
 #if CONFIG_FUGU_WITH_WSYNC
-        syncRole = converterConf.getString("sync_role", "none");
+        syncRole = syncConf.getString("wired_role", "none");
         if (syncRole != "none" && syncRole != "leader" && syncRole != "follower")
-            throw std::runtime_error("unrecognized sync_role " + syncRole);
-        assert_throw(syncRole == "none" || useMcpwm, "sync_role needs the MCPWM gate driver build");
+            throw std::runtime_error("unrecognized wired_role " + syncRole);
+        assert_throw(syncRole == "none" || useMcpwm, "wired_role needs the MCPWM gate driver build");
         // phase as an angle (frequency-independent, 180 = interleave), plus an additive ns trim
         // for wire + receiver propagation delay, which is a time and does not scale with pwm_freq
         float periodNs = 1e9f / (float) pwmFrequency;
-        float syncPhaseDeg = converterConf.getFloat("sync_phase_deg", 0.f);
-        float trimNs = converterConf.getFloat("sync_phase_ns", 0.f);
+        float syncPhaseDeg = syncConf.getFloat("wired_phase_deg", 0.f);
+        float trimNs = syncConf.getFloat("wired_phase_ns", 0.f);
         // one turn only: periodNs comes from the nominal pwm_freq, not the realized
         // resolutionHz/periodTicks (~100 ppm apart), and that error compounds past 360 deg
-        assert_throw(std::abs(syncPhaseDeg) <= 360.f, "sync_phase_deg out of range");
-        assert_throw(std::abs(trimNs) <= periodNs, "sync_phase_ns out of range");
+        assert_throw(std::abs(syncPhaseDeg) <= 360.f, "wired_phase_deg out of range");
+        assert_throw(std::abs(trimNs) <= periodNs, "wired_phase_ns out of range");
         syncPhaseNs = syncPhaseDeg * (periodNs / 360.f) + trimNs;
 #else
-        if (converterConf.getString("sync_role", "none") != "none")
-            ESP_LOGW("converter", "%s", "sync_role set but firmware built without FUGU_WITH_WSYNC");
+        if (syncConf.getString("wired_role", "none") != "none")
+            ESP_LOGW("converter", "%s", "wired_role set but firmware built without FUGU_WITH_WSYNC");
 #endif
 
         // rect_offset is stored as a time (rect_offset_ns) and converted to counts below, so it

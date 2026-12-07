@@ -63,9 +63,9 @@ Beacon sync requires a `CONFIG_FUGU_WITH_BSYNC=y` build (default off) with netwo
 these commands on each device:
 
 ```
-set-config bsync.conf bssid aa:bb:cc:dd:ee:ff   # the sync AP, same on all devices
-set-config bsync.conf channel 6
-set-config bsync.conf hw_only 1                  # with a beacon node that also injects frames
+set-config sync.conf bssid aa:bb:cc:dd:ee:ff   # the sync AP, same on all devices
+set-config sync.conf channel 6
+set-config sync.conf hw_only 1                  # with a beacon node that also injects frames
 svc on bsync                                     # starts it and saves enabled=1
 wifi off                                         # radio-quiet: drop the STA link (see below)
 svc list                                         # DETAIL column: bsync status
@@ -83,7 +83,7 @@ rx-clock epoch jumps (`dom`), revalidations and the ones that rebased (`rv`), an
 
 The service refuses to start without a valid `bssid`, with a `channel` outside 1–14, on a build without the MCPWM gate
 driver, on a wired-sync follower, or while a `pwm-freq` change is still pending. The loop gains scale with `bw`
-(default 1.0, clamped to 0.05–4); see [bsync.conf](../../reference/config/bsync.md).
+(default 1.0, clamped to 0.05–4); see [sync.conf](../../reference/config/sync.md).
 
 :::warning
 A bare `wifi off` is persisted (NVS) and survives reboots until `wifi on`; `wifi off <minutes>`
@@ -182,7 +182,7 @@ The results depend on these factors:
   scheduling/queueing jitter that common-view geometry doesn't cancel. Hardware TBTT beacons are
   MAC-scheduled and hw TSF-stamped, and they're ~4× cleaner at 1/6 the rate. The timestamp field
   of injected beacons is also hw-overwritten, but their *timing* is soft.
-  `bsync.conf::hw_only=1` selects the hardware beacons by frame length (frames shorter than
+  `sync.conf::hw_only=1` selects the hardware beacons by frame length (frames shorter than
   64 B are dropped; a full-IE beacon is >80 B, the injected skeleton 47 B). The best validated
   config is hw_only=1, bw=1.2, which gives σ 0.16 µs and p2p ±0.5 µs (~2° σ at 39 kHz).
 - The recommended config is hw_only=1, bw=1.2, with the node at the stock 100 TU; the injected

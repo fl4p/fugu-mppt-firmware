@@ -35,21 +35,21 @@ tick of resync quantization.
 Wired sync uses one Kconfig option and four conf keys:
 
 - Kconfig: `CONFIG_FUGU_WITH_WSYNC=y` (depends on `FUGU_WITH_MCPWM`; on in `sdkconfig.defaults`). It cannot be
-  combined with `CONFIG_FUGU_WITH_USB_MSC`, which also uses the USB pads. A build without it ignores `sync_role`
-  and logs `sync_role set but firmware built without FUGU_WITH_WSYNC`.
-- `board.conf::pwm_sync_pin`: the sync GPIO, required when `sync_role` is not `none`. On the leader
+  combined with `CONFIG_FUGU_WITH_USB_MSC`, which also uses the USB pads. A build without it ignores `wired_role`
+  and logs `wired_role set but firmware built without FUGU_WITH_WSYNC`.
+- `board.conf::pwm_sync_pin`: the sync GPIO, required when `wired_role` is not `none`. On the leader
   it's the pulse output; on the follower it's the sync input, pulled down. It must not be one of
   the gate, shutdown or fault pins.
-- `converter.conf::sync_role`: `none` (default), `leader`, or `follower`. Requires
+- `sync.conf::wired_role`: `none` (default), `leader`, or `follower`. Requires
   the MCPWM gate driver; another value fails converter setup.
-- `converter.conf::sync_phase_deg` (leader only): the pulse offset from the leader's own TEZ as an
+- `sync.conf::wired_phase_deg` (leader only): the pulse offset from the leader's own TEZ as an
   angle, which shifts the follower's period start (`180` = interleave, `0` = in phase), within
   ±360. The angle doesn't depend on frequency, so it survives a `pwm_freq` change.
-- `converter.conf::sync_phase_ns` (leader only): an additive trim on `sync_phase_deg` for wire and
+- `sync.conf::wired_phase_ns` (leader only): an additive trim on `wired_phase_deg` for wire and
   receiver propagation delay, within ±1 period. That delay is a fixed time rather than an angle,
   so it has its own key.
 
-A follower ignores `sync_phase_deg` and `sync_phase_ns` and logs a warning. Its reload target is
+A follower ignores `wired_phase_deg` and `wired_phase_ns` and logs a warning. Its reload target is
 fixed at count 0, because any value past a live comparator would re-open the skipped-event hazard
 described under [Leader pulse and follower reload](#leader-pulse-and-follower-reload).
 
@@ -160,7 +160,7 @@ Choose and fit the components as follows:
 
 ## Interaction with bsync
 
-[`bsync`](beacon-sync.md) and `sync_role=follower` are mutually exclusive at runtime, because the wire owns the
+[`bsync`](beacon-sync.md) and `wired_role=follower` are mutually exclusive at runtime, because the wire owns the
 period. The `bsync` service refuses to start on a wired-sync follower. Run `bsync` on the leader,
 or in wireless-only setups.
 
@@ -170,11 +170,11 @@ Ticked items have passed on the bench:
 
 - [x] Scope the leader pulse: ~1 µs, every period, fixed relative to the leader's HS rising edge.
 - [x] Confirm that the wire delivers: `wsync` on the follower reads the leader's rate (38.98 kHz),
-      and 0.00 kHz with the leader's `sync_role` set to `none`.
+      and 0.00 kHz with the leader's `wired_role` set to `none`.
 - [ ] Confirm the follower locks: both switch nodes stay stationary relative to each other, with no
       beat.
 - [ ] Measure the propagation delay (leader TEZ → follower reload) and subtract it with
-      `sync_phase_ns`.
+      `wired_phase_ns`.
 - [ ] Pull the wire: the follower free-runs and the beat returns. Reconnect it: the follower relocks
       within one period.
 - [ ] Inject a 1 V DC offset between the grounds: the lock doesn't change, and no DC current flows
@@ -187,11 +187,11 @@ wsync role=follower
 wsync edges: 9745 in 250ms (38.98 kHz)
 ```
 
-A board without an edge counter (`sync_role=none`, a USB-pad fallback, or a build without wired
+A board without an edge counter (`wired_role=none`, a USB-pad fallback, or a build without wired
 sync) prints `wsync: no edge counter, mode=<mode>` instead.
 
 `wsync` reports the running role before the count. A leader counts
-its own outgoing pulse at exactly `pwm_freq`, the same as a locked follower, and `sync_role` is read
+its own outgoing pulse at exactly `pwm_freq`, the same as a locked follower, and `wired_role` is read
 once at boot, so the conf file can disagree with what the driver is doing. The count accumulates
 across the 16-bit PCNT wrap (`accum_count` plus a high-limit watch point), so a noise-multiplied
 edge rate reads high instead of wrapping into a plausible healthy rate. `wsync` divides the count
@@ -229,7 +229,7 @@ enable`), so the pad never returns to the PHY while its pulls are still being ch
 
 `wsync` reports the outcome (`mode=usb (host active)`, `mode=usb (no sync edges)`, or
 `mode=usb (sync rate/spacing bad)`). Without that report, a USB fallback looks the same as a
-configured `sync_role=none`.
+configured `wired_role=none`.
 
 A leader on a USB pad runs only step 1. With no active host, it disables the PHY pad and drives
 its pulse on D−. With a host, it keeps USB and runs unsynced. A leader has nothing to qualify, so it
@@ -254,7 +254,7 @@ was running, therefore stays in USB mode for that whole run.
 
 To retry, run `wsync arm` over BLE. It sets a one-shot NVS flag, and on the next boot the firmware
 skips only the USB host pre-check and runs the probe anyway. A leader takes the pad
-unconditionally. The flag doesn't skip qualification: with `sync_role=follower` and no leader on
+unconditionally. The flag doesn't skip qualification: with `wired_role=follower` and no leader on
 the wire, the board still falls back to USB, because a follower armed against a dead
 wire takes its first arbitrary-phase sync edge while the gates are already switching, and the HS
 anomaly described above puts a double-length pulse into the half-bridge. `wsync arm` replies
@@ -282,5 +282,5 @@ have no re-arm path:
 - A follower's period is set `wsyncLeadTicks` short in `init()`.
 - Both ends assume the same `pwm_freq`.
 
-The refusal checks the effective mode, not `sync_role`. A board whose follower probe fell back to
+The refusal checks the effective mode, not `wired_role`. A board whose follower probe fell back to
 USB has a free-running period, so the change is allowed.
