@@ -257,9 +257,20 @@ A light or purely capacitive load, where `D == Vout/Vin` by definition, reaches 
 the settled path once the duty stops moving. That happens only after `fpwm_gate_hold`, so a
 converter whose duty never settles (an active regulator hunting) will stay armed.
 
-`fpwm_gate=0` (as `config/psu_12v` does) removes the gate entirely. In that case, never ramp the duty
-to 0 in forced PWM, because a complementary low side at duty ~0 shorts the output to ground through
-the coil.
+#### Turning the gate off
+
+`fpwm_gate=0` removes the gate entirely: forced PWM is active from the first duty count, without
+the `fpwm_gate_hold` wait and without holding the duty ramp. Use it only when the output can never
+be precharged or stiff, for example a bench supply into a resistive load (`config/psu_12v`) or a
+bench buck with no sink on its output (`config/lab/f2_test`). On such an output the settled path
+would engage forced PWM anyway, so turning the gate off only saves the wait.
+
+Keep `fpwm_gate=1` whenever a battery, another supply or a [power loop](../../lab/power-loop.md)
+can sit on the output. With the gate off, a duty ramp from zero into a charged output pumps reverse
+current from the output into the input, which is [the destructive case](#fpwm_gate-fpwm_gate_margin).
+
+With the gate off, never ramp the duty to 0 in forced PWM either, because a complementary low side
+at duty ~0 shorts the output to ground through the coil.
 
 #### Console
 
