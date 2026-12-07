@@ -38,6 +38,40 @@ int main() {
     for (int i = 0; i < 20; ++i) loopWallClockUs_ += 2000, t.update(10.f, 1000, 40.f, [] { return 150.f; });
     assert(t._powerBuf.num < 20);
 
+    {
+        // slow mode on a CCM plant (Vin = Vout / D, MPP at 55 V), then the battery steps 27 -> 26 V: Vin falls 3.7 %
+        // at the same duty, slow mode ends and fast mode brings Vin back
+        Tracker k;
+        float d = 2000, vout = 27;
+        auto vin = [&] { return vout * 4100.f / d; };
+        auto run = [&](int ms) {
+            for (int i = 0; i < ms / 2; ++i) {
+                loopWallClockUs_ += 2000;
+                const float v = vin(), p = 500.f * (1 - 0.002f * (v - 55) * (v - 55));
+                d += 0.2f * k.update(p, (uint16_t) d, v, [] { return 150.f; });
+            }
+        };
+        loopWallClockUs_ += 1'000'000;
+        k.resetDirection(false, vin());
+        run(60'000);
+        int exits = 0;
+        for (int i = 0; i < 60; ++i) { // steady: the slow steps alone stay in the band
+            const bool was = k.slowMode;
+            run(1000);
+            exits += was && !k.slowMode;
+        }
+        printf("slow mode at Vin %.2f V: %d, exits in steady light %d\n", vin(), k.slowMode, exits);
+        assert(exits == 0);
+        assert(k.slowMode && std::fabs(vin() - 55) < 1.f);
+        vout = 26;
+        run(1100);
+        printf("battery step: Vin %.2f V, slow %d\n", vin(), k.slowMode);
+        assert(!k.slowMode);
+        run(10'000);
+        printf("10 s later: Vin %.2f V\n", vin());
+        assert(std::fabs(vin() - 55) < 1.f);
+    }
+
     MeanAccumulator a;
     for (unsigned i = 0; i < 200000; ++i) a.add(i & 1 ? 3.f : 5.f);
     printf("MeanAccumulator after 200000 adds: num %u mean %.4f\n", (unsigned) a.num, a.getMean());

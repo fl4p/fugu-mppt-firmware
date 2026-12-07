@@ -372,9 +372,14 @@ the slow-mode threshold of 0.15 % of $(P + 5\,\text{W})$, which is 10.5 mW at 2 
 
 The Vin condition has no deadband.
 
-The tracker keeps its own MPP record. It resets the record after 5 min, or when the current power is below 85 % of
-the recorded MPP and the record is more than 30 s old (`Reset maxPower <record> (P=<power>)`). A period whose
-power exceeds the record by 0.5 % replaces it, which includes the first period after a reset.
+The tracker keeps its own MPP record. It resets the record (`Reset maxPower <record> (P=<power>)`) in three cases:
+
+- The record is 5 min old.
+- The current power is below 85 % of the recorded MPP and the record is more than 30 s old.
+- In slow mode, the period's mean Vin is more than 2 % away from the slow-mode Vin average (see
+  [Slow-mode Vin band](#slow-mode-vin-band)).
+
+A period whose power exceeds the record by 0.5 % replaces it, which includes the first period after a reset.
 
 Fast and slow mode use these parameters:
 
@@ -396,6 +401,7 @@ all of these hold:
 
 Slow mode ends on a new MPP record (a 0.5 % gain, or the first period after a reset), on a takeover, when power
 falls to 0.5 W or below, and 45 s after the last reversal. Moving one way for that long means the MPP has moved.
+A Vin move of more than 2 % from the slow-mode Vin average also ends it, through the record reset.
 
 The MPP record reset is evaluated before the entry, so the tracker does not enter slow mode in the same period in
 which the record is about to be reset. The 5-minute record reset also ends slow mode: the record is at least 30 s
@@ -407,6 +413,33 @@ loop period and capped by the limiters, so the duty moves by a small fraction of
 the duty before and after that tick (`Slow mode, duty <from> -> <to> (<step>, MPP duty <d>, P=<W>)`).
 
 The console command `speed <x>` (0 ≤ x < 10) scales the tracker step (default 1.0).
+
+#### Slow-mode Vin band
+
+A slow step moves the duty by about one count per 500 ms period. Its effect on power is far below the slow-mode
+threshold, so in changing light each decision follows the light, not the P-V slope:
+
+- In rising light every period shows a gain. P&O never reverses and walks the duty one way at about 2 counts/s.
+- In falling light every period shows a loss. P&O reverses each period and stays in place.
+
+A step of the battery voltage also moves Vin at a constant duty. In CCM $V_{in} = V_{out}/D$, so a 1.1 V load step
+on a 27 V battery moves Vin by about 2.3 V. Slow P&O cannot see that offset on the flat top of the curve.
+
+The MPP voltage barely changes with the light, so slow mode keeps an average of Vin. It starts at the Vin of the
+MPP record and follows the period means with a time constant of 30 s, so it sits in the middle of the slow-mode
+limit cycle. When the period's mean Vin is more than 2 % away from the average, the light or the battery moved the
+operating point. The tracker resets its MPP record, which ends slow mode. Fast mode has a large enough step to find the slope in changing light,
+and it re-enters slow mode after 30 s without a new MPP record.
+
+| Case | Without the band | With the band |
+|---|---|---|
+| Rising light from slow mode | duty walks 80–170 counts, Vin 2–4 V off the MPP until the 5 % rule or a scan | fast mode after about 30 s and 1.8 V |
+| Battery step at a constant duty | Vin stays 2–3 V off for minutes | fast mode in the next period, back within about 10 s |
+| Steady light | slow mode | mostly slow mode |
+
+On a converter with a 55 V MPP the band is 1.1 V. A walk at 2 counts/s (about 0.055 V/s there) leaves it after
+about 33 s. In steady light the limit cycle stays inside it; a slow wander of the current reading can still move the
+operating point across it.
 
 ### Plant moving against the step
 

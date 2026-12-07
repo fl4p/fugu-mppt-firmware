@@ -28,6 +28,7 @@ struct Tracker {
         const float a = std::abs(dP);
         return a >= SlowStep || (std::abs(p) > SlowStep && a / (std::abs(p) + 5.0f) > SlowStepRel);
     }
+    static constexpr float VinSlowBand = 0.02f; // of Vin, see update()
 
     float minPowerStep = 1.0f;
     float minPowerStepRel = 1.0f;
@@ -154,14 +155,17 @@ struct Tracker {
                 }
             }
 
-            // MPP record: invalid after 5 min, or below 85 % once 30 s old; evaluated before the slow-mode
-            // entry, which waits on the same 30 s
+            // MPP record: invalid after 5 min, below 85 % once 30 s old, or in slow mode with Vin off m.vin by more
+            // than the band. In slow mode m.vin follows Vin (tau 30 s), so the limit cycle stays inside; a battery
+            // step or a walk in changing light leaves it, and fast mode runs until 30 s without a new MPP. Evaluated
+            // before the slow-mode entry, which waits on the same 30 s
             auto &m = maxPowerPoint;
             if (m.power > 0 && (now - m.timestamp > 1000 * 60 * 5 ||
-                                (power < m.power * 0.85f && now - m.timestamp > 1000 * 30))) {
+                                (power < m.power * 0.85f && now - m.timestamp > 1000 * 30) ||
+                                (slowMode && m.vin > 0 && std::abs(vin - m.vin) > VinSlowBand * m.vin))) {
                 ESP_LOGI("mppt", "Reset maxPower %.2f (P=%.2f)", m.power, power);
                 m.power = 0;
-            }
+            } else if (slowMode && std::isfinite(vin)) m.vin += (vin - m.vin) * (1 / (30.f * SlowHz));
             bool newMax = power > m.power * 1.005f;
             if (newMax) m = {power, now, dutyCycle, vin};
 

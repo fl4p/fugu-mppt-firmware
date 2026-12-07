@@ -54,6 +54,9 @@
 //     wx-cloud          recorded cloudy quarter hour (flat, 2026-11-14 11:20 UTC), full sun <-> cloud
 //     wx-cloud-n1       same with the single peak known (pv_substrings=1): no re-sweep after a flagged sweep
 //     wx-cloud-cv       same with the battery at the Vout cap in full sun; -ripple adds 100 Hz bus ripple
+//     wx-edge-a, wx-edge-b  flat 2026-12-04 cloud edges (light and battery EMF replayed; -a has a -1.1 V load step);
+//                       wx-edge-ramp: steady light, -20 % / +23 % edges in 60..120 s ("== VOFF": Vin off the GMPP;
+//                       -a: "== EDGE" PASS/FAIL)
 //     wx-shade2, wx-shade3            static partial shade on a 6-substring string (2 modules x 3 bypass diodes)
 //     wx-shade2-move, wx-shade3-move  shade moves, the global maximum changes peak after the boot sweep
 //     wx-shade-walk                   a shadow walks across the substrings, the global peak moves several times
@@ -1095,6 +1098,46 @@ static const Track kCloud1120 = {
     0.302f}, {635, 0.368f}, {638, 0.455f}, {642, 0.469f}, {646, 0.284f}, {656, 0.229f}, {808, 0.111f}, {899, 0.116f}
 };
 
+// flat 2026-12-04 from 10:18:00 (a) / 11:03:00 (b) UTC, cloud edges: max(P, k x fry P) / 776 W (k 1.134 / 1.146, the
+// units' median ratio, so the drift dips stay out of the light), 1 s means reduced to 1 % max error; -V: battery EMF =
+// fry Uo - 0.036 x flat I (a: the -1.1 V load step at 816 s that moved Vin at a constant duty)
+static const Track kEdge1204a = {
+    {0, 0.671f}, {88, 0.647f}, {204, 0.686f}, {282, 0.704f}, {375, 0.699f}, {500, 0.655f}, {561, 0.618f},
+    {586, 0.632f}, {637, 0.713f}, {677, 0.711f}, {703, 0.717f}, {742, 0.717f}, {782, 0.716f}, {811, 0.715f},
+    {841, 0.700f}, {854, 0.700f}, {884, 0.676f}, {906, 0.647f}, {941, 0.575f}, {959, 0.569f}, {1005, 0.692f},
+    {1036, 0.716f}, {1082, 0.693f}, {1144, 0.527f}, {1163, 0.518f}, {1190, 0.561f}, {1205, 0.534f}, {1232, 0.435f},
+    {1250, 0.426f}, {1287, 0.425f}, {1351, 0.367f}, {1416, 0.411f}, {1493, 0.421f}, {1560, 0.398f}, {1585, 0.389f},
+    {1607, 0.432f}, {1631, 0.516f}, {1677, 0.601f}, {1679, 0.602f}
+};
+static const Track kEdge1204aV = {
+    {0, 26.57f}, {815, 26.59f}, {816, 26.52f}, {817, 26.34f}, {819, 25.74f}, {820, 25.56f}, {838, 25.34f},
+    {875, 25.15f}, {965, 25.08f}, {1008, 25.00f}, {1256, 24.92f}, {1492, 24.85f}, {1494, 24.70f}, {1497, 24.84f},
+    {1501, 24.80f}, {1513, 24.86f}, {1575, 24.91f}, {1577, 25.08f}, {1581, 24.90f}, {1584, 24.94f}, {1589, 24.86f},
+    {1679, 24.85f}
+};
+static const Track kEdge1204b = {
+    {0, 0.772f}, {9, 0.785f}, {72, 0.703f}, {93, 0.677f}, {121, 0.602f}, {142, 0.588f}, {183, 0.470f}, {258, 0.327f},
+    {266, 0.305f}, {270, 0.308f}, {318, 0.322f}, {331, 0.354f}, {357, 0.415f}, {380, 0.474f}, {390, 0.512f},
+    {420, 0.619f}, {454, 0.680f}, {509, 0.694f}, {528, 0.640f}, {549, 0.555f}, {567, 0.555f}, {589, 0.642f},
+    {615, 0.756f}, {638, 0.788f}, {676, 0.786f}, {719, 0.775f}, {741, 0.702f}, {766, 0.603f}, {791, 0.573f},
+    {813, 0.608f}, {879, 0.735f}, {919, 0.761f}, {1021, 0.744f}, {1042, 0.710f}, {1062, 0.737f}, {1070, 0.764f},
+    {1124, 0.780f}, {1178, 0.796f}, {1256, 0.748f}, {1291, 0.714f}, {1309, 0.725f}, {1339, 0.716f}, {1399, 0.676f},
+    {1416, 0.619f}, {1441, 0.508f}, {1450, 0.498f}, {1471, 0.541f}, {1494, 0.554f}, {1521, 0.533f}, {1549, 0.613f},
+    {1586, 0.754f}, {1628, 0.809f}, {1666, 0.810f}, {1679, 0.798f}
+};
+static const Track kEdge1204bV = {
+    {0, 24.80f}, {173, 24.78f}, {265, 24.78f}, {498, 24.74f}, {591, 24.73f}, {593, 24.58f}, {594, 24.47f},
+    {595, 24.48f}, {597, 24.70f}, {601, 24.58f}, {607, 24.72f}, {674, 24.78f}, {675, 24.85f}, {677, 25.19f},
+    {678, 25.20f}, {680, 24.86f}, {682, 24.77f}, {687, 24.95f}, {690, 24.77f}, {795, 24.79f}, {902, 24.80f},
+    {1057, 24.78f}, {1059, 25.33f}, {1060, 25.67f}, {1062, 25.79f}, {1068, 25.79f}, {1069, 25.63f}, {1071, 25.09f},
+    {1072, 24.92f}, {1088, 24.81f}, {1214, 24.80f}, {1355, 24.76f}, {1367, 24.85f}, {1378, 24.86f}, {1380, 25.42f},
+    {1381, 25.75f}, {1383, 25.86f}, {1389, 25.85f}, {1393, 25.28f}, {1398, 25.15f}, {1401, 24.93f}, {1405, 24.87f},
+    {1407, 24.78f}, {1411, 25.04f}, {1413, 25.15f}, {1416, 24.92f}, {1469, 24.86f}, {1472, 25.79f}, {1476, 25.89f},
+    {1479, 25.90f}, {1480, 25.84f}, {1481, 25.67f}, {1483, 25.13f}, {1484, 24.98f}, {1486, 24.95f}, {1489, 25.90f},
+    {1496, 25.97f}, {1497, 25.88f}, {1500, 25.13f}, {1501, 25.00f}, {1537, 24.87f}, {1540, 24.59f}, {1605, 24.49f},
+    {1679, 24.56f}
+};
+
 struct Wx {
     float voc = 70, k = 0.78f, pClear = 776; // clear-sky string: Voc, Vmpp/Voc, MPP power
     uint8_t n = 1;                           // series substrings (bypass-diode sections), up to 6
@@ -1415,6 +1458,7 @@ static int runWx(const std::string &name, Wx &wx) {
     Peak pk[6];
     float valley[6], key[7] = {-1, -1, -1, -1, -1, -1, -1};
     int nPk = 0, maxPk = 0;
+    struct { double t0, n, dv, run, longest, off1, off2; } vb{wx.statsFrom, 0, 0, 0, 0, 0, 0};
     // scan probes against the plant at the scan start (maxima and probe powers from one plant state); the outcome from
     // where the operating point landed 5 s after the scan ended, on the plant then (PROBE lines)
     struct ProbeRec {
@@ -1710,6 +1754,14 @@ static int runWx(const std::string &name, Wx &wx) {
         tCat[cat] += dt;
         loss[cat] += (pG - pPv) * dt;
         const auto &trk = mppt.tracker;
+        // tracking time in 10 s means: Vin vs the GMPP voltage (VOFF line)
+        if (cat == TRACK && iG >= 0) vb.n += dt, vb.dv += (vin - pk[iG].v) * dt;
+        if (tb >= vb.t0 + 10) {
+            const double d = vb.n >= 5 ? std::fabs(vb.dv / vb.n) : 0;
+            vb.run = d > 2 ? vb.run + (tb - vb.t0) : 0, vb.longest = std::max(vb.longest, vb.run);
+            vb.off2 += d > 2 ? tb - vb.t0 : 0, vb.off1 += d > 1 ? tb - vb.t0 : 0;
+            vb.t0 = tb, vb.n = vb.dv = 0;
+        }
         if (cat == TRACK) {
             const float d = converter.getCtrlOnPwmCnt();
             dN += dt, dS += d * dt, dS2 += d * d * dt, vS += vin * dt, vS2 += vin * vin * dt;
@@ -1773,6 +1825,8 @@ static int runWx(const std::string &name, Wx &wx) {
            " basin (op off it, gain > 3 %%): %d, |dV| mean %.1f %% max %.1f %%, read / true gain %.3f\n", name.c_str(), prN[0],
            prN[1], prN[2], prN[3], prN[4], prN[5], prN[6], prNG, prNG ? 100 * prErrG / prNG : 0.0, 100 * prErrGMax,
            prNG ? prRelG / prNG : 0.0);
+    printf("== VOFF %-18s tracking Vin (10 s means) off the GMPP: > 1 V %.0f s, > 2 V %.0f s, longest > 2 V %.0f s\n",
+           name.c_str(), vb.off1, vb.off2, vb.longest);
     if (mppt.scan.unsaved()) { // learned in this run: the save and the reload
         mppt.scanSave();
         ConfFile tc{"/littlefs/conf/tracker.conf"};
@@ -1845,6 +1899,13 @@ static int runWx(const std::string &name, Wx &wx) {
         printf("== CALFAIL %s: %zu failed calibrations (want >= 2), %u started (want <= %zu), off %.2f..%.2f s after a"
                " failure (want 3.9..15), harvest %.2f %% (want >= 95): %s\n", name.c_str(), g_calFailT.size(),
                g_calStarts, wx.maxCals, offMin, offMax, ePv * pc, ok ? "PASS" : "FAIL");
+        if (!ok) return 1;
+    }
+    if (name == "wx-edge-a") {
+        // the load step and the rising edges walked Vin 2..4 V off in slow mode (70..190 s here before the band)
+        const bool ok = vb.off2 < 45;
+        printf("== EDGE %s: tracking Vin > 2 V off the GMPP for %.0f s (want < 45): %s\n", name.c_str(), vb.off2,
+               ok ? "PASS" : "FAIL");
         if (!ok) return 1;
     }
     if (name == "wx-scan-low") {
@@ -1935,6 +1996,17 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
     };
     if (sc == "wx-cloud" || sc == "wx-cloud-n1") { // -n1: single peak known (pv_substrings=1)
         wx.cloud = kCloud1120, wx.T = 900;
+    } else if (sc == "wx-edge-a" || sc == "wx-edge-b") {
+        // 12-04 replay after 120 s at its first value (slow mode by then)
+        const bool a = sc == "wx-edge-a";
+        wx.cloud = a ? kEdge1204a : kEdge1204b, wx.vbatT = a ? kEdge1204aV : kEdge1204bV;
+        for (auto *tr: {&wx.cloud, &wx.vbatT}) for (auto &p: *tr) p.first += 120;
+        wx.vbat = wx.vbatT.front().second, wx.statsFrom = 120, wx.T = 1800;
+    } else if (sc == "wx-edge-ramp") {
+        // edges at 12-04 rates from steady light: -20 % in 90 s, back in 90 s, -17 % in 60 s, +23 % in 120 s
+        wx.cloud = {{0, .72f}, {300, .72f}, {390, .58f}, {510, .58f}, {600, .72f}, {900, .72f}, {960, .60f},
+                    {1200, .60f}, {1320, .74f}};
+        wx.vbat = 26.6f, wx.statsFrom = 120, wx.T = 1600;
     } else if (sc == "wx-cloud-cv" || sc == "wx-cloud-cv-ripple") {
         // battery high enough that full sun runs into the Vout cap and every cloud releases it
         wx.cloud = kCloud1120, wx.T = 900, wx.vbat = 28.2f;
