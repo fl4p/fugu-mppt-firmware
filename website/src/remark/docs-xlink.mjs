@@ -21,6 +21,7 @@ const TOPICS = {
   'internals/pwm-drivers.md': [/\bMCPWM\b|\bLEDC\b/gi, 6],
   'internals/control-loop.md': /\bloopRT\b|PD controller|VinCTRL|VoutCTRL|IoutCTRL|PowerCTRL/gi,
   'internals/lfp-longevity.md': /calendar ag|LFP longevity|cycle life/gi,
+  'internals/charger.md': /CV hold|top balanc|load-follow/gi,
   'guide/charging/termination.md': /\bcv_eoc\b|\bcv_float\b|charge termination/gi,
   'guide/charging/bms-integration.md': /BMS (data|topic|feed|integration)|cell voltage/gi,
   'development/sync/beacon-sync.md': /\bbsync\b/gi,

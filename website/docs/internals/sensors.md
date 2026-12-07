@@ -6,6 +6,8 @@ description: "The firmware implements a sensor layer that abstracts asynchronous
 
 # Sensors
 
+*Configuration: [`sensor.conf`](../reference/config/sensor.md), [`converter.conf`](../reference/config/converter.md), [`vconv.conf`](../reference/config/vconv.md)*
+
 *Original hand-written notes: [doc/Sensors.md](https://github.com/fl4p/fugu-mppt-firmware/blob/main/doc/Sensors.md) and the README section [Voltage & Current Sensors](https://github.com/fl4p/fugu-mppt-firmware#voltage--current-sensors-adc).*
 
 The firmware implements a sensor layer that abstracts asynchronous ADC reads and supports multiple ADCs at once.

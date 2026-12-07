@@ -9,6 +9,8 @@ import ActiveDampingChart from '@site/src/components/ActiveDampingChart';
 
 # DCM coil ringing
 
+*Configuration: [`coil.conf`](../reference/config/coil.md), [`converter.conf`](../reference/config/converter.md)*
+
 In discontinuous conduction mode (DCM), the LS rectifier turns off when the inductor current `i_L` reaches zero. At
 that moment the coil stores no energy, but the switch node sits at 0 V while its equilibrium is `V_out`. The node
 capacitance (`C_oss` of both FETs plus the PCB) and the coil `L` form an LC tank, which rings around `V_out`.

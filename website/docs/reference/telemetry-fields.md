@@ -117,7 +117,7 @@ The `chg` field reports the charger state, in the order the `status` command che
 | 4     | `BLOCKED`      | Charging blocked, pack too cold                          |
 | 5     | `TERMINATED`   | Terminated, floating at `cv_float`                       |
 
-A hold [paused](../guide/charging/termination.md#stale-pause) for stale [BMS data](../guide/charging/bms-integration.md) reports 1, also during a top-balancing run; `vcell` is then absent.
+A hold [paused](../internals/charger.md#stale-pause) for stale [BMS data](../guide/charging/bms-integration.md) reports 1, also during a top-balancing run; `vcell` is then absent.
 
 `bal` counts while a run is due, including the time between hold sessions. It never reports the full
 `balance_hold_s`: when the run completes, is skipped or ends early, `bal` drops to 0 together with the

@@ -6,6 +6,8 @@ description: "The control loop reads Vout, Vin, and Iin and adjusts the PWM duty
 
 # Control loop
 
+*Configuration: [`converter.conf`](../reference/config/converter.md), [`limits.conf`](../reference/config/limits.md), [`tracker.conf`](../reference/config/tracker.md), [`charger.conf`](../reference/config/charger.md)*
+
 *Original hand-written notes: [doc/Control Loop.md](https://github.com/fl4p/fugu-mppt-firmware/blob/main/doc/Control%20Loop.md) and the README section [Control Loop](https://github.com/fl4p/fugu-mppt-firmware#control-loop).*
 
 If you are new to PID control, watch MATLAB's [What Is PID Control? (video)](https://www.youtube.com/watch?v=wkfEZmsQqiA) first.
@@ -119,7 +121,7 @@ When the charger can read the highest cell voltage from the BMS over MQTT, it re
 over-voltage cut-off. This avoids the voltage transient at the output that occurs when a BMS disconnects
 the battery, which it may do at any time during charging. It also shortens balancing and prevents trickle charging.
 A disconnect can still happen, for example on a BMS fault, so sensitive loads need their own over-voltage protection.
-See [charge termination](../guide/charging/termination.md).
+See [Charger](charger.md).
 
 ## Further reading
 

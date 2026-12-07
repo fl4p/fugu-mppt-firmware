@@ -5,6 +5,8 @@ sidebar_position: 5
 
 # MPP tracker
 
+*Configuration: [`tracker.conf`](../reference/config/tracker.md), [`limits.conf`](../reference/config/limits.md), [`converter.conf`](../reference/config/converter.md)*
+
 *Original hand-written note: the README section [MPPT Algorithm](https://github.com/fl4p/fugu-mppt-firmware#mppt-algorithm).*
 
 The tracker finds and follows the maximum power point (MPP) of the solar input by moving the converter duty cycle.

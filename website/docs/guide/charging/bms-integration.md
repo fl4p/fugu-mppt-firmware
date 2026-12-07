@@ -132,8 +132,8 @@ and the same timeout applies to `ibat`. The following table shows the output vol
 overcharge a full pack. Without cell data the limit applies to the converter's own Vout reading, so a configured BMS
 whose cells are missing or stale lowers it by `vout_offset_max`: a reading that is low by up to that much then still
 keeps the pack at or below float, and a full pack carries the load until the data returns. The effective limit is never above `charger.conf::vout_max`. A CV hold at `cv_eoc` pauses
-at this limit and resumes on fresh data within 600 s ([stale pause](termination.md#stale-pause)). See also
-[stale cell data](termination.md#stale-cell-data).
+at this limit and resumes on fresh data within 600 s ([stale pause](../../internals/charger.md#stale-pause)). See also
+[stale cell data](../../internals/charger.md#stale-cell-data).
 
 :::note
 `vout_max_fallback` must be greater than `vout_offset_max` (default 0.6 V). The firmware rejects a smaller value,

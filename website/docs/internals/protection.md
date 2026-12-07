@@ -5,6 +5,8 @@ sidebar_position: 6
 
 # Protection
 
+*Configuration: [`limits.conf`](../reference/config/limits.md), [`charger.conf`](../reference/config/charger.md), [`sensor.conf`](../reference/config/sensor.md), [`board.conf`](../reference/config/board.md)*
+
 Protection stops the converter when a measurement leaves its safe range. It runs in the real-time loop on core 1
 before the [control loop](control-loop.md) step, and it is separate from the PD limiters: a limiter reduces duty to
 hold a value at its limit, while a protection trip turns the half-bridge off.

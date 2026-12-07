@@ -25,7 +25,7 @@ sidebar_position: 6
 | `recharge_vfloor_band` | V | float | 0.05    | Cell-voltage drop below `cv_float` to release termination (fallback to DoD counter); must be ≥ 0 |
 | `vout_offset_max`   | V    | float | 0.6        | Worst-case amount by which the Vout reading may be low. The BMS-driven EOC loop may pull this far below the float target, a terminated converter without bus authority yields this far below it, and the output is held this far below `vout_max_fallback` while BMS cell data is missing or stale, so a reading that low still keeps a full pack at float. Set it to the largest error the Vout reading shows under load. Must be ≥ 0 |
 | `partial_charge`    |      | float | 0          | SoC fraction to stop at between full charges (Ah-counted from the last termination); the pack is held there by load-following. 0 = always charge to full, valid 0 ≤ x < 1. Needs `bat_c` (unset: disabled with a warning; `auto`: inactive until the capacity is known) and a BMS `ibat_topic`; after a software reset the hold continues from a live `bat_charge_topic`, else the charger charges to full first |
-| `full_charge_interval` | d | float | 7          | With `partial_charge` or `holiday_charge`: charge to full (BMS balancing) at least this often, 0 < x < 365. The age of the last full charge survives a software reset, not a power loss (unknown age: a full charge is due). A software reset keeps termination only while the full charge is younger than this ([termination after a reboot](../../guide/charging/termination.md#termination-after-a-reboot)) |
+| `full_charge_interval` | d | float | 7          | With `partial_charge` or `holiday_charge`: charge to full (BMS balancing) at least this often, 0 < x < 365. The age of the last full charge survives a software reset, not a power loss (unknown age: a full charge is due). A software reset keeps termination only while the full charge is younger than this ([termination after a reboot](../../internals/charger.md#termination-after-a-reboot)) |
 | `balance_interval`  | d    | float | 0          | [Top balancing](../../guide/charging/termination.md#top-balancing): hold the highest cell at `cv_eoc` for `balance_hold_s` at least this often, for an active cell balancer. 0 = off. Must be at least 0 and below 365. The age of the last run survives a software reset; after a power loss it counts from boot. Console `balance [now\|skip]` |
 | `balance_hold_s`    | s    | int   | 7200       | Top balancing: time the highest cell must spend within `cv_hold_band` of `cv_eoc` to complete a run, summed over charge sessions (1..86400). A single session ends after 2 × this |
 | `balance_delta`     | V    | float | 0.01       | Top balancing: the run also completes when the BMS cell-voltage spread (`mqtt.conf` `cell_voltages_delta_topic`) stays at or below this on 3 frames in a row while the cell is in band; must be ≥ 0 |
@@ -58,7 +58,7 @@ Every charger reads the same BMS frames and adjusts its own output-current limit
 - Between frames the limit holds without decaying. Without a fresh pack current (no frame for 180 s) each charger
   falls back to `iout_max`.
 
-In the CV hold and the hot, cold and partial holds, the stricter target wins: the hold regulates the pack current to
+In the [CV hold](../../internals/charger.md#cv-hold) and the hot, cold and partial holds, the stricter target wins: the hold regulates the pack current to
 the lower of its own target and `ibat_pack_max`.
 
 `status` prints `Ibat_pack_max=<A>A` followed by `(limiting, ilim <A>A)`, `(engaged, ilim <A>A)` while another limit

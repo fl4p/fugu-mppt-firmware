@@ -10,6 +10,8 @@ import {LsSweepChart, LsTimingChart, MSensitivityChart} from '@site/src/componen
 
 # Diode emulation
 
+*Configuration: [`coil.conf`](../reference/config/coil.md), [`converter.conf`](../reference/config/converter.md#forced-pwm), [`limits.conf`](../reference/config/limits.md)*
+
 *Original hand-written notes: [doc/Diode Emulation.md](https://github.com/fl4p/fugu-mppt-firmware/blob/main/doc/Diode%20Emulation.md) and the README section [Synchronous Buck and Diode Emulation](https://github.com/fl4p/fugu-mppt-firmware#synchronous-buck-and-diode-emulation).*
 
 ## Nomenclature
@@ -29,7 +31,7 @@ control, but the converter pays the body-diode `V_f` loss every cycle.
 
 Synchronous operation turns the rect switch on for the window the body diode would
 otherwise conduct, shorting it out and removing the `V_f` loss. The on-time then has to be
-correct. If it is too long, the inductor current reverses (forced PWM: charge flows back
+correct. If it is too long, the inductor current reverses ([forced PWM](../reference/config/converter.md#forced-pwm): charge flows back
 from output to input). If it is too short, the body diode carries the remainder (small
 `V_f` loss, no danger).
 

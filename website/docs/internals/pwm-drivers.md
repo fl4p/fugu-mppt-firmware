@@ -5,6 +5,8 @@ sidebar_position: 7
 
 # MCPWM driver
 
+*Configuration: [`board.conf`](../reference/config/board.md)*
+
 The MCPWM gate driver drives a synchronous buck as an alternative to the LEDC driver in `src/pwm/ledc.h`. It targets
 ESP32-S3 and classic ESP32 (ESP-IDF 6.0). It is the default gate driver; classic ESP32 builds default to LEDC.
 

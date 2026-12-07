@@ -5,6 +5,8 @@ sidebar_position: 1
 
 # Architecture
 
+*Configuration: [all conf files](../reference/config/index.md)*
+
 The firmware is an ESP-IDF application with Arduino as a component. It splits work between the two ESP32-S3
 cores so that the real-time control loop never shares a core with networking.
 
@@ -90,7 +92,7 @@ The table maps source paths to their contents.
 | `src/converter/buck.h`, `src/pwm/` | Converter model and gate drivers |
 | `src/adc/` | ADC backends and the sampler |
 | `src/math/` | Filters and statistics |
-| `src/charge/charger.h` | Charge termination, see [charge termination](../guide/charging/termination.md) |
+| `src/charge/charger.h` | Charger, see [Charger](charger.md) |
 | `src/tele/` | MQTT, telemetry, FTP, Home Assistant |
 | `src/service.h` | Service base class |
 | `src/sim/` | Virtual converter |
@@ -103,6 +105,7 @@ The table maps source paths to their contents.
 | Page | Covers |
 |---|---|
 | [Control loop](control-loop.md) | Loop iteration, limiters, noise versus speed, BMS coupling |
+| [Charger](charger.md) | Termination line, CV hold, top balancing, recharge release, partial and holiday holds |
 | [Protection](protection.md) | Trip conditions, backoff, ADC and latency watchdogs, start conditions |
 | [MPP tracker](mppt-tracker.md) | Global sweep, perturb & observe, when the tracker sweeps |
 | [Sensors](sensors.md) | ADC backends, scaling, virtual sensors |

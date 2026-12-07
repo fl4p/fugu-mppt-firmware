@@ -272,11 +272,11 @@ follows:
   `vout_offset_max` over a 5-second linear glide, which avoids a sudden
   setpoint step on the converter. A pack that was still charging below
   float is held near its bus voltage first and reaches that limit over
-  600 s ([stale cell data](termination.md#stale-cell-data)).
+  600 s ([stale cell data](../../internals/charger.md#stale-cell-data)).
 - The termination decision is frozen. The charger holds the latched state
   (terminated or not) until BMS data returns. A CV hold pauses instead and
   latches if the data stays away for 600 s
-  ([stale pause](termination.md#stale-pause)).
+  ([stale pause](../../internals/charger.md#stale-pause)).
 - The Ah counter pauses. Current integration drops gaps longer than
   30 seconds rather than extrapolating across them.
 

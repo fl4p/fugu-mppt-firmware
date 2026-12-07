@@ -5,6 +5,8 @@ sidebar_position: 11
 
 # Services
 
+*Configuration: [`mqtt.conf`](../reference/config/mqtt.md), [`tele.conf`](../reference/config/tele.md), [`ftp.conf`](../reference/config/ftp.md), [`http.conf`](../reference/config/http.md), [`telnet.conf`](../reference/config/telnet.md), [`tlscon.conf`](../reference/config/tlscon.md), [`ha.conf`](../reference/config/ha.md), [`lcd.conf`](../reference/config/lcd.md), [`extport.conf`](../reference/config/extport.md), [`scope.conf`](../reference/config/scope.md), [`ble.conf`](../reference/config/ble.md), [`sync.conf`](../reference/config/sync.md), [`wifi.conf`](../reference/config/wifi.md)*
+
 Everything outside the real-time control path runs on core 0: the consoles, Wi-Fi, MQTT, telemetry, file access,
 the display and BLE. Most of these subsystems are wrapped as *services* with a common lifecycle, so they can be
 started, stopped and inspected at runtime without touching the control loop on core 1.
