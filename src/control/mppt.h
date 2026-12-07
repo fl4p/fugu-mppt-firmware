@@ -129,7 +129,7 @@ enum class PsuSetpointError : uint8_t {
 };
 
 enum class PsuCommand : uint8_t {
-    None = 0, Enable, DisableMppt, DisableManual, StartSweep, ShortLowSide, EnablePv
+    None = 0, Enable, DisableMppt, DisableManual, StartSweep, ShortLowSide, EnablePv, CinProbe
 };
 
 struct PsuReq {
@@ -239,7 +239,14 @@ private:
     float _sweepVr = NAN; // Vin/Vout at the end of the last sweep with an MPP (its lowest point)
 
     // sweep verdict, RT: landed power vs the sweep MPP once settled
-    uint8_t _svPhase = 0; // 1 landing, 2 settling, 3 return pass, 4 back to a scan's start point
+    uint8_t _svPhase = 0; // 1 landing, 2 settling, 3 return pass, 4 back to a scan's start point, 5 cin probe
+    struct {
+        float vLo, vHi, rate; // [V] turn points, [counts/s] signed duty slope
+        uint32_t t;           // [ms] last turn
+        uint16_t passMs, d0;  // target pass time, duty to return to
+        uint8_t n: 7;         // legs left
+        bool mid: 1;          // first leg, from the start point
+    } _cin{};
     uint8_t _svLandTrim = 0; // 1: landing trim pending, 2: verdict
     uint8_t _svFlag = 0;  // 0 none, 1 clean, 2 light changed
     struct {
@@ -258,6 +265,8 @@ private:
     void capResweep(uint32_t nowMs);
     void noMppBatCheck();
     void sweepJudge(float p, float d, bool rescan);
+    bool cinStart(const PsuReq &r);
+    float cinStep(uint32_t nowMs);
 
     // A sweep only commits its captured MPP as the operating target above this power. In marginal
     // light (e.g. a dawn cold-start sweep) the "peak" is just noise at near-max duty; committing it
@@ -663,6 +672,7 @@ public:
         // (P&O) and this class's own sweep capture, which _stopSweep() commits as targetDutyCycle.
         tracker.maxPowerPoint.dutyCycle = rescale(tracker.maxPowerPoint.dutyCycle);
         maxPowerPoint.dutyCycle = rescale(maxPowerPoint.dutyCycle);
+        _cin.d0 = rescale(_cin.d0), _cin.rate *= r;
         // Last: the console returns as soon as this lands, and the next command it dispatches must
         // find every count already in the new period's scale.
         converter.ackPendingPwmFreqRt();
@@ -872,6 +882,13 @@ public:
 
     [[nodiscard]] uint32_t requestPsuSweep() { return postPsuCommand(PsuCommand::StartSweep); }
 
+    // input-capacitance probe: Vin ramps +-dv around the operating point, passes of passMs each
+    [[nodiscard]] uint32_t requestCinProbe(uint8_t passes, uint16_t passMs, float dv) {
+        PsuReq r;
+        r.duty = passes, r.k = passMs, r.v = dv;
+        return postPsuCommand(PsuCommand::CinProbe, r);
+    }
+
     [[nodiscard]] uint32_t requestPsuShortLowSide() { return postPsuCommand(PsuCommand::ShortLowSide); }
 
     [[nodiscard]] bool hasPendingPsuCommand() const { return !psuCmd.idle(); }
@@ -1063,7 +1080,7 @@ public:
         return {nowUs, sensors.Vin->last, sensors.Vout->last, sensors.Iout->last, sensors.Vin->ewm.avg.get(),
                 sensors.Vout->ewm.avg.get(), sensors.Iout->ewm.avg.get(), sensorPhysicalI->ewm.avg.get(),
                 fminf(sensorPhysicalI->ewm.avg.get(), std::max(sensorPhysicalI->last, sensorPhysicalI->previous)),
-                g_app.opMode.load() == OpMode::Mppt && !sampler.isCalibrating(), _sweeping || scan.active(), bflow.state(),
+                g_app.opMode.load() == OpMode::Mppt && !sampler.isCalibrating(), _sweeping || scan.active() || _svPhase == 5, bflow.state(),
                 ctrlState._limPast || (ctrlState._limiting && ctrlState._limReal), !sensors.Iout->isVirtual, limits.Vin_max};
     }
 

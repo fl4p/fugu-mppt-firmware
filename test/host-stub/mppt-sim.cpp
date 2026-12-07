@@ -148,6 +148,7 @@
 //   SIM_TTRACE=t0,t1 /tmp/mppt-sim wx-dusk      # one line per tracker decision (duty, Vin, P, direction, LS) in t0..t1
 //   SIM_PDUMP=<file>  per RT tick float32 t, Iout ewm, Vout ewm, HS count, slow mode, PV power; SIM_HOLD=t: wx runs hold the duty from t [s]
 //   SIM_DC=ta,duty,tb  wx runs: console `dc duty` at ta [s], `mppt` at tb [s]
+//   SIM_CIN=t,passes,pass_ms,dv  wx runs: console `cin-probe` at t [s]; SIM_TELE=<file>: t Ui P duty every 20 ms
 //   SIM_KICK=t,counts[,period]  wx runs: the duty jumps by counts at t [s] while tracking (again every period [s]);
 //     with SIM_HOLD=t+1 the P&O stays put there, so only scans and sweeps can bring it back
 //   SIM_ADC_HZ=3000 /tmp/mppt-sim a             # ADC tick rate [Hz], default 450
@@ -1535,6 +1536,24 @@ static int runWx(const std::string &name, Wx &wx) {
                 printf("%9.2f >>> mppt (D=%u Vin=%.2f)\n", tb, converter.getCtrlOnPwmCnt(), g_vconv.getVin());
                 (void) mppt.requestPsuOff(), dc[2] = -1;
             }
+        }
+        {
+            // SIM_CIN=t,passes,pass_ms,dv: console `cin-probe` at t; SIM_TELE=<file>: the 20 ms telemetry fields
+            // (t, Ui, P, pwm_duty) for etc/cin_probe.py fit --csv
+            static float ci[4] = {-1, 5, 1000, 6};
+            static bool ciOn = getenv("SIM_CIN") && sscanf(getenv("SIM_CIN"), "%f,%f,%f,%f", ci, ci + 1, ci + 2, ci + 3) == 4;
+            static FILE *tele = getenv("SIM_TELE") ? ::fopen(getenv("SIM_TELE"), "w") : nullptr;
+            if (ciOn && ci[0] >= 0 && tb >= ci[0]) {
+                const uint32_t tk = mppt.requestCinProbe((uint8_t) ci[1], (uint16_t) ci[2], ci[3]);
+                run(0.005, 0);
+                printf("%9.2f >>> cin-probe %s (D=%u Vin=%.2f C_in=%.3g)\n", tb,
+                       mppt.getPsuCommandError(tk) == PsuSetpointError::None && mppt.isPsuCommandDone(tk) ? "started" : "refused",
+                       converter.getCtrlOnPwmCnt(), g_vconv.getVin(), g_vconv.getCin());
+                ci[0] = -1;
+            }
+            if (tele)
+                fprintf(tele, "%.3f %.4f %.4f %u\n", tb, sensors.Vin->med3.get(),
+                        mppt.sensorPhysicalI->med3.get() * mppt.sensorPhysicalU->med3.get(), converter.getCtrlOnPwmCnt());
         }
         if (wx.sweepAt >= 0 && tb >= wx.sweepAt) {
             printf("%9.2f >>> sweep requested\n", tb);

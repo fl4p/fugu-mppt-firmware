@@ -357,6 +357,15 @@ void MpptController::update() {
             scan.ended = 0;
             sweepVerdict(nowMs, 0, false);
         }
+    } else if (_svPhase == 5) {
+        // cin probe: a limiter's touch only pauses it, anything else ends it with a fade back
+        if (converter.disabled()) _svPhase = 0, UART_LOG_ASYNC("cin: ended, converter off");
+        else if (controlMode == MpptControlMode::None || controlMode == MpptControlMode::MPPT)
+            controlMode = MpptControlMode::Sweep, controlValue = cinStep(nowMs);
+        else if (!keepTracker) {
+            UART_LOG_ASYNC("cin: stopped by %s", MpptState2String[(int) controlMode]);
+            targetDutyCycle = _cin.d0, _svPhase = 4;
+        }
     } else if (targetDutyCycle) {
         if (controlMode == MpptControlMode::None or controlMode == MpptControlMode::MPPT or
             (controlMode == MpptControlMode::CV && converter.getCtrlOnPwmCnt() > targetDutyCycle)) {
@@ -1174,6 +1183,50 @@ __attribute__((cold, noinline)) void MpptController::sweepVerdict(uint32_t nowMs
 }
 
 // RT: a sweep cut by the Vout cap held without BMS cell data sweeps again once the data lifts the cap
+// RT: from free tracking only; Vin turns at v0 -+ dv (inside the Vin floor and the sweep's Voc)
+__attribute__((cold, noinline)) bool MpptController::cinStart(const PsuReq &r) {
+    if (g_app.opMode != OpMode::Mppt || g_app.psuMode() || _sweeping || _svPhase || targetDutyCycle ||
+        scan.active() || ctrlState.mode != MpptControlMode::MPPT || ctrlState._limiting || converter.disabled() ||
+        converter.boost() || sampler.isCalibrating() || rectCal.cal.running() || !r.duty || !(r.k >= 200) || !(r.v > 0))
+        return false;
+    const float v0 = sensors.Vin->ewm.avg.get(), vf = 1.05f * vinFloor(true);
+    _cin.vHi = std::isfinite(scan.voc) && scan.voc > v0 ? std::min(v0 + r.v, v0 + 0.8f * (scan.voc - v0)) : v0 + r.v;
+    _cin.vLo = std::max(v0 - r.v, vf);
+    if (!(_cin.vHi > v0 + 0.5f && _cin.vLo < v0 - 0.5f)) return false;
+    _cin.d0 = converter.getCtrlOnPwmCnt();
+    _cin.passMs = (uint16_t) std::min(r.k, 60000.f);
+    _cin.rate = 0.1f * converter.pwmCtrlMax * 1000.f / _cin.passMs;
+    _cin.n = (uint8_t) std::min<uint16_t>(r.duty, 60) + 1, _cin.mid = true;
+    _cin.t = wallClockMs();
+    _svPhase = 5;
+    ESP_LOGI("mppt", "cin: probe %u passes of %u ms, Vin %.2f..%.2f V from %.2f V, duty %u", r.duty, _cin.passMs,
+             _cin.vLo, _cin.vHi, v0, _cin.d0);
+    return true;
+}
+
+// RT: control value for the probe's duty slope; turns at the Vin bounds, scales the slope toward passMs per pass
+__attribute__((cold, noinline)) float MpptController::cinStep(uint32_t nowMs) {
+    const float v = sensors.Vin->med3.get();
+    const uint32_t dt = nowMs - _cin.t;
+    if (dt > 8u * _cin.passMs) {
+        UART_LOG_ASYNC("cin: no turn in %lu ms at %.2f V", (unsigned long) dt, v);
+        targetDutyCycle = _cin.d0, _svPhase = 4;
+        return 0;
+    }
+    if (_cin.rate > 0 ? v <= _cin.vLo : v >= _cin.vHi) {
+        _cin.t = nowMs;
+        if (!--_cin.n) {
+            UART_LOG_ASYNC("cin: done, last pass %lu ms", (unsigned long) dt);
+            targetDutyCycle = _cin.d0, _svPhase = 4;
+            return 0;
+        }
+        const float k = _cin.mid ? 1.f : std::clamp((float) dt / (float) _cin.passMs, 0.5f, 2.f);
+        _cin.mid = false, _cin.rate = -_cin.rate * k;
+        UART_LOG_ASYNC("cin: turn at %.2f V after %lu ms, %.0f counts/s", v, (unsigned long) dt, _cin.rate);
+    }
+    return _cin.rate / (kCtrlSlewLimit * (float) converter.pwmCtrlMax);
+}
+
 __attribute__((cold, noinline)) void MpptController::capNote(float cap) {
     _capV = !g_app.psuMode() && !charger.batSt.haveValidCellVoltage() ? cap : 0;
 }
@@ -1874,6 +1927,7 @@ bool MpptController::protect(bool ignoreUV) {
 }
 
 void MpptController::startSweep() {
+    if (_svPhase == 5) UART_LOG_ASYNC("cin: ended by sweep");
     _sweeping = true;
     if (_resweepAt) _retryAt = _resweepAt = 0; // pre-empted: it never ran, so it doesn't count to the cap
     _svPhase = _svFlag = 0;
@@ -1945,8 +1999,13 @@ void MpptController::applyPendingPsuCommandSlow(bool freshTelemetry) {
     const bool pvRebase = r.rebase, bootRequest = r.boot;
     const uint16_t manualDuty = r.duty;
     const int manualRect = r.rect;
+    if (command == PsuCommand::CinProbe) {
+        completePsuCommand(ticket, cinStart(r) ? PsuSetpointError::None : PsuSetpointError::OutOfRange);
+        return;
+    }
 
     if (command != PsuCommand::Enable && !pvCmd) {
+        if (_svPhase == 5) ESP_LOGI("mppt", "cin: ended by mode change");
         abortSweep();
         if (!r.keepBackoff) clearBackoff();
         converter.setManualRect(-1);

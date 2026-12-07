@@ -14,23 +14,20 @@ that after each duty step. That holds in DCM (low power: tens of ms); a fast CCM
 The cap term does not grow with power, so run it at low power (dawn, dusk, a few to ~30 W) with
 passes of ~1 s: at 1 mF, 50 V and 15 V/s it is ~0.75 W.
 
-    cin_probe.py plan --device fry --vin-hi 0.92 --vin-lo 0.7     # duties for Vin fractions of Voc (Influx)
-    cin_probe.py run --ip 192.168.1.220 --d-a 400 --d-b 620 -o /tmp/cin.json   # needs lock.sh fry
+    cin_probe.py run --mqtt --name fry -o /tmp/cin.json    # firmware `cin-probe`; needs lock.sh fry
     cin_probe.py fit --run /tmp/cin.json [--plot /tmp/cin.png]
     cin_probe.py fit --device fry --start 2026-12-08T16:50:00Z --end 2026-12-08T16:50:12Z
+    cin_probe.py fit --csv /tmp/tele.txt --start 59 --end 75     # mppt-sim SIM_CIN + SIM_TELE dump
 
-`run` drives `dc` in a triangle d_a -> d_b -> d_a ... (d_a = the higher Vin), then sends `mppt`
-(also on error or Ctrl-C). Data come from the 20 ms `mppt` telemetry in InfluxDB (Ui, P, pwm_duty).
-
-Limits of `run` (fry, 2026-12-07): a `dc` round trip takes ~300 ms, so passes are several seconds long
-and the cap term is ~1 % of P, below the noise at a few W. Each `dc` is a full manual-mode transition
-that also releases the charger's Vout pin (float -> vout_max). A ramp fast enough for a usable signal
-needs the firmware to run it; `fit` works on any window with Vin ramps both ways.
+The firmware's `cin-probe [passes [pass_ms [dv]]]` ramps the duty from free MPPT tracking, turns at
+Vin -+ dv and adapts the slope to pass_ms per pass; any limiter ends it, then it fades back to the start
+duty. Data come from the 20 ms `mppt` telemetry in InfluxDB (Ui, P, pwm_duty). Host-driven `dc` steps
+were tried first (fry, 2026-12-07): ~300 ms per command, too slow for a signal, and a burst of them
+ran the device out of heap.
 """
 import argparse
 import json
 import os
-import signal
 import sys
 import time
 from datetime import datetime, timezone
@@ -74,6 +71,8 @@ def fetch(device, t0, t1):
 
 
 # ---------------------------------------------------------------- analysis
+
+MIN_SIGNAL = 0.02  # cap term / P below which the fit is not trusted
 
 def _smooth(x, n):
     if len(x) < n:
@@ -176,6 +175,9 @@ def fit(rows, drift=True, tau=0.0):
 
 def analyse(t, v, p, d, nbins=8, eta=0.97, drift=True, plot=None, tau=0.0):
     segs = passes(t, d)
+    # full passes only: the first leg from the operating point, the fade back and P&O steps cover less
+    span = [np.ptp(v[a:b]) for a, b, _ in segs]
+    segs = [g for g, w in zip(segs, span) if w >= 0.7 * max(span)] if segs else segs
     ns = [s for *_, s in segs]
     if 1 not in ns or -1 not in ns:
         raise SystemExit(f"need passes in both directions, got {ns}")
@@ -190,6 +192,10 @@ def analyse(t, v, p, d, nbins=8, eta=0.97, drift=True, plot=None, tau=0.0):
     if "drift" in f:
         print(f"drift = {f['drift'][0] * 100:.3f} +- {f['drift'][1] * 100:.3f} %/s")
     print(f"rms residual {f['rms']:.3f} W, cap term / P median {f['signal'] * 100:.1f} %")
+    f["reliable"] = f["signal"] >= MIN_SIGNAL
+    if not f["reliable"]:
+        print(f"UNRELIABLE: the cap term is below {MIN_SIGNAL * 100:.0f} % of P (high power or slow passes; "
+              f"mppt-sim at 300 W fitted 0.4 mF for 1.2 mF)")
     for k, (a, b, s) in enumerate(segs):
         dv = (v[b - 1] - v[a]) / max(t[b - 1] - t[a], 1e-3)
         print(f"  pass {k}: {'D' if s > 0 else 'U'} {t[b - 1] - t[a]:.2f} s, Vin {v[a]:.1f}->{v[b - 1]:.1f} V "
@@ -228,11 +234,9 @@ def schedule(d_a, d_b, npass, pass_s, step_s):
 
 
 def cmd_run(args):
+    """Firmware `cin-probe`: the RT loop ramps Vin both ways; the window goes to a run record for `fit`."""
     import fugu_console as fc
     fc.load_env_file()
-    if args.d_a >= args.d_b:
-        raise SystemExit("--d-a (higher Vin) must be the smaller duty")
-    seq = schedule(args.d_a, args.d_b, args.passes, args.pass_s, args.step_ms / 1e3)
     targs = argparse.Namespace(ble_proxy=None, ble=None, address=None, name=args.name, adapter=None,
                                mqtt=args.mqtt, mqtt_port=int(os.environ.get("MQTT_PORT", "1883")),
                                mqtt_user=os.environ.get("MQTT_USER", "pv"),
@@ -240,117 +244,83 @@ def cmd_run(args):
                                tls=None, ip=args.ip, port=args.port, baud=115200, tele=False)
     if args.mqtt and not args.name:
         raise SystemExit("--mqtt needs --name")
-    guard = fc.LockGuard(note="cin_probe ramp", transport=fc.transport_label(targs))
+    cmd = f"cin-probe {args.passes} {args.pass_ms}" + (f" {args.dv:g}" if args.dv else "")
+    guard = fc.LockGuard(note="cin_probe", transport=fc.transport_label(targs))
     con = fc.Console(fc.make_transport(targs), wait_banner=bool(args.ip))
-    host = fc.query_hostname(con, timeout=6.0)
-    if not host:
-        raise SystemExit("could not read the hostname")
-    if not guard.allowed(f"dc {seq[0]}", host):
-        return 1
-    print(f"{host}: {len(seq)} steps, duty {args.d_a}<->{args.d_b}, {args.passes} passes of {args.pass_s} s")
-    log, ok, restored = [], False, False
-
-    def restore(*_):
-        nonlocal restored
-        if restored:
-            return
-        restored = True
-        guard.record("mppt", host)
-        r = con.command("mppt", timeout=6)
-        print(f"mppt -> {'OK' if r.ok else 'FAILED: ' + r.text.strip()}")
-
-    signal.signal(signal.SIGTERM, lambda *_: (restore(), sys.exit(143)))
+    end = []
     try:
-        guard.record(f"dc {seq[0]} (cin_probe, {len(seq)} steps)", host)
-        r = con.command(f"dc {seq[0]}", timeout=6)
-        if not r.ok:
-            raise RuntimeError(f"dc {seq[0]}: {r.text.strip()}")
-        time.sleep(args.settle)
-        # one at a time: each dc is a full manual-mode transition with ~3 log lines; a pipelined burst
-        # (20/s over telnet) ran fry out of heap (wifi/tcpip alloc failures, 2026-12-07)
+        host = fc.query_hostname(con, timeout=6.0)
+        if not host or not guard.allowed(cmd, host):
+            return 1
+        guard.record(cmd, host)
+        con.on_line = lambda ln: end.append((time.time(), ln.strip())) if "cin: " in ln and (
+                "done" in ln or "stopped" in ln or "no turn" in ln or "ended" in ln) else None
         t0 = time.time()
-        for i, d in enumerate(seq):
-            tw = t0 + i * args.step_ms / 1e3
-            if time.time() < tw:
-                time.sleep(tw - time.time())
-            r = con.command(f"dc {d}", timeout=3)
-            log.append((time.time(), d))
-            if not r.ok:
-                raise RuntimeError(f"dc {d}: {r.text.strip() or 'no reply'}")
-        print(f"ramp done in {log[-1][0] - t0:.2f} s (plan {(len(seq) - 1) * args.step_ms / 1e3:.2f} s)")
-        ok = True
-    except (Exception, KeyboardInterrupt) as e:
-        print(f"aborted: {e}", file=sys.stderr)
+        r = con.command(cmd, timeout=6)
+        print(f"{host}: {cmd} -> {'OK' if r.ok else 'FAILED'} {r.text.strip()}")
+        if not r.ok:
+            return 1
+        # the firmware logs how the probe ended; a leg may take up to 8 x pass_ms
+        limit = t0 + (args.passes + 1) * 8 * args.pass_ms / 1e3 + 10
+        while not end and time.time() < limit:
+            time.sleep(0.2)
     finally:
-        restore()
+        con.on_line = None
         con.close()
         guard.close()
-    if log:
-        meta = dict(device=host, t0=log[0][0] - args.settle - 0.5, t1=log[-1][0] + 0.5, d_a=args.d_a,
-                    d_b=args.d_b, passes=args.passes, pass_s=args.pass_s, step_ms=args.step_ms,
-                    steps=log, complete=ok)
-        with open(args.out, "w") as f:
-            json.dump(meta, f)
-        print(f"run record: {args.out} (fit after the telemetry lands: cin_probe.py fit --run {args.out})")
-    return 0 if ok else 1
-
-
-def cmd_plan(args):
-    q = (f"SELECT Ui,P,pwm_duty FROM mppt WHERE device='{args.device}' AND time > now() - {args.since} "
-         f"ORDER BY time")
-    pts = [x for x in influx().query(q).get_points() if None not in (x["Ui"], x["pwm_duty"], x["P"])]
-    if not pts:
-        raise SystemExit("no telemetry")
-    v = np.array([x["Ui"] for x in pts])
-    d = np.array([x["pwm_duty"] for x in pts])
-    p = np.array([x["P"] for x in pts])
-    voc = v[d == 0].max() if (d == 0).any() else v.max()
-    on = d > 0
-    print(f"{args.device}: {len(pts)} points, Voc ~{voc:.1f} V, P now {p[-1]:.1f} W, max {p.max():.1f} W, "
-          f"duty seen {d[on].min() if on.any() else 0:.0f}..{d.max():.0f}")
-    for f in (args.vin_hi, args.vin_lo):
-        vt = f * voc
-        m = on & (np.abs(v - vt) < max(0.5, 0.01 * voc))
-        print(f"  Vin {f:.2f} Voc = {vt:.1f} V: duty " +
-              (f"{np.median(d[m]):.0f} (n={m.sum()}, P {np.median(p[m]):.1f} W)" if m.any() else "not seen"))
-    return 0
+    done = bool(end) and "done" in end[0][1]
+    t1 = (end[0][0] if end else time.time()) + 1
+    print(f"end: {end[0][1] if end else 'no end line seen (log not forwarded?), window cut at the timeout'}")
+    with open(args.out, "w") as f:
+        json.dump(dict(device=host, t0=t0 - 1, t1=t1, cmd=cmd, end=end[0][1] if end else None, complete=done), f)
+    time.sleep(max(0.0, t1 - time.time() + 3))  # telemetry landing
+    print(f"run record: {args.out}; fit: cin_probe.py fit --run {args.out}")
+    return 0 if done else 3
 
 
 def cmd_fit(args):
+    if args.csv:
+        a = np.loadtxt(args.csv, ndmin=2)
+        m = np.ones(len(a), bool)
+        if args.start:
+            m &= a[:, 0] >= float(args.start)
+        if args.end:
+            m &= a[:, 0] <= float(args.end)
+        a = a[m]
+        f = analyse(a[:, 0], a[:, 1], a[:, 2], a[:, 3], args.bins, args.eta, not args.no_drift, args.plot,
+                    None if args.fit_tau else args.tau)
+        return 0 if f["reliable"] else 2
     if args.run:
         meta = json.load(open(args.run))
+        if not meta.get("complete", True):
+            print(f"warning: the probe did not complete ({meta.get('end')}); fitting what there is")
         dev, t0, t1 = meta["device"], meta["t0"], meta["t1"]
     else:
         dev, t0, t1 = args.device, _epoch(args.start), _epoch(args.end)
     t, v, p, d = fetch(dev, t0, t1)
-    analyse(t, v, p, d, args.bins, args.eta, not args.no_drift, args.plot, None if args.fit_tau else args.tau)
-    return 0
+    f = analyse(t, v, p, d, args.bins, args.eta, not args.no_drift, args.plot, None if args.fit_tau else args.tau)
+    return 0 if f["reliable"] else 2
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("run", help="drive the duty triangle")
+    r = sub.add_parser("run", help="start the firmware's cin-probe and record its window")
     r.add_argument("--ip"), r.add_argument("-p", "--port"), r.add_argument("--name")
     r.add_argument("--mqtt", nargs="?", const=os.environ.get("MQTT_HOST"))
-    r.add_argument("--d-a", type=int, required=True, help="low duty (high Vin) end")
-    r.add_argument("--d-b", type=int, required=True, help="high duty (low Vin) end")
     r.add_argument("--passes", type=int, default=5)
-    r.add_argument("--pass-s", type=float, default=1.0)
-    r.add_argument("--step-ms", type=float, default=50)
-    r.add_argument("--settle", type=float, default=1.0)
+    r.add_argument("--pass-ms", type=int, default=1000)
+    r.add_argument("--dv", type=float, help="Vin swing each side [V] (firmware default 12 %% of Vin)")
     r.add_argument("-o", "--out", default="/tmp/cin_probe.json")
-    pl = sub.add_parser("plan", help="duties for Vin fractions of Voc from recent telemetry")
-    pl.add_argument("--device", required=True), pl.add_argument("--since", default="30m")
-    pl.add_argument("--vin-hi", type=float, default=0.92), pl.add_argument("--vin-lo", type=float, default=0.7)
     f = sub.add_parser("fit", help="fit C_in from telemetry")
     f.add_argument("--run"), f.add_argument("--device"), f.add_argument("--start"), f.add_argument("--end")
+    f.add_argument("--csv", help="whitespace columns t Ui P duty (mppt-sim SIM_TELE); --start/--end in its seconds")
     f.add_argument("--bins", type=int, default=8), f.add_argument("--eta", type=float, default=0.97)
     f.add_argument("--no-drift", action="store_true"), f.add_argument("--plot")
     f.add_argument("--tau", type=float, default=0.0, help="fixed lag of P behind Vin [s]")
     f.add_argument("--fit-tau", action="store_true", help="fit the lag (needs a range across the MPP)")
     args = ap.parse_args()
-    return {"run": cmd_run, "plan": cmd_plan, "fit": cmd_fit}[args.cmd](args)
+    return {"run": cmd_run, "fit": cmd_fit}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -563,6 +563,23 @@ static void cmdSweep(cmd *c) {
     }
 }
 
+// cin-probe [passes [pass_ms [dv]]]: Vin ramps for the input-capacitance fit (etc/cin_probe.py fit)
+static void cmdCinProbe(cmd *c) {
+    if (measBusy(c)) return;
+    Command cc(c);
+    int n = 5, ms = 1000;
+    float dv = 0.12f * sensors.Vin->ewm.avg.get();
+    const int na = cc.countArgs();
+    if ((na > 0 && (!argInt(cc, 0, n) || n < 1 || n > 60)) || (na > 1 && (!argInt(cc, 1, ms) || ms < 200 || ms > 60000)) ||
+        (na > 2 && (!argFloat(cc, 2, dv) || !(dv > 0))))
+        CMD_FAIL_RETURN("usage: cin-probe [passes 1..60 [pass_ms 200..60000 [dv V]]]");
+    const auto ticket = mppt.requestCinProbe((uint8_t) n, (uint16_t) ms, dv);
+    if (!waitPsuCommand(ticket))
+        CMD_FAIL_RETURN("cin-probe: RT transition timed out");
+    if (mppt.getPsuCommandError(ticket) != PsuSetpointError::None)
+        CMD_FAIL_RETURN("cin-probe: refused (needs free MPPT tracking: no sweep, scan, limiter, PSU or manual mode)");
+}
+
 static void cmdSweepCurve(cmd *) {
     const bool sw = mppt.isSweeping();
     const Plot &pl = mppt.sweepCurve();
@@ -3060,6 +3077,7 @@ void setupCli() {
     cli.addCommand("mppt", cmdMppt);
     cli.addCommand("short-ls", bfGuarded<cmdShortLs>);
     cli.addBoundlessCmd("sweep", bfGuarded<cmdSweep>); // sweep [calfail]
+    cli.addBoundlessCmd("cin-probe", bfGuarded<cmdCinProbe>);
     cli.addCommand("sweep-curve", cmdSweepCurve);
     cli.addBoundlessCmd("rect-cal", bfGuarded<cmdRectCal>); // rect-cal [force|status|abort]
     cli.addCommand("intr", cmdIntr);

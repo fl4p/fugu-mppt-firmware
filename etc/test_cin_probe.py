@@ -90,6 +90,11 @@ class T(unittest.TestCase):
         self.assertLess(abs(np.mean(errs)), 0.15e-3, f"bias {np.mean(errs) * 1e3:.3f} mF")
         self.assertLess(np.std(errs), 0.3e-3)
 
+    def test_weak_signal_flagged(self):
+        f = run_fit(c=0.05e-3)  # cap term ~0.2 % of P
+        self.assertFalse(f["reliable"])
+        self.assertTrue(run_fit(c=1e-3)["reliable"])
+
     def test_one_direction_fails(self):
         t, v, p, d = synth(passes=1)
         with self.assertRaises(SystemExit):
