@@ -111,8 +111,12 @@ Steps:
    - Re-read with `get-config`, then `restart`.
    - Verify: no `setup: FAILED`; `n_cells` and `Vbat_max` equal the intended values; with a BMS, cell age is a
      number < 180 s (not `never`) and ibat is warmed up.
-- No mqtt.js on the default path. Target ≤ 20 KB gzipped for the phase 3 embedded bundle, met by a minify step
-  when the bundle is embedded; the hosted source stays unminified (22.5 KB gzipped after the topic picker, 12-02).
+- No mqtt.js on the default path. Target ≤ 20 KB gzipped for the phase 3 embedded bundle. The hosted source stays
+  unminified. `etc/config-tool/bundle-portal.mjs` builds the embedded page: fugu-link.js inlined, JS and CSS minified
+  (esbuild), the older-firmware paths dropped (`COMPAT = false`). 12-07: 26.5 KB gzipped (27.3 KB with the compat
+  paths, 28.1 KB unminified source). The target is not met. Parts gzipped alone: wizard logic 15.6 KB, its message
+  strings 2.2 KB, markup 3.6 KB, CSS 3.3 KB, fugu-link.js 3.1 KB. Shorter texts save little; reaching 20 KB means
+  fewer steps or features in the portal (Home Assistant, topic picker).
 - Hosting: `website/scripts/copy-tools.mjs`, plus a guide page `website/docs/guide/getting-started/setup-wizard.md`
   (doc-polish, `npm run xlink`).
 - Hardening: `gen_presets.mjs` skips `wifi.conf` and `mqtt.conf`.

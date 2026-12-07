@@ -15,9 +15,9 @@ const FRESH = { ...CONF, 'mqtt.conf': { broker_uri: 'mqtt://old:1883', password:
 const FAST = { cmd: 300, cfg: 300, settle: 5, restart: 20, reconnect: 1000, verify: 150, poll: 20, mq: 100 };
 const ANS = { n: 8, cap: 280, ibat: 30, temp: 'mqtt', tempTopic: 'bms/t1,bms/t2', bms: 'mqtt', cell: 'bms/cell_max', ibatTopic: 'bms/current', uri: 'mqtt://broker:1883' };
 
-async function start(fwOpts = {}, conf = CONF) {
+async function start(fwOpts = {}, conf = CONF, portal = false) {
   const fw = setupFirmware('fugu-bench', conf, { wifi: true, ...fwOpts });
-  const dom = await loadSetup({ beforeParse: w => { w.WIZ_T = FAST; } });
+  const dom = await loadSetup({ portal, beforeParse: w => { w.WIZ_T = FAST; } });
   const w = dom.window, dev = bleDevice(w, { fw });
   await w.wizConnect('ble', { device: dev });
   return { w, fw, dev, $: id => w.document.getElementById(id) };
@@ -450,6 +450,21 @@ test('a rejected bat_c=auto names the capacity in the commit failure', async () 
   await t.w.wizNext();
   assert.match(t.$('msg').textContent, /not a number 'auto'.*enter it in Ah.*Nothing was applied/s);
   assert.ok(!t.fw.sent.includes('restart'));
+});
+
+test('portal bundle: minified, older-firmware paths dropped, the happy path still completes', async () => {
+  const { bundlePortal } = await import('../bundle-portal.mjs');
+  const html = bundlePortal();
+  assert.doesNotMatch(html, /cannot list the broker's topics|may not take the capacity|"wifi-add"|__WIZ_VERSION__/);
+  const t = await start({}, CONF, true);
+  assert.equal(t.w.wizState.dev.iout, true);
+  await fill(t);
+  assert.equal(step(t.w), 6, t.$('msg').textContent);
+  await t.w.wizNext();
+  assert.equal(t.w.wizState.result, 'ok', t.$('msg').textContent);
+  const c = t.fw.live['charger.conf'];
+  assert.equal(c.vout_max, '28.56'); assert.equal(c.iout_max, '30'); assert.equal(c.ibat_max, undefined);
+  assert.equal(t.fw.live['mqtt.conf'].cell_voltages_max_topic, 'bms/cell_max');
 });
 
 test('old firmware without mqtt scan: manual topics, broker staged, no capacity from the BMS', async () => {

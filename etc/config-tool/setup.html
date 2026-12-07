@@ -312,6 +312,8 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
 <script src="fugu-link.js"></script>
 <script>
 "use strict";
+// false in the AP portal bundle (bundle-portal.mjs): it only talks to the firmware it ships with
+const COMPAT = true;
 const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000, mq:20000, scan:12, wscan:15000, hscan:20000}, window.WIZ_T || {});
 const CHEMS = {
   lfp: {name:"LiFePO4 (LFP)", short:"LFP", vcell:[2.5, 3.65], typ:[3.0, 3.6], rest:3.3, nom:3.2, crate:0.5,
@@ -466,8 +468,8 @@ async function readDevice(){
   // mqtt scan: ERR without the "not connected" line = firmware without it
   prog("Checking MQTT …");
   const r = await link.command("mqtt scan 1", {timeout:T.cmd + 1000});
-  d.scan = r.ok || r.lines.some(l => /mqtt scan: mqtt not connected/.test(l));
-  d.iout = "ioutLim" in d.status; d.cbatAuto = d.status.cbatAuto; d.packCap = d.status.packCap;
+  d.scan = !COMPAT || r.ok || r.lines.some(l => /mqtt scan: mqtt not connected/.test(l));
+  d.iout = !COMPAT || "ioutLim" in d.status; d.cbatAuto = !COMPAT || d.status.cbatAuto; d.packCap = !COMPAT || d.status.packCap;
   d.mq = r.ok; d.topics = topics(r.lines);
   // a bare `ha` answers OK only on firmware with the Home Assistant BMS source
   d.ha = (await link.command("ha", {timeout:T.cmd})).ok;
@@ -679,7 +681,7 @@ function syncFields(){
   $("m-cap-w").hidden = W.a.cap !== "auto";
   $("m-go").hidden = !d.scan;
   $("m-pm-w").hidden = !d.packCap;
-  if (W.dev && !d.scan) $("m-st").textContent = "This firmware cannot list the broker's topics: type them, or update the firmware to pick them from a list.";
+  if (COMPAT && W.dev && !d.scan) $("m-st").textContent = "This firmware cannot list the broker's topics: type them, or update the firmware to pick them from a list.";
   if (b === "mqtt" && d.scan && !W.topics && STEPS[W.step] === "bms" && (d.mq || netState() !== "up")) mqttGo();
   if (b === "ha" && !W.ents && STEPS[W.step] === "bms") haAuto();
   capWarn();
@@ -711,7 +713,7 @@ async function wifiGo(){
   if (/[:"\\]|;;/.test(s) || !s) return bad("n-ssid", s ? "This Wi-Fi name cannot be set here (it contains ':', '\"' or '\\')." : "Enter the Wi-Fi name.");
   W.busy = true; renderSteps(); h.className = "hint"; h.textContent = "Connecting …";
   try {
-    const r = await link.command(`${W.dev.wscan ? "wifi add" : "wifi-add"} ${s}:${$("n-psk").value}`, {timeout:T.cmd});
+    const r = await link.command(`${!COMPAT || W.dev.wscan ? "wifi add" : "wifi-add"} ${s}:${$("n-psk").value}`, {timeout:T.cmd});
     if (!r.ok){ h.textContent = ""; return bad("n-ssid", "Wi-Fi network not added: " + r.err); }
     W.wifi = s;
     let ip; const end = Date.now() + T.mq;
@@ -729,10 +731,10 @@ async function wifiScan(){
   W.busy = W.nscan = true; h.hidden = true; renderSteps();
   try {
     await wifiState();
-    if (d.wscan === false) return;
+    if (COMPAT && d.wscan === false) return;
     const r = await link.command("wifi scan", {timeout:T.wscan});
     const has = r.ok || r.lines.some(l => /wifi scan: /.test(l));
-    if (!has && !r.timeout && !r.error){ d.wscan = false; return; }
+    if (COMPAT && !has && !r.timeout && !r.error){ d.wscan = false; return; }
     if (has) d.wscan = true;
     W.nets = r.ok ? r.lines.map(l => l.match(/wifi scan: (-\d+) (\S+) (.+)$/)).filter(Boolean).map(m => ({rssi:+m[1], auth:m[2], ssid:m[3]})) : [];
     h.hidden = !!W.nets.length;
@@ -740,7 +742,7 @@ async function wifiScan(){
     h.textContent = r.ok ? "No networks found." : `No network list (${String(r.err).replace(/^wifi scan: /, "")}). Type the name below.`;
     if (!r.ok) W.nets = null;
     renderNets();
-  } finally { W.busy = W.nscan = false; $("n-scan").hidden = d.wscan === false; renderSteps(); }
+  } finally { W.busy = W.nscan = false; $("n-scan").hidden = COMPAT && d.wscan === false; renderSteps(); }
 }
 const SIG = ["weak", "fair", "good", "strong"], bars = r => r >= -55 ? 4 : r >= -67 ? 3 : r >= -75 ? 2 : 1;
 // W.wcur: SSID the controller is connected to ("" = connected, name unknown: older firmware), null = not connected.
@@ -750,7 +752,7 @@ async function wifiState(){
   const m = r.lines.map(l => l.match(/wifi: connected rssi=(-?\d+) ip=(\S+) ssid=(.*)$/)).find(Boolean);
   let ip = m && m[2];
   W.wcur = m ? m[3] : null;
-  if (!m && !r.lines.some(l => /wifi: (off|not connected)/.test(l)) && (ip = await getIp())) W.wcur = "";
+  if (COMPAT && !m && !r.lines.some(l => /wifi: (off|not connected)/.test(l)) && (ip = await getIp())) W.wcur = "";
   W.net = W.wcur !== null ? "up" : r.lines.some(l => /wifi: not connected, trying/.test(l)) ? "stored" : "none";
   e.hidden = W.wcur === null;
   e.textContent = W.wcur === null ? "" : `Connected${W.wcur ? " to " + W.wcur : ""} (${m ? `signal ${SIG[bars(+m[1])-1]}, ` : ""}${ip}).`;
@@ -1037,10 +1039,10 @@ function buildPlan(a, d, keep = {}){
   const now = capNow();
   set("charger.conf", "bat_c", a.cap, a.cap === "auto" ? "from BMS" + (now ? `, ${now} Ah now` : "") : "capacity");
   // firmware printing Iout_lim reads iout_max (ibat_max: its old name, both set fails setup); older firmware ibat_max only
-  if (d.iout){ set("charger.conf", "iout_max", a.ibat, "charge current"); del("charger.conf", "ibat_max", "renamed iout_max"); }
+  if (!COMPAT || d.iout){ set("charger.conf", "iout_max", a.ibat, "charge current"); del("charger.conf", "ibat_max", "renamed iout_max"); }
   else set("charger.conf", "ibat_max", a.ibat, "charge current");
   const lk = a.bms === "mqtt" || a.bms === "ha", ha = a.bms === "ha";
-  if (d.packCap){
+  if (!COMPAT || d.packCap){
     if (a.packMax > 0) set("charger.conf", "ibat_pack_max", a.packMax, "all chargers on the battery");
     else del("charger.conf", "ibat_pack_max", lk ? "no total limit" : "no BMS");
   }
@@ -1138,7 +1140,7 @@ async function applyPlan(plan, a){
   if (c.timeout || c.error) throw new Error("No answer to conf-commit: the configuration may or may not be applied. Reconnect and check it before restarting.");
   if (!c.ok){
     await link.command("conf-abort", {timeout:T.cmd});
-    throw new Error(`The device rejected the configuration (${c.err}).${a.cap === "auto" ? " This firmware may not take the capacity from the BMS: go back and enter it in Ah." : ""} Nothing was applied.`);
+    throw new Error(`The device rejected the configuration (${c.err}).${COMPAT && a.cap === "auto" ? " This firmware may not take the capacity from the BMS: go back and enter it in Ah." : ""} Nothing was applied.`);
   }
   log("committed");
   for (const f of plan.files){
