@@ -335,6 +335,7 @@ static void pinGpioIsrToRtCore() {
 // services that aren't Running at boot self-heal on the WiFi-up edge in loopNetwork_task.
 static void registerServices() {
 #ifdef CONFIG_FUGU_WITH_NETW
+    mppt.charger.bindMqttBms(loadConfSafe(MQTT.confPath(), false, true));
     MQTT.preStart = [](const ConfFile &mqttConf) {
         mppt.charger.beginMqtt(mqttConf);
 #if CONFIG_FUGU_WITH_HA

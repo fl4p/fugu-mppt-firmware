@@ -219,6 +219,8 @@
 //                      cv_float + 5 mV, still terminated, mode time counted from dawn; fails on firmware before
 //                      fullHoldsOff: -2 A). -idle: no load, no start. -offset: pack ~3.34 V, unit 1's Vout -0.9 V alone
 //                      SIM_RECLOUD=low_s,back_s,light  SIM_RE_AT=t  SIM_PACK_A0=ah
+//     cv-hold-stale-full  both terminated, no BMS frames for 2400 s from latch + 60 s, 8 A load, unit 2's Vout -0.9 V
+//                      alone, vout_offset_max 1.0: the cell stays <= cv_float + 10 mV from gap + 300 s (fry/flat 2026-12-06)
 //     cv-hold-ripple   cv-hold-pair with a sawtooth on unit 1's Vout reading (SIM_RIPPLE p-p, 0.8 V; SIM_RIPPLE_P period,
 //                      1.3 s): the pair checks, unit 1 >= 25 % of the hold current; -solo: unit 2 down, the pair checks
 //     all: no ceiling latch, the plant's highest cell stays below cv_ceiling. Unit 2's output current follows
@@ -4332,7 +4334,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         sc != "cv-hold-regap" && sc != "cv-hold-recloud" && sc != "cv-hold-recloud-early" && sc != "cv-hold-reboot-full" &&
         sc != "cv-hold-reboot-late" && sc != "cv-hold-restore-late" && sc != "cv-hold-restore-race" &&
         sc != "cv-hold-ripple" && sc != "cv-hold-ripple-solo" && sc != "cv-hold-dawn-full" &&
-        sc != "cv-hold-dawn-full-idle" && sc != "cv-hold-dawn-full-offset") {
+        sc != "cv-hold-dawn-full-idle" && sc != "cv-hold-dawn-full-offset" && sc != "cv-hold-stale-full") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4361,6 +4363,11 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     const bool full2 = sc == "cv-hold-reboot-full" || sc == "cv-hold-reboot-late";
     if (full2) T.bal = false, T.err[1] = {0, -0.3f, -0.9f}, tEnd = 4000;
     if (sc == "cv-hold-reboot-late") T.mqttS = 25;
+    // cv-hold-stale-full: fry/flat 2026-12-06, both terminated, then no BMS frames for 2400 s from 60 s after the latch,
+    // house load 8 A, unit 2's Vout reads 0.9 V low alone (flat) and vout_offset_max covers it: the pack must not charge
+    const bool staleFull = sc == "cv-hold-stale-full";
+    if (staleFull) T.bal = false, T.err[1] = {0, -0.3f, -0.9f}, tEnd = 1e6, T.base = getenv("SIM_BASE_A") ? T.base : 8.f;
+    double staleMax = 0;
     // cv-hold-restore-*: unit 1 (the full controller) soft-reset 10 s ago with a kept latch (full 120 s ago), its boot
     // sweep runs, BMS frames from 25 s: the latch returns while it converts; unit 2 stays down. -race: BMS frames from
     // the start, the latch returns mid-sweep, and an RT update runs inside every shutdown (after the PWM disable, before the
@@ -4559,6 +4566,9 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         }
         if (full2 && fullBoot < 0 && rebootAt < 0 && T.u2 && (bool) mppt.charger.termCond && (bool) T.u2->termCond)
             rebootAt = tb + 120, fullBoot = rebootAt, tEnd = std::min(tEnd, rebootAt + 900);
+        if (staleFull && T.gap[0] < 0 && T.u2 && (bool) mppt.charger.termCond && (bool) T.u2->termCond)
+            T.gap[0] = tb + 60, T.gap[1] = 2400, tEnd = T.gap[0] + 2400;
+        if (staleFull && T.gap[0] >= 0 && tb >= T.gap[0] + 300) staleMax = std::max(staleMax, (double) T.vcell);
         if (rebootAt >= 0 && tb >= rebootAt) {
             printf("%9.2f >>> unit 2 reboots (cell %.3f, RTC tag %d)\n", tb, T.vcell, (int) T.rtc2.terminated());
             T.u2.reset(), T.st2 = TopBus::DOWN, T.boot2 = tb, T.i2 = 0, wasTerm[1] = wasHold[1] = false, rebootAt = -1;
@@ -4702,6 +4712,12 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         need(!fullHold, "hold after the restart");
         need(ib <= 0.5, "pack charged after the restart");
         need(c2 && (bool) c2->termCond, "unit 2 not terminated at the end");
+    }
+    if (staleFull) {
+        printf("== CVHOLD %s: BMS gap %.0f..%.0f s, cell max %.3f from gap + 300 s (cv_float %.3f), end %s/%s\n", name.c_str(),
+               T.gap[0], T.gap[0] + T.gap[1], staleMax, P.cv_min, topState(&mppt.charger), topState(T.u2 ? &*T.u2 : nullptr));
+        need(T.gap[0] >= 0, "no latch on both units");
+        need(staleMax <= P.cv_min + 0.010f, "cell above cv_float + 10 mV without BMS data");
     }
     if (rest1) {
         g_simShutdownOffSeam = nullptr;
@@ -4965,7 +4981,9 @@ static int simMain(int argc, char **argv) {
                         "charger.conf:cv_float=3.35,charger.conf:bat_c=280,charger.conf:iout_max=40,"
                         "charger.conf:cv_hold_max_s=5400,charger.conf:balance_interval=30,charger.conf:balance_hold_s=7200";
         if (sc == "cv-hold-regap" || sc.rfind("cv-hold-recloud", 0) == 0) c += ",charger.conf:bat_c=245"; // the 11-25 pack
-        if (sc == "cv-hold-reboot-full" || sc == "cv-hold-reboot-late") c += ",charger.conf:cv_hold_max_s=180,charger.conf:balance_interval=0,charger.conf:bat_c=245";
+        if (sc == "cv-hold-reboot-full" || sc == "cv-hold-reboot-late" || sc == "cv-hold-stale-full")
+            c += ",charger.conf:cv_hold_max_s=180,charger.conf:balance_interval=0,charger.conf:bat_c=245";
+        if (sc == "cv-hold-stale-full") c += ",charger.conf:vout_offset_max=1.0";
         if (const char *e = getenv("SIM_CONF")) c = c + "," + e;
         setenv("SIM_CONF", c.c_str(), 1);
     }

@@ -330,7 +330,8 @@ comes earlier, trading some capacity for less time at full charge.
 :::warning Set `bat_c` on any battery system
 If `bat_c` is missing, the termination line and the EOC feedback on the highest
 cell are disabled. The output is held at the pack-level `vout_max_fallback`
-(default `N_cells × cv_float`), open-loop on the Vout reading, like a stale BMS.
+(default `N_cells × cv_float`), open-loop on the Vout reading. Stale cell
+data lowers it further by `vout_offset_max`.
 Only the hard `cv_ceiling` latch can still flag termination, and it does not
 lower the output. The Ah recharge condition is disabled; only the voltage floor
 releases termination. The pack floats near `cv_float` per cell and does not
@@ -340,11 +341,14 @@ reach full, and the highest cell is not individually limited.
 ## Stale cell data
 
 Cell voltages older than 180 s count as stale, and the output is limited to
-`vout_max_fallback`, open-loop on the Vout reading. If the data goes stale
+`vout_max_fallback` − `vout_offset_max`, open-loop on the Vout reading. The
+margin covers a Vout reading that is low by up to `vout_offset_max`, which
+would otherwise charge a full pack past float with no cell feedback to stop
+it. If the data goes stale
 before termination (with `bat_c` set) and the last highest cell was below
 `cv_float` + 50 mV, the limit does not drop at once: it starts at the bus
 voltage plus 0.1 V (at most the previous limit) and ramps down to
-`vout_max_fallback` over 600 s, so the charger does not fall below a charging
+`vout_max_fallback` − `vout_offset_max` over 600 s, so the charger does not fall below a charging
 pack. A [CV hold](#stale-pause) that goes stale pauses and takes the float
 limit of a termination instead, without the 600 s ramp.
 

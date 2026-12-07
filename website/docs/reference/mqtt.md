@@ -164,7 +164,7 @@ effects:
 
 | Key                       | Unit | Effect                                                                                    |
 |---------------------------|------|-------------------------------------------------------------------------------------------|
-| `cell_voltages_max_topic` | V    | Highest cell voltage, used for termination instead of pack voltage / N. Expires after 180 s, then `Vbat_fallback` applies |
+| `cell_voltages_max_topic` | V    | Highest cell voltage, used for termination instead of pack voltage / N. Expires after 180 s, then `Vbat_fallback` − `vout_offset_max` applies |
 | `ibat_topic`              | A    | Battery current (`Ibat = Iout − Iload`), smoothed; used for termination and coulomb counting. Expires after 180 s |
 | `iout_lim_topic`          | A    | Replaces this converter's output-current limit (`charger.conf::iout_max`); negative values are ignored. Old name `ibat_lim_topic` |
 | `bat_temp_topic`          | °C   | Comma-separated list, up to 4 topics. Drives the `bat_temp_*` policy in `charger.conf`; each sensor expires after 1 h |

@@ -346,7 +346,7 @@ from `*_rh`/`*_rl` for voltage dividers).
 `src/charge/charger.h::Li_ChgTerminationCondition` implements the LFP/Li termination line between `cv_min` (e.g. 3.37V/cell
 float) and `cv_eoc` (e.g. 3.65V/cell at low current). When a BMS is reachable over MQTT (or Home Assistant, `bms_source=ha`) it publishes the highest cell
 voltage; the charger uses that instead of pack voltage / N_cells. If BMS data is stale (>180s,
-`VCELL_EXPIRATION_TIME_SEC`), `Vbat_fallback` is used.
+`VCELL_EXPIRATION_TIME_SEC`), `Vbat_fallback` less `vout_offset_max` is used.
 
 ### Service architecture
 

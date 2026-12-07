@@ -254,8 +254,8 @@ If `bat_c` isn't configured, the charger behaves as follows:
 
 - The termination line and the EOC feedback on the highest cell are
   disabled. The output is held at the pack-level `vout_max_fallback`
-  (default `N_cells × cv_float`), open-loop on the Vout reading, like a
-  stale BMS.
+  (default `N_cells × cv_float`), open-loop on the Vout reading. Stale
+  cell data lowers it further by `vout_offset_max`.
 - Only the hard `cv_ceiling` latch can still flag termination, and it
   doesn't lower the output.
 - The Ah recharge condition is disabled. Only the voltage floor releases
@@ -268,11 +268,15 @@ firmware considers the BMS offline. In that state, the charger behaves as
 follows:
 
 - Pack-voltage pinning is disabled, since there's no per-cell data to pin
-  against. The pack-voltage limit drops to `vout_max_fallback` over a
-  5-second linear glide, which avoids a sudden setpoint step on the
-  converter.
+  against. The pack-voltage limit drops to `vout_max_fallback` −
+  `vout_offset_max` over a 5-second linear glide, which avoids a sudden
+  setpoint step on the converter. A pack that was still charging below
+  float is held near its bus voltage first and reaches that limit over
+  600 s ([stale cell data](termination.md#stale-cell-data)).
 - The termination decision is frozen. The charger holds the latched state
-  (terminated or not) until BMS data returns.
+  (terminated or not) until BMS data returns. A CV hold pauses instead and
+  latches if the data stays away for 600 s
+  ([stale pause](termination.md#stale-pause)).
 - The Ah counter pauses. Current integration drops gaps longer than
   30 seconds rather than extrapolating across them.
 

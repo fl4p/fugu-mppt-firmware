@@ -1242,7 +1242,7 @@ public:
         //      (unhealthy for an extended period of time, so only when explicitly
         //      requested).
         //   2) Terminated float — open-loop hold at Vbat_fallback.
-        //   3) BMS-stale — glide to Vbat_fallback (after a plateau reading: from the bus voltage, over 10 min).
+        //   3) BMS-stale — glide to Vbat_fallback, less vout_offset_max for stale BMS cells (after a plateau reading: from the bus voltage, over 10 min).
         //   4) Bulk — push to Vbat_max (or ride the falling-edge glide).
         // Termination transitions are glided to avoid stepping the setpoint.
 
@@ -1474,11 +1474,14 @@ public:
             _fallbackGlide.reset();
             vpack_pin = _floatGlide.active() ? _floatGlide.value(nowUs) : params.Vbat_fallback;
         } else if (!batDataOk) {
-            // missing bat data -> glide to the fallback
+            // missing bat data -> glide to the fallback; stale BMS cells to the fallback less the tolerated Vout error:
+            // without the cell feedback a Vout reading low by up to vout_offset_max must not hold a full pack above float
             _vPinFilt.reset();
             _floatGlide.reset();
+            const bool stale = _bmsCellSource && !batSt.haveValidCellVoltage();
+            const float floorV = params.Vbat_fallback - (stale ? params.vout_offset_max : 0.f);
             // A cell-data gap after a plateau reading: cap at the bus voltage it left, ramping down to the
-            // float voltage over STALE_HOLD_SEC, instead of dropping below a charging pack at once.
+            // floor over STALE_HOLD_SEC, instead of dropping below a charging pack at once.
             // The cap is latched once per gap so a pin release cannot raise it.
             constexpr float STALE_HOLD_CELL_MARGIN = 0.05f, STALE_HOLD_HEADROOM = 0.1f; // [V]
             constexpr uint32_t STALE_HOLD_SEC = 600;
@@ -1492,12 +1495,12 @@ public:
                 _staleCap = (!nowTerm && std::isfinite(params.Cbat) && batSt.vcell_high > 0 &&
                              batSt.vcell_high < params.cv_min + STALE_HOLD_CELL_MARGIN &&
                              std::isfinite(batSt.vout_avg.get()) && bus > 0 && age < t0 + span)
-                                ? fmaxf(params.Vbat_fallback, fminf(from, bus + STALE_HOLD_HEADROOM))
+                                ? fmaxf(floorV, fminf(from, bus + STALE_HOLD_HEADROOM))
                                 : NAN;
             }
-            float to = params.Vbat_fallback;
+            float to = floorV;
             if (std::isfinite(_staleCap) && !nowTerm)
-                to -= (params.Vbat_fallback - _staleCap) *
+                to -= (floorV - _staleCap) *
                         (1.f - fminf(1.f, (float) (age > t0 ? age - t0 : 0) / (float) span));
             if (!_fallbackGlide.active()) {
                 // entering fallback — capture current pin as the glide origin
@@ -1567,11 +1570,16 @@ public:
 
     // a BMS source with a cell voltage (termination can be evaluated) and with temperatures
     __attribute__((cold)) void beginBms(bool cell, bool temp) {
-        if (cell) {
-            _bmsCellSource = true;
-            if (std::isnan(vpack_pin)) vpack_pin = params.Vbat_fallback; // a restart keeps the live pin
-        }
+        _bmsCellSource = cell;
+        if (cell && std::isnan(vpack_pin)) vpack_pin = params.Vbat_fallback; // a restart keeps the live pin
         _tempSource = temp;
+    }
+
+    // mqtt.conf names the BMS topics: known before the MQTT service starts (no network at boot)
+    __attribute__((cold)) void bindMqttBms(const ConfFile &mqttConf) {
+        if (params.bmsSource == BatChargerParams::BmsMqtt)
+            beginBms(!mqttConf.getString("cell_voltages_max_topic", "").empty(),
+                     !mqttConf.getString("bat_temp_topic", "").empty());
     }
 
     __attribute__((cold)) void beginMqtt(const ConfFile &mqttConf) {
