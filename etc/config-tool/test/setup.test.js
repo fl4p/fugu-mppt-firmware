@@ -586,7 +586,7 @@ test('Wi-Fi step: a spinner while scanning, then the networks strongest first wi
   assert.ok(t.$('n-busy').hidden);
   assert.ok(t.fw.sent.includes('wifi scan'));
   assert.deepEqual(rows(t).map(e => e.querySelector('.s').textContent), ['van', 'Camping Platz 3', 'Free WiFi', 'a-network-name-of-32-characters!']);
-  assert.deepEqual(rows(t).map(e => !!e.querySelector('svg')), [true, true, false, true], 'lock on secured networks only');
+  assert.deepEqual(rows(t).map(e => !!e.querySelector('.lock')), [true, true, false, true], 'lock on secured networks only');
   assert.deepEqual(rows(t).map(e => e.querySelector('.bars').dataset.n), ['4', '3', '2', '1']);
   assert.match(rows(t)[2].textContent, /open, signal fair/);
   assert.ok(!t.$('n-scan').hidden && t.$('n-sst').hidden && t.$('n-cur').hidden);

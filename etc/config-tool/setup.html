@@ -133,7 +133,7 @@ tr.a-keep .act span{border-color:var(--ln);color:var(--mu);font-weight:400}
 .net input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--ink)}
 .net .s{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .net .cn{flex:none;color:var(--ok);font-size:.8rem;font-weight:600}
-.net svg{width:15px;height:15px;flex:none;color:var(--mu)}
+.net .lock{font-size:13px;font-style:normal;flex:none;filter:grayscale(1);opacity:.7}
 .bars{display:inline-flex;align-items:flex-end;gap:2px;height:15px;flex:none}
 .bars b{width:4px;border-radius:1px;background:var(--ln)}
 .bars b:nth-child(1){height:30%}.bars b:nth-child(2){height:55%}.bars b:nth-child(3){height:80%}.bars b:nth-child(4){height:100%}
@@ -758,7 +758,7 @@ async function wifiState(){
   e.textContent = W.wcur === null ? "" : `Connected${W.wcur ? " to " + W.wcur : ""} (${m ? `signal ${SIG[bars(+m[1])-1]}, ` : ""}${ip}).`;
   if (W.wcur && !val("n-ssid")) $("n-ssid").value = W.wcur;
 }
-const LOCK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="2.5" y="7" width="11" height="8.5" rx="1.5" fill="currentColor"/></svg>';
+const LOCK = '<i class="lock" aria-hidden="true">🔒</i>';
 const openNet = a => a === "NO" || a === "OWE";
 function renderNets(){
   const ns = W.nets || [], cur = val("n-ssid");
