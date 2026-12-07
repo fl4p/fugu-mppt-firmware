@@ -138,6 +138,9 @@
 //     and from statsFrom, seconds per mode, trips, plant Vout over the Vout cap / Iout over the Iout limit (time above
 //     a deadband, max, integral). == CVFILT (cv-hold runs): unit 1's output energy and charge, cell time over cv_eoc (+15 mV), unit 1's
 //     plant Iout over its limit, trips
+//   SIM_DPN=t  wx runs: the tracker's output held from t [s], fast mode for the first half of the rest, slow mode for the
+//     second: == DPNOISE has per mode the std of dP between consecutive period averages at a fixed duty (sigma_dP0),
+//     the share of periods whose dP passes the tracker's threshold, and the ripple detector's SNR
 //   SIM_T=600 wx run length [s], SIM_TR=5 wx trace interval [s], SIM_V=1 firmware log in wx/shade runs
 //   SIM_KEEP_FS=1 keeps the temp littlefs dir (/tmp/mppt-sim-XXXXXX), removed at exit otherwise
 //   SIM_FINE=t0,t1 /tmp/mppt-sim c              # per-tick sensor trace between t0 and t1 [s]
@@ -1430,6 +1433,13 @@ static int runWx(const std::string &name, Wx &wx) {
     time_ms lastRev = 0;
     bool wasSlow = false;
     double holdAt = getenv("SIM_HOLD") ? atof(getenv("SIM_HOLD")) : -1; // tracker output x0 from then on
+    struct { // SIM_DPN=t: decision noise at a fixed duty from t (== DPNOISE); per mode: periods, dP sums, crossings
+        double at = -1, n[2] = {}, s[2] = {}, s2[2] = {}, x[2] = {}, snr = 0, snrHi = 0, nSnr = 0;
+        time_ms t = 0;
+        float p = NAN;
+        int slow = -1, mode = 0;
+    } dpn;
+    if (const char *e = getenv("SIM_DPN")) dpn.at = atof(e);
     // reverse output current per 20 ms slice (plant truth); time on above the LS min pulse's carry-over ratio
     double iMin = 0, tNeg = 0, qNeg = 0, tAbove = 0, tAboveDcm = 0;
     float mOnMax = 0;
@@ -1487,6 +1497,10 @@ static int runWx(const std::string &name, Wx &wx) {
             }
         }
         if (holdAt >= 0 && tb >= holdAt) mppt.speedScale = 0, holdAt = -1;
+        if (dpn.at >= 0 && tb >= dpn.at) { // SIM_DPN: tracker output held, first half fast mode, second half slow
+            mppt.speedScale = 0, dpn.mode = tb >= dpn.at + (wx.T - dpn.at) / 2;
+            mppt.tracker.setSlowMode(dpn.mode); // the tracker may switch inside a chunk: the period counts as forced
+        }
         {
             // SIM_KICK=t,counts[,period]: the duty jumps by counts at t [s] (again every period): an operating point
             // left off the MPP (a sweep landing, a scan's return)
@@ -1538,6 +1552,19 @@ static int runWx(const std::string &name, Wx &wx) {
 #if SCAN_ACTIVE_DEFINED
         if (it.act) itStep(it, tb);
 #endif
+        if (const auto &k = mppt.tracker; dpn.at >= 0 && tb >= dpn.at + 5 && k._time != dpn.t) {
+            // a new period: dP of consecutive period averages (same mode), crossing of the tracker's own test
+            const int m = dpn.mode;
+            const float step = m ? 0.5f : 1.f, rel = m ? 0.0015f : 0.015f, last = k._curPower - k.dP; // setSlowMode's
+            const float thr = std::fabs(last) > step ? std::min(step, rel * (std::fabs(last) + 5)) : step;
+            if (std::isfinite(dpn.p) && dpn.slow == m) {
+                const double d = k._curPower - dpn.p;
+                dpn.n[m] += 1, dpn.s[m] += d, dpn.s2[m] += d * d, dpn.x[m] += std::fabs(k.dP) >= thr;
+            }
+            dpn.t = k._time, dpn.p = k._curPower, dpn.slow = m;
+        }
+        if (dpn.at >= 0 && tb >= dpn.at + 5)
+            dpn.nSnr += 1, dpn.snr += adcSampler.getRippleSnr(), dpn.snrHi += adcSampler.getRippleSnr() >= ADC_Sampler::NOTCH_SNR_MIN;
         if (tb >= wx.statsFrom && dt > 0) {
             const double im = (g_qOut - q0) / dt;
             iMin = std::min(iMin, im);
@@ -1755,6 +1782,14 @@ static int runWx(const std::string &name, Wx &wx) {
                fa.eUse > 0 ? 100 * fa.ePv / fa.eUse : 0, wx.statsFrom, ePv * pc, eUse > 0 ? 100 * ePv / eUse : 0, eOut / 3600,
                tCat[OFF], tCat[SWEEP], tCat[SCAN], tCat[LIMIT], tCat[WRONG], tCat[TRACK], tSlow, nTrips, fa.tVo, fa.vo,
                fa.vos, fa.tIo, fa.io, fa.ios);
+    }
+    if (dpn.at >= 0) {
+        auto sd = [&](int m) { return dpn.n[m] > 1 ? std::sqrt(std::max(0.0, dpn.s2[m] / dpn.n[m] - std::pow(dpn.s[m] / dpn.n[m], 2))) : NAN; };
+        printf("== DPNOISE %-18s fast n %.0f sigma_dP0 %.4f W cross %.2f %% | slow n %.0f sigma_dP0 %.4f W cross %.2f %% |"
+               " P %.1f W | ripple snr mean %.1f, >= %.0f %.1f %% of the time, notch %.1f Hz\n", name.c_str(), dpn.n[0], sd(0),
+               dpn.n[0] ? 100 * dpn.x[0] / dpn.n[0] : 0.0, dpn.n[1], sd(1), dpn.n[1] ? 100 * dpn.x[1] / dpn.n[1] : 0.0, dpn.p,
+               dpn.nSnr ? dpn.snr / dpn.nSnr : 0.0, ADC_Sampler::NOTCH_SNR_MIN, dpn.nSnr ? 100 * dpn.snrHi / dpn.nSnr : 0.0,
+               adcSampler.notchFreq);
     }
     size_t shown = 0;
     for (auto &s: wrong) {
