@@ -132,6 +132,12 @@
 //     SIM_CONF=vconv.conf:vbat_ac_amp=0.26,vconv.conf:vbat_ac_freq=100,vconv.conf:vbat_ac_shape=0|1|2 (sine, |sin|,
 //     spiky); SIM_RIPPLE_DRIFT=dHz,period swings its frequency +-dHz with that period [s] (off-grid inverter)
 //   despike: SIM_CONF=sensor.conf:despike=8 (fry/flat run 8; the sim default is the conf default 0)
+//   filter knobs: SIM_CONF=sensor.conf:notch_q=20,sensor.conf:notch_depth=-15,sensor.conf:<side>_filt_len=N (after
+//     SIM_NOISE's 20, so they win); the "# filters" line prints the knobs in effect and each EWM's 99 % settling time
+//   == ENERGY (wx runs): PV harvest over the whole run (from 0: boot sweep, off, sweeps, scans, limiter, wrong peak)
+//     and from statsFrom, seconds per mode, trips, plant Vout over the Vout cap / Iout over the Iout limit (time above
+//     a deadband, max, integral). == CVFILT (cv-hold runs): unit 1's output energy and charge, cell time over cv_eoc (+15 mV), unit 1's
+//     plant Iout over its limit, trips
 //   SIM_T=600 wx run length [s], SIM_TR=5 wx trace interval [s], SIM_V=1 firmware log in wx/shade runs
 //   SIM_KEEP_FS=1 keeps the temp littlefs dir (/tmp/mppt-sim-XXXXXX), removed at exit otherwise
 //   SIM_FINE=t0,t1 /tmp/mppt-sim c              # per-tick sensor trace between t0 and t1 [s]
@@ -884,6 +890,15 @@ static void boot(const std::vector<std::pair<std::string, std::string>> &vconvOv
     printf("# gate timing %s: pwmMax %u, minLS %u, maxHS %u, count %.3f ns, rect_offset %d ct\n", g_drvMcpwm ? "mcpwm" : "ledc",
            converter.pwmMaxDriver(), converter.getRectOnPwmMin(), converter.pwmCtrlMax, 1e9f / converter.getPwmTickRate(),
            converter.getRectOnOffset());
+    {
+        // the knobs in effect (sensor.conf via SIM_CONF); 99 % step settling of the two-pole EWM: 6.64 (span + 1) / 2 ticks
+        auto span = [](const Sensor *s) { return s ? s->ewm.avg.span() : 0u; };
+        auto ms = [&](const Sensor *s) { return 6.64f * (float) (span(s) + 1) / 2 / (float) hz * 1e3f; };
+        printf("# filters ripple %u notch_q %.1f depth %.1f dB despike %.1f | span vin %u vout %u iout %u iin %u | settle99"
+               " vin %.0f vout %.0f iout %.0f iin %.0f ms at %d Hz\n", (unsigned) adcSampler.rippleMode, adcSampler.notchQ,
+               20 * std::log10(adcSampler.notchAmp), Sensor::despikeK, span(sensors.Vin), span(sensors.Vout),
+               span(sensors.Iout), span(sensors.Iin), ms(sensors.Vin), ms(sensors.Vout), ms(sensors.Iout), ms(sensors.Iin), hz);
+    }
 }
 
 struct Probe {
@@ -1374,6 +1389,10 @@ static int runWx(const std::string &name, Wx &wx) {
     printf("#        t  g(substrings)     | PLANT Vin   Ppv | GMPP V     P  peaks | CTRL state D lim\n");
 
     enum { OFF, SWEEP, LIMIT, WRONG, TRACK, SCAN, NCAT };
+    struct { // == ENERGY: whole-run energies, limiter overshoot (time, max, integral) of plant Vout / Iout
+        double t, eG, ePv, eUse, tVo, vos, tIo, ios;
+        float vo, io;
+    } fa{};
     double eG = 0, eUse = 0, ePv = 0, eOut = 0, eCtl = 0, tCat[NCAT] = {}, loss[NCAT] = {}, tStat = 0;
     struct Span { // vOp..pG: at the largest gap
         double t0, t1, lost;
@@ -1600,6 +1619,18 @@ static int runWx(const std::string &name, Wx &wx) {
                    modeStr(), converter.getCtrlOnPwmCnt(), (unsigned) mppt.teleSnap().limIdx, isWrong ? "  WRONG PEAK" : "");
             nextTr += trEvery;
         }
+        {
+            // whole run (from 0, boot sweep and every mode in it) and the limiters' plant overshoot (from statsFrom)
+            const float vCap = mppt.charger.Vout_max(), vPk = g_vconv.takeVoutMax();
+            const float iLim = std::fmin(mppt.limits.Iout_max, mppt.charger.Iout_max()), io = g_vconv.getIoutAvg();
+            fa.t += dt, fa.eG += pG * dt, fa.ePv += pPv * dt;
+            fa.eUse += std::min(pG, std::max(0.f, vCap * (vCap - g_vconv.getVbat()) / g_vconv.getRbat())) * dt;
+            if (tb >= wx.statsFrom && on) {
+                // time counted above a deadband (20 mV; 0.1 A + 2 %): the setpoint itself is held with noise
+                if (vPk > vCap) fa.tVo += vPk > vCap + 0.02f ? dt : 0, fa.vo = std::max(fa.vo, vPk - vCap), fa.vos += (vPk - vCap) * dt;
+                if (io > iLim) fa.tIo += io > iLim * 1.02f + 0.1f ? dt : 0, fa.io = std::max(fa.io, io - iLim), fa.ios += (io - iLim) * dt;
+            }
+        }
         if (tb < wx.statsFrom) continue;
         if (wx.ovl) {
             // IoutCTRL (3) / PowerCTRL (4) episodes, gaps below 1 s merged
@@ -1714,6 +1745,16 @@ static int runWx(const std::string &name, Wx &wx) {
                std::sqrt(std::max(0.0, vS2 / std::max(dN, 1e-9) - vm * vm)), vMax - vMin, loss[TRACK] * pc,
                100 * tSlow / tStat, nSlowIn, nLogged, nLogged ? tStat / nLogged : 0.0, nRev * 60 / tStat, ePv * pc,
                loss[TRACK], lossSlow, 100 * slowDvMax);
+    }
+    {
+        const double c0 = fa.eG > 0 ? 100 / fa.eG : 0;
+        printf("== ENERGY %-18s whole %.0f s: harvest %.3f %% of GMPP (%.3f of %.3f Wh), %.3f %% of cap-limited | from %.0f s:"
+               " harvest %.3f %% of GMPP, %.3f %% of cap-limited, out %.3f Wh | mode s: off %.1f sweep %.1f scan %.1f limit %.1f"
+               " wrong %.1f track %.1f slow %.1f | trips %zu | Vout over cap (> 20 mV) %.2f s max %.3f V %.4f Vs | Iout over limit (> 0.1 A + 2 %%) %.2f s"
+               " max %.3f A %.4f As\n", name.c_str(), fa.t, fa.ePv * c0, fa.ePv / 3600, fa.eG / 3600,
+               fa.eUse > 0 ? 100 * fa.ePv / fa.eUse : 0, wx.statsFrom, ePv * pc, eUse > 0 ? 100 * ePv / eUse : 0, eOut / 3600,
+               tCat[OFF], tCat[SWEEP], tCat[SCAN], tCat[LIMIT], tCat[WRONG], tCat[TRACK], tSlow, nTrips, fa.tVo, fa.vo,
+               fa.vos, fa.tIo, fa.io, fa.ios);
     }
     size_t shown = 0;
     for (auto &s: wrong) {
@@ -4519,6 +4560,11 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     float reMin = 9, rePeak = 0, reIhold = 0;
     double reBand = -1, reMinAt = -1;
     int reN = 0;
+    struct { // == CVFILT: unit 1 output energy / charge, its plant Iout over its limit, cell time over cv_eoc (+15 mV)
+        double e, q, tIo, ios, tC15, tC;
+        float io;
+    } cf{};
+    const size_t trips0 = g_trips.size();
     for (double nextTr = 0; tNow() < tEnd && (endAt < 0 || tNow() < endAt);) {
         const double tb = tNow();
         if (day) {
@@ -4575,6 +4621,15 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         }
         wx.apply(tb);
         run(0.02, 0);
+        {
+            const double dt = tNow() - tb;
+            const float io = g_vconv.getIoutAvg(), iLim = std::fmin(mppt.limits.Iout_max, mppt.charger.Iout_max());
+            cf.e += g_vconv.getVout() * io * dt, cf.q += io * dt;
+            if (!converter.disabled() && io > iLim)
+                cf.tIo += io > iLim * 1.02f + 0.1f ? dt : 0, cf.io = std::max(cf.io, io - iLim), cf.ios += (io - iLim) * dt;
+            if (T.vcell > eoc + 0.015f) cf.tC15 += dt;
+            if (T.vcell > eoc) cf.tC += dt;
+        }
         const BatteryCharger *u[2] = {&mppt.charger, T.u2 ? &*T.u2 : nullptr};
         for (int k = 0; k < 2; ++k) {
             if (!u[k]) continue;
@@ -4669,6 +4724,9 @@ static int runCvHold(const std::string &name, const std::string &sc) {
            peak, eoc, ceil, latches.size(), nCeil, ls.c_str());
     printf("== CVHOLD %s: run peak at %.2f s, %.2f s at or above the ceiling, peak held 1 s %.4f, %.2f Ah in\n",
            name.c_str(), peakAt, overS, peak1, T.ah);
+    printf("== CVFILT %s: unit 1 out %.3f Wh %.3f Ah, pack %.3f Ah | cell over cv_eoc %.1f s, over cv_eoc + 15 mV %.1f s,"
+           " peak %.4f | unit 1 Iout over its limit (> 0.1 A + 2 %%) %.2f s max %.3f A %.4f As | trips %zu\n", name.c_str(), cf.e / 3600,
+           cf.q / 3600, T.ah, cf.tC, cf.tC15, peak, cf.tIo, cf.io, cf.ios, g_trips.size() - trips0);
     printf("== CVHOLD %s: %u sweeps, %.2f s with the cell below cv_eoc - 5 mV after the hold + 300 s\n", name.c_str(),
            nSweep, lowS);
     bool ok = true;
