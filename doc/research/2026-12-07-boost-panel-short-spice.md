@@ -27,6 +27,8 @@ Both for fry/flat as built and the current schematic, with and without HS gate d
 - With BF on and a short on the panel side, the battery has a path that no PWM state interrupts: Bat+ → F1 → BF →
   BflowS → coil → SW → HS (channel or body diode) → Solar+ → short → BuckGND. Stopping PWM does not end it; only the
   BF turning off or F1 melting does. The same path exists in buck whenever the BF is on.
+- fry/flat have no fuse on the panel side. The current schematic adds F3 (25 A, 58 V mini blade) between the panel
+  connector J10 and Solar+, which sits in this path for a short at or beyond the connector. It is not modelled here.
 
 ## Model
 
@@ -34,7 +36,7 @@ Both for fry/flat as built and the current schematic, with and without HS gate d
 |---|---|
 | board | as-built fry (`configs.BOARDS["fry"]`): 2p ZLH 470 µF in, C10 470 µF, coil 2x KS184-125A (L0 80 µH, sendust saturation law), LS IPP022N12NM6 vendor channel |
 | HS | 2x IPA050N10NM5S, generic Level 1 (KP 400, VTO 3, Rd 3.6 mΩ); no vendor model, so the HS energy is indicative |
-| BF | 3x TPH1R306PL, square law ID = 155.3 (VGS - 2.613)² per die (hand trace of Fig. 8.3), BV about 61 V |
+| BF | 3x TPH1R306PL, square law ID = 155.3 (VGS - 2.613)² per die (hand trace of Fig. 8.3), BV about 61 V. The fry/flat schematic tag names NTMFS5C612NL for Q5-Q7; TPH1R306PL is the assumed fitted part (`boards/fry.yaml`) |
 | battery | 26.5 V, 25 mΩ (sensitivity 10 mΩ), 1 µH, F1 as 1.5 mΩ; melt I²t 3300 A²s (40 A ATOF 0287040, 2026-11-21 study); clearing not modelled |
 | operating point | HS duty 0.62, panel side about 42 V, dark string (G = 1e-4), BF gate settled 12 ms before the short |
 | short | panel terminals (cable end) to BuckGND, 10 mΩ + 100 nH, closing in 50 ns |
@@ -67,54 +69,65 @@ The full table (also 0.1/0.5/5 ms for every variant) is `out/q10_run.csv`.
   the discharge, R24 bleeds it with a time constant of about 29 ms: C20 10 nF + 3x Ciss 6.25 nF), so the BF stays
   fully on in every variant. The battery current passes 100 A after about 150 µs and settles at 620-630 A within
   about 0.4-0.75 ms, set by the battery resistance (the pack sags to about 10 V at its terminals) and the saturated coil.
-- **Turning the BF off is the damaging step.** Q4 discharges about 29 nF through 47 kΩ (1.35 ms, longer through the Miller plateau), so the BF goes through its
-  linear region for 1.8 ms (25 mΩ battery; 1.7 ms at 10 mΩ) while the current falls from about 530 A: 4.4 kW peak,
-  1.9 J (2.4 J at 10 mΩ). The TPH1R306PL SOA (Fig. 8.16, hand reading in the 2026-11-20 study) allows about 5 A for
-  100 µs at 30-40 V. This is two orders of magnitude outside it; expect the BF to fail, most likely short.
+- **Turning the BF off is the damaging step.** Q4 discharges about 29 nF through 47 kΩ (nominal RC 1.35 ms, longer
+  through the Miller plateau), so the BF goes through its linear region for 1.8 ms (25 mΩ battery; 1.7 ms at 10 mΩ)
+  while the current falls from about 530 A. The peak is 4.4 kW at 14.3 V and 306 A in the three dies, about 100 A
+  and 1.5 kW per die with equal sharing; 1.9 J in total (2.4 J at 10 mΩ). The SOA hand reading of the 2026-11-20 study
+  (Fig. 8.16: about 5 A for 100 µs at 30-40 V, roughly 175 W) does not cover 14 V; at equal power the per-die load is
+  about 9x that figure, for a pulse more than ten times longer. Expect the BF to fail, most likely short. The exact
+  margin needs a proper SOA digitization at 10-20 V.
 - **Without a stop, F1 melts after 8.6-8.9 ms** (3.7-3.9 ms at 10 mΩ, peak 960-980 A). Until then the BF only
-  conducts (about 1 J, Vds below 0.5 V), but the HS takes 13-16 J (sync: channel and body diode; diode: body diode
-  only) in two TO-220 FullPAKs. Their thermal rating was not checked; the energy is large for 9 ms.
+  conducts (about 1 J, Vds below 0.5 V). The HS takes 4.8 J (sync: channel and body diode) or 7.5 J (diode: body
+  diode only) at its terminals, in two TO-220 FullPAKs (10 mΩ: 4.7 / 6.4 J). Their thermal limits were not checked.
 - Stopping PWM alone would not change anything; the current needs no switching (see the path above). In the runs
   the PWM stop drops the current only from 630 to about 530 A, because the LS stops adding its pulses.
 
 ### Faster BF turn-off (hypothetical R22 = 1 kΩ)
 
-| t_det | Ibat peak | BF off in | BF energy | BF Vds max |
-|---|---|---|---|---|
-| 0.1 ms | 236 A | 12 µs | 0.62 J | 42.2 V |
-| 2 ms | 631 A | 32 µs | 1.06 J | 61.4 V (avalanche) |
+| t_det | Ibat peak | BF off in | BF energy, whole event | BF energy after the off command | BF Vds max | BF current while Vds > 60 V |
+|---|---|---|---|---|---|---|
+| 0.1 ms | 236 A | 12 µs | 0.62 J | 0.62 J | 42.2 V | - |
+| 2 ms | 631 A | 32 µs | 1.27 J | 1.06 J | 61.4 V (breakdown) | up to 391 A |
 
-A faster pull-down shortens the linear phase but does not make the interruption safe: at 630 A the coil drives the
-BF into avalanche (61.4 V on a 60 V part, at about 12x its 50 A IAS rating, 1.06 J over three dies against EAS
-455 mJ at 50 A), and even at 236 A it absorbs 0.6 J. Interrupting the battery current safely needs detection while it
-is still low, roughly within the first 100 µs (below about 100 A), which the firmware's per-sample checks cannot do.
+A faster pull-down shortens the linear phase but does not make the interruption safe. At 630 A the coil drives the
+BF to its breakdown voltage (61.4 V on a 60 V part) with up to 391 A in the bank while above 60 V: about 130 A per
+die with equal sharing, 2.6x the 50 A IAS rating. The energy taken above 60 V is small (0.11 J total, about 37 mJ
+per die, well below EAS 455 mJ); most of the 1.06 J after the off command (about 355 mJ per die) is linear-region
+dissipation during the 32 µs turn-off. So the 1 kΩ case exceeds the avalanche current rating, not the energy rating,
+and sharing between unmatched dies in avalanche is not modelled. Even at 236 A the BF absorbs 0.6 J. A safe
+interruption needs detection while the current is still low, roughly within the first 100 µs (below about 100 A).
 
 ## Start into a short
 
 Panel side shorted from t = 0, BF commanded on with its gate at 0 V, C10 at 0.7 V, PWM at duty 0.62 from t = 0; 20 ms.
 
-| pump | HS drive | Ibat peak | BF Vgs (median) | BF Vds (median) | BF energy to F1 melt | F1 melts after |
-|---|---|---|---|---|---|---|
-| HO (fry/flat) | diode (today's firmware) | 1.9 A | 0.90 V | 26.4 V (blocking) | 0 J | no |
-| HO | sync (HS pulsed) | 629 A | 3.6 V | 0.95 V | 13.7 J | 14.7 ms |
-| VDDB (schematic) | diode | 614 A | 4.1 V | 0.57 V | 11.9 J | 13.3 ms |
-| VDDB | sync | 626 A | not extracted | 0.62 V | 14.2 J (to 20 ms) | 12.9 ms |
+| pump | HS drive | Ibat peak | BF Vgs / Vds (median) | BF peak power (Vds, bank current, time) | BF energy to F1 melt | of it at Vds > 5 V | F1 melts after |
+|---|---|---|---|---|---|---|---|
+| HO (fry/flat) | diode (today's firmware) | 1.9 A | 0.88 / 26.4 V (blocking) | - | 0 J | - | no |
+| HO | sync (HS switched at 62 %) | 629 A | 4.04 / 0.69 V | 4.1 kW (13.0 V, 317 A, 5.6 ms) | 13.8 J | 10.9 J | 14.7 ms |
+| VDDB (schematic) | diode | 614 A | 4.27 / 0.57 V | 3.9 kW (12.7 V, 310 A, 3.7 ms) | 11.9 J | 8.4 J | 13.3 ms |
+| VDDB | sync | 626 A | 4.21 / 0.60 V | 4.1 kW (12.9 V, 317 A, 3.7 ms) | 14.2 J (to 20 ms) | 8.9 J | 12.9 ms |
 
-Medians run from 1 ms to the F1 melt; the first ms holds the start transient of the deck (Bat+ rings to 54 V at
-t = 0 under `uic`, in every case, also the one that never conducts). 10 mΩ battery: 940-976 A, BF 21-23 J before F1
-melts at 8.9-10.1 ms; the HO + diode case still draws 1.9 A.
+Medians are time-weighted from 1 ms to the F1 melt. The first ms holds the start ringing of the deck (Bat+ rings to
+54 V at 0.17 µs under `uic`, in every case, also the one that never conducts); the energy columns exclude it too.
+10 mΩ battery: 940-976 A, BF 21-23 J before F1 melts at 8.9-10.1 ms; the HO + diode case still draws 1.9 A.
 
 - **fry/flat as built, without HS pulses (today's boost firmware with `reverse_current_paranoia`), cannot start into
   a short.** The HO pump reaches only SW + 0.6 V, and SW cannot rise with the output shorted, so the gate stays below
   1 V. The firmware's input-open guard (output below input - 2 V for 1 s at duty above 25 %) then stops it.
 - **Everything that pumps the gate from a source that does not collapse with the output starts into the short.**
-  That is the current schematic (D8 on VDDB) even without HS pulses, and fry/flat with HS pulses. The BF then runs
-  partly enhanced (Vgs 3.6-4.1 V, about 200 A per die on the square law) with a median 0.6-1.0 V across it: about
-  1 kW in the three dies, 12-15 J (about 4-5 J per die) before F1 melts at 13-15 ms (21-23 J at 10 mΩ). That is a
-  heavily loaded switch rather than a high-Vds linear mode; whether the dies survive it was not determined (no BF
-  thermal model). The HS takes 13-16 J in the same time, as in the run case.
-- The HS-refresh-pulse fix proposed on 2026-12-05 for the boost cold start would bring this case to fry/flat unless
-  its pulses are gated on the output being near or above the input.
+  That is the current schematic (D8 on VDDB) even without HS pulses, and fry/flat with the HS switched continuously
+  (sync rect at 62 %). The BF turns on slowly while the battery current rises: for a few ms it is in the linear
+  region with 10-13 V across it and about 300 A through the bank (peak 3.9-4.1 kW), and 8.4-10.9 J of its 12-14 J
+  (about 4-5 J per die) arrive at Vds above 5 V. After that it conducts at Vgs 4.0-4.3 V and 0.6-0.7 V median,
+  about 210 A per die, until F1 melts at 13-15 ms (21-23 J at 10 mΩ). That turn-on transition is a high-Vds linear
+  mode of the same kind as the 47 kΩ turn-off; whether the dies survive it was not determined (no BF thermal model,
+  no SOA reading at 13 V). The HS takes 4.8 J (sync) or 7.8 J (diode) at its terminals in the same time.
+- Only the continuous HS drive was modelled. The HS-refresh pulse proposed on 2026-12-05 for the boost cold start
+  is sparse; whether its pulses pump the gate far enough to start into a short depends on their width and rate, which
+  were not simulated. Gating them on the output being near or above the input avoids the question.
+- "Cannot start" holds for a discharged BF gate and C10 near 0 V. A restart while the gate still holds charge (R24
+  bleeds it with a time constant of about 29 ms) behaves like the running case.
 
 ## Implications
 
@@ -124,21 +137,26 @@ melts at 8.9-10.1 ms; the HO + diode case still draws 1.9 A.
   is the panel, current-limited to its Isc, so this case does not arise there.
 - The firmware response "PWM off, BF off" cannot protect the board against a battery-fed short at this level: by
   the time a sample sees it, the current is in the hundreds of amps, and the BF turn-off then exceeds its SOA (47 kΩ)
-  or its avalanche rating (1 kΩ). Leaving the BF on until F1 melts puts 13-16 J into the HS. The interruption is
-  clearly outside the BF ratings; whether the HS survives 13-16 J was not checked, so which part fails first is not
-  resolved by this model.
+  or its avalanche current rating (1 kΩ). This holds for detection after about 0.1 ms; the firmware's real detection
+  time was not determined (see below). Leaving the BF on until F1 melts puts 4.8-7.5 J into the HS. Whether the HS
+  survives that was not checked, so which part fails first is not resolved by this model.
 - For the HS-refresh-pulse proposal: gate the pulses on the panel side being above about input - 2 V, or bound their
   duration, so that a start into a short stays blocked.
 - The current schematic's VDDB pump removes the boost start-up problem but also removes the accidental protection
   against starting into a panel-side short; a short-start check (output voltage plausible before enabling the BF,
-  or a current limit at start) would be needed there.
+  or a current limit at start) would be needed there. Its F3 (25 A) would likely clear a short beyond the panel
+  connector before F1, which this model does not include; the VDDB rows are a pump substitution on the fry model,
+  not a simulation of the current schematic.
 
 ## Limitations and open items
 
 - Not measured. Model inputs are datasheet and hand-traced: BF square law, HS generic Level 1 (no vendor model, HS
-  energy indicative only), battery as linear R + L (25 and 10 mΩ bracket the real pack and wiring, which were not
-  measured), F1 as a resistor with a melt I²t, no clearing arc.
-- No thermal model for the BF or the HS; energies are compared to the SOA and EAS figures only.
+  energy indicative only), battery as linear R + L (25 and 10 mΩ are sensitivity points; the real pack and wiring
+  were not measured), F1 as a resistor with a melt I²t, no clearing arc.
+- No thermal model for the BF or the HS; energies are compared to the SOA and EAS figures only. BF per-die figures
+  assume equal sharing between the three dies.
+- HS energies are integrated at the HS terminals (2026-12-07 review: an earlier version included the bulk capacitor
+  ESR/ESL and reported 13-16 J).
 - The short is ideal and fast (50 ns, 10 mΩ, 100 nH); a cable short has more R and L and gives lower peaks.
 - The firmware's actual detection time in boost (INA226 sample age plus the `Iin > 1.3 Iin_max` check, or the
   output-short check on filtered values) was not determined; the runs sweep 0.1-5 ms.
