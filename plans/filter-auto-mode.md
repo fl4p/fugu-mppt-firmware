@@ -5,6 +5,15 @@
 Status: plan rev 2, 2026-12-07 (rev 1 reviewed by Codex the same day; its 8 findings are folded in, see
 "Review changes"). Owner: fugu-inv-noise session. Nothing here changes a device until step 4.
 
+**2026-12-07 result: stopped after step 2.** Step 1 (fingerprint, diagnostics only) is on main. Step 2
+(`doc/research/filter-auto-sim-2026-12-07.md`): on fleet-like noise no in-bound knob beats the fleet config (best
++0.01 pp, seed spread 0.02-0.03 pp; longer spans only lose). The only pass is fry-inv with Vout/Iout span 1.5x
+(+0.9/+1.2 pp), and only under the sim's current-scaled noise model (+0.07/+0.10 pp without it); the candidate
+fingerprint rule picks the same span for the held-out pv8a-inv and loses 0.5-1.6 pp (var-inv -3.4 pp with limiter
+regressions), and nothing in the fingerprint separates the profiles. Notch-vs-both always picks both. Step 3 is not
+started; reopen only with field fingerprint data from the step-1 fields that separates helped from hurt profiles, or
+a sim noise model validated against the shunt's real inverter ripple.
+
 ## Goal
 
 The converter characterises the noise on its own sensors and sets filter knobs that today are fixed in `sensor.conf`,
