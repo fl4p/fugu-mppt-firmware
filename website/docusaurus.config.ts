@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import repoLinks from './src/remark/repo-links.mjs';
 import docsLint from './src/remark/docs-lint.mjs';
 import docsXlink from './src/remark/docs-xlink.mjs';
+import {parseFrontMatter} from './src/search/conf-keywords.mjs';
 
 const repo = 'https://github.com/fl4p/fugu-mppt-firmware';
 
@@ -25,7 +26,25 @@ const config: Config = {
     format: 'detect',
     mermaid: true,
     hooks: {onBrokenMarkdownLinks: 'throw'},
+    parseFrontMatter,
   },
+  plugins: [
+    // one search result per page (see src/search/searchByWorker.js)
+    () => ({
+      name: 'search-one-hit-per-page',
+      configureWebpack: (_config, _isServer, utils) => ({
+        plugins: [
+          new utils.currentBundler.instance.NormalModuleReplacementPlugin(
+            /^\.\.\/searchByWorker$/,
+            (res) => {
+              if (res.context.includes('docusaurus-search-local'))
+                res.request = require.resolve('./src/search/searchByWorker.js');
+            },
+          ),
+        ],
+      }),
+    }),
+  ],
   themes: [
     '@docusaurus/theme-mermaid',
     [
