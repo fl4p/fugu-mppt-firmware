@@ -527,6 +527,7 @@ void MpptController::update() {
                            converter.getCtrlOnPwmCnt());
         bflow.enable((aboveThres || converter.boost() || g_app.psuMode()) && !(sensorPhysicalI->ewm.avg.get() < -0.05f && limits.reverse_current_paranoia));
         converter.enableSyncRect(aboveThres);
+        bfPumpUpdate();
     }
 
     rtcount("mppt.update.en");
@@ -612,6 +613,7 @@ void MpptController::updateManual() {
         // outrun those filters and pile on current that the still-diode-emulating LS carries in its
         // body diode.
         if (step > 0 && converter.forcedPwmGateArming()) return;
+        converter.setBfPump(false); // manual duty (incl. measure-coil) drives BF itself
         if (step) converter.pwmPerturb(step);
     }
 }

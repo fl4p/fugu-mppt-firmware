@@ -708,6 +708,13 @@ public:
     void hsRampRt(uint32_t nowMs);
     void hsGatesOffRt(const char *why);
     void bfTestRt();
+    // Boost: pump the BF gate with HS pulses while sync rect is off, only with the HV side between a short (< 3 V)
+    // and the LV side - 1 V. A shorted HV side never gets a pulse: that is what starts into it
+    void bfPumpUpdate() {
+        const float vh = sensors.Vout->ewm.avg.get(), vl = sensors.Vin->ewm.avg.get();
+        converter.setBfPump(converter.boost() && bflow.state() && !converter.syncRectEnabled_() && vh > 3.f &&
+                            vh < vl - 1.f);
+    }
     void bfToggleRt(uint8_t m);
     void bfTestStopRt();
 

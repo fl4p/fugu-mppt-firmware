@@ -128,7 +128,13 @@ void VirtualConverter::stepOneCycle(float T) {
     if (inBf && !bfConducts()) bfVg_ = 0.0f;
     else if (inBf && (ctrl || rect || bfStuck == 2)) {
         float r = inBfTau > T ? T / inBfTau : 1.0f;
-        if (inBfIq > 0.0f && bfStuck != 2) {
+        if (inBfHo && bfStuck != 2) {
+            // HO drives the gate through D8 and R21 200k only while the HS is on (HO = SW + VDDB, 8.8 V less 0.6 V),
+            // R24 1M leaks: Vgs settles at 8.2 V 5d/(5d+1); no HS pulses, no rise
+            const float d = (float) (boost_ ? rect : ctrl) * invPmax_;
+            const float vgs = 8.2f * 5.0f * d / (5.0f * d + 1.0f);
+            r *= std::min(1.0f, std::max(0.0f, (vgs - 2.5f) * (1.0f / 3.5f)));
+        } else if (inBfIq > 0.0f && bfStuck != 2) {
             // VDDB refreshed from 8.8 V through R19 22 ohm only while the LS is on, inBfIq drawn all period; it pumps
             // the gate through D8 (0.6 V) and R21 200k only while the LS is off, R24 1M leaks: Vgs settles at
             // (VDDB - 0.6) 5(1-d)/(5(1-d)+1). The follower's slew scales with the overdrive above Vth 2.5 V.

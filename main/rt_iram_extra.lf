@@ -86,6 +86,8 @@ entries:
     mppt:_ZNK14MpptController21currentPsuFeasibilityEv (noflash)
     mppt:_ZN20SynchronousConverter20computeSyncRectRatioEfff (noflash)
     mppt:_ZN20SynchronousConverter19updateForcedPwmGateEffb (noflash)
+    mppt:_ZN20SynchronousConverter15syncRectMinDutyEb (noflash)
+    main:_ZN20SynchronousConverter15syncRectMinDutyEb (noflash)
 
 [mapping:rt_extra_mcpwm]
 archive: libesp_driver_mcpwm.a

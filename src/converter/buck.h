@@ -191,6 +191,8 @@ class SynchronousConverter {
     float fL = NAN; // fsw * L
     float coilL0 = 0; // retained from coil.conf so logConfig() can re-emit the config line
     uint16_t rectRefreshTicks = 0; // bootstrap-refresh pulse in timer ticks; pwmRectMin minus dead-time
+    uint16_t bfPumpTicks = 0; // boost: rect (HS) pulse while sync rect is off, board.conf bf_pump; 0 = off
+    bool bfPump = false;
     uint16_t lateDrainTicks = 0; // LateDrainMinNs in timer ticks
 
     // Runtime dead-time change (console `dt`), posted from core 0 and applied on the RT core so
@@ -1097,6 +1099,27 @@ public:
 
     [[nodiscard]] uint16_t getRectOnPwmMin() const { return pwmRectMin; }
 
+    // Boost rect floor while sync rect is off: the BF gate pump pulse, inside the complementary span less T/32
+    [[nodiscard]] uint16_t rectFloor() const {
+        if (!bfPump) return pwmRectMin;
+        const int room = (int) driverPwmMax - (int) pwmCtrl - 1 - (driverPwmMax >> 5);
+        return (uint16_t) std::clamp<int>(bfPumpTicks, 0, std::max(room, 0));
+    }
+
+    // Boost on a board whose BF gate is charged from the HS driver output: without HS pulses that gate only reaches
+    // the switch-node peak. RT only; takes effect at the next pwmPerturb(), an off commits at once.
+    void setBfPump(bool on) {
+        on = on && isBoost && bfPumpTicks;
+        if (on == bfPump) return;
+        bfPump = on;
+        UART_LOG("BF pump %s", on ? "on" : "off");
+        if (!on && !syncRectEnabled && pwmRect > pwmRectMin && !disabled()) {
+            pwmRect = pwmRectMin;
+            drvCommitLsOff(pwmCtrl, pwmRect);
+        }
+    }
+    [[nodiscard]] bool bfPumping() const { return bfPump; }
+
     // Buck: the LS min pulse (pwmRectMin, commanded) leaves reverse current that drains through the HS body diode in
     // M/(1-M) of its excess; above M = 1 - pwmRectMin/T it no longer drains within the period T, carries over and grows
     // (the converter boosts from the output into the input). Highest Vout/Vin reading for running: that limit times the
@@ -1354,6 +1377,7 @@ public:
         rectRefreshTicks = isBoost ? 0 : (uint16_t) std::ceil(bootRefreshNs * 1e-9f * getPwmTickRate());
         lateDrainTicks = (uint16_t) std::ceil(LateDrainMinNs * 1e-9f * getPwmTickRate());
         pwmRectMin = isBoost ? 0 : (uint16_t) (rectRefreshTicks + drvDtHlTicks());
+        bfPumpTicks = isBoost ? (uint16_t) (std::clamp(boardConf.getFloat("bf_pump", 0.2f), 0.f, .3f) * driverPwmMax) : 0;
         // Boost: cap max duty at 90% so the LS FET always turns off to release inductor energy
         // -1: cmpLS must stay under the period, so the widest LS span at max duty is
         // driverPwmMax - pwmCtrlMax - 1 and that must still reach pwmRectMin
@@ -1471,9 +1495,9 @@ public:
                 // let the converter and sensors converge
                 if (pwmRect > pwmRectMin + (driverPwmMax / 64))
                     UART_LOG("Set pwmLS %hu -> pwmRectMin=%hu\n", pwmRect, pwmRectMin);
-                pwmRect = pwmRectMin;
+                pwmRect = rectFloor();
             } else {
-                if (pwmRect - pwmRectMax > (driverPwmMax / 16)) {
+                if (!bfPump && pwmRect - pwmRectMax > (driverPwmMax / 16)) {
                     // report if rect duty cycle is significantly above upper limit
                     UART_LOG("Set pwmLS %hu -> pwmMaxLS=%hu\n", pwmRect, pwmRectMax);
                 }
@@ -1483,7 +1507,7 @@ public:
                 auto step = 1 + ((pwmRect > pwmRectMin + (driverPwmMax / 64)) ? (pwmRectMax - pwmRect) / 64 : 0);
                 pwmRect = syncRectEnabled
                               ? constrain(pwmRect + step, pwmRectMin, pwmRectMax)
-                              : pwmRectMin;
+                              : rectFloor();
             }
         }
 
@@ -1543,6 +1567,7 @@ public:
         pwmCtrl = 0;
         pwmRect = 0;
         syncRectEnabled = false;
+        bfPump = false;
         // A restart ramps from 0 again and must re-earn forced PWM - including an `sync forced!`
         // override. disable() is reachable from core 0 (startSweep), so go through the request slot
         // rather than the RT-owned state.
@@ -1876,11 +1901,13 @@ public:
         if (manualRect_()) return outInVoltageRatio; // bench: hold manual LS, skip clamp
         computePwmRectMax(false); // clamp only -- pwmPerturb() owns the dither step this sample
 
-        if (pwmRect > pwmRectMax) {
-            if (pwmRect - pwmRectMax > (driverPwmMax / 40)) {
-                UART_LOG("Set pwmLS %hu -> pwmMaxLS=%hu (VR=%.3f)", pwmRect, pwmRectMax, outInVoltageRatio);
+        // a BF pump pulse runs only below the LV side, where the HS cannot carry reverse current
+        const uint16_t hi = bfPump && !syncRectEnabled ? std::max(pwmRectMax, rectFloor()) : pwmRectMax;
+        if (pwmRect > hi) {
+            if (pwmRect - hi > (driverPwmMax / 40)) {
+                UART_LOG("Set pwmLS %hu -> pwmMaxLS=%hu (VR=%.3f)", pwmRect, hi, outInVoltageRatio);
             }
-            pwmRect = pwmRectMax;
+            pwmRect = hi;
             drvCommitLsOff(pwmCtrl, pwmRect); // instantly commit if limit decreases
         }
 
@@ -1902,7 +1929,7 @@ public:
         }
         syncRectEnabled = enable;
         if (!enable)
-            syncRectMinDuty();
+            syncRectMinDuty(true);
     }
 
     // Core-0 (console) form: only the request; the RT's next pwmPerturb() moves the LS (manual mode runs one per tick).
@@ -1920,15 +1947,18 @@ public:
      * switch node voltage until LS diode conducts.
      * Boost converter has a min duty cycle of 0 (HS)
      */
-    void syncRectMinDuty() {
+    // keepPump: a boost BF gate pump pulse (rectFloor()) stays; reverse-current responses drop it too
+    void syncRectMinDuty(bool keepPump = false) {
         lsClampCount.fetch_add(1, std::memory_order_relaxed);
         manualRect = -1;
-        if (pwmRect > pwmRectMin) {
-            if (pwmRect > pwmRectMin + pwmRectMin / 2) {
+        if (!keepPump) setBfPump(false);
+        const uint16_t lo = rectFloor();
+        if (pwmRect > lo) {
+            if (pwmRect > lo + lo / 2) {
                 ESP_LOGW("dcdc", "set sync-rect PWM to minimum %hu -> %hu (vRatio=%.3f, pwmMaxLS=%hu)", pwmRect,
-                         pwmRectMin, outInVoltageRatio, pwmRectMax);
+                         lo, outInVoltageRatio, pwmRectMax);
             }
-            pwmRect = pwmRectMin;
+            pwmRect = lo;
             drvCommitLsOff(pwmCtrl, pwmRect);
         }
     }

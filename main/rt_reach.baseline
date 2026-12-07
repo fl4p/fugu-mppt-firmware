@@ -100,6 +100,7 @@ sink esp_log <- MpptController::startSweep()
 sink esp_log <- MpptController::update()
 sink esp_log <- Scope::addSample12(void const*, unsigned char, unsigned short const&)
 sink esp_log <- SynchronousConverter::computeSyncRectRatio(float, float, float)
+sink esp_log <- SynchronousConverter::syncRectMinDuty(bool)
 sink esp_log <- esp_cache_get_alignment
 sink esp_log <- gpio_set_level
 sink esp_log <- loopRT(void*)

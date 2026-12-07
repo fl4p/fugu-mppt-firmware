@@ -466,6 +466,41 @@ current is back above the threshold, and the backflow switch closes again. A buc
 [Sub-trip reverse current](protection.md#sub-trip-reverse-current) and the
 [trip reference](protection.md#trip-reference).
 
+## Backflow gate pump in boost
+
+On boards whose backflow-switch gate is charged from the HS driver output (a diode from HO into the
+gate network), the gate rises only while the HS switches. In a boost the HS is the rectifier, and with
+`reverse_current_paranoia` it gets no pulses until the current passes the sync-rect threshold above.
+Before that, HO only follows the switch node, so with the HV side well below the battery the gate stays
+near the switch's threshold and the switch may never close. The duty then ramps without current until
+the input-open guard stops the converter.
+
+`board.conf::bf_pump` gives the HS a fixed pulse (default 0.2 of the period) while sync rect is off.
+It is issued only when all of these hold:
+
+- the converter is a boost and the backflow switch is commanded on;
+- the duty is automatic (MPPT or PSU mode): manual duty, which a [coil measurement](../lab/coil-inductance.md#on-device-equivalent-measure-coil) also uses, gets no pulse;
+- the HV side reads above 3 V;
+- the HV side reads at least 1 V below the LV side.
+
+Below 3 V the HV side is treated as shorted and gets no pulse: pumping the gate into a short turns the
+backflow switch on with the battery behind it, at several hundred amps. Below the LV side the battery
+cannot be charged from the HV side. While the backflow switch is still open, the capacitor between it
+and the coil can sit below the HV side, and the pulses move charge from the HV side into it until both
+are level. The pulse ends with sync rect
+taking over, with either voltage condition failing, and with any reverse-current response above. It
+also never takes more than the part of the period the LS leaves free, less T/32.
+
+A circuit simulation of a 26.5 V battery and a dark string at 6.8 V, with the gate discharged, gave:
+
+| HS pulse | Gate peak | Switch closes |
+|---|---|---|
+| none | 1.9 V | never |
+| 6 % of the period | 2.6 V | never |
+| 12–25 % of the period | 11.5–12.7 V | within 4.5–11 ms |
+
+A gate network charged from the bootstrap supply does not need the pulse; `bf_pump=0` turns it off.
+
 ## LS minimum pulse near unity ratio
 
 A buck issues at least `pwmRectMin` (the bootstrap refresh `boot_refresh_ns` plus the HS→LS
