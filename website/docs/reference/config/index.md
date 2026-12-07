@@ -70,25 +70,26 @@ Each file has its own reference page:
 
 | File | Contents |
 |---|---|
-| [`board.conf`](board.md) | pins, buses, ADC and driver wiring |
-| [`sensor.conf`](sensor.md) | channel map, divider ratios, calibration |
-| [`limits.conf`](limits.md) | protection cutouts |
-| [`coil.conf`](coil.md) | inductor |
-| [`converter.conf`](converter.md) | topology |
-| [`charger.conf`](charger.md) | battery termination |
-| [`tracker.conf`](tracker.md) | MPPT |
-| [`mqtt.conf`](mqtt.md) | broker and BMS coupling |
-| [`tele.conf`](tele.md) | InfluxDB telemetry |
-| [`wifi.conf`](wifi.md) | Wi-Fi credentials and roaming |
+| [`board.conf`](board.md) | MCU, I2C bus, ADC wiring, gate driver and dead time, backflow switch, LED and fan, idle power profile |
+| [`sensor.conf`](sensor.md) | channel map, ADC backends, voltage dividers, INA226, noise filters, boot calibration |
+| [`limits.conf`](limits.md) | voltage, current and power cutouts, temperature derate, reverse current, output wire-fault protection |
+| [`coil.conf`](coil.md) | inductance, low-side (synchronous rectifier) timing calibration |
+| [`converter.conf`](converter.md) | topology and mode (PSU, PV emulator), input capacitance, control-loop gains, forced PWM |
+| [`charger.conf`](charger.md) | charge voltages, pack detection, current limits, termination, CV hold and top balancing, partial and holiday charge, pack temperature, BMS source |
+| [`tracker.conf`](tracker.md) | MPPT sweep and scan timing |
+| [`mqtt.conf`](mqtt.md) | broker, TLS, BMS topics, output-current limit topic, console |
+| [`ha.conf`](ha.md) | Home Assistant BMS source service (build option) |
+| [`tele.conf`](tele.md) | InfluxDB UDP telemetry, BLE telemetry stream and advertising, idle interval |
+| [`wifi.conf`](wifi.md) | Wi-Fi credentials, roaming, Improv Wi-Fi |
 | [`ftp.conf`](ftp.md) | FTP service |
 | [`http.conf`](http.md) | HTTP config-file service (build option) |
 | [`telnet.conf`](telnet.md) | telnet console service |
 | [`tlscon.conf`](tlscon.md) | TLS-PSK console service (build option) |
 | [`scope.conf`](scope.md) | raw ADC streaming service |
 | [`lcd.conf`](lcd.md) | status display service |
-| [`ble.conf`](ble.md) | BLE/NUS console service |
-| [`extport.conf`](extport.md) | external comms port service (VE.Direct output) |
+| [`ble.conf`](ble.md) | BLE/NUS console service, pairing window, bond policy, passkey |
+| [`extport.conf`](extport.md) | external comms port service, VE.Direct output (build option) |
 | [`sync.conf`](sync.md) | wired and beacon PWM-clock sync |
-| [`pprof.conf`](pprof.md) | sampling profiler |
+| [`pprof.conf`](pprof.md) | sampling profiler rate |
 | [`vconv.conf`](vconv.md) | virtual converter plant (simulation builds) |
 | [Examples](examples.md) | Complete configurations |
