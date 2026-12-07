@@ -4,7 +4,7 @@
   filter-grid.py run   PLAN BIN RESDIR [--host pgx93] [--tag T] [-j 18]
   filter-grid.py table RESDIR OUT.jsonl
 
-PLAN is a Python file defining JOBS: a list of dicts {case: {...}, cfg: {...}} (see make_env). Each job's output
+PLAN is a Python file defining JOBS (FA_FAMS=a,b keeps the jobs of those case families): a list of dicts {case: {...}, cfg: {...}} (see make_env). Each job's output
 (the parsed == lines) goes to RESDIR/<sha1 of the env + scenario>.txt; existing files are skipped, so a run resumes.
 BIN must have been built with `offload build-sim TREE BIN`. Every job of one RESDIR runs on one host.
 """
@@ -32,6 +32,8 @@ def make_env(case, cfg):
     if 'p' in case: env['SIM_P'] = str(case['p'])
     if 'hz' in case: env['SIM_ADC_HZ'] = str(case['hz'])
     if 'exp' in case: env['SIM_NOISE_EXP'] = str(case['exp'])
+    if 'dpn' in case: env['SIM_DPN'] = str(case['dpn'])
+    if 'T' in case: env['SIM_T'] = str(case['T'])
     return env
 
 
@@ -43,6 +45,9 @@ def run(plan, binary, resdir, host, tag, j):
     ns = {}
     exec(open(plan).read(), ns)
     jobs = ns['JOBS']
+    if os.environ.get('FA_FAMS'):  # comma-separated families: a host per family set
+        fams = os.environ['FA_FAMS'].split(',')
+        jobs = [jb for jb in jobs if jb['case'].get('fam') in fams]
     os.makedirs(resdir, exist_ok=True)
     todo = []
     for jb in jobs:
@@ -57,6 +62,9 @@ def run(plan, binary, resdir, host, tag, j):
         p = subprocess.run(['offload', 'run', '--host', host, '--tag', tag, '--', binary, jb['case']['scen']], env=e,
                            capture_output=True, text=True)
         keep = [l for l in p.stdout.splitlines() if l.startswith('== ') or l.startswith('# filters')]
+        if p.returncode not in (0, 1) or not keep:  # no file: the next run retries it
+            print(f"rc {p.returncode} {jb['case']} {jb['cfg']}: {(p.stderr or p.stdout)[-200:]!r}", flush=True)
+            return p.returncode or 99
         with open(f + '.tmp', 'w') as o:
             o.write(json.dumps({'case': jb['case'], 'cfg': jb['cfg'], 'rc': p.returncode, 'host': host}) + '\n')
             o.write('\n'.join(keep) + '\n')
@@ -102,6 +110,12 @@ def parse(lines):
             r['rev'] = float(m.group(1))
             m = re.search(r'tracking loss ' + NUM + ' %', l)
             r['trk_loss'] = float(m.group(1))
+        elif l.startswith('== DPNOISE'):
+            m = re.search(r'fast n ' + NUM + ' sigma_dP0 ' + NUM + ' W cross ' + NUM + r' % \| slow n ' + NUM +
+                          ' sigma_dP0 ' + NUM + ' W cross ' + NUM + r' % \| P ' + NUM + r' W \| ripple snr mean ' + NUM +
+                          ', >= 15 ' + NUM + r' % of the time, notch ' + NUM, l)
+            r.update(dict(zip(('nf', 'sf', 'xf', 'ns', 'ss', 'xs', 'P', 'snr', 'snr_hi', 'notch_hz'),
+                              map(float, m.groups()))))
         elif l.startswith('== OVL'):
             r['ovl_pass'] = l.rstrip().endswith('PASS')
             m = re.search(r'max Iout/Iout_max ' + NUM + r' \(ewm, med3 ' + NUM, l)
