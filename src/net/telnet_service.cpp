@@ -77,6 +77,9 @@ bool TelnetService::setupTelnet() {
 
 void TelnetService::onConnect(String ip) {
     auto &t = telnetService.telnet;
+    // ESPTelnet sets TCP_NODELAY: each log line becomes its own segment, and its pbufs and Wi-Fi TX buffers
+    // stay allocated until acked (a log burst took DMA heap below 400 B). Nagle coalesces them.
+    t.getClient().setNoDelay(false);
     ESP_LOGI("telnet", "Client %s connected", ip.c_str());
     t.println("\nWelcome to " + String(getHostname().c_str()) + " (" +
               WiFi.localIP().toString().c_str() + ")");
