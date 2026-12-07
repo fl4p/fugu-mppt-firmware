@@ -1,0 +1,199 @@
+*this document is an LLM generated placeholder*
+
+# Filter auto mode, step 2: offline optimum in mppt-sim (2026-12-07)
+
+Step 2 of `plans/filter-auto-mode.md`. Closed-loop sim only, no device touched. Branch
+`worktree-agent-a9ce8ea066c9fd8e7`; data, plans and scripts in `doc/research/filter-auto-sim-2026-12-07/`.
+
+## Verdict
+
+The gate is met on one profile only, and the fingerprint rule does not carry to the held-out family.
+
+- Fleet-like noise (fry, fry-wander, flat, flat-wander, fry + 0.26 V bus ripple steady or drifting): no knob change
+  inside the time bounds gains more than +0.01 pp total energy. The fleet config (ripple both, -15 dB, Q 20,
+  despike 8, filt_len 20) is the optimum to within the seed spread (0.02-0.03 pp). Longer spans only lose
+  (fry: 1.5x -0.11, 2x -0.17, 4x -0.46 pp).
+- fry-inv (fry's June capture with a 2 kW inverter on the bus): Vout/Iout span 1.5x (30, 99 % settling 201 ms at
+  512 sps) gains +0.91 pp at 250 W (seed sd 0.11), +1.19 pp at 500 W (sd 0.33) and +17 pp in the cloud series
+  (sd 4.1), with no trip or limiter regression (wx-ovl-sun/ctl PASS, cv-hold inside the fleet's 5-seed envelope).
+  0.91 - 2 x 0.11 = 0.69 and 1.19 - 2 x 0.33 = 0.53 pp, both >= 0.3 pp: **the gate condition holds for fry-inv**.
+  It holds only with the sim's default noise scaling (Iout residual x Iout/Iout_capture). With the residual not
+  scaled (exp 0) the same knob gives +0.07/+0.10 pp at 250/500 W and +1.3 pp in clouds, inside 2x the spread.
+  Depth and Q do not matter there (top 8 of 29 full-grid configs within 0.07 pp; all of them are span 1.5x).
+- The rule "span 1.5x when the fast-mode crossing rate at the fleet config is above 20 %" picks span 1.5x for
+  every inverter profile (their crossing rates are 40-88 %, the fleet-like ones 0-7 %). On the held-out family
+  pv8a-inv it loses 0.48 pp (exp 1) and 1.61 pp (exp 0); on var-inv (exp 0) it loses 3.40 pp with 6 limiter
+  regressions. No fingerprint field measured here separates fry-inv (helped) from pv8a-inv / var-inv (hurt).
+- Ripple mode by tone presence: every profile has a tone the detector holds (SNR >= 15 for 100 % of the time,
+  heater/var-inv 33-53 %), and notch alone loses on almost every family (flat -1.4, china-inv -3.2, pv8a-inv -2.3,
+  heater/var-inv exp 0 -6.4/-8.4 pp). The rule degenerates to "always both", which is the fleet config.
+
+Recommendation: do not start step 3 as planned (a fingerprint-driven auto). The one gain is a span change on one
+inverter capture whose sign flips on other inverter captures and with the noise model. If inverter installations
+matter, the next step is a physical model of inverter ripple on the converter's shunt (the exp 0/1 question below)
+and more inverter captures, not an auto mode. Step 1 stays as diagnostics.
+
+## Sim changes (Part A)
+
+Commits `330efb04`, `e8316dec` (test/host-stub/mppt-sim.cpp; existing `==` lines unchanged):
+
+- `== ENERGY` (wx runs): PV harvest over the whole run from t = 0 (boot sweep, off, sweeps, scans, limiter, wrong
+  peak all included) and from `statsFrom`, both % of reachable GMPP and % of the cap-limited energy; seconds per
+  mode (off/sweep/scan/limit/wrong/track/slow); trips; plant Vout over the Vout cap and plant Iout over
+  min(lv_i_max, charger Iout_max()) as time above a deadband (20 mV; 0.1 A + 2 %), max and integral.
+- `== CVFILT` (cv-hold runs): unit 1 output Wh/Ah, cell time over cv_eoc and cv_eoc + 15 mV, unit 1 Iout over its
+  limit, trips.
+- `# filters` line: ripple mode, notch Q/depth, despike, every EWM span and its 99 % settling time at the tick rate.
+- `SIM_DPN=t` (the step-1 fingerprint in the sim): tracker output held from t, fast mode for half the rest, slow
+  mode for the other half; `== DPNOISE` gives sigma_dP0 (std of consecutive period averages at a fixed duty), the
+  share of periods passing the tracker's own threshold, and the ripple detector's SNR.
+- Knob overrides already existed: `SIM_CONF=sensor.conf:ripple_filter=…,notch_depth=…,notch_q=…,despike=…,
+  <side>_filt_len=…` (appended after SIM_NOISE's filt_len 20, so they win; the `# filters` line confirms).
+- `test/host-stub/filter-grid.py`: offload driver (one result file per job, resumable, family-to-host pinning via
+  `FA_FAMS`) and the parser.
+
+## Method (Part B)
+
+Baseline: no fry/flat config dirs exist in `config/`; the fleet config is the plan's documented sensor.conf
+(ripple both, notch_depth -15, notch_q 20, despike 8) with filt_len 20 on all channels (what SIM_NOISE sets).
+
+Families: the nine SIM_NOISE profiles (all exist), plus fry with 0.26 V spiky 100 Hz plant bus ripple, steady and
+drifting +-3 Hz / 60 s (SIM_RIPPLE_DRIFT=3,60). Each profile runs at its capture's ADC rate (fry/inverter
+profiles 512 or 451 sps on wx-sun-fry; flat profiles 1469 sps on wx-sun-flat), so the replay is sample for sample.
+The five inverter profiles also ran with SIM_NOISE_EXP=0 (family `<name>@exp0`, see limits).
+
+Scenarios: wx-sun-fry at 70/250/500 W (flat: 70/300/600 W), wx-cloud, wx-cloud-cv, wx-ovl-ctl (3 seeds),
+wx-ovl-sun (2), cv-hold-pair and cv-hold-ripple (1 seed per config, fleet config 5 seeds for the envelope).
+Seeds are SIM_NOISE_OFS 0 / 3.1 / 6.7 s (and 1.3 / 9.9 for the cv-hold fleet envelope).
+
+Grid reduction:
+
+1. OAT around the fleet config, every family and scenario: ripple notch/comb, depth -10/-20, Q 10/30,
+   despike 0, span 1.5x/2x/4x on all channels and on the power pair (Vout/Iout) only. 5056 runs.
+2. Focused full grid on the families the OAT showed sensitive (fry-inv, fry-inv@exp0, china-inv,
+   heater-inv@exp0) plus fry as control: depth x Q x span of the power pair (1, 1.25, 1.5) at ripple both and
+   despike 8, plus comb and despike 0 at span 1.5 (29 configs), wx-sun 250/500, wx-cloud, wx-cloud-cv, 2 seeds.
+   1160 runs (a 108-config version was cut after 730 runs, 3 h at the measured rate; those runs are not used).
+3. Decision noise (SIM_DPN) at 250/500 W (flat 300/600) for every family and OAT config: 1344 runs.
+
+Gate arithmetic per condition (family x scenario x power): mean paired gain over seeds minus 2 x max(sd of the
+paired gains, sd of the fleet harvest across seeds) >= 0.3 pp, total energy = whole-run harvest % of the
+cap-limited energy. Regression: more trips than the worst fleet seed, Vout/Iout overshoot integral above
+1.25 x the worst fleet seed + margin, an OVL or CVHOLD verdict lost, cell over cv_eoc + 15 mV longer or its peak
+2 mV higher than any fleet seed.
+
+Hosts (one per family, never mixed in a comparison): pgx93 for fry, fry-wander and the inverter families (also
+the full grid of fry, fry-inv, fry-inv@exp0); vup.fabi.me for flat, flat-wander, fry+bus-* (and the full grid of
+china-inv, heater-inv@exp0). Offload tag `fugu-filterauto-sim`. About 1200 jobs failed during a network outage
+and were rerun (the driver keeps no result for a failed job).
+
+## Time bounds
+
+99 % settling of the two-pole EWM, 6.64 (span + 1) / 2 samples:
+
+| span | 451 sps | 512 sps | 1469 sps |
+|---|---|---|---|
+| 20 (fleet) | 155 ms | 136 ms | 47 ms |
+| 25 (1.25x) | 191 ms | 169 ms | 59 ms |
+| 30 (1.5x) | 228 ms | 201 ms | 70 ms |
+| 40 (2x) | 302 ms | 266 ms | 92 ms |
+| 80 (4x) | 595 ms | 525 ms | 183 ms |
+
+The Iout bound (250 ms) allows at most 1.5x on the INA226 boards (fry, the inverter captures); 2x and 4x are
+reported but out of bounds. On flat (1469 sps) 4x is inside the bounds and loses 0.04-0.06 pp.
+
+## Results per profile
+
+Total-energy gain of the best in-bound config over the fleet config, OAT (mean over the energy conditions), and
+the fingerprint rule's choice (span 1.5x on the power pair):
+
+| family | best in-bound | gain pp | rule gain pp | fleet seed sd pp | gate |
+|---|---|---|---|---|---|
+| fry | fleet | 0 | -0.11 | 0.02 | no |
+| fry-wander | despike 0 | +0.01 | -0.11 | 0.03 | no |
+| flat | depth -20 | +0.01 | +0.01 | 0.03 | no |
+| flat-wander | depth -10 | +0.01 | +0.01 | 0.03 | no |
+| fry+bus-steady | notch | +0.01 | -0.11 | 0.03 | no (1 regression) |
+| fry+bus-drift | comb | +0.01 | -0.11 | 0.02 | no |
+| fry-inv | span 1.5x pair | +2.96 | +2.96 | 0.73 | **yes** (sun 250, sun 500, cloud) |
+| fry-inv@exp0 | span 1.5x pair | +1.44 | +1.44 | 1.33 | no |
+| china-inv | Q 10 | +0.27 | +0.06 | 0.46 | no |
+| china-inv@exp0 | depth -20 | +2.22 | +0.02 | 3.81 | no |
+| heater-inv | span 1.5x pair | +1.08 | +1.08 | 0.79 | trip-dominated, see below |
+| heater-inv@exp0 | Q 10 | +0.24 | +0.08 | 0.88 | no |
+| pv8a-inv (held out) | fleet | 0 | -0.48 | 0.39 | no |
+| pv8a-inv@exp0 (held out) | depth -10 | +0.14 | -1.61 | 0.37 | no |
+| var-inv | span 1.5x all | +3.88 | +3.60 | 0.72 | trip-dominated |
+| var-inv@exp0 | fleet | 0 | -3.40 | 1.47 | no (6 regressions) |
+
+The full grid agrees: fry +0.00 (fleet best), fry-inv +4.9 on its four conditions (span 1.5x, any depth/Q),
+fry-inv@exp0 +0.55, china-inv +0.57 (depth -20, Q 10, span 1.25x), heater-inv@exp0 +0.85 (span 1.25x, carried by
+one cloud seed); none of the last three passes the gate.
+
+heater-inv and var-inv with the default scaling are not usable as evidence: their fleet runs collapse to
+1.6-15 % harvest at 500 W on 25-50 Iout-OC and reverse-current trips, because the captured heater/inverter
+current swings (taken at ~4 A) are scaled x4.6 at 18 A. A longer span gains there by tripping less, i.e. by
+desensitising the Iout-OC 1.15x term; that is the hazard the plan's bounds exist for, not a gain.
+
+Limiter and trips: no in-bound config of the fleet-like families regresses. The cv-hold Iout-over integral is
+trajectory noise (fry fleet: 22-84 As across five seeds), so single-seed cv-hold deltas are judged against the
+five-seed fleet envelope. Under 0.26 V spiky bus ripple (fry+bus-*) every config, the fleet config included,
+fails CVHOLD (cell 3.53 V, 60-90 s over cv_eoc + 15 mV); no filter knob changes it. That is outside this step and
+worth its own look (the bus ripple model in the cv-hold fixture, or the hold's reaction to ripple).
+
+## Decision noise (the fingerprint)
+
+sigma_dP0 and crossing rate at the fleet config, 500 W (flat 600 W), 3 seeds:
+
+| family | fast sigma W | fast cross | slow sigma W | slow cross | span 1.5x: fast / slow sigma |
+|---|---|---|---|---|---|
+| fry | 0.43 | 2.6 % | 0.32 | 11.8 % | 0.29 / 0.31 |
+| flat | 0.54 | 4.5 % | 0.26 | 10.9 % | 0.45 / 0.26 |
+| fry+bus-steady | 0.49 | 3.8 % | 0.41 | 27.8 % | 0.32 / 0.40 |
+| fry-inv | 5.1 | 77 % | 15.8 | 96 % | 4.0 / 15.7 |
+| fry-inv@exp0 | 1.5 | 51 % | 4.7 | 88 % | 1.2 / 4.6 |
+| pv8a-inv@exp0 | 1.4 | 44 % | 1.8 | 84 % | 1.0 / 1.7 |
+| var-inv@exp0 | 9.4 | 55 % | 35.5 | 90 % | 7.7 / 35.0 |
+
+- The span reaches the fast mode only. A slow-mode period averages 500 ms of samples, which already exceeds every
+  in-bound EWM settling time, so 1.5x moves slow-mode sigma by 1-3 %. Slow-mode crossing on clean fry at 500 W is
+  12 %, against the absolute 0.5 W threshold (sigma 0.32 W); the plan's candidate rule ("shortest span whose
+  sigma_dP0 keeps the slow-mode crossing below 5 %") has no solution inside the bounds, on any profile.
+- The inverter profiles have more decision noise in slow mode than in fast mode: their residual is dominated by
+  content below 1 Hz (load steps, heater switching), which no in-scope knob filters.
+
+## What the sim does not model
+
+- Sensor noise is replayed residuals: the plant does not see the inverter's ripple or load steps (except the
+  fry+bus-* families), so a real bus disturbance that also moves Vin at a fixed duty is absent.
+- How Iout noise scales with the converter's current is a model choice: default exp 1 (residual x
+  Iout/Iout_capture) or exp 0. Neither is right for inverter ripple on the shunt; the captures were taken at 4-5 A.
+  exp 0 also puts the full ripple on the shunt with the converter off, so every exp-0 inverter run has 1-3
+  `calib-fail` trips that a real board would not. The one gate pass depends on this choice.
+- Seeds are offsets into looped captures 7-218 s long (china-inv 7 s, pv8a-inv 16 s): the seed spread is a phase
+  spread of the same noise, not independent realisations.
+- The plant steps once per ADC tick; noise rates are those of the scope captures (re-derived for the inverter
+  profiles from the 100 Hz line); INA226 conversion behaviour is not modelled beyond LSB quantisation.
+- Iout-OC, reverse-current and calibration-noise protections are the real code, but they react to replayed noise;
+  trip counts in the inverter families are as much a noise-model artefact as a filter result.
+- Results differ between Mac, pgx93 and vup; every comparison here is within one host.
+
+## Plan items found wrong or not done
+
+- "span 1x/2x/4x of conf" vs the plan's own bound: with filt_len 20 the 250 ms Iout bound allows at most about
+  1.8x at 512 sps and 1.6x at 451 sps; 2x and 4x are out of bounds on fry and the inverter captures. Graded 1.25x
+  and 1.5x instead.
+- The candidate span rule targets slow-mode crossing, which the span cannot change (see "Decision noise").
+- "notch vs both by tone presence": every capture carries a steady tone, and notch alone loses everywhere, so the
+  tone does not select anything.
+- The tracking-ratio script `/tmp/trk/track_sm.py` was to move into `etc/` in step 2; it is not in `/tmp/trk`
+  (only `ab.sh`, `det.py`, `hourly.py`), so it was not moved.
+
+## Files
+
+- `doc/research/filter-auto-sim-2026-12-07/cases.py`, `plan_oat.py`, `plan_oat2.py`, `plan_cvseed.py`,
+  `plan_dpn.py`, `plan_dpn2.py`, `plan_full.py`: the job sets.
+- `analyze.py` (OAT gains, gate, regressions), `analyze_full.py` (full-grid ranking).
+- `oat.jsonl.gz`, `dpn.jsonl.gz`, `full.jsonl.gz`: one row per run (case, config, host, parsed metrics).
+- Re-run: `offload build-sim <tree> BIN`, then `FA_FAMS=… test/host-stub/filter-grid.py run <plan> BIN RESDIR
+  --host H`, `filter-grid.py table RESDIR OUT.jsonl`, `analyze.py OUT.jsonl`.

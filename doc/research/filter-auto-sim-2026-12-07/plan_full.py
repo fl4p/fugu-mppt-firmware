@@ -6,8 +6,11 @@ import itertools
 exec(open('doc/research/filter-auto-sim-2026-12-07/cases.py').read())
 FAMS = ('fry', 'fry-inv', 'china-inv')
 FAMS0 = ('fry-inv', 'heater-inv')  # with SIM_NOISE_EXP=0
-CFGS = [dict(mode=m, depth=d, q=q, despike=s, span_pw=w) for m, d, q, s, w in
-        itertools.product(('both', 'comb'), (-10, -15, -20), (10, 20, 30), (0, 8), (1, 1.25, 1.5))]
+# cut from 108 to 29 configs after 730 of 4320 runs (3 h at the measured rate): despike 8 and ripple both (the OAT
+# lost 1-2 pp on fry-inv with despike 0 or comb) for the depth x Q x span grid, comb / despike 0 only at span 1.5
+CFGS = [dict(mode='both', depth=d, q=q, despike=8, span_pw=w) for d, q, w in
+        itertools.product((-10, -15, -20), (10, 20, 30), (1, 1.25, 1.5))]
+CFGS += [dict(mode='comb', depth=-15, q=20, despike=8, span_pw=1.5), dict(mode='both', depth=-15, q=20, despike=0, span_pw=1.5)]
 SC = ('wx-sun-fry', 'wx-cloud', 'wx-cloud-cv')
 cs = [c for c in cases(seeds=[0, 3.1], fams=FAMS, scens=SC) if c.get('p') != 70]
 cs += [dict(c, exp=0, fam=c['fam'] + '@exp0') for c in cases(seeds=[0, 3.1], fams=FAMS0, scens=SC) if c.get('p') != 70]
