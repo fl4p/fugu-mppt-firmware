@@ -791,7 +791,7 @@ const META = {
   pwm_hi:{unit:"GPIO",desc:"High-side gate driver pin (HiLi mode)",type:"int"},
   pwm_li:{unit:"GPIO",desc:"Low-side gate driver pin (HiLi mode)",type:"int"},
   pwm_sd:{unit:"GPIO",desc:"Gate driver shutdown/DIS pin (HiLi mode)",type:"int"},
-  bf_pump:{unit:"of period",desc:"Boost: HS pulse while sync rect is off, pumps a BF gate charged from the HS driver output; only with the HV side above 3 V and 1 V below the LV side; 0 = off, max 0.3",type:"float"},
+  bf_pump:{unit:"of period less dead time",desc:"Boost: HS pulse while sync rect is off, pumps a BF gate charged from the HS driver output; automatic duty only, HV side above 3 V (filtered and last samples) and 1 V below the LV side; 0 = off, max 0.3",type:"float"},
   boot_refresh_ns:{unit:"ns",desc:"Min realized LS on-time to refresh HS bootstrap cap; dead-time reserved on top",type:"float"},
   pwm_deadtime_ns:{unit:"ns",desc:"HiLi hardware dead-time (MCPWM), both transitions; 0 = none, and blocks the runtime `dt` command",type:"float"},
   pwm_deadtime_hl_ns:{unit:"ns",desc:"HS->LS dead-time override (ctrl-off to rect-on); defaults to pwm_deadtime_ns. Realized gap is one tick less; 0 leaves the module bypassed",type:"float"},

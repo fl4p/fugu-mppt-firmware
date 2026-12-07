@@ -475,29 +475,38 @@ Before that, HO only follows the switch node, so with the HV side well below the
 near the switch's threshold and the switch may never close. The duty then ramps without current until
 the input-open guard stops the converter.
 
-`board.conf::bf_pump` gives the HS a fixed pulse (default 0.2 of the period) while sync rect is off.
+`board.conf::bf_pump` gives the HS a fixed pulse while sync rect is off, right after the LS pulse. Its width
+(default 0.2) is a fraction of the period less the dead time, and the HS turn-on delay shortens it a little more.
 It is issued only when all of these hold:
 
 - the converter is a boost and the backflow switch is commanded on;
 - the duty is automatic (MPPT or PSU mode): manual duty, which a [coil measurement](../lab/coil-inductance.md#on-device-equivalent-measure-coil) also uses, gets no pulse;
-- the HV side reads above 3 V;
+- the HV side reads above 3 V, in its filtered value and in its last two samples;
 - the HV side reads at least 1 V below the LV side.
 
 Below 3 V the HV side is treated as shorted and gets no pulse: pumping the gate into a short turns the
-backflow switch on with the battery behind it, at several hundred amps. Below the LV side the battery
+backflow switch on with the battery behind it, at several hundred amps. The sample check stops the pulse within
+one sample of a collapse, while the filtered value still lags. A voltage sensor stuck at a plausible reading
+defeats both checks. Below the LV side the battery
 cannot be charged from the HV side. While the backflow switch is still open, the capacitor between it
 and the coil can sit below the HV side, and the pulses move charge from the HV side into it until both
 are level. The pulse ends with sync rect
-taking over, with either voltage condition failing, and with any reverse-current response above. It
+taking over, with either voltage condition failing, with a switch to manual duty, and with any reverse-current
+response above. It
 also never takes more than the part of the period the LS leaves free, less T/32.
 
-A circuit simulation of a 26.5 V battery and a dark string at 6.8 V, with the gate discharged, gave:
+A circuit simulation of a 26.5 V battery and a dark string at 6.8 V, with the gate discharged and the pulse
+placed as above, gave:
 
-| HS pulse | Gate peak | Switch closes |
-|---|---|---|
-| none | 1.9 V | never |
-| 6 % of the period | 2.6 V | never |
-| 12–25 % of the period | 11.5–12.7 V | within 4.5–11 ms |
+| HS pulse | Gate peak | Battery current above 1 A | Gate above 4 V |
+|---|---|---|---|
+| none | 1.9 V | never | never |
+| 6 % of the period | 2.6 V | never | never |
+| 12 % of the period | 12.8 V | after 8.0 ms | after 17.5 ms |
+| 20 % of the period | 12.9 V | after 5.1 ms | after 10.4 ms |
+| 25 % of the period | 12.9 V | after 4.2 ms | after 8.5 ms |
+
+The same 25 % pulse into a shorted HV side reached 324 A and 30 J in the backflow switch.
 
 A gate network charged from the bootstrap supply does not need the pulse; `bf_pump=0` turns it off.
 

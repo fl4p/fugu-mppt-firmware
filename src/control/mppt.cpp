@@ -560,6 +560,7 @@ void MpptController::pvAdvanceSetpoint(float iout, float vin, float dt) {
 void MpptController::updateManual() {
     lastUs = wallClockUs();
     ctrlState.mode = MpptControlMode::None;
+    converter.setBfPump(false); // manual duty (incl. measure-coil) drives BF itself
 
     const int16_t rampStep = std::max(1, (int) std::lround((float) converter.pwmMaxDriver() / 512.f));
 
@@ -613,7 +614,6 @@ void MpptController::updateManual() {
         // outrun those filters and pile on current that the still-diode-emulating LS carries in its
         // body diode.
         if (step > 0 && converter.forcedPwmGateArming()) return;
-        converter.setBfPump(false); // manual duty (incl. measure-coil) drives BF itself
         if (step) converter.pwmPerturb(step);
     }
 }
