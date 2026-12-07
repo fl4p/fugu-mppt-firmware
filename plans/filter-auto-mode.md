@@ -96,6 +96,20 @@ filter change so windows that span a change are discarded:
   (duty stationarity checked: duty equal within the window), giving `sigma_dP0` and crossing rate; windows with a
   sweep, scan, calibration, limiter takeover or a `filt_ver` change are invalid.
 
+Findings from the implementation (4af40b48, 6c49ed65):
+
+- Slow P&O never holds the duty: it moves about 1 count per 500 ms period (0.02 x kCtrlSlewLimit 0.025 x pwmMax
+  ~4100, about 2 counts/s). "Unchanged duty" is implemented as |dD| <= 2 counts over the period pair; near the MPP the
+  power change of 2 counts (~0.04 W at 500 W) is far below the 0.5 W threshold.
+- The crossing rate is a proxy: it uses dP between consecutive periods, while the tracker compares against
+  `_lastPower`, the power at its last decision, which can lie several periods back.
+- CV holds vs "limiter takeover invalid": a sustained limiter while the battery is full or at its voltage cap is its
+  own mode (hold); a takeover (mode change) restarts the periods.
+- There is one ripple detector, on Vout (`rippleSrc`), not one per sensor; tone fields are global.
+- The residual (|v - med5| after notch/comb, `despikeScale`) depends on the upstream filters: the notch alone lowers it
+  ~4.5 % on white noise at 512 sps. A filter change therefore moves the fingerprint (feedback risk below).
+- `filt_ver` also bumps at every calibration (each sweep) and every notch steer, so windows spanning one are dropped.
+
 RT budget: measure loop time max and tail (`rt-stats`, `rtprof`) on the bench before/after; anything that is not
 per-sample arithmetic runs on core 0 from snapshots.
 
