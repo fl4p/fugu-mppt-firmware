@@ -1,6 +1,6 @@
 *this document is an LLM generated placeholder*
 
-# Near-point probe: field data check (decided 2026-12-02: offset real on flat; fix in progress)
+# Near-point probe: field data check (DONE 2026-12-07: offset real on flat 12-02, fixed since 12-03)
 
 ## Question
 
@@ -58,6 +58,10 @@ question disagree. The archive is durable and is now the source of truth.
 - **12-03 run (1408+, near move live, clear until CV hold at 10:55 UTC):** flat 22 clean ≥300 W, +2V median 0.966,
   1 > 1.01, both sides < 1 in 19; 4 moves (2 at ≥300 W, each followed by both < 1); fry 1 move, none unneeded.
   flat landings −0.4 % at 500–650 W (was −5.7 %), 0 limiter aborts. **flat now sits at its peak**; one day only.
+
+- **12-07 run (archive 11-27..12-07, 1021 probes): closed.** flat since 12-04 (1f2b4fce era): 179 clean ≥300 W,
+  +2V median 0.987, −2V 0.986, both < 1 in 71 %, on every day 12-04..12-07; fry unchanged (0.980 / 0.989).
+  Offset fixed; plan done. Table in the research note.
 
 ## Check (after 3+ clear days of archive)
 

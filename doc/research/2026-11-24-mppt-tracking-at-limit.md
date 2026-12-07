@@ -368,3 +368,28 @@ probe (~0.03 Wh) is attributable to 7657c00b.
 for its target case. The one real low-peak event of the day (fry morning) was missed for another reason:
 the iEnv bound under rising light. Validation still needs a day with afternoon shade while MPPT is not
 limited by a full pack.
+
+## Near-probe archive check 2026-12-07: question closed
+
+Source: havan `~/pv/near/*.jsonl`, 1021 probes from 2026-11-27 15:24 to 2026-12-07 10:30 UTC (11 UTC days). Clean =
+`min(ref_before, ref_after) ≥ 300 W`, no drift. Image eras: A = up to 12-02 (before eaf76961), B = 12-03 (near move),
+C = 12-04 on (1f2b4fce Iout × slow Vout; 1500 from 12-06 15:20).
+
+| Converter | Era | Clean n | +2 V median, > 1.005, > 1.01 | −2 V median, > 1.005, > 1.01 | Both sides < 1 |
+|---|---|---|---|---|---|
+| flat | A | 28 | 1.015, 18, 16 | 0.949, 1, 1 | 7 |
+| flat | B | 22 | 0.966, 1, 1 | 0.990, 1, 1 | 19 |
+| flat | C | 179 | **0.987**, 16, 7 | **0.986**, 10, 4 | 127 (71 %) |
+| fry | A | 137 | 0.980, 1, 0 | 0.988, 2, 1 | 128 |
+| fry | C | 133 | 0.980, 3, 1 | 0.989, 1, 1 | 122 (92 %) |
+
+- flat per day in era C (clean n, +2 V / −2 V median): 12-04 75, 0.988 / 0.987; 12-05 46, 0.986 / 0.984; 12-06 36,
+  0.987 / 0.988; 12-07 22, 0.992 / 0.983. The 12-04 count is the whole day; the 12-04 section above stops at 12:40 UTC.
+- flat's medians are symmetric on all four days and no day repeats 12-02 (16 of 23 above 1.01). Above 1.01 are 4 % of
+  +2 V and 2 % of −2 V samples, which is the expected residue of P&O drift at cloud edges.
+- Drift is not a problem (flat 8 of 248 probes in era C) and most probes are near-only (168 of 248).
+- fry is unchanged across all eras.
+
+Decision: the 12-02 offset on flat was real, and since the near move (12-03) and 1f2b4fce (12-04) flat sits at its
+peak at ≥300 W on five days and 201 clean samples. The question in `plans/scan-near-probe-data-check.md` is closed.
+The log-only probes keep running as part of the near move; no further periodic check is needed.
