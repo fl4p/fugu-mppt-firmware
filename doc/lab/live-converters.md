@@ -14,12 +14,12 @@ next to it.
 
 | Layer | Mechanism | When to use |
 |---|---|---|
-| Primary | telnet via NAT router (:232–:235) | WiFi up, NAT reachable |
-| Fallback 1 | MQTT console (`--mqtt <broker> --mqtt-port 1882 --name <dev>`) | telnet unreachable (NAT wedged) |
+| Primary | telnet `<ip>:23` on mentha (fry .220, flat .101, DHCP) | WiFi up, LAN reachable |
+| Fallback 1 | MQTT console (`--mqtt <broker> --mqtt-port 1882 --name <dev>`) | telnet unreachable |
 | Fallback 2 | BLE NUS via ESPHome proxy (`--ble-proxy 192.168.1.231`) | WiFi down, BLE range |
 | Last resort | SSH to havan + `tail pv/fugu_console.log` | read-only observation |
 
-Always confirm the device with `hostname` first — NAT port mappings are not static.
+Always confirm the device with `hostname` first — DHCP addresses are not static. Since 2026-12-06 the .231 NAT SoftAP is off (see CLAUDE.md, Connecting to devices); the `192.168.1.231:23x` examples below only work while it is on.
 
 ### Read-only observation (always safe)
 

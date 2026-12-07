@@ -476,35 +476,30 @@ before anything else, and tell Fab what you find:
 3. Read before acting: `heap` (free / min-ever), `svc list` (mqtt, tele), `tasks` (is there an mqtt task), `status`
    (BMS data age), the `V=` line. Then recover with the smallest step (`svc restart mqtt`, else `restart`).
 
-When connected to the 192.168.1.x network, these devices might be behind a NAT router:
+fry and flat join `mentha` directly (since 2026-12-06; DHCP, then fry 192.168.1.220, flat 192.168.1.101, not static):
+telnet `<ip>:23`, FTP `<ip>:21`. The NAT router .231 (nimble-ble-proxy) still runs, but its SoftAP `pwr-statione` is
+off (`GET /nat` `enabled:false`); it stays in their `wifi.conf` as the fallback network, and a converter that loses
+its AP roams to another configured one after `switch_delay` (needs firmware from f6afd26d on; older builds stay off
+the network until the lost AP returns). Turn the SoftAP back on with `POST http://192.168.1.231/nat?enabled=1`
+(header `X-Nat-Confirm: yes`, from havan), or over BLE when .231 has no Wi-Fi (it advertises only then):
+`scripts/ble_dashboard_probe.py --address 94:A9:90:08:BA:3E "POST /nat?enabled=1"` in nimble-ble-proxy. While it is on,
+fry (.4.2) and flat (.4.4) have static leases there and port maps `192.168.1.231:232`/`234` (telnet), `2142`/`2144`
+(FTP; clients must ignore the 192.168.4.x PASV address).
 
-| IP          | telnet reachable via | FTP reachable via                    |
-|-------------|----------------------|--------------------------------------|
-| 192.168.4.2 | 192.168.1.231:232    | 192.168.1.231:2142, PASV 50011-50012 |
-| 192.168.4.3 | 192.168.1.231:233    |                                      |
-| 192.168.4.4 | 192.168.1.231:234    | 192.168.1.231:2144, PASV 50009-50010 |
-| 192.168.4.5 | 192.168.1.231:235    |                                      |
-
-The NAT router is nimble-ble-proxy: forwards via `POST /portmap` (header `X-Nat-Confirm: yes`), list in `GET /nat`.
-fry (.4.2) and flat (.4.4) have static leases. PASV ports pass through unchanged (the server announces its own port);
-FTP clients must ignore the 192.168.4.x address in the PASV reply (curl `--ftp-skip-pasv-ip`; ftplib and FileZilla do).
-fry has `ftp.conf pasv_port=50011` (needs firmware from a3f9df04 on; older builds still announce 50009, which goes to flat).
-
-IP addresses can change (not static), so always confirm the hostname in the telnet banner.
-Check etc/nat.env for up-to-date addresses (gitignored: a worktree has none, so `fugu_console.py` discovery skips NAT
-there; copy it from the main checkout).
+IP addresses can change, so always confirm the hostname in the telnet banner. `etc/nat.env` (gitignored) lists the
+NAT endpoints for `fugu_console.py` discovery.
 
 Off the LAN, or when this Mac's agents get "No route to host" for every 192.168.x address (macOS Local Network
-privacy for the app hosting the agent, not a network fault; the Tailscale route is not affected), tunnel through havan:
-`etc/nat-tunnel.sh up` forwards the NAT telnet ports to `127.0.0.1:12232`..`12235` and their scope ports to `12242`..`12245` (`status`, `down`; jump host
-`NAT_TUNNEL_HOST`, default ssh alias `havan-ts`). Then `etc/fugu_console.py --ip 127.0.0.1:12232` and check `hostname`.
+privacy for the app hosting the agent, not a network fault; the Tailscale route is not affected), use `--mqtt` (it
+tunnels through `havan-ts`) or `ssh -L 12232:<device ip>:23 havan-ts` and `etc/fugu_console.py --ip 127.0.0.1:12232`.
+`etc/nat-tunnel.sh up` forwards the NAT ports and only works while the SoftAP is on.
 
 **IMPORTANT: fry & flat are both real power converters connected to solar panels and a battery.
 Driving their Half-Bridge must be taken with care!**
 
 Devices with hostnames like `fugu-esp32s3-*` are bench devices, not real power converters.
 
-Confirm the hostname in the welcome message (`Welcome to <hostname> (192.168.4.2)`), as IPs are not static.
+Confirm the hostname in the welcome message (`Welcome to <hostname> (<ip>)`), as IPs are not static.
 Confirm the device ip address with the `ip` command.
 
 # Hardware design (schematic)
