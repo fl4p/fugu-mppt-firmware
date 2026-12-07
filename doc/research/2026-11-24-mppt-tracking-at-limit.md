@@ -286,3 +286,85 @@ probes where the light changed. Then collect clear days on fry and flat.
   current samples, the reverse-current branch opens the back-flow switch at 4–13 A and the
   next protect tick trips. Fix optional (log noise, switch opened under current).
 - Pre-dawn Vin held within 0.7 V of Vout for 10–24 min every day: unexplained, no measurable cost.
+
+## 1489 scan floor field check (2026-12-07)
+
+Read-only check of 7657c00b (the scan floor follows the last sweep's end Vin/Vout, never below the Vin
+floor). Both units actually run **fry-brk1-1500-gc90cef92** (OTA 12-06 15:16 fry / 15:20 flat), which
+contains 7657c00b plus the Wi-Fi roam and HA BMS commits. Sources: havan `~/pv/fugu_console.log*`,
+`~/pv/sweeps/2026-12-07.jsonl`, `bootinfo`/`heap` over MQTT at 16:00 UTC.
+
+Day shape: clear morning, MPPT from ~07:40 to ~10:40 UTC (fry peak 483 W, flat 528 W). From ~10:40
+the pack was full and both units sat in CC/CV or load-limited tracking (fry ~33 W, flat ~172 W) with no
+scan or sweep after 10:32. **No afternoon shade case could occur**: the 12-04 scenario (falling power,
+low peak below the scan) was not tested.
+
+### Scan reach
+
+- Last-sweep lowest Vin: 29.4–30.7 V (Vout 26.6–28.0 V). Those sweeps ended in CV mode, not at the
+  floor, so the new floor is the Vin floor itself. Estimated from `minPulseRatioMax` (pwmMax ≈ 4000, `pwmRectMin` 320):
+  Vin floor ≈ 31.8 V and old floor (1.05×) ≈ 33.4 V at Vout 27.1 V. That is an estimate, not a device reading.
+- Lowest scan probe per scan: fry 39.3–54.2 V, once **32.7 V** (09:11, m=3, x0.764 at 239 W). That is the
+  only probe in the band 7657c00b opened (~31.8–33.4 V). flat: 35.5–39.7 V. flat's m=3 candidate (~27–29 V)
+  sits below its Vin floor, so the change cannot reach it.
+
+### Morning low peak on fry (08:20–08:47)
+
+The 08:20 sweep curve was flat (11–16 W across 31–72 V). The 08:47 sweep (power-doubled trigger, not a
+scan) found a **69 W peak at 31–36 V** against a 27 W plateau at ~72 V; fry sat on the plateau at 24–28 W.
+Scans at 08:29/08:34/08:39 probed only m=4/5 (40.9–42.1 V x0.73–0.79, 51–53 V). The m=3 candidate
+(0.97·3·10.85 ≈ 31.6 V) was probably dropped twice. It is at or just under the ~31.8 V floor, and the
+current-envelope bound (`m·sh·iEnv < pw`) applies: iEnv was ~0.42 A from the dim sweep and probes, so
+3·10.85·0.42 ≈ 14 W < 24 W. The light rose 13 % between scans, below `riseK` 1.15. Loss: from the first
+low-peak appearance (unknown, after 08:20) to 08:47, at most ~44 W × 27 min / 2 ≈ **≤10 Wh**, likely a
+few Wh. 7657c00b did not help here. The limits were the iEnv bound under rising light and the m=3
+probe placement (0.97× share) at the Vin floor.
+
+Exit worked: fry operated at the low peak (33 V) from 08:47. At 09:00 the scan probed 42.7/53.3/64.0 V
+(x1.08/1.17/1.28) and moved up 1.5 min before the 09:01 sweep confirmed 202 W at 71.4 V.
+
+### Cost
+
+| | fry | flat |
+|---|---|---|
+| scans with a verdict | 13 (2 moves) | 8 (1 move) |
+| near-only scans | 25 | 32 |
+| probes < 40 V | 2 (39.3, 32.7 V) | 7 (35.5–39.7 V) |
+| low excursions that came back | 0 | 0 |
+| aborted / timed out / reset / ended by sweep | 1 / 1 / 1 / 3 | 1 / 0 / 0 / 1 |
+
+Each low probe lasts ~2 s at x0.70–0.82. The total is < 0.2 Wh for the day. Only the fry 32.7 V
+probe (~0.03 Wh) is attributable to 7657c00b.
+
+### Regressions vs 12-04
+
+- Sweeps: 11/11 `sweep verified` (fry 5, flat 6, off by -0..+5 %), 0 flagged, 0 not verified.
+- Near probes at ≥300 W, median x at -2 V / +2 V:
+
+| device | 12-04 baseline | 12-05 | 12-06 | 12-07 (n) |
+|---|---|---|---|---|
+| fry | 0.989 / 0.984 | 0.990 / 0.980 | 0.988 / 0.980 | 0.988 / 0.980 (12) |
+| flat | 0.978 / 0.989 | 0.984 / 0.986 | 0.988 / 0.987 | 0.983 / 0.992 (22) |
+
+  (12-04 baselines as quoted in the task, mapping of +2/-2 assumed.) No shift beyond ±0.005.
+- Two simultaneous aborts at 10:13:54/58 "in near" on both units: a common event (onset of limiting),
+  not scan logic.
+
+### Health (12-06 12:30 → 12-07 16:00)
+
+- No ADC stall, ina22x timeout, loop latency, panic, coredump or unexpected reset lines. The only
+  non-SW reset is flat `INT_WDT` reported at 12:34 on 12-06. That is the 1487 boot before the 1489 OTA,
+  with flash auto-suspend `error(crash)`. Both 1500 boots are SW (OTA), uptime ~24.7 h, `rollback=VALID`.
+- Heap min-ever on 1500, internal / DMA: fry **9.1 / 1.4 KB**, flat **11.2 / 3.4 KB**. The 1489 run
+  on 12-06 12:30–15:00 showed fry 13.2 / 5.4 and flat 12.4 / 4.6 KB. Both minima were already set by
+  15:25 on 12-06, within 9 min of the 1500 OTA boot, and have not moved since. That window had
+  post-OTA verification (5–6 `bootinfo` per unit, `sweep-curve`, `wifi`). No `alloc failed` lines since
+  12-06 12:30. Fry's DMA headroom of 1.4 KB is the lowest recorded; the cause, boot, OTA verification
+  or the new 1500 code, is not established.
+
+### Verdict
+
+7657c00b did no harm: no regression, negligible cost, one probe in the new band. It is not validated
+for its target case. The one real low-peak event of the day (fry morning) was missed for another reason:
+the iEnv bound under rising light. Validation still needs a day with afternoon shade while MPPT is not
+limited by a full pack.
