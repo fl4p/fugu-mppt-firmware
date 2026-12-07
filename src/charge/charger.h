@@ -1453,7 +1453,7 @@ public:
                 _lastBmsFrameUs = bmsFrameUs;
                 float base = std::isfinite(vpack_pin) ? vpack_pin : fminf(batSt.vout_avg.get(), vbat);
                 // Floor below the nominal float voltage by the tolerated Vout offset so this BMS-driven loop
-                // can still pull the highest cell down to v_eoc when our Vout reads high (otherwise the float
+                // can still pull the highest cell down to v_eoc when our Vout reads low (otherwise the float
                 // floor, in our offset Vout frame, pins a full pack above EOC and trickles current into it).
                 // The per-cell voltage error must be scaled by the number of cells to become a pack-voltage correction.
                 float vPin_raw = fmaxf(base - (batSt.vcell_high - v_eoc) * params.n_cells * OV_FEEDBACK_GAIN,

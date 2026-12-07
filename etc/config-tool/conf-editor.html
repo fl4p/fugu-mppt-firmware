@@ -902,7 +902,7 @@ const META = {
   cv_hold_band:{unit:"V",desc:"CV hold: cell band below cv_eoc that counts as held for the tail test; a line crossing enters the hold only inside it",type:"float"},
   recharge_dod:{unit:"",desc:"Depth-of-discharge since full to release termination",type:"float"},
   recharge_vfloor_band:{unit:"V",desc:"Cell-voltage drop below cv_float to release termination (fallback to DoD)",type:"float"},
-  vout_offset_max:{unit:"V",desc:"Worst-case Vout-sensor error tolerated during float: how far below the float floor the BMS-driven EOC loop may pull when Vout reads high, and how far below vout_max_fallback the output is held while BMS cell data is missing or stale (covers a Vout reading that low)",type:"float"},
+  vout_offset_max:{unit:"V",desc:"Worst-case Vout-sensor error tolerated during float: worst-case amount the Vout reading may be low: how far below the float target the BMS-driven EOC loop may pull, and how far below vout_max_fallback the output is held while BMS cell data is missing or stale",type:"float"},
   partial_charge:{unit:"",desc:"SoC fraction to stop at between full charges (Ah-counted from the last termination, held by load-following); 0 = always charge to full",type:"float"},
   full_charge_interval:{unit:"d",desc:"With partial_charge or holiday_charge: charge to full (BMS balancing) at least this often, 0 < x < 365",type:"float"},
   balance_interval:{unit:"d",desc:"Top balancing: hold the highest cell at cv_eoc for balance_hold_s at least this often (active balancer); 0 = off",type:"float"},
