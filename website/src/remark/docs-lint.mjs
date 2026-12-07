@@ -19,6 +19,30 @@ function headingProblem(text) {
   if (words > MAX_HEADING_WORDS) return `heading "${text}" has ${words} words (max ${MAX_HEADING_WORDS}; use a short label)`;
 }
 
+const CONF_DIR = path.join('reference', 'config') + path.sep;
+const CONF_NO_KEYS = new Set(['index.md', 'examples.md']);
+
+// Config reference key tables feed the #key row anchors and search keywords (website/CLAUDE.md).
+function confTableProblems(tree, rel) {
+  if (!rel.startsWith(CONF_DIR) || CONF_NO_KEYS.has(path.basename(rel))) return [];
+  const problems = [];
+  let keyTables = 0;
+  visit(tree, 'table', (table) => {
+    const [head, ...rows] = table.children;
+    const first = toString(head.children[0] ?? '').trim();
+    if (first.toLowerCase() === 'key' && first !== 'key') problems.push(`key table header "${first}" (must be "key")`);
+    if (first !== 'key') return;
+    keyTables++;
+    for (const row of rows) {
+      const cell = row.children[0];
+      if (!cell?.children.some((n) => n.type === 'inlineCode'))
+        problems.push(`key table row "${toString(cell ?? '').trim().slice(0, 40)}" without a \`key\``);
+    }
+  });
+  if (!keyTables) problems.push('no table with first header cell "key"');
+  return problems;
+}
+
 export default function docsLint({allowAiNames = []} = {}) {
   return (tree, file) => {
     const rel = path.relative(docsDir, file.path);
@@ -35,8 +59,12 @@ export default function docsLint({allowAiNames = []} = {}) {
       const m = !allowAiNames.includes(rel) && node.value.match(AI_NAME);
       if (m) problems.push(`"${m[0]}" in prose`);
     });
-    if (!problems.length) return;
-    const msg = `${rel}: reads like a scratchpad, not documentation (CLAUDE.md "Documentation site"): ${problems.join('; ')}`;
+    const conf = confTableProblems(tree, rel);
+    if (!problems.length && !conf.length) return;
+    const msg = [
+      problems.length && `${rel}: reads like a scratchpad, not documentation (CLAUDE.md "Documentation site"): ${problems.join('; ')}`,
+      conf.length && `${rel}: config key table (website/CLAUDE.md): ${conf.join('; ')}`,
+    ].filter(Boolean).join('\n');
     // Production builds fail; the dev server only warns so one page can't take the whole site down mid-edit.
     if (process.env.NODE_ENV === 'production') throw new Error(msg);
     console.warn(`[docs-lint] ${msg}`);
