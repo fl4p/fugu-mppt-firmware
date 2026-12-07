@@ -37,3 +37,8 @@
 
 /* Wide display equations scroll inside the content column instead of widening the page. */
 .katex-display { overflow-x: auto; overflow-y: hidden; }
+
+/* selected search suggestion: dark teal instead of the bright primary under white text */
+html[data-theme='dark'] .navbar__search [role='option'][aria-selected='true'][class*='cursor'] {
+  background-color: #1e4f59;
+}
