@@ -567,6 +567,15 @@ Find battery data in InfluxDB with `batmon()` in
   "*this document is an LLM generated placeholder*" in the first line — except published pages under
   `website/docs/`, which never carry it (the docs build rejects it)
 - no `#include <>` hints
+- **Codex review is the default for load-bearing conclusions.** After writing a `doc/research/` or `doc/lab/`
+  record, a simulation or measurement study, or any conclusion about hardware safety, protection or a fry/flat
+  hardware/firmware change, launch an independent Codex reviewer without being asked (`codex-review` skill, script
+  `~/.claude/skills/codex-review/codex-review launch <scratchpad>/codex-review-<slug> <prompt>`, then its `wait` in
+  the background).
+  Report your result right away and say the review is running; when it lands, verify each finding against the code
+  and data, fix the confirmed ones, rerun what they affect, commit, and tell Fab what changed. Not for routine code
+  edits, docs polish or device operations. (2026-12-07: the first boost panel-short write-up overstated the HS
+  energy ~3x and inverted the start-up mechanism; only the review caught it.)
 - when describing a function, interface or class, describe it with a local scope, not how it is used in the application
 - when writing code, focus on low memory usage and small code size. re-use data that is available and when in non-
   time-critical code write a transformation or cast if necessary. think twice before creating a new member variable. if
