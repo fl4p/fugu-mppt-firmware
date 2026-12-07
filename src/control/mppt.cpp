@@ -5,6 +5,7 @@
 #include "mppt.h"
 
 #include "app_state.h"        // g_app.maxLoopLag (peak RT-loop lag for telemetry)
+#include "adc/noise_fp.h"
 #include "tele/telemetry.h"   // makeTelePoint / TelePoint (text or binary wire, build-time)
 #ifdef CONFIG_FUGU_WITH_BLE_TELE
 #include "tele/tele_ble.h"    // teleBleStreaming gate
@@ -449,6 +450,16 @@ void MpptController::update() {
         // tracker.resetTracker(power_smooth, controlValue > 0);
         tracker.resetDirection(controlValue > 0, sensors.Vin->ewm.avg.get());
     }
+    {
+        // noise fingerprint: slow P&O, or a sustained limiter in a charge/CV hold; never a sweep, scan, landing or fade
+        uint8_t st = 0;
+        if (!_sweeping && !_svPhase && !targetDutyCycle && !scan.active() && !sampler.isCalibrating() &&
+            !g_app.psuMode()) {
+            if (controlMode == MpptControlMode::MPPT && !ctrlState._limiting && tracker.slowMode) st = 1;
+            else if (limSustained && batteryFull) st = 2;
+        }
+        decNoise.tick(st, power, converter.getCtrlOnPwmCnt(), sampler.filtVer(), nowMs);
+    }
     rtcount("mppt.update.tracker");
 
     // always cap control value
@@ -861,6 +872,35 @@ void MpptController::telemetry() {
 
     if (!limIdxSampled.empty()) {
         point.addField("cv_lim_idx", limIdxSampled.pop());
+    }
+
+    static uint16_t fpSent = 0; // noise fingerprint: once per kept window, while the point time is near its end
+    if (noiseFp.kept != fpSent && (fpSent = noiseFp.kept, (uint32_t) wallClockMs() - noiseFp.tMs < NoiseFp::WinMs)) {
+        point.addField("fv", (int) noiseFp.ver);
+        char k[16];
+        uint8_t i = 0;
+        for (auto *x: sampler.realSensors) {
+            if (i >= NoiseFp::MaxS) break;
+            const auto &c = noiseFp.ch[i++];
+            snprintf(k, sizeof k, "nz_%s", x->params.teleName);
+            point.addField(k, c.resid, 5);
+            snprintf(k, sizeof k, "sp_%s", x->params.teleName);
+            point.addField(k, (int) c.spikes);
+        }
+        static const char *const dk[2][3] = {{"dp0_s", "dpx_s", "dpn_s"}, {"dp0_h", "dpx_h", "dpn_h"}};
+        for (uint8_t m = 0; m < 2; ++m) {
+            const auto &d = noiseFp.dec[m];
+            if (d.tMs != noiseFp.tMs) continue;
+            point.addField(dk[m][0], d.sd, 3);
+            point.addField(dk[m][1], d.xr, 3);
+            point.addField(dk[m][2], (int) d.n);
+        }
+        if (sampler.rippleDet.configured()) {
+            point.addField("r_hz", sampler.rippleLastHz_[0], 2);
+            point.addField("r_snr", sampler.rippleSnr, 1);
+            point.addField("r_st", (int) sampler.rippleHeld_);
+            if (std::isfinite(sampler.rippleDet.h21())) point.addField("r_h21", sampler.rippleDet.h21(), 3);
+        }
     }
 
     point.setTimeMs();

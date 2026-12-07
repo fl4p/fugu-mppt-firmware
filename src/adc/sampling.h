@@ -79,9 +79,9 @@ struct Sensor {
     // the recurring load pulses reach the mean (unbiased) while genuine impulse glitches are still
     // clipped. See conf `despike`.
     inline static float despikeK = 0;               // outlier threshold in robust-scale units; 0 = off
-    float despikeScale = 0;                         // EWM of |v-median|, the robust scale
+    float despikeScale = 0;                         // EWM of |v-median| after notch/comb: robust scale, residual noise
     float despikeStep = 0;                          // smallest nonzero sample step (quantization), 0 = unknown
-    uint32_t despikeTrips = 0;                      // clips in the current WARN window
+    uint32_t despikeTrips = 0, despikeWarnBase = 0; // clips since boot, at the WARN window start
     EWM<false, float> ewm; // filter residual noise
     MeanAccumulator calibBuffer{}; // for offset calibration
     float calibSq = 0, calibPrevMean = 0, calibPrevSd = 0, calibQ = 0; // zero settle check, offset sensors
@@ -153,8 +153,8 @@ struct Sensor {
             v = comb->filter(v);
         }
         float m = med3.next(v); // always feed the median window so it tracks the signal
+        const float dev = fabsf(v - m);
         if (despikeK > 0.f && params.unit != 'C') { // the NTC is slow and finely averaged: plain median
-            float dev = fabsf(v - m);
             // scale 0 with a full window = quiet channel, treated as scale -> 0+: the 4-step floor alone
             // decides. The step is learned from passed samples only, so a glitch can't raise its own floor
             if ((despikeScale > 0.f || numSamples >= 5) && dev > despikeK * despikeScale && dev > 4.f * despikeStep) {
@@ -165,11 +165,11 @@ struct Sensor {
                 float d = dRaw * fabsf(params.transform.factor);
                 if (d < despikeStep || despikeStep == 0.f) despikeStep = d;
             }
-            // update robust scale AFTER the decision so an outlier can't lift its own threshold
-            despikeScale = (despikeScale > 0.f) ? (despikeScale + 0.095f * (dev - despikeScale)) : dev;
         } else {
             v = m; // legacy: unconditional median
         }
+        // after the decision so an outlier can't lift its own threshold; kept with despike off (noise fingerprint)
+        despikeScale = (despikeScale > 0.f) ? (despikeScale + 0.095f * (dev - despikeScale)) : dev;
         ewm.add(v);
         if (anfEnabled) anf.add(v);
 
@@ -306,6 +306,7 @@ private:
             calibrating_ = realSensors.size();
             calibFailed_ = false;
             calibStartUs_ = calibProgressUs_ = now;
+            bumpFiltVer();
             for (auto &ch: sensors) {
                 ch->reset(true);
                 if (!ch->isVirtual)
@@ -318,6 +319,7 @@ private:
 
             ESP_LOGI("mppt", "Cancel calibration");
             calibrating_ = 0;
+            bumpFiltVer();
             for (auto &ch: sensors) ch->reset(false);
             keepOffsetsRt();
 
@@ -347,6 +349,7 @@ private:
     }
 
     void failCalibrationRt() {
+        bumpFiltVer();
         keepOffsetsRt();
         calibFailed_ = true;
         calibrating_ = 0;
@@ -384,12 +387,19 @@ public:
     float rippleLastHz_[2] = {}; // the two previous blocks' estimates if they passed NOTCH_SNR_MIN, else 0
     bool rippleSteered_ = false; // notchFreq came from the detector, i.e. in units of the source's notchFs
     uint8_t notchRetunePos_ = 0xff; // next sensor to retune, past the end = none pending
+    uint16_t rippleHeld_ = 0; // consecutive detector blocks with a held tone (SNR and 1 Hz)
+    uint32_t ripplePollMs_ = 0; // last detector block, 0 = none
+    // bumped on a filter (re)configure, retune or filter-state reset (calibration, ADC restart); setup and RT task write
+    std::atomic<uint32_t> filtVer_{0};
+    void bumpFiltVer() { filtVer_.store(filtVer_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed); }
+    [[nodiscard]] uint32_t filtVer() const { return filtVer_.load(std::memory_order_relaxed); }
 
     // ripple_filter value -> mode bits, 0 = unknown
     static uint8_t rippleModeFrom(const std::string &s) { return s == "notch" ? 1 : s == "comb" ? 2 : s == "both" ? 3 : 0; }
 
     // call after the sensors are added
     void configureNotch(bool adaptive, float freqHz, float Q, float gain, uint8_t mode) {
+        bumpFiltVer();
         rippleMode = mode;
         if (mode & 2)
             for (auto s: realSensors)
@@ -408,7 +418,7 @@ public:
 
     // Glitch-safe (decision-based) median. k<=0 keeps the legacy unconditional median-of-5; k>0
     // enables it with that outlier threshold (in running-mean-deviation units, ~8 is sensible).
-    void configureDespike(float k) { Sensor::despikeK = (k > 0.f) ? k : 0.f; }
+    void configureDespike(float k) { Sensor::despikeK = (k > 0.f) ? k : 0.f, bumpFiltVer(); }
 
     // Rate-limited WARN so the console always shows when the de-spiker is clipping outliers, without
     // flooding the RT path. Called once per update(); warns when a window's clips exceed 0.5 % of
@@ -420,9 +430,10 @@ public:
         uint32_t total = 0, worst = 0;
         const Sensor *worstS = nullptr;
         for (auto s: realSensors) {
-            total += s->despikeTrips;
-            if (s->despikeTrips > worst) { worst = s->despikeTrips; worstS = s; }
-            s->despikeTrips = 0;
+            const uint32_t w = s->despikeTrips - s->despikeWarnBase;
+            total += w;
+            if (w > worst) { worst = w; worstS = s; }
+            s->despikeWarnBase = s->despikeTrips;
         }
         if (total * 200 > despikeWinN_)
             ESP_LOGW("sampling", "despike clipped %u of %u sample(s) (k=%.1f, mostly %s)",
@@ -557,6 +568,7 @@ public:
         }
 
         if (notchAdaptive && rippleSrc) configureRippleDet(effectiveSampleRate((PhysicalSensor *) rippleSrc));
+        bumpFiltVer();
     }
 
     void configureRippleDet(float fs) {
@@ -603,7 +615,7 @@ public:
             ps->fsChkPrev = fs;
             ps->fsChkN = ps->numSamples;
         }
-        if (retune) notchRetunePos_ = 0;
+        if (retune) notchRetunePos_ = 0, bumpFiltVer();
         fsChkUs_ = now;
     }
 
@@ -764,6 +776,7 @@ public:
                             state, CalibrationState::Idle, std::memory_order_release, std::memory_order_relaxed)) {
                         ESP_LOGI("sampler", "Calibration done!");
                         timeLastCalibration = wallClockUs();
+                        bumpFiltVer();
                     }
                     return UpdateRet::Calibrating;
                 }
@@ -919,6 +932,8 @@ public:
                 rippleSnr = snr;
                 // a tone holds its frequency from block to block, a noise peak does not
                 const bool held = fabsf(hz - rippleLastHz_[0]) <= 1.f && fabsf(hz - rippleLastHz_[1]) <= 1.f;
+                rippleHeld_ = snr >= NOTCH_SNR_MIN && held ? rippleHeld_ + (rippleHeld_ < UINT16_MAX) : 0;
+                ripplePollMs_ = (uint32_t) wallClockMs() | 1;
                 rippleLastHz_[1] = rippleLastHz_[0];
                 rippleLastHz_[0] = snr >= NOTCH_SNR_MIN ? hz : 0.f;
                 if (snr >= NOTCH_SNR_MIN && held) {
@@ -928,6 +943,7 @@ public:
                         notchFreq = target;
                         rippleSteered_ = true;
                         notchRetunePos_ = 0;
+                        bumpFiltVer();
                         ESP_LOGI("sampling", "ripple notch -> %.1fHz (snr=%.0f)", notchFreq, snr);
                     }
                 }
@@ -992,8 +1008,10 @@ public:
             ESP_LOGE("sampling", "ADC reset failed: %s", e.what());
             ok = false;
         }
-        if (cmd == AdcCmd::Restart)
+        if (cmd == AdcCmd::Restart) {
+            bumpFiltVer();
             for (auto &s: sensors) s->reset(false);
+        }
         return ok;
     }
 

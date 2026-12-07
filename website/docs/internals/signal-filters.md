@@ -1,7 +1,7 @@
 ---
 title: "Signal filters"
 sidebar_position: 3
-description: "ADC noise sources and the filters that reduce them: filter chain, median filter, residual noise, and the inverter-ripple notch."
+description: "ADC noise sources and the filters that reduce them: filter chain, median filter, residual noise, the inverter-ripple notch, and the noise fingerprint."
 ---
 
 # Signal filters
@@ -237,3 +237,61 @@ In the closed-loop host simulator with captured inverter noise and bus ripple, t
 
 The default is therefore `notch`. Use `comb` where an inverter with a pulsed input current shares the battery, or
 where the ripple frequency is not well known.
+
+## Noise fingerprint
+
+The firmware measures the noise on its sensors and on the tracker's decision signal. These are diagnostics only: no
+filter, limiter or tracker setting reads them. The console's `sensor` command prints them, and telemetry sends them
+once per window (see [Telemetry fields](../reference/telemetry-fields.md)).
+
+The RT core adds only per-sample arithmetic. The statistics are computed on the other core from snapshots taken
+every 3 s and collected over windows of 60 s. A window is dropped when one of these happens inside it:
+
+- the filter version `filt_ver` changes,
+- a calibration runs or a sensor is reset,
+- the sampler halts, or
+- it has fewer than 10 snapshots.
+
+`filt_ver` counts filter configurations, notch retunes (adaptive steering and sample-rate corrections) and
+filter-state resets (calibration start, end or failure, `adc-restart`).
+
+### Per sensor
+
+| field | meaning |
+|---|---|
+| residual | Mean of \|v − median\| over the window, where v is the sample after notch and comb and the median is the 5-sample running median it enters. It is the despike stage's running mean deviation, kept with despike off too. For white Gaussian noise of standard deviation σ it reads about 0.66 σ; a filter ahead of it (notch, comb) lowers it. |
+| spikes | Despike clips in the window. With k = 8, white Gaussian noise alone clips about 2 in 10 000 samples. |
+| samples | Samples taken in the window. |
+
+### Tone
+
+The ripple detector on `Vout` reports:
+
+- the frequency of its last block, or 0 when that block's SNR was below 15,
+- its SNR,
+- the number of consecutive blocks with a held tone (SNR ≥ 15 and within 1 Hz of the two blocks before), and
+- the amplitude ratio of the second to the first harmonic.
+
+The ratio comes from two extra detector bins placed at f1 and 2·f1 of the previous block's estimate. It is reported
+only while the tone moved by at most 0.2 Hz since that block, and only where 2·f1 < fs/2 (`n/a` otherwise, for example
+a 120 Hz tone at 458 sps). A drift of up to 0.2 Hz biases the ratio low by up to about 10 %.
+
+### Decision noise
+
+The tracker decides on the change of power between periods. The fingerprint repeats that comparison next to the
+tracker:
+
+- It averages the same power signal over 500 ms periods, as slow mode does.
+- It takes the change dP between two consecutive periods when the duty changed by at most 2 counts over both. Slow
+  P&O moves the duty by about 1 count per period, so a duty that stands strictly still never occurs there. Near the
+  maximum power point the power change from 2 counts is far below the threshold.
+- It counts two modes separately: slow P&O, and a sustained limiter while the battery is full or held at its voltage
+  cap.
+- A sweep, scan, landing, fade, calibration, PSU mode, a mode change, a `filt_ver` change or a gap of more than
+  100 ms between control ticks restarts the periods.
+
+Per window and mode it reports the standard deviation of dP (σ_dP0), the fraction of dPs past the slow-mode threshold
+(0.5 W, or 0.15 % of power + 5 W) and the number of pairs. A mode without at least 2 pairs keeps its previous result
+and age. The tracker itself compares against the power at its last decision, which can lie several periods back, so
+its real false-decision rate can differ from this crossing rate.
+

@@ -146,6 +146,7 @@ idf_component_register(SRCS
         ${MAIN_SRC}
         ${VCONV_SRC}
         "../src/adc/sensor_setup.cpp"
+        "../src/adc/noise_fp.cpp"
         "../src/control/mppt.cpp"
         "../src/console/logging.cpp"
         "../src/util.cpp"
@@ -227,6 +228,7 @@ set(_size_opt_srcs
         ../src/selftest/bflow_test.cpp
         ../src/sync/bsync.cpp
         ../src/adc/sensor_setup.cpp
+        ../src/adc/noise_fp.cpp
         ../src/console/logging.cpp
         ../src/util.cpp
         ../src/viz/lcd.cpp

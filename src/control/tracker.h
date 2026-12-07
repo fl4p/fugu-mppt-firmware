@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include "math/statmath.h"
 #include "util.h"
 
@@ -19,6 +21,13 @@ struct MPP {
 struct Tracker {
     static constexpr float VinAgainstBand = 0.01f; // of Vin, see update()
     static constexpr time_ms HandBackMs = 3000;
+    static constexpr float SlowStep = 0.5f, SlowStepRel = 0.0015f, SlowHz = 2; // slow-mode threshold [W], [1], rate
+
+    // a dP past the slow-mode threshold (the decision in update()), at previous period power p
+    static bool slowCross(float dP, float p) {
+        const float a = std::abs(dP);
+        return a >= SlowStep || (std::abs(p) > SlowStep && a / (std::abs(p) + 5.0f) > SlowStepRel);
+    }
 
     float minPowerStep = 1.0f;
     float minPowerStepRel = 1.0f;
@@ -53,9 +62,9 @@ struct Tracker {
 
     void setSlowMode(bool slow) {
         slowMode = slow;
-        frequency = slow ? 2 : 30;
-        minPowerStep = slow ? 0.5f : 1.0f;
-        minPowerStepRel = slow ? 0.0015f : 0.015f;
+        frequency = slow ? SlowHz : 30;
+        minPowerStep = slow ? SlowStep : 1.0f;
+        minPowerStepRel = slow ? SlowStepRel : 0.015f;
     }
 
     // limiter hand-back: starts the settle window and a new averaging period at vin, fast mode; slow mode waits
@@ -170,5 +179,47 @@ struct Tracker {
 
         float speed = slowMode ? .02f : .5f;
         return _direction ? speed : -speed;
+    }
+};
+
+/**
+ * Decision-noise probe: means of the tracker's power signal over slow-mode periods, and the dP between two periods at
+ * a held duty (|change| <= DutyTol counts). Mode 1 = slow P&O, 2 = CV/charge hold; mode 0, a mode or filter-version
+ * change, or a tick gap restarts it. RT task: tick(); other core: read entries [tail, head()) of the ring.
+ */
+struct DecisionNoise {
+    static constexpr uint8_t N = 16;
+    static constexpr uint16_t DutyTol = 2;
+    struct Pair { float dP, p; };   // dP [W], previous period mean [W]
+    Pair ring[N]{};
+    uint8_t mode[N]{};
+    std::atomic<uint32_t> head_{0};
+
+    float sum_ = 0, prev_ = NAN;
+    uint16_t n_ = 0, d0_ = 0, dPrev_ = 0;
+    uint8_t st_ = 0;
+    uint32_t t0_ = 0, tLast_ = 0, ver_ = 0;
+
+    [[nodiscard]] uint32_t head() const { return head_.load(std::memory_order_acquire); }
+
+    // outlined to keep MpptController::update small; IRAM via main/rt_iram_extra.lf
+    __attribute__((noinline)) void tick(uint8_t st, float p, uint16_t duty, uint32_t ver, uint32_t nowMs) {
+        const bool gap = nowMs - tLast_ > 100;
+        tLast_ = nowMs;
+        if (st != st_ || ver != ver_ || gap || !std::isfinite(p)) {
+            st_ = st, ver_ = ver, sum_ = 0, n_ = 0, prev_ = NAN, t0_ = nowMs, d0_ = duty;
+            return;
+        }
+        if (!st) return;
+        sum_ += p, ++n_;
+        if ((float) (nowMs - t0_) <= 1000.f / Tracker::SlowHz) return;
+        const float avg = sum_ / n_;
+        if (!std::isnan(prev_) && (duty > dPrev_ ? duty - dPrev_ : dPrev_ - duty) <= DutyTol) {
+            const uint32_t h = head_.load(std::memory_order_relaxed);
+            ring[h % N] = {avg - prev_, prev_};
+            mode[h % N] = st;
+            head_.store(h + 1, std::memory_order_release);
+        }
+        prev_ = avg, dPrev_ = d0_, d0_ = duty, sum_ = 0, n_ = 0, t0_ = nowMs;
     }
 };

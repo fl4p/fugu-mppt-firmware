@@ -346,6 +346,7 @@ public:
     const Sensor *sensorPhysicalI{nullptr};
     const Sensor *sensorPhysicalU{nullptr};
     Tracker tracker{};
+    DecisionNoise decNoise{};
     PeakScan scan{};
 
 private:

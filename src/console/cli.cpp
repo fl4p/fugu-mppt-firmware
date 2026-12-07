@@ -64,6 +64,7 @@ extern volatile uint8_t g_rtLogTest;
 #include "selftest/bflow_test.h"
 #include "sys/version.h"
 #include "adc/sampling.h"
+#include "adc/noise_fp.h"
 #include "service.h"
 #include "viz/led.h"
 #include "conf/key-value.h"
@@ -1888,6 +1889,10 @@ static void cmdSensor(cmd *c) {
         UART_LOG("sens: %s", line);
         return;
     }
+    const uint32_t nowMs = (uint32_t) wallClockMs();
+    const auto &fp = noiseFp;
+    auto age = [nowMs](uint32_t t) { return t ? (long) ((nowMs - t) / 1000) : -1L; }; // s, -1 = none
+    uint8_t pi = 0;
     for (auto s: adcSampler.sensors) {
         auto u = s->params.unit;
         UART_LOG("\nSensor `%s` (ch%d, %s):", s->params.teleName, s->params.adcCh,
@@ -1909,7 +1914,27 @@ static void cmdSensor(cmd *c) {
             UART_LOG("  ripple: notch %s f0=%.1fHz %.1fdB  comb %s L=%.2f fs=%.1fHz", s->notchFilter ? "on" : "off",
                      adcSampler.getNotchFreq(), 8.685890f * logf(adcSampler.notchAmp), L > 0 ? "on" : "off", L,
                      ((const PhysicalSensor *) s)->notchFs);
+            if (pi < NoiseFp::MaxS) {
+                const auto &c = fp.ch[pi++];
+                UART_LOG("  noise: resid=%.5f %c  spikes=%lu of %lu  (window %lds ago)", c.resid, u,
+                         (unsigned long) c.spikes, (unsigned long) c.n, age(fp.tMs));
+            }
         }
+    }
+    UART_LOG("\nNoise fingerprint: filt_ver=%lu (window %lu), windows kept=%u dropped=%u, last %lds ago, lost=%lu",
+             (unsigned long) adcSampler.filtVer(), (unsigned long) fp.ver, fp.kept, fp.dropped, age(fp.tMs),
+             (unsigned long) fp.lost);
+    if (adcSampler.rippleDet.configured()) {
+        const float h21 = adcSampler.rippleDet.h21();
+        char h[12] = "n/a";
+        if (std::isfinite(h21)) snprintf(h, sizeof h, "%.3f", h21);
+        UART_LOG("  tone: %.1f Hz snr=%.0f steady=%u blocks h2/h1=%s (%lds ago)", adcSampler.rippleLastHz_[0],
+                 adcSampler.rippleSnr, adcSampler.rippleHeld_, h, age(adcSampler.ripplePollMs_));
+    } else UART_LOG("  tone: detector off");
+    for (uint8_t m = 0; m < 2; ++m) {
+        const auto &d = fp.dec[m];
+        UART_LOG("  decision %s: sd(dP0)=%.3f W cross=%.1f %% n=%u (%lds ago)", m ? "hold" : "slow", d.sd,
+                 d.xr * 100.f, d.n, age(d.tMs));
     }
     ina226PrintInfo();
 }

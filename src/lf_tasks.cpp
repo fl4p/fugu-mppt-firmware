@@ -12,6 +12,7 @@
 #include "sys/heap_diag.h"
 #include "mqtt/alert.h"
 #include "tele/scope.h"
+#include "adc/noise_fp.h"
 #ifdef CONFIG_FUGU_WITH_USB_MSC
 #include "usb/usb_dev.h"
 #endif
@@ -438,6 +439,7 @@ __attribute__((cold)) void loopLF(const time_us &nowUs, bool interim) {
         handleCommand("reset-lag");
     }
     mppt.rectCalLf();
+    noiseFp.tick(adcSampler, mppt.decNoise, (uint32_t) wallClockMs());
     if (mppt.sensorPhysicalI) selftestLf(wallClockMs(), selftestMaintenance());
     mppt.scanLf(flashWriteSafe());
     heapDiagLf((uint32_t) wallClockMs());

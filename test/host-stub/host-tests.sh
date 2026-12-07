@@ -44,6 +44,7 @@ TESTS=(
   "mpsc-ring-test|-std=gnu++20 -O1 -pthread||"
   "mqtt-service-test|-std=gnu++20 -fexceptions -pthread -I $H/mqtt-stub -I $H/logshim -I $H -I src|src/conf/conf.cpp|"
   "net-guard-test|-std=gnu++20 -fexceptions -I $H -I src|src/conf/conf.cpp|"
+  "noise-fp-test|-std=gnu++20 -O1 -fexceptions $SIM|$H/esp/sim_stubs.cpp src/adc/noise_fp.cpp|"
   "net-bytes-test|-std=gnu++20 -O1 -pthread $SIM|$H/esp/sim_stubs.cpp $H/esp/sim_alloc.cpp $H/net-bytes-other-tu.cpp|"
   "out-impedance-test|-std=gnu++17 -O2 -fexceptions -I $H -I src||"
   "pd-control-test|-std=gnu++20 -fexceptions -I $H -I $H/arduino-shim -I src||"

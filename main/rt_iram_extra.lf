@@ -35,6 +35,7 @@ entries:
     adc_esp32_cont:_ZTV14ADC_ESP32_Cont (noflash)
     adc_esp32_cont:_ZN14ADC_ESP32_Cont8inlDeltaEf (noflash)
     mppt:_ZN14MpptController9hsShortRtEm (noflash)
+    mppt:_ZN13DecisionNoise4tickEhftmm (noflash)
     cli:_ZNK14MpptController11hsIdleCheckEv (noflash)
     mppt:_ZNK14MpptController11hsIdleCheckEv (noflash)
     bflow_test:_ZNK14MpptController11hsIdleCheckEv (noflash)
