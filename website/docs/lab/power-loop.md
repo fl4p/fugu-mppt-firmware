@@ -121,10 +121,10 @@ with an independent clamp, and have a way to cut the PSU and the loop before sta
 
 ## PV emulator source
 
-To exercise the buck's tracker, run the boost in `mode=pv` (see
+To exercise the buck's tracker, run the boost in `mode=pvemu` (see
 [converter.conf](../reference/config/converter.md) and the `pv` console command). A stiff CV source has no maximum
-power point, so the tracker has nothing to find. In `mode=pv`, the boost output follows a PV curve V=f(Iout) with a
-real MPP at `pv_k`·`pv_voc`, and the buck tracks it like a panel. The bench boost profile is `config/lab/boost_pv`.
+power point, so the tracker has nothing to find. In `mode=pvemu`, the boost output follows a PV curve V=f(Iout) with a
+real MPP at `pvemu_k`·`pvemu_voc`, and the buck tracks it like a panel. The bench boost profile is `config/lab/boost_pv`.
 To enter the mode at runtime without re-provisioning, use `pv <isc> <voc> [k]`.
 
 The following caveats are specific to this rig:
@@ -136,7 +136,7 @@ The following caveats are specific to this rig:
   and these boards have no panel-disconnect switch. Keep the external supply's current limit low, but it caps power,
   not loop current (see [Pitfalls](#pitfalls)).
 * The emulated "solar" power recirculates through the loop, and the external supply only covers losses. Watch the
-  boost's Iin against `lv_i_max` (Iin max in a boost) when raising `pv_isc`.
+  boost's Iin against `lv_i_max` (Iin max in a boost) when raising `pvemu_isc`.
 
 ## Pitfalls
 

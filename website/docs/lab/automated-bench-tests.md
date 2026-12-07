@@ -32,7 +32,7 @@ The bench has four parts:
   - Real MPPT tracking needs a PV/solar-array simulator (Keysight, Chroma) or a PSU with a known
     series resistance, so that an MPP exists. A stiff CV source has no maximum power point, and the
     [tracker](../internals/mppt-tracker.md) just walks to the current limit.
-  - As an in-house alternative, a second Fugu boost in `mode=pv` emulates the panel curve at its
+  - As an in-house alternative, a second Fugu boost in `mode=pvemu` emulates the panel curve at its
     output (`pv` console command, `config/lab/boost_pv`). The PV emulator section of the
     [power loop page](power-loop.md) lists the rig caveats.
 - Output sink: an electronic load acts as the battery emulator.
@@ -94,7 +94,7 @@ seconds and count `shutdown` / `Converter enabled` lines.
 ### 1.2 Output over-voltage (OV)
 - **Setup**: charging normally, then drive output sink voltage above the OV threshold. It is
   `min(ovset, Vout_max)` if an `ovset` is set. Otherwise it is
-  `min(base·(paranoia ? 1.03 : 1.5), Vout_max)`, where the base is the PSU setpoint (`psu_vout` or `psu <V>`; PV emulator: `pv_voc`) in
+  `min(base·(paranoia ? 1.03 : 1.5), Vout_max)`, where the base is the PSU setpoint (`psu_vout` or `psu <V>`; PV emulator: `pvemu_voc`) in
   PSU/PV mode and `Vbat_max` otherwise, and `paranoia` is `limits.conf::reverse_current_paranoia`
   (default 1). A bench profile with `reverse_current_paranoia=0` and a 29 V pack gives 43.5 V, not
   29.9 V. Compute it from the unit's `limits.conf`, `charger.conf`, mode and `ovset`; `status` shows

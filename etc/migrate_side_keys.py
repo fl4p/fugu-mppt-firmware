@@ -3,7 +3,8 @@
 measurement keys (ina226_resistor, ina226_conv_time_us, ina226_ov) from board.conf to sensor.conf,
 rename the board.conf backflow switch pins panel_en/panel_sd to bflow_en/bflow_sd, rename the
 INA226 keys ina22x_* to ina226_* (board.conf alert/addr, sensor.conf resistor/conv_time_us/ov), and
-rename board.conf adc_fake_freq and the vconv.conf keys (RENAMED_KEYS). setup_blockers() lists the
+rename board.conf adc_fake_freq, the vconv.conf keys and the converter.conf PV emulator keys pv_* to
+pvemu_* (RENAMED_KEYS) with mode=pv to mode=pvemu. setup_blockers() lists the
 keys a given image fails setup on (etc/ota_mqtt.py pre-flight).
 
 Firmware from the sensor-hv-lv change on reads only side keys (src/converter/conv_side.h). A sensor.conf or
@@ -61,7 +62,10 @@ RENAMED_KEYS = {
     # read only by CONFIG_FUGU_WITH_VCONV builds (src/adc/sensor_setup.cpp)
     "vconv.conf": {"bf_model": "bflow_model", "bf_stuck": "bflow_stuck", "isc": "pv_isc", "voc": "pv_voc",
                    "c_in": "plant_c_in", "c_out": "plant_c_out"},
+    "converter.conf": {f"pv_{k}": f"pvemu_{k}" for k in ("isc", "voc", "k", "slew", "shade", "iout_span")},
 }
+# converter.conf mode values: old -> new (src/control/mppt.cpp)
+RENAMED_MODES = {"pv": "pvemu"}
 
 
 class MigrationError(Exception):
@@ -239,6 +243,21 @@ def rename_lines(file, text):
     return "".join(out), changes
 
 
+def rename_mode_lines(text):
+    """(text, [(old, new)]) with converter.conf mode values in RENAMED_MODES renamed, commented-out lines too."""
+    out, changes = [], []
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        m = LINE.match(body)
+        new = m and m["key"] == "mode" and RENAMED_MODES.get(m["val"])
+        if new:
+            if "#" not in m["pre"]:
+                changes.append((m["val"], new))
+            line = m["pre"] + m["key"] + m["eq"] + new + m["post"] + line[len(body):]
+        out.append(line)
+    return "".join(out), changes
+
+
 def conf_dir(path):
     p = Path(path)
     return p / "conf" if not (p / "sensor.conf").exists() and (p / "conf").is_dir() else p
@@ -284,6 +303,13 @@ def migrate_dir(path, forced_topo=None, write=True):
         if changes:
             texts[vconv] = vtext
             done += [("vconv.conf", o, n, v, v) for o, n, v in changes]
+    if conv.exists():
+        ctext, changes = rename_lines("converter.conf", conv.read_text())
+        ctext, mchanges = rename_mode_lines(ctext)
+        if changes or mchanges:
+            texts[conv] = ctext
+            done += [("converter.conf", o, n, v, v) for o, n, v in changes]
+            done += [("converter.conf", "mode", "mode", o, n) for o, n in mchanges]
     if write:
         for f, text in texts.items():
             if not f.exists() or f.read_text() != text:
@@ -319,7 +345,8 @@ def live_steps(text, forced_topo=None, rollback=False, warnings=None):
     # renames first: step 1 adds the new name, step 2 drops the old one, so either firmware boots
     # in between (the old one ignores the unknown new key)
     for file, raw in (("board.conf", board_raw), ("sensor.conf", sens_raw),
-                      ("vconv.conf", files.get("vconv.conf", {}))):
+                      ("vconv.conf", files.get("vconv.conf", {})),
+                      ("converter.conf", files.get("converter.conf", {}))):
         for old, new, v in renames(file, raw):
             if rollback:
                 sets.append(f"set-config {file} {old} {v}")
@@ -329,6 +356,15 @@ def live_steps(text, forced_topo=None, rollback=False, warnings=None):
                 if new not in raw:
                     sets.append(f"set-config {file} {new} {v}")
                 after.append(f"del-config {file} {old}")
+    # a renamed mode value: each firmware reads only its own, so the new one fails setup until step 2
+    mode = files.get("converter.conf", {}).get("mode", "").strip()
+    if not rollback and mode in RENAMED_MODES:
+        after.append(f"set-config converter.conf mode {RENAMED_MODES[mode]}")
+        warn(f"converter.conf mode={mode}: the new firmware fails setup until step 2 sets "
+             f"mode={RENAMED_MODES[mode]}; restart after step 2")
+    elif rollback and mode in RENAMED_MODES.values():
+        old = next(o for o, n in RENAMED_MODES.items() if n == mode)
+        sets.append(f"set-config converter.conf mode {old}")
     # the move step works on the renamed view, so a board.conf ina22x_resistor moves as ina226_resistor
     board = {RENAMED_KEYS["board.conf"].get(k, k): v for k, v in board_raw.items()}
     sens = {RENAMED_KEYS["sensor.conf"].get(k, k): v for k, v in sens_raw.items()}
@@ -376,10 +412,11 @@ GATE_ROLE = b" is no longer read; with topo="
 GATE_ALIAS = b" and its old name "  # ConfFile::aliasKey
 GATE_NO_WIRE = b"wire_protect=2 needs CONFIG_FUGU_WITH_WIRE_GUARD"  # only in guard-less images
 GATE_NO_HA_BMS = b"bms_source=ha needs a build with CONFIG_FUGU_WITH_HA_BMS"  # only in images without HA BMS
+GATE_MODE = b"mode=pv was renamed to mode=pvemu"
 # renamed keys an image still reads under the old name alone, but fails setup on with both set: {file: {old: new}}.
 # Not limits.conf iout_max (a removed role key, see LIMIT_KEYS); mqtt.conf ibat_lim_topic -> iout_lim_topic never fails.
 ALIAS_KEYS = {"charger.conf": {"ibat_max": "iout_max"}}
-# A plain new-key literal is not unique for these: adc_freq is also a vconv.conf key, pv_isc a
+# A plain new-key literal is not unique for these: adc_freq is also a vconv.conf key, pv_isc was a
 # converter.conf key, bflow_<en|sd> is built at run time.
 RENAME_GATES = {"adc_fake_freq": b"adc_fake_freq was renamed to adc_freq",
                 "panel_en": b"bflow_\0", "panel_sd": b"bflow_\0",
@@ -412,7 +449,7 @@ def setup_blockers(files, image=None):
         for old, new in INA_KEYS.items():
             if (old in board or old in sens) and new not in board and new not in sens:
                 out.append(f"{old} was renamed to {new}")
-    for file in ("board.conf", "vconv.conf"):
+    for file in ("board.conf", "vconv.conf", "converter.conf"):
         kv = files.get(file, {})
         for old, new in RENAMED_KEYS[file].items():
             if old in INA_KEYS:
@@ -420,6 +457,9 @@ def setup_blockers(files, image=None):
             gate = RENAME_GATES.get(old, new.encode() + b"\0")
             if old in kv and new not in kv and _gate(image, gate):
                 out.append(f"{file}: {old} was renamed to {new}")
+    mode = files.get("converter.conf", {}).get("mode", "").strip()
+    if mode in RENAMED_MODES and _gate(image, GATE_MODE):
+        out.append(f"converter.conf: mode={mode} was renamed to mode={RENAMED_MODES[mode]}")
     if _gate(image, GATE_MOVED):
         for k in MOVED_KEYS:
             if k in board and (k not in sens or not same_value(board[k], sens[k])):

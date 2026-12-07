@@ -96,7 +96,7 @@ test('converter.conf mode: psu_* and pv_* keys follow the mode', async () => {
   window.load(mk({ 'conf/converter.conf': 'topo=buck\n' }), 'demo');
   showTab(window, 'conf/converter.conf');
   showAll(window);
-  for (const k of ['psu_vout', 'pv_isc', 'pv_voc', 'pv_k', 'pv_slew', 'pv_iout_span']) assert.ok(!shown(window).includes(k), k);
+  for (const k of ['psu_vout', 'pvemu_isc', 'pvemu_voc', 'pvemu_k', 'pvemu_slew', 'pvemu_iout_span']) assert.ok(!shown(window).includes(k), k);
   assert.ok(shown(window).includes('psu_slew_down'), 'read in every mode');
 
   edit(window, 'mode', 'psu');
@@ -105,12 +105,12 @@ test('converter.conf mode: psu_* and pv_* keys follow the mode', async () => {
   edit(window, 'psu_vout', '24');
   assert.equal(dep(window, 'psu_vout'), '', 'filled in: the note goes');
 
-  edit(window, 'mode', 'pv');
-  assert.equal(dep(window, 'psu_vout'), 'not used with mode=pv');
-  assert.equal(dep(window, 'pv_isc'), 'required for mode=pv');
-  assert.equal(dep(window, 'pv_voc'), 'required for mode=pv');
-  assert.equal(dep(window, 'pv_k'), '');
-  for (const k of ['pv_k', 'pv_slew', 'pv_iout_span']) assert.ok(shown(window).includes(k), k);
+  edit(window, 'mode', 'pvemu');
+  assert.equal(dep(window, 'psu_vout'), 'not used with mode=pvemu');
+  assert.equal(dep(window, 'pvemu_isc'), 'required for mode=pvemu');
+  assert.equal(dep(window, 'pvemu_voc'), 'required for mode=pvemu');
+  assert.equal(dep(window, 'pvemu_k'), '');
+  for (const k of ['pvemu_k', 'pvemu_slew', 'pvemu_iout_span']) assert.ok(shown(window).includes(k), k);
 });
 
 test('needs: hs_clamp, bflow_bat and the buck topology', async () => {

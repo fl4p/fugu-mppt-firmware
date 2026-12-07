@@ -35,7 +35,7 @@ The following table lists each profile with its purpose, the hardware it assumes
 | `buck_bench_no_ina226` | Bench buck board with the INA226 absent | Internal ADC for Vin/NTC, fake ADC for Vout/Iout | Per-channel `lv_v_adc=fake`, `lv_i_adc=fake`, `charger.conf::vout_max=29` (a mock Vout cannot be auto-detected) |
 | `boost_bench` | Bench boost board (input of a power loop) | Fugu2 pinout, INA226 on the low-voltage input, internal ADC for Vout | `topo=boost`, `forced_pwm=1`, `sync_role=leader`, `sync_phase_deg=180`, `charger.conf::vout_max=75`, `notch_freq=0`, `target_duty_cycle=0.65` |
 | `fmetal_boost` | The Fugu2 board (`config/fmetal` wiring) run as a boost on the bench | Fugu2, same HV/LV sensors as `fmetal`; whether `bflow_sd` is on the LV side and shorted is unverified | `topo=boost`, `forced_pwm=1`, `vin_min=8`, `charger.conf::vout_max=80`, `target_duty_cycle=0.1` |
-| `boost_pv` | Bench boost board as a solar-array simulator | As `boost_bench` | `converter.conf::mode=pv`, `pv_isc`, `pv_voc`, `pv_k`; no `target_duty_cycle` (a fixed duty would override `mode=pv`) |
+| `boost_pv` | Bench boost board as a solar-array simulator | As `boost_bench` | `converter.conf::mode=pvemu`, `pvemu_isc`, `pvemu_voc`, `pvemu_k`; no `target_duty_cycle` (a fixed duty would override `mode=pvemu`) |
 
 The bench profiles (`buck_bench*`, `boost_*`, `fmetal_boost`, `f2_test`) set `limits.conf::reverse_current_paranoia=0`, which changes
 several protection thresholds. See [limits.conf](../reference/config/limits.md). Several also set

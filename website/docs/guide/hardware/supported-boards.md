@@ -40,7 +40,7 @@ Configurations for development without a power stage (`config/lab/dry_mock`, `dr
 `wokwi_mock`, and the classic-ESP32 variants `vconv_mock_esp32` and `wokwi_mock_esp32`) are listed in
 [Provisioning](../getting-started/provisioning.md#board-configurations). The remaining `config/lab/` folders
 (`boost_bench`, `boost_pv`, `buck_bench*`, `f2_test`, `fmetal_boost`) are bench variants of the Fugu2 pinout, as
-buck, boost, or a boost in `mode=pv`.
+buck, boost, or a boost in `mode=pvemu`.
 
 ## Board notes
 

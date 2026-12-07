@@ -8,7 +8,7 @@ sidebar_position: 7
 The converter runs in one of three modes: MPPT, manual PWM, or PSU (constant voltage, including the PV emulator).
 `converter.conf` selects the mode at boot, and the [console](../reference/console.md) switches it live.
 PSU and PV emulator need a build with `CONFIG_FUGU_WITH_PSU` (on by default). Without it the `psu` and `pv` commands
-do not exist, and a board configured with `mode=psu` or `mode=pv` fails setup.
+do not exist, and a board configured with `mode=psu` or `mode=pvemu` fails setup.
 
 :::danger Half-bridge safety
 Manual duty, forced PWM, PSU and PV emulator modes drive the half-bridge directly or regulate against a stiff source.
@@ -36,7 +36,7 @@ The following table shows how to enter and leave each mode and what the mode reg
 | MPPT (default) | boot with `mode` unset or `mode=mppt`; `mppt`; `psu off` | `dc N`, `psu <V>`, `pv …` | input power, within the limiters and charger voltage |
 | Manual PWM | `dc N`; `tracker.conf::target_duty_cycle` at boot; `pv off` | `mppt`, `sweep`, `psu <V>`, `pv …` | nothing: fixed duty, protections still active |
 | PSU | `psu <V>`; `mode=psu` at boot | `psu off`, `mppt`, `sweep`, `dc N` (to manual) | Vout to the setpoint, CV/CC foldback |
-| PV emulator | `pv <isc> <voc> [k]`; `mode=pv` at boot | `pv off`, `dc N` (to manual); `psu off`, `mppt`, `sweep` | Vout along a PV curve V = f(Iout) |
+| PV emulator | `pv <isc> <voc> [k]`; `mode=pvemu` at boot | `pv off`, `dc N` (to manual); `psu off`, `mppt`, `sweep` | Vout along a PV curve V = f(Iout) |
 
 The topology (`converter.conf::topo=buck|boost`) is independent of the mode.
 
@@ -199,15 +199,15 @@ pv off          # ramp to duty 0, manual mode
 To start the emulator at boot, set the curve in `converter.conf`:
 
 ```ini title="converter.conf"
-mode=pv
-pv_isc=8
-pv_voc=40
-pv_k=0.8
+mode=pvemu
+pvemu_isc=8
+pvemu_voc=40
+pvemu_k=0.8
 ```
 
 The emulator behaves as follows:
 
-- The setpoint moves along the curve, slew-limited by `pv_slew` (V/s) and clamped to
+- The setpoint moves along the curve, slew-limited by `pvemu_slew` (V/s) and clamped to
   [Vin + 0.5 V, min(Voc, Vout max)], where Vout max is `limits.conf::hv_max` in a boost (`lv_max` in a buck). A boost
   can only emulate the part of the curve above Vin.
 - The Iout limiter is capped at 1.1 × Isc (with [partial shade](#partial-shade), at 1.1 × the string's Isc).
@@ -237,11 +237,11 @@ Over the last 5 % of a substring's Isc, its voltage falls linearly to the bypass
 curve, which would otherwise turn Iout noise into large setpoint steps, and slightly lowers a peak next to the knee.
 With `pv 8 40` and `pv shade 1,1,0.4`, the high-voltage peak drops by 0.4 % and moves 0.5 V up.
 
-`pv scale` and a re-issued `pv <isc> <voc>` keep the shading. `converter.conf::pv_shade` sets it at boot. The Iout
+`pv scale` and a re-issued `pv <isc> <voc>` keep the shading. `converter.conf::pvemu_shade` sets it at boot. The Iout
 limiter follows the string's Isc, 1.1 × Isc × the largest factor. In a boost, a peak below Vin + 0.5 V falls on the
 truncated part of the curve and cannot be emulated.
 
-The [power-loop rig](../lab/power-loop.md) uses a boost in `mode=pv` as the source for a buck under test.
+The [power-loop rig](../lab/power-loop.md) uses a boost in `mode=pvemu` as the source for a buck under test.
 
 ## Common scenarios
 
@@ -252,7 +252,7 @@ The following table lists the commands for common tasks:
 | Stop conversion now | `dc 0` |
 | Update firmware while converting | `ota <url>` stops conversion itself and resumes the previous mode if the update fails; `ota bootloader <url>` needs `dc 0` first |
 | Fixed output voltage from a battery | `topo=boost`, `mode=psu`, `psu_vout=<V>` |
-| Test a charger against an emulated panel | emulator: `mode=pv`; charger under test: normal MPPT |
+| Test a charger against an emulated panel | emulator: `mode=pvemu`; charger under test: normal MPPT |
 | Inspect the tracker | `+N`/`-N` while tracking, then watch it recover |
 
 See also: [Console reference](../reference/console.md), [`converter.conf`](../reference/config/converter.md),

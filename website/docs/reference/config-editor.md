@@ -255,9 +255,9 @@ Some keys only matter for a certain value of another key. The editor follows the
 | `pwm_hi`, `pwm_li` (board) | Read with `HiLi`, both required |
 | `pwm_sd` (board) | Read with `HiLi`, optional |
 | `psu_vout` (converter) | Read with `mode=psu`, required |
-| `pv_isc`, `pv_voc` (converter) | Read with `mode=pv`, required |
-| `pv_k`, `pv_slew`, `pv_iout_span` (converter) | Read with `mode=pv` |
-| `psu_vout`, `pv_*` (converter) | Not read while tracker.conf `target_duty_cycle` is between 0 and 1, which overrides `mode` |
+| `pvemu_isc`, `pvemu_voc` (converter) | Read with `mode=pvemu`, required |
+| `pvemu_k`, `pvemu_slew`, `pvemu_iout_span` (converter) | Read with `mode=pvemu` |
+| `psu_vout`, `pvemu_*` (converter) | Not read while tracker.conf `target_duty_cycle` is between 0 and 1, which overrides `mode` |
 | `hs_clamp` (board) | Needs `bflow_bat` on (any non-zero value) |
 | `bflow_bat` (board) | Needs `bflow_en` or `bflow_sd` set to a pin (non-zero) |
 | `bflow_bat`, `hs_clamp` (board) | Need converter.conf `topo=buck` |

@@ -420,5 +420,27 @@ class SetupBlockersTest(unittest.TestCase):
         self.assertEqual(after, ["del-config board.conf adc_fake_freq", "del-config vconv.conf bf_model"])
 
 
+    def test_pvemu_rename(self):
+        img = NEW_FLEET + b"pvemu_isc\0pvemu_voc\0pvemu_k\0" + m.GATE_MODE + b"\0"
+        conv = dict(mode="pv", pv_isc="5", pv_voc="60", pvemu_k="0.8", pv_k="0.8")
+        self.assertEqual(self.blockers(img, converter_conf=conv), [
+            "converter.conf: pv_isc was renamed to pvemu_isc", "converter.conf: pv_voc was renamed to pvemu_voc",
+            "converter.conf: mode=pv was renamed to mode=pvemu"])
+        self.assertEqual(self.blockers(NEW_FLEET, converter_conf=conv), [])  # older image reads pv_*
+        files = dict(board_conf=dict(adc_freq="1"), converter_conf=dict(mode="pv", pv_isc="5"))
+        warns = []
+        now, after = m.live_steps(cap(**files), warnings=warns)
+        self.assertEqual(now, ["set-config converter.conf pvemu_isc 5"])
+        self.assertEqual(after, ["del-config converter.conf pv_isc", "set-config converter.conf mode pvemu"])
+        self.assertEqual(len(warns), 1)
+        back, _ = m.live_steps(cap(board_conf=dict(adc_freq="1"), converter_conf=dict(mode="pvemu")), rollback=True)
+        self.assertEqual(back, ["set-config converter.conf mode pv"])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "converter.conf").write_text("topo=boost\nmode=pv  # emu\npv_isc=5\n#pv_slew=200\n")
+            m.migrate_dir(tmp)
+            self.assertEqual((Path(tmp) / "converter.conf").read_text(),
+                             "topo=boost\nmode=pvemu  # emu\npvemu_isc=5\n#pvemu_slew=200\n")
+            self.assertEqual(m.migrate_dir(tmp, write=False), [])
+
 if __name__ == "__main__":
     unittest.main()

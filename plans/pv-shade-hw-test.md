@@ -2,14 +2,14 @@
 
 # PV emulator partial shade: hardware test on the power-loop rig
 
-Firmware: `73164e32` (untested on HW). It adds `pv shade` / `converter.conf::pv_shade`: the emulated curve becomes a series
+Firmware: `73164e32` (untested on HW). It adds `pv shade` / `converter.conf::pv_shade` (now `pvemu_shade`): the emulated curve becomes a series
 string of 2..6 equal substrings with 0.5 V bypass diodes, a linear knee over the last 5 % of each substring's Isc, and an
 Iout limit that follows the string's Isc (`src/math/pv_model.h` `PvShade`, `src/control/mppt.cpp` `pvAdvanceSetpoint`).
 User docs: `website/docs/guide/operating-modes.md#partial-shade`.
 
 ## Goal
 
-1. The boost (fboost) in `mode=pv` with `pv shade` produces the multi-peak curve the model predicts.
+1. The boost (fboost) in `mode=pvemu` with `pv shade` produces the multi-peak curve the model predicts.
 2. Its output stays stable while the load crosses a substring knee (no limit cycle, no OV trips).
 3. The buck under test (fbuck) finds the global peak, both when it is the low-voltage and the high-voltage peak.
 4. Record how the tracker behaves when the global peak moves under it.
@@ -65,7 +65,7 @@ Voltage and power at fixed output currents:
 
 The knee of the shaded substring (A: 0.76–0.80 A, B: 1.33–1.40 A) is the steepest part of the shaded curves, about
 350 Ω at this Isc (the slope in ohms scales with Voc/Isc). Iout noise σ after the emulator's EWMA becomes about
-350 Ω × σ of setpoint jitter there, capped by `pv_slew` (200 V/s). fboost has no Iout sensor: its Iout is computed
+350 Ω × σ of setpoint jitter there, capped by `pvemu_slew` (200 V/s). fboost has no Iout sensor: its Iout is computed
 from Iin, Vin and Vout (`src/adc/sensor_setup.cpp` virtual sensor), so a falling Vout raises the computed Iout. That
 coupling is the main stability risk in `plans/pv-sim-mode.md`, and the knee makes it stronger.
 
@@ -84,7 +84,7 @@ escalation, a `LATCHED` PSU state, or a PSU in current limit for more than a few
    expect 48 V ± 2 V and ≥ 0.97 × 87 W. This closes `plans/pv-sim-mode.md` steps 4–5.
 4. **Iout noise.** With fbuck held at about 1 A in manual duty, record fboost Iout and `Vset` for 60 s
    (status lines or telemetry). Note σ(Iout) and Vset peak-to-peak. Predicted knee jitter = 350 Ω × σ(Iout).
-   If that exceeds about 2 V, raise `pv_iout_span` (32, then 64) or lower `pv_slew` (100) before step 5, and note it.
+   If that exceeds about 2 V, raise `pvemu_iout_span` (32, then 64) or lower `pvemu_slew` (100) before step 5, and note it.
 5. **Case A, static.** [confirm] fboost: `pv shade 1,1,1,0.4`. `pv` must list 54.3 V / 41 W and 35.5 V / 64 W.
    fbuck manual duty steps as in step 3, with finer steps between 0.70 and 0.85 A. Compare with column A.
    **Knee crossing:** move fbuck slowly (one duty count per second) through the 0.76–0.80 A band, both directions.

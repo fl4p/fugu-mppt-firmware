@@ -653,11 +653,21 @@ void MpptController::begin(const ConfFile &trackerConf, const ConfFile &boardCon
         ESP_LOGW("mppt", "target_duty_cycle=0: manual mode at duty 0 (converter off, no sweep)");
     }
 
+    // renamed PV emulator keys: an old key alone fails setup, naming its replacement
+    for (auto [o, n]: {std::pair{"pv_isc", "pvemu_isc"}, {"pv_voc", "pvemu_voc"}, {"pv_k", "pvemu_k"},
+                       {"pv_slew", "pvemu_slew"}, {"pv_shade", "pvemu_shade"},
+                       {"pv_iout_span", "pvemu_iout_span"}}) {
+        if (!converterConf.has(o)) continue;
+        if (!converterConf.has(n)) g_app.setupFail("converter.conf: %s was renamed to %s", o, n);
+        else ESP_LOGW("mppt", "converter.conf: %s ignored, %s is set; remove %s", o, n, o);
+    }
     auto mode = converterConf.getString("mode", "");
     bool psuBootQueued = false;
-    if ((targetPwmCnt || bootManualZero) && (mode == "psu" || mode == "pv")) {
+    if ((targetPwmCnt || bootManualZero) && (mode == "psu" || mode == "pvemu")) {
         ESP_LOGE("mppt", "tracker.conf::target_duty_cycle overrides converter.conf mode=%s",
                  mode.c_str());
+    } else if (mode == "pv") {
+        g_app.setupFail("converter.conf: mode=pv was renamed to mode=pvemu");
 #if CONFIG_FUGU_WITH_PSU
     } else if (mode == "psu") {
         float vout = converterConf.getFloat("psu_vout", 0.0f);
@@ -668,16 +678,16 @@ void MpptController::begin(const ConfFile &trackerConf, const ConfFile &boardCon
             ESP_LOGI("mppt", "PSU mode %.2fV queued until fresh telemetry", vout);
             psuBootQueued = true;
         }
-    } else if (mode == "pv") {
-        pvSim.slewVps = std::max(10.f, converterConf.getFloat("pv_slew", 200.0f));
-        pvSim.iout.updateSpan(std::max(1.0f, converterConf.getFloat("pv_iout_span", 16.0f)));
-        float isc = converterConf.getFloat("pv_isc", 0.0f);
-        float voc = converterConf.getFloat("pv_voc", 0.0f);
-        float k = converterConf.getFloat("pv_k", 0.8f);
+    } else if (mode == "pvemu") {
+        pvSim.slewVps = std::max(10.f, converterConf.getFloat("pvemu_slew", 200.0f));
+        pvSim.iout.updateSpan(std::max(1.0f, converterConf.getFloat("pvemu_iout_span", 16.0f)));
+        float isc = converterConf.getFloat("pvemu_isc", 0.0f);
+        float voc = converterConf.getFloat("pvemu_voc", 0.0f);
+        float k = converterConf.getFloat("pvemu_k", 0.8f);
         PvShade sh;
-        if (!sh.parse(converterConf.getString("pv_shade", "").c_str())) {
-            ESP_LOGE("mppt", "converter.conf pv_shade invalid, disabling");
-            g_app.setupFail("converter.conf pv_shade invalid");
+        if (!sh.parse(converterConf.getString("pvemu_shade", "").c_str())) {
+            ESP_LOGE("mppt", "converter.conf pvemu_shade invalid, disabling");
+            g_app.setupFail("converter.conf pvemu_shade invalid");
         } else if (!queuePvCurve(isc, voc, k, true, true, sh)) {
             ESP_LOGE("mppt", "PV mode but curve invalid (Isc=%.2f Voc=%.2f k=%.2f), disabling",
                      isc, voc, k);
@@ -688,7 +698,7 @@ void MpptController::begin(const ConfFile &trackerConf, const ConfFile &boardCon
             psuBootQueued = true;
         }
 #else
-    } else if (mode == "psu" || mode == "pv") {
+    } else if (mode == "psu" || mode == "pvemu") {
         ESP_LOGE("mppt", "converter.conf mode=%s needs CONFIG_FUGU_WITH_PSU, disabling", mode.c_str());
         g_app.setupFail("converter.conf mode=%s needs CONFIG_FUGU_WITH_PSU", mode.c_str());
 #endif

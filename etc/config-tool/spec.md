@@ -434,8 +434,8 @@ Rules (with the firmware source they come from):
 | board `pwm_hi`, `pwm_li` | used with `HiLi`, required | `src/converter/buck.h:1223-1236` |
 | board `pwm_sd` | used with `HiLi` (optional, default 255) | `src/converter/buck.h:1231` |
 | converter `psu_vout` | used with `mode=psu`, required; unused while tracker.conf `target_duty_cycle` is in [0,1] | `src/control/mppt.cpp:550-576` |
-| converter `pv_isc`, `pv_voc` | used with `mode=pv`, required; same override | `src/control/mppt.cpp:550-590` |
-| converter `pv_k`, `pv_slew`, `pv_iout_span` | used with `mode=pv`; same override | `src/control/mppt.cpp:550-590` |
+| converter `pvemu_isc`, `pvemu_voc` | used with `mode=pvemu`, required; same override | `src/control/mppt.cpp:550-590` |
+| converter `pvemu_k`, `pvemu_slew`, `pvemu_iout_span` | used with `mode=pvemu`; same override | `src/control/mppt.cpp:550-590` |
 | board `hs_clamp` | "needs bflow_bat on (non-zero)" (`getByte`, any non-zero is on) | `src/control/mppt.cpp:537-538`, `src/control/mppt.h:1632,1650` |
 | board `bflow_bat` | "needs bflow_en or bflow_sd set to a pin (non-zero)" (pin 0 = none) | `src/pwm/backflow.h:38-39,86` |
 | board `bflow_bat`, `hs_clamp` | need converter.conf `topo=buck` | `src/control/mppt.h:1632`, `src/control/mppt.cpp:638` |
