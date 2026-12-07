@@ -104,7 +104,7 @@ Read-only check, done 2026-12-07 ~18:00 UTC. No device writes.
 |---|---|---|---|---|
 | Roughness, sweeps 450–700 W, median (IQR) | 1.95 % (1.62–2.44, n=43) | 1.67 % (1.43–2.02, n=14) | 0.32 % (0.27–0.37) | 0.31 % (0.26–0.33) |
 | Ro residual at 17.5–20.5 A span, mV/A | 11.3 (10.9–14.5, n=12) | 11.0 (10.6–11.5, n=5) | 1.5 (0.9–6.6) | 1.4 (1.0–1.8) |
-| Ro fits accepted | 0/45 | 0/15 | 28/42 | 17/17 |
+| Ro fits accepted | 0/43 | 0/15 | 28/42 | 17/17 |
 
 The flat roughness drop is −14 % (Mann–Whitney p = 0.13). fry, as the control, moved −3 %.
 
