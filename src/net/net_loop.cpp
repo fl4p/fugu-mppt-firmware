@@ -46,9 +46,11 @@ static uint32_t ngRtc() {
 
 void netGuardPrint() {
     const uint32_t r = ngRtc();
-    UART_LOG("netguard: mqtt down %lu s, re-inits %u, guard reboots %lu since power-on%s",
+    const uint32_t ref = MQTT.refusedAgeMs();
+    UART_LOG("netguard: mqtt down %lu s, re-inits %u, guard reboots %lu since power-on%s, broker refused %ld s ago",
              (unsigned long) (s_guard.downMs((uint32_t) wallClockMs()) / 1000), s_guard.reinits,
-             (unsigned long) (r & 0x7fff), (r & kNgHold) ? ", reboot held" : "");
+             (unsigned long) (r & 0x7fff), (r & kNgHold) ? ", reboot held" : "",
+             ref == UINT32_MAX ? -1L : (long) (ref / 1000));
 }
 
 // Once a second: retry Failed/Stopped network services, re-init a disconnected MQTT client with
@@ -71,6 +73,7 @@ static void netGuardTick(bool wifiUp) {
     in.mqttActive = MQTT.enabled() && MQTT.configured() && st != ServiceState::Stopped;
     in.mqttRunning = st == ServiceState::Running;
     in.mqttConnected = MQTT.isConnected();
+    in.brokerRefusing = !in.mqttConnected && MQTT.refusedAgeMs() < NetGuard::kRefusedFreshMs;
     in.rebootOk = esp_timer_get_time() > 300LL * 1000000 && !flashOpActive() && !g_restartBlocked
 #ifdef CONFIG_FUGU_WITH_BLE
                   && !otaBleActive()

@@ -14,6 +14,7 @@ struct NetGuardIn {
     bool mqttConnected;
     bool rebootOk;      // uptime and no OTA or flash operation in progress
     bool rebootHeld;    // an earlier guard reboot was not followed by an MQTT connect (survives the reset)
+    bool brokerRefusing; // the broker refused a connect within NetGuard::kRefusedFreshMs
 };
 
 enum NetGuardAct : uint8_t { NG_RETRY_FAILED = 1, NG_RESTART_MQTT = 2, NG_REBOOT = 4 };
@@ -30,6 +31,7 @@ public:
     static constexpr uint32_t kHeapLow = 12 * 1024;
     static constexpr uint32_t kBlockLow = 9 * 1024;    // the mqtt task stack needs 8 KB in one block
     static constexpr uint32_t kHeapLowHoldMs = 60000;  // heap must stay low this long
+    static constexpr uint32_t kRefusedFreshMs = 60000; // the client retries every 10 s
 
     // Bit set of NetGuardAct. NG_REBOOT re-arms after another reboot delay if the device lives on.
     uint8_t step(const NetGuardIn &in) {
@@ -56,7 +58,7 @@ public:
 
         // a (re)start of a non-Running service is a re-init too
         if (!in.mqttRunning) _restartDown = down + _gap;
-        else if (down > _restartDown) {
+        else if (down > _restartDown && !in.brokerRefusing) { // a refusing broker: the client works
             _gap = _gap * 2 > kRestartMaxMs ? kRestartMaxMs : _gap * 2;
             _restartDown = down + _gap;
             ++reinits;
@@ -64,7 +66,7 @@ public:
         }
 
         const bool held = in.rebootHeld && now - _bootAt < kRebootHoldMs;
-        if (in.rebootOk && !held &&
+        if (in.rebootOk && !held && !in.brokerRefusing &&
             (down > kRebootMs || (down > kRebootLowHeapMs && now - _heapOkAt >= kHeapLowHoldMs))) {
             mqttOk(now);
             a |= NG_REBOOT;

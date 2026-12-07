@@ -2,11 +2,13 @@
 #if CONFIG_FUGU_WITH_HTTPS
 #include <esp_crt_bundle.h>
 #endif
+#include <esp_tls_errors.h>
 #include "mqtt.h"
 #include "conf/conf.h"
 #include "../util.h"
 #include "console/console.h"
 
+#include <cerrno>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -39,6 +41,14 @@ static uint32_t s_retiredMs;
 static std::string s_retiredCa; // its CA PEM, referenced until it is destroyed
 #endif
 static constexpr uint32_t kRetiredMaxMs = 60000;
+static std::atomic<uint32_t> s_refusedMs{0}; // esp_timer ms of the last broker refusal, 0 = never
+
+static uint32_t timerMs() { return (uint32_t) (esp_timer_get_time() / 1000); }
+
+uint32_t MqttService::refusedAgeMs() const {
+    const uint32_t at = s_refusedMs;
+    return at ? timerMs() - at : UINT32_MAX;
+}
 
 // Closes the gate, then waits up to tries * 10 ms for those in flight. Must run before any client call:
 // a running publish holds the client's API lock, a running handler the event loop's mutex.
@@ -367,6 +377,13 @@ void MqttService::_handleEvent(esp_event_base_t base, int32_t event_id, void *ev
             break;
         case MQTT_EVENT_ERROR:
             ESP_LOGI(TAG, "MQTT_EVENT_ERROR");
+            // the broker host answered the connect (lwIP reports a RST as ECONNRESET): our network path works
+            if (event->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED ||
+                (event->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT &&
+                 event->error_handle->esp_tls_last_esp_err == ESP_ERR_ESP_TLS_FAILED_CONNECT_TO_HOST &&
+                 (event->error_handle->esp_transport_sock_errno == ECONNRESET ||
+                  event->error_handle->esp_transport_sock_errno == ECONNREFUSED)))
+                s_refusedMs = timerMs() | 1;
             if (event->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
                 log_error_if_nonzero("reported from esp-tls", event->error_handle->esp_tls_last_esp_err);
                 log_error_if_nonzero("reported from tls stack", event->error_handle->esp_tls_stack_err);

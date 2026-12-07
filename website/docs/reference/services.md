@@ -150,13 +150,21 @@ Wi-Fi outage restarts all of its timers.
   for at least a minute. The reboot is skipped within the first 5 minutes of uptime, during a flash
   write or a BLE firmware upload, and while restarts are blocked after a bootloader update. If the
   restart does not happen, the condition re-arms after another 10 or 15 minutes.
+- **Refusing broker**: while the broker has refused a connection within the last 60 s (the broker
+  host resets the TCP connect, or the broker sends a CONNACK refusal), the guard skips both the MQTT
+  re-init and the reboot. A refusal means the device reached the broker host, so neither can help,
+  and a re-init with a fragmented heap can leave the device without an MQTT client until the
+  reboot. A changed `mqtt.conf` (for example new credentials after a refused login) therefore needs
+  `svc restart mqtt`. When the last refusal is 60 s old (after a connect, or once the host no longer
+  answers), the rules above apply again, and a re-init or reboot that is already due fires then.
 - **Reboot hold**: a guard reboot sets a flag in RTC memory, which survives software resets but not
   a power cycle. While the flag is set, the guard does not reboot again until the uptime exceeds
   6 hours; the first MQTT connect clears it. A broker that stays down for days therefore causes at
   most one guard reboot every 6 hours.
 
 `bootinfo` prints a `netguard:` line with the current MQTT downtime, the re-init count since boot,
-the guard reboots since power-on and whether the reboot hold is set.
+the guard reboots since power-on, whether the reboot hold is set, and how long ago the broker last
+refused a connection (`-1` = never).
 
 `mqtt` reports `Failed` when its client cannot be created or its task cannot be started, instead
 of showing `Running` without a client. Each `onStart()` releases a client left over from an

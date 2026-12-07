@@ -295,6 +295,28 @@ void test_fragmented_heap_reboots_once() {
     assert(c.reboot == 0);
 }
 
+// 2026-12-03: the broker host was up but mosquitto down (refused). A re-init or reboot cannot help, and with a
+// fragmented heap the re-init loses the client for good. Held while the refusals are fresh; when they stop
+// (host gone: timeouts) the old rules apply at once.
+void test_broker_refusing_holds_reinit_and_reboot() {
+    NetGuard g;
+    auto frag = [](NetGuardIn &in) { in.freeHeap = 13700; in.largest = 7600; };
+    auto c = run(g, 0, 60 * MIN, [&](NetGuardIn &in) { frag(in); in.brokerRefusing = true; });
+    assert(c.restart == 0 && c.reboot == 0 && c.retry > 0);
+    c = run(g, 60 * MIN, 2 * S, frag);
+    assert(c.restart == 1 && c.reboot == 1 && c.firstReboot == 0);
+    // refusals end with a connect: nothing fires, the next outage starts from zero
+    NetGuard g2;
+    run(g2, 0, 30 * MIN, [](NetGuardIn &in) { in.brokerRefusing = true; });
+    c = run(g2, 30 * MIN, 1 * S, [](NetGuardIn &in) { in.mqttConnected = true; });
+    c = run(g2, 30 * MIN + S, 14 * MIN);
+    assert(c.reboot == 0 && c.restart == 2 && c.firstRestart == 120 * S); // 121, 362 s after the connect
+    // refused only once, early: stale long before the thresholds, the 10 min rule stands
+    NetGuard g3;
+    c = run(g3, 0, 15 * MIN, [&](NetGuardIn &in) { frag(in); in.brokerRefusing = in.nowMs < 30 * S; });
+    assert(c.reboot == 1 && c.firstReboot == 601 * S);
+}
+
 void test_normal_heap_broker_down_no_early_reboot() {
     NetGuard g;
     auto c = run(g, 0, 15 * MIN, [](NetGuardIn &in) { in.freeHeap = 28 * 1024; in.largest = 11200; });
@@ -371,6 +393,7 @@ int main() {
     test_low_heap_must_persist();
     test_no_reboot_when_not_ok_or_heap_unknown();
     test_fragmented_heap_reboots_once();
+    test_broker_refusing_holds_reinit_and_reboot();
     test_normal_heap_broker_down_no_early_reboot();
     test_largest_unknown_no_early_reboot();
     test_reboot_wifi_down_resets();

@@ -44,6 +44,9 @@ public:
     bool configured() const { return _configured; }
 
     std::string statusDetail() const override { return isConnected() ? "connected" : ""; }
+
+    // ms since the broker last refused a connect (TCP RST or CONNACK refusal), UINT32_MAX if never.
+    uint32_t refusedAgeMs() const;
     void (*onConnected)() = nullptr;
 
     void subscribeTopic(const std::string &topic, MqttMsgCallback fn);
