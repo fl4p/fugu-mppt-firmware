@@ -1,6 +1,7 @@
-// Adds the keys of a config reference page's `| key | ...` tables to its front-matter
-// keywords, so the local search ranks the defining page above pages that mention a key.
+// Adds the keys of a config reference page's `| key | ...` tables (and the console page's commands)
+// to its front-matter keywords, so the local search ranks the defining page above pages that mention one.
 import path from 'node:path';
+import {consoleCmds} from './console-cmds.mjs';
 
 const confDir = path.join('docs', 'reference', 'config') + path.sep;
 
@@ -19,10 +20,13 @@ export function confKeys(md) {
   return [...keys];
 }
 
+const consolePage = path.join('docs', 'reference', 'console.md');
+
 export async function parseFrontMatter(params) {
   const result = await params.defaultParseFrontMatter(params);
-  if (!params.filePath.includes(confDir)) return result;
-  const keys = confKeys(result.content);
+  const isConsole = params.filePath.endsWith(consolePage);
+  if (!isConsole && !params.filePath.includes(confDir)) return result;
+  const keys = isConsole ? consoleCmds(result.content) : confKeys(result.content);
   if (keys.length) {
     const fm = result.frontMatter;
     fm.keywords = [...new Set([...(fm.keywords ?? []), ...keys])];

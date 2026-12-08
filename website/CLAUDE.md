@@ -59,6 +59,11 @@ Rules in the root CLAUDE.md ("Documentation site") apply; this file adds the tra
   `` `key=value` `` per section is linked to its row when the key has an underscore and lives in one
   `.conf`; `` `x.conf::key` `` always. Write keys in backticks and don't hand-link them; write
   `x.conf::key` for a short or shared key (`enabled`, `mode`, `topo`).
+- **Console commands link the same way** to `reference/console.md#cmd-<name>` (`#cmd-wifi-scan`): rows of its
+  `| Command | Description |` tables get the anchors and search keywords. A mention links when it is hyphenated
+  (`` `rect-cal` ``), carries arguments (`` `dc 0` ``, `` `svc rs mqtt` ``; after a bare base command the next word
+  must be an argument or a word of that command's documented forms, so quoted log lines stay plain), or is one
+  of the bare words in `SINGLE` in `conf-key-links.mjs`.
 - **Local search is empty under `npm start`.** Test it with `npm run build && npx docusaurus serve`.
 - **Plugin edits need a cold build cache.** After changing a remark/rehype plugin, `rm -rf
   node_modules/.cache` before building: the cache is not keyed on plugin code, so pages build with the
