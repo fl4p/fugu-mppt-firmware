@@ -39,7 +39,7 @@ The mock, simulator and dry-run profiles under `config/lab/` set `skip_assert=1`
 |-------------------------|------|--------|---------|------------------------------------------------|
 | `ina226_alert`          | GPIO | int    | —       | INA226 ALERT pin, required with the `ina226` backend (unset fails INA226 init) |
 | `ina226_addr`           |      | int    | 0x40    | INA226 I2C address                             |
-| `ads_alert`             | GPIO | int    | —       | ADS1x15 ALERT/RDY pin                          |
+| `ads_alert`             | GPIO | int    | —       | ADS1x15 ALERT/RDY pin, required with the `ads1115`/`ads1015` backend (unset fails ADS init) |
 | `adc_freq`              | Hz   | int    | 3000    | Tick rate of both mock ADC backends, `fake` and `vconv` (every channel is sampled each tick); [`vconv.conf::adc_freq`](vconv.md) overrides it in a vconv build. Formerly `adc_fake_freq`; that key alone fails setup |
 
 ### INA226 key prefix

@@ -280,6 +280,8 @@ void setupSensors(const ConfFile &boardConf, const Limits &lim) {
     }
 
     assert_throw(busOv == 0, "ina226_ov needs an ina226 bus voltage channel");
+    if (params.find("iin")->second.params.adcCh == 255 && params.find("iout")->second.params.adcCh == 255)
+        throw std::runtime_error("sensor.conf: no current channel, set hv_i_ch or lv_i_ch");
     params.find("vin")->second.params.calibrationConstraints = {lim.Vin_max, 1.8f, false};
     params.find("vin")->second.params.unit = 'V';
     params.find("vin")->second.params.rawTelemetry = true;

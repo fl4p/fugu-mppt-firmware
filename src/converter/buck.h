@@ -1269,6 +1269,8 @@ public:
 
             pinCtrl = boardConf.getByte(pnCtrl);
             pinRect = boardConf.getByte(pnRect);
+            if (pinCtrl == 255 || pinRect == 255)
+                throw std::runtime_error(std::string("board.conf: ") + (pinCtrl == 255 ? pnCtrl : pnRect) + " not set");
             assert_throw(pinCtrl != pinRect, "");
 
             if (!boardConf.getByte("skip_assert", 0)) {
@@ -1283,6 +1285,8 @@ public:
 
             pinCtrl = boardConf.getByte(pnCtrl);
             pinRect = boardConf.getByte(pnRect);
+            if (pinCtrl == 255 || pinRect == 255)
+                throw std::runtime_error(std::string("board.conf: ") + (pinCtrl == 255 ? pnCtrl : pnRect) + " not set");
             pinSd = boardConf.getByte("pwm_sd", 255); // DIS
 
             assert_throw(pinCtrl != pinRect, "");

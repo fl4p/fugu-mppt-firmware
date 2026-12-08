@@ -54,7 +54,8 @@ public:
     bool init(const ConfFile &boardConf) override {
         auto adsAlert = boardConf.getByte("ads_alert");
 
-        if (adsAlert == 0) {
+        if (adsAlert == 0 || adsAlert == 255) {
+            ESP_LOGE("ads", "board.conf: ads_alert not set");
             return false;
         }
 
@@ -62,7 +63,7 @@ public:
             return false;
         }
 
-        pinMode((uint8_t) boardConf.getByte("ads_alert"), INPUT_PULLUP);
+        pinMode(adsAlert, INPUT_PULLUP);
 
         if (ads_inst) {
             return false;

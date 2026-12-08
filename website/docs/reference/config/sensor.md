@@ -13,8 +13,7 @@ The firmware reads it once at boot, so reboot after `set-config` (see
 ## Channels
 
 There are four sensors: Vin, Vout, Iin, and Iout. Configure them by side (HV or LV); the topology
-assigns the roles. Configure one or two current sensors. With none, each current is computed from the other, so both read 0 A; setup does
-not fail.
+assigns the roles. Configure one or two current sensors; with none, setup fails.
 With a single current sensor, the firmware computes the other from the voltage ratio and a fixed
 97 % conversion efficiency.
 

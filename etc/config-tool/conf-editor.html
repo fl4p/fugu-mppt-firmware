@@ -812,7 +812,7 @@ const META = {
   fan_pwm:{unit:"GPIO",desc:"Cooling fan PWM pin",type:"int"},
   adc_freq:{unit:"Hz",desc:"Tick rate of both mock ADC backends (fake and vconv; every channel is sampled each tick); vconv.conf adc_freq overrides it in a vconv build",type:"int"},
   idle_cpu_mhz:{unit:"MHz",desc:"CPU clock while the idle power profile is on (converter off 5 min); a converter start waits until the boot clock is back; skipped until reboot if the control loop loses samples at it; 80, 160 or 240, 0 = keep boot clock",type:"int",opts:["0","80","160","240"]},
-  ads_alert:{unit:"GPIO",desc:"ADS1x15 ALERT/RDY pin number",type:"int"},
+  ads_alert:{unit:"GPIO",desc:"ADS1x15 ALERT/RDY pin number; required with the ads1115/ads1015 backend",type:"int"},
 
   // sensor.conf
   adc:{unit:"",desc:"Default ADC backend for all channels",type:"string",opts:ADC_NAMES},
