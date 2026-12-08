@@ -248,6 +248,9 @@
 //                      Vout +1.5 V: released after recharge_dod x bat_c measured, off again with half of it back
 //     cv-hold-stale-bulk  pack 130 Ah below the top, no BMS frames for 900 s from 300 s: it keeps charging (mean ibat
 //                      > 2 A from gap + 200 s), no stale-full hold-off
+//     cv-hold-stale-knee  cv-hold-pair's pack near the top, no BMS frames for 1000 s from 30 s (bulk at the knee): the
+//                      cell stays below cv_ceiling (3.70 V when bulk runs blind until the cells expire); unit 1's
+//                      Vout_max stays below Vbat_max from gap + 60 s until the cells expire; charging resumes after it
 //     cv-hold-ripple   cv-hold-pair with a sawtooth on unit 1's Vout reading (SIM_RIPPLE p-p, 0.8 V; SIM_RIPPLE_P period,
 //                      1.3 s): the pair checks, unit 1 >= 25 % of the hold current; -solo: unit 2 down, the pair checks
 //     all: no ceiling latch, the plant's highest cell stays below cv_ceiling. Unit 2's output current follows
@@ -713,7 +716,7 @@ static void lfStuckWatchdog() {
     bool stuck = headroom && noPower && !g_app.manualPwm() && !mppt.noMppBackoff() && !awaitingPack(mppt.charger.params)
                  && (g_app.psuMode()
                          ? (std::isfinite(psuSetpoint) && !mppt.isPsuLatched() && sensors.Vout->ewm.avg.get() < psuSetpoint - 2.0f)
-                         : !mppt.charger.chargeHold());
+                         : !mppt.charger.chargeHold() && !mppt.charger.cellLateCap());
     if (!stuck) { stuckSinceUs = 0; triedRelease = false; return; }
     if (!stuckSinceUs) { stuckSinceUs = nowUs; return; }
     if (!triedRelease && (nowUs - stuckSinceUs) >= RELEASE_US) {
@@ -4570,7 +4573,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         sc != "cv-hold-dawn-full-idle" && sc != "cv-hold-dawn-full-offset" && sc != "cv-hold-stale-full" &&
         sc != "cv-hold-stale-full-offset" && sc != "cv-hold-stale-bulk" && sc != "cv-hold-stale-drain" &&
         sc != "cv-hold-stale-reboot" && sc != "cv-hold-stale-dod" &&
-        sc != "cv-hold-stale-sag") {
+        sc != "cv-hold-stale-sag" && sc != "cv-hold-stale-knee") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4618,6 +4621,9 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         topOfCharge(T.pack, -130.f);
         T.bal = false, T.gap[0] = 300, T.gap[1] = 900, tEnd = 1300;
     }
+    const bool knee = sc == "cv-hold-stale-knee";
+    if (knee) T.gap[0] = 30, T.gap[1] = 1000, tEnd = 1200;
+    double kneeVmax = 0, kneeIb = 0, kneeN = 0;
     // cv-hold-restore-*: unit 1 (the full controller) soft-reset 10 s ago with a kept latch (full 120 s ago), its boot
     // sweep runs, BMS frames from 25 s: the latch returns while it converts; unit 2 stays down. -race: BMS frames from
     // the start, the latch returns mid-sweep, and an RT update runs inside every shutdown (after the PWM disable, before the
@@ -4836,6 +4842,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         if ((staleTop || staleBulk) && T.gap[0] >= 0 && tb >= T.gap[0] + (staleBulk ? 200 : 300) && tb < T.gap[0] + T.gap[1])
             staleIb += T.ibat, ++staleN;
         staleOff |= staleFull(mppt.charger) || (T.u2 && staleFull(*T.u2));
+        if (knee && tb >= T.gap[0] + 60 && tb < T.gap[0] + 170) kneeVmax = std::max(kneeVmax, (double) mppt.charger.Vout_max());
+        if (knee && tb >= tEnd - 60) kneeIb += T.ibat, ++kneeN;
         if (staleDrain || staleDod || staleSag) {
             const uint8_t st = staleFull(mppt.charger) ? 1 : staleSt ? 2 : 0;
             if (staleSt == 1 && st == 2) ++staleRel, printf("%9.2f >>> unit 1 stale-full released, cell %.3f\n", tb, T.vcell);
@@ -5009,6 +5017,13 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         if (staleDrain || staleSag) need(staleRel >= 1 && staleRehold >= 1, "no idle-Vout release and renewed hold-off");
         if (staleDod) need(staleRel >= 1 && staleRehold >= 1, "no DoD release and renewed hold-off");
     }
+    if (knee) {
+        const double ib = kneeN ? kneeIb / kneeN : NAN;
+        printf("== CVHOLD %s: unit 1 Vout_max max %.3f V from gap + 60 to + 170 s (Vbat_max %.3f), mean ibat %.2f A over"
+               " the last 60 s\n", name.c_str(), kneeVmax, mppt.charger.params.Vbat_max, ib);
+        need(kneeVmax < mppt.charger.params.Vbat_max - 0.1f, "late cell frame: bulk cap released");
+        need(ib > 2.0, "no charging after the gap");
+    }
     if (staleBulk) {
         const double ib = staleN ? staleIb / staleN : NAN;
         printf("== CVHOLD %s: BMS gap %.0f..%.0f s, mean ibat %.2f A from gap + 200 s, stale-full %d, end %s\n",
@@ -5084,7 +5099,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         printf("== CVDAY %s: %s%s%s\n", name.c_str(), ok ? "PASS" : "FAIL", ok ? "" : ": ", why.c_str());
         return ok ? 0 : 1;
     }
-    if (gapEnd >= 0 && !staleBulk) {
+    if (gapEnd >= 0 && !staleBulk && sc != "cv-hold-stale-knee") {
         printf("== CVHOLD %s gap %.0f..%.0f s: paused unit 1 %d, unit 2 %d; both running again at %.0f s\n", name.c_str(),
                T.gap[0], gapEnd, (int) paused[0], (int) paused[1], resumeAt);
         need(paused[0] && paused[1], "no stale pause");

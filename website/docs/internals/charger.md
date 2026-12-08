@@ -81,6 +81,25 @@ voltage plus 0.1 V (at most the previous limit) and ramps down to
 `vout_max_fallback` − `vout_offset_max` over 600 s, so the charger does not fall below a charging
 pack.
 
+### Late cell frames
+
+Bulk charging uses the last cell value until it turns stale after 180 s. Near the top of charge, that
+can push the highest cell past `cv_ceiling`. The charger therefore learns the interval of the cell
+frames as a decaying maximum of the gaps between them, leaving out gaps over 60 s. A feed that sends
+every 12 s settles at about 12 s.
+
+A frame is late when none has arrived for three learned intervals, bounded to 20–180 s. While bulk
+charging with a late frame, the output limit is capped at the lower of the averaged bus voltage and
+the present Vout reading, plus 0.1 V. The cap only goes down, also while the converter has no Vout
+authority, until the next frame lifts it. If the data turns stale instead, the
+[stale cell data](#stale-cell-data) rules start from the capped limit. Until two frames have arrived
+within 60 s of each other, there is no interval and bulk runs until the 180 s timeout.
+
+The averaged bus voltage lags the rising bus in bulk, so the cap usually sits below the bus. Holding
+the bus voltage itself at the knee can charge the highest cell past `cv_ceiling` as the current
+tapers. A late frame can therefore stop the converter until the next frame arrives or the data
+turns stale.
+
 ### Stale near full
 
 Without cell feedback, a Vout reading that is low by more than

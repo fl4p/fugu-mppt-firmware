@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstring>
@@ -265,6 +266,7 @@ struct BatteryState {
     volatile float vcell_high = 0; // voltage of highest cell reported by BMS
     volatile uint32_t vcell_high_t = 0; // frame id, low 32 bits of wallClockUs()
     volatile uint32_t vcell_high_ticks = 0; // freshness stamp, wallClockTicks(); the us frame id wraps every ~71.6 min
+    volatile uint16_t cell_gap8 = 0; // [coarse ticks / 8] decaying max of the cell frame intervals, 0 none yet
     volatile uint32_t ibat_t = 0; // last ibat frame, same clock as vcell_high_t
     volatile float ibat_raw = NAN; // last ibat frame, unsmoothed
     volatile float vpack = NAN; // [V] BMS pack voltage
@@ -278,9 +280,15 @@ struct BatteryState {
     CoulombCounter coulombCounter{}; // Ah-since-last-full tracker, used for recharge hysteresis
 
     void setVcellHigh(const float &vcell_high_) {
+        const uint32_t now = wallClockTicks();
+        if (vcell_high_ticks) { // learn the frame interval; outages (> 60 s) are not intervals
+            const uint32_t gap8 = (now - vcell_high_ticks) << 3;
+            const uint16_t g = cell_gap8 - (cell_gap8 >> 4);
+            if (gap8 <= secToCoarseTicks(60) << 3) cell_gap8 = (uint16_t) std::max<uint32_t>(g, gap8);
+        }
         vcell_high = vcell_high_;
         vcell_high_t = static_cast<uint32_t>(wallClockUs());
-        vcell_high_ticks = wallClockTicks();
+        vcell_high_ticks = now;
         coulombCounter.sampleOnCellFrame(vcell_high_ticks);
     }
 
@@ -300,6 +308,13 @@ struct BatteryState {
     }
 
     [[nodiscard]] uint32_t cellAgeTicks() const { return wallClockTicks() - vcell_high_ticks; }
+
+    // the cell frame is 3 learned intervals overdue (20..180 s), still within VCELL_EXPIRATION_TIME_SEC
+    [[nodiscard]] bool cellLate() const {
+        const uint32_t g = cell_gap8;
+        return g && cellAgeTicks() > std::clamp<uint32_t>((3 * g) >> 3, secToCoarseTicks(20),
+                                                          secToCoarseTicks(VCELL_EXPIRATION_TIME_SEC));
+    }
 
     // producer (MQTT task): smooth ibat here and publish a single lock-free
     // snapshot the loop-task consumer only loads. NAN until IBAT_MIN_SAMPLES seen.
@@ -1498,7 +1513,9 @@ public:
             } else {
                 // Not full: release the pin upward so this converter keeps a real target and can climb
                 // back to re-take the bus; the controlling converter still regulates it meanwhile.
-                releaseVoutPinning("no Vout authority");
+                // A late cell frame keeps the bulk cap until the next frame or expiry.
+                if (!(cellLateCap() && std::isfinite(vpack_pin)))
+                    releaseVoutPinning("no Vout authority");
             }
             return;
         }
@@ -1593,7 +1610,18 @@ public:
             _vPinFilt.reset();
             _fallbackGlide.reset();
             // ride the falling-edge glide if it's still ramping, otherwise jump
+            const float prev = vpack_pin;
             vpack_pin = _floatGlide.active() ? _floatGlide.value(nowUs) : params.Vbat_max;
+            // a late cell frame: cap at the averaged bus voltage instead of charging blind until the cells expire
+            if (cellLateCap()) {
+                const float bus = fminf(batSt.vout_avg.get(), voutNow) + 0.1f; // the bus itself overcharges at the knee
+                if (bus > 0.1f) {
+                    if (!(prev < vpack_pin))
+                        ESP_LOGW("charger", "cell frame late (%u s): holding %.2fV",
+                                 (unsigned) coarseTicksToSec(batSt.cellAgeTicks()), bus);
+                    vpack_pin = fminf(fminf(vpack_pin, bus), std::isfinite(prev) ? prev : vpack_pin);
+                }
+            }
         }
     }
 
@@ -1815,6 +1843,9 @@ public:
                : termCond.cvHold() || termCond.stalePaused() ? 1 + balanceRunning() : 0;
     }
     // the pack wants no charge (terminated, at the partial ceiling, too cold, stale near full) or is held at cv_eoc
+    // bulk capped on a late BMS cell frame
+    [[nodiscard]] bool cellLateCap() const { return _bmsCellSource && batSt.cellLate(); }
+
     [[nodiscard]] bool chargeHold() const {
         return bool(termCond) || staleFull() || _partialHold || _coldBlocked || termCond.cvHold() || termCond.stalePaused();
     }

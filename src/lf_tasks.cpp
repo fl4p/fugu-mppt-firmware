@@ -143,7 +143,7 @@ static void lfStuckWatchdog() {
                  && (g_app.psuMode()
                          ? (std::isfinite(psuSetpoint) && !mppt.isPsuLatched()
                             && sensors.Vout->ewm.avg.get() < psuSetpoint - 2.0f)
-                         : !mppt.charger.chargeHold());
+                         : !mppt.charger.chargeHold() && !mppt.charger.cellLateCap());
 
     if (!stuck) { stuckSinceUs = 0; triedRelease = false; return; }
     if (!stuckSinceUs) { stuckSinceUs = nowUs; return; }

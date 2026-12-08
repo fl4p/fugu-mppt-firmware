@@ -156,6 +156,7 @@ and the same timeout applies to `ibat`. The following table shows the output vol
 |---|---|
 | Cell voltage fresh and `charger.conf::bat_c` set | regulated on the highest cell |
 | Cell topic (or entity) configured, no data yet (boot) | `Vbat_fallback` − `vout_offset_max` |
+| Bulk charging, no cell frame for three learned frame intervals (20–180 s) | capped at the bus voltage + 0.1 V until the next frame or until the data turns stale ([late cell frames](../../internals/charger.md#late-cell-frames)) |
 | Cell data goes stale | glides to `Vbat_fallback` − `vout_offset_max` over 5 s |
 | Cell data goes stale while charging: highest cell below `cv_float` + 0.05 V, `bat_c` set, not terminated | held at bus voltage + 0.1 V, lowered to `Vbat_fallback` − `vout_offset_max` over 600 s |
 | Cell data goes stale while terminated, in a CV hold, or with the highest cell within 0.05 V of `cv_eoc` | converter off ([stale near full](../../internals/charger.md#stale-near-full)) |
