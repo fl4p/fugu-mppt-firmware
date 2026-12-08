@@ -160,7 +160,9 @@ git diff --quiet "$base" "$new" -- website etc/config-tool/conf-editor.html etc/
 for i in $(seq 1 60); do
   git fetch -q origin 2>/dev/null
   # newest run that contains the commit; a cancelled run means a newer one superseded it
-  st=$(gh run list --workflow Docs -L 10 --json headSha,status,conclusion 2>/dev/null |
+  runs=$(gh run list --workflow Docs -L 10 --json headSha,status,conclusion 2>"$tmp/gh.err") || {
+    ghfail=$((${ghfail:-0} + 1)); st="gh run list failed ($ghfail x): $(head -c 200 "$tmp/gh.err" | tr "\n" " ")"; sleep 20; continue; }
+  st=$(printf '%s' "$runs" |
     python3 -c '
 import json, subprocess, sys
 for r in json.load(sys.stdin):
