@@ -55,6 +55,10 @@ Rules in the root CLAUDE.md ("Documentation site") apply; this file adds the tra
   covers it. The keys also become search keywords (`src/search/conf-keywords.mjs`); search shows one result
   per page (`src/search/searchByWorker.js`). `docs-lint.mjs` fails the production build on a config page
   that breaks the table format (`index.md`, `examples.md` exempt).
+- **Key mentions link themselves** (`src/remark/conf-key-links.mjs`): the first `` `key` `` or
+  `` `key=value` `` per section is linked to its row when the key has an underscore and lives in one
+  `.conf`; `` `x.conf::key` `` always. Write keys in backticks and don't hand-link them; write
+  `x.conf::key` for a short or shared key (`enabled`, `mode`, `topo`).
 - **Local search is empty under `npm start`.** Test it with `npm run build && npx docusaurus serve`.
 - **A copied `node_modules` brings a stale build cache.** After changing a remark/rehype plugin, delete
   `node_modules/.cache` and `.docusaurus`: the MDX cache is not keyed on plugin code, so pages build
