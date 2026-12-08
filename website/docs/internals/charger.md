@@ -92,24 +92,27 @@ switches off when the cell data goes stale and one of these holds:
 - the last highest cell was within 50 mV of `cv_eoc`;
 - after a software reset, a kept termination latch waits for its first cell frame.
 
-Loads run from the pack while it is off. It starts again when one of these
-happens:
+Loads run from the pack while it is off. A release needs no person and
+repeats for as long as the cell data stays stale:
 
-- fresh cell data arrives;
-- the pack discharges by `recharge_dod` × `bat_c` while the BMS pack current
-  stays fresh (a gap in it restarts the count);
-- the converter stays idle (output below 0.05 A) with its Vout reading below
-  `N_cells` × (`cv_float` − 0.1 V) for 300 s.
+| Release | Condition | Runs until |
+|---|---|---|
+| Fresh cells | cell data arrives again | normal charging |
+| Discharge | the BMS pack current, without gaps of 25 s or more, shows `recharge_dod` × `bat_c` discharged | half of it is back, or the pack current goes stale |
+| Idle voltage | output below 0.05 A and Vout below `N_cells` × (`cv_float` − 0.1 V) for 300 s | this unit has put out `recharge_dod` × `bat_c`, or 30 min |
 
-After a restart by discharge or idle voltage, the stale limits above apply
-until the converter has put out `recharge_dod` × `bat_c` (its output current,
-an upper bound of the pack charge since loads draw part of it). Then it
-switches off again and the release rules start over. Without `bat_c` the
-restart has no such limit. Manual duty (`dc N`) and PSU mode are not held off.
+The discharge count covers every unit on the pack. The idle-voltage release
+uses only the unit's own readings, so it also works when the whole BMS feed is
+gone. A heavy load can pull the bus below its threshold while the pack is still
+near full; the run limit then bounds the charge, and the next idle check, once
+the load is gone, keeps the converter off. Without `bat_c` only the 30 min
+limit applies. While a release runs, the stale limits above apply. Manual duty
+(`dc N`) and PSU mode are not held off.
 
 A software reset keeps the hold-off, including one already released by
 discharge or idle voltage: after the reset the converter stays off until fresh
-cell data or the release rules above restart it. A power-on boot has no
+cell data or the release rules above restart it. A pack terminated at the
+reset also returns held off until its first cell frame. A power-on boot has no
 retained state and starts with the stale limits above.
 The stop logs `backoff 4s [stale-full]`, and `status` adds
 `OFF (BMS stale near full)` to the charger state.

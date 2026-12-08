@@ -240,8 +240,10 @@
 //                      -offset: vout_offset_max 0.6 (default), below the error (fails without the stale-full hold-off)
 //                      -reboot: -offset, the gap from both in the CV hold + 60 s, unit 2 soft-resets at gap + 600 s and
 //                      must stay off (no verified full: only the retained hold-off covers it)
-//                      -drain: -offset, a 4 h gap with a 60 A load: the idle Vout releases the hold-off, the units
-//                      charge until their output reaches recharge_dod x bat_c and hold off again (cell check as above)
+//                      -drain: -offset, a 3 h gap, 80 A until the idle Vout releases the hold-off (sag), then 8 A: the
+//                      units run at most 30 min (or recharge_dod x bat_c out), hold off again; cell <= cv_eoc - 50 mV
+//                      -dod: -offset, a 5 h gap of the cell frames only (ibat continues), recharge_dod 0.05, unit 1's idle
+//                      Vout +1.5 V: released after recharge_dod x bat_c measured, off again with half of it back
 //     cv-hold-stale-bulk  pack 130 Ah below the top, no BMS frames for 900 s from 300 s: it keeps charging (mean ibat
 //                      > 2 A from gap + 200 s), no stale-full hold-off
 //     cv-hold-ripple   cv-hold-pair with a sawtooth on unit 1's Vout reading (SIM_RIPPLE p-p, 0.8 V; SIM_RIPPLE_P period,
@@ -466,6 +468,7 @@ static void ioMinTick() {
 static void mcLog(const char *msg);
 static void logHook(char lvl, const char *tag, const char *msg) {
     if (strstr(msg, "hs_clamp ignored")) g_clampIgnoredLog = true;
+    if (strstr(msg, "stale-full") || strstr(msg, "stale near full")) printf("%9.2f [%s] %s\n", tNow(), tag, msg);
     if (strstr(msg, "-> pwmRectMin=")) ++g_lsMinN;
     // backoff log of MpptController::shutdownDcdc: "backoff %lus [%s]..."
     unsigned sec;
@@ -4432,6 +4435,7 @@ static struct TopBus {
     float loadW = -1; // >= 0: load [W] set per step instead of load[]
     bool bal = true; // balance run from the start
     double gap[4] = {-1, 0, -1, 0}; // t, len (x2)
+    bool gapCellsOnly = false; // the gaps drop the cell frames only, ibat keeps coming
     double mqttS = 10; // unit 2's BMS frames from this long after a reset [s]
     double mqtt1 = 0; // unit 1's BMS frames from this time [s]
     bool seed1 = false; // unit 1 booted from a soft reset with a kept latch (rtc1/q1), BMS charge fed
@@ -4493,7 +4497,7 @@ static void topTick() {
               : L[0] > 0 && t >= L[3] && std::fmod(t - L[3], (double) (L[1] + L[2])) < L[1] ? L[0] / vbus : 0.f);
     bool gap = false;
     for (int k = 0; k < 4; k += 2) gap |= T.gap[k] >= 0 && t >= T.gap[k] && t < T.gap[k] + T.gap[k + 1];
-    T.bms.cells = T.bms.ibatOn = !gap;
+    T.bms.cells = !gap, T.bms.ibatOn = !gap || T.gapCellsOnly;
     T.bms.poll(t, T.ibat, T.vcell);
     if (t >= T.mqtt1) {
         if (T.seed1 && T.bms.dueI)
@@ -4563,7 +4567,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         sc != "cv-hold-ripple" && sc != "cv-hold-ripple-solo" && sc != "cv-hold-dawn-full" &&
         sc != "cv-hold-dawn-full-idle" && sc != "cv-hold-dawn-full-offset" && sc != "cv-hold-stale-full" &&
         sc != "cv-hold-stale-full-offset" && sc != "cv-hold-stale-bulk" && sc != "cv-hold-stale-drain" &&
-        sc != "cv-hold-stale-reboot") {
+        sc != "cv-hold-stale-reboot" && sc != "cv-hold-stale-dod") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4594,9 +4598,11 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     if (sc == "cv-hold-reboot-late") T.mqttS = 25;
     // cv-hold-stale-full: fry/flat 2026-12-06, both terminated, then no BMS frames for 2400 s from 60 s after the latch,
     // house load 8 A, unit 2's Vout reads 0.9 V low alone (flat) and vout_offset_max covers it: the pack must not charge
-    const bool staleDrain = sc == "cv-hold-stale-drain";
+    const bool staleDrain = sc == "cv-hold-stale-drain", staleDod = sc == "cv-hold-stale-dod";
+    if (staleDod) T.gapCellsOnly = true, T.err[0] = {1.5f, 0.f, 0.f}; // unit 1 reads 1.5 V high idle: no Vout release
     const bool staleReboot = sc == "cv-hold-stale-reboot";
-    const bool staleTop = sc == "cv-hold-stale-full" || sc == "cv-hold-stale-full-offset" || staleDrain || staleReboot;
+    const bool staleTop = sc == "cv-hold-stale-full" || sc == "cv-hold-stale-full-offset" || staleDrain || staleReboot ||
+                          staleDod;
     int staleRel = 0, staleRehold = 0;
     uint8_t staleSt = 0;
     if (staleTop) T.bal = false, T.err[1] = {0, -0.3f, -0.9f}, tEnd = 1e6,
@@ -4814,15 +4820,15 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         if (staleTop && T.gap[0] < 0 && T.u2 &&
             (staleReboot ? mppt.charger.termCond.cvHold() && T.u2->termCond.cvHold()
                          : (bool) mppt.charger.termCond && (bool) T.u2->termCond)) {
-            T.gap[0] = tb + 60, T.gap[1] = staleDrain ? 14400 : 2400, tEnd = T.gap[0] + T.gap[1];
+            T.gap[0] = tb + 60, T.gap[1] = staleDrain ? 10800 : staleDod ? 18000 : 2400, tEnd = T.gap[0] + T.gap[1];
             if (staleReboot) rebootAt = T.gap[0] + 600;
         }
-        if (staleDrain && T.gap[0] >= 0 && tb >= T.gap[0] && T.base < 60.f) T.base = 60.f; // the load from the gap on
+        if (staleDrain && T.gap[0] >= 0 && tb >= T.gap[0]) T.base = staleRel ? 8.f : 80.f;
         if (staleTop && T.gap[0] >= 0 && tb >= T.gap[0] + 300) staleMax = std::max(staleMax, (double) T.vcell);
         if ((staleTop || staleBulk) && T.gap[0] >= 0 && tb >= T.gap[0] + (staleBulk ? 200 : 300) && tb < T.gap[0] + T.gap[1])
             staleIb += T.ibat, ++staleN;
         staleOff |= staleFull(mppt.charger) || (T.u2 && staleFull(*T.u2));
-        if (staleDrain) {
+        if (staleDrain || staleDod) {
             const uint8_t st = staleFull(mppt.charger) ? 1 : staleSt ? 2 : 0;
             if (staleSt == 1 && st == 2) ++staleRel, printf("%9.2f >>> unit 1 stale-full released, cell %.3f\n", tb, T.vcell);
             if (staleSt == 2 && st == 1) ++staleRehold, printf("%9.2f >>> unit 1 stale-full held off again, cell %.3f\n", tb, T.vcell);
@@ -4988,10 +4994,12 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         printf("== CVHOLD %s: BMS gap %.0f..%.0f s, cell max %.3f from gap + 300 s (cv_float %.3f), end %s/%s\n", name.c_str(),
                T.gap[0], T.gap[0] + T.gap[1], staleMax, P.cv_min, topState(&mppt.charger), topState(T.u2 ? &*T.u2 : nullptr));
         need(T.gap[0] >= 0, "no latch on both units");
-        need(staleMax <= P.cv_min + 0.010f, "cell above cv_float + 10 mV without BMS data");
+        if (staleDrain || staleDod) need(staleMax <= P.cv_eoc - 0.050f, "cell above cv_eoc - 50 mV without BMS data");
+        else need(staleMax <= P.cv_min + 0.010f, "cell above cv_float + 10 mV without BMS data");
         printf("== CVHOLD %s: mean ibat %.2f A from gap + 300 s, releases %d, held off again %d\n", name.c_str(),
                staleN ? staleIb / staleN : NAN, staleRel, staleRehold);
-        if (staleDrain) need(staleRel >= 1 && staleRehold >= 1, "no release and renewed hold-off in the drain");
+        if (staleDrain) need(staleRel >= 1 && staleRehold >= 1, "no idle-Vout release and renewed hold-off");
+        if (staleDod) need(staleRel >= 1 && staleRehold >= 1, "no DoD release and renewed hold-off");
     }
     if (staleBulk) {
         const double ib = staleN ? staleIb / staleN : NAN;
@@ -5265,6 +5273,7 @@ static int simMain(int argc, char **argv) {
         if (sc == "cv-hold-reboot-full" || sc == "cv-hold-reboot-late" || sc.rfind("cv-hold-stale-", 0) == 0)
             c += ",charger.conf:cv_hold_max_s=180,charger.conf:balance_interval=0,charger.conf:bat_c=245";
         if (sc == "cv-hold-stale-full") c += ",charger.conf:vout_offset_max=1.0";
+        if (sc == "cv-hold-stale-dod") c += ",charger.conf:recharge_dod=0.05";
         if (const char *e = getenv("SIM_CONF")) c = c + "," + e;
         setenv("SIM_CONF", c.c_str(), 1);
     }

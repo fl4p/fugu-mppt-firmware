@@ -227,7 +227,7 @@ struct ChargerRtc {
     uint32_t balCeilSum;
     float bmsOff; // CoulombCounter offset bmsRef was saved with
     uint32_t offSum;
-    uint32_t termSum; // termChecksum() while terminated, else ~; ^ STALE_KEY while BMS cells stale near full
+    uint32_t termSum; // termChecksum() while terminated, else ~, ^ STALE_KEY while BMS cells stale near full
     uint32_t rtcLo, rtcHi; // rtcSlowTicks() at the save
 
     static constexpr uint32_t MAGIC = 0x48444c32, BAL_MAGIC = 0x42414c32, STALE_KEY = 0x53544c46;
@@ -250,12 +250,8 @@ struct ChargerRtc {
     [[nodiscard]] uint32_t offChecksum() const { return (fnv(&bmsOff, 1) ^ sum) * 16777619u; }
     [[nodiscard]] bool offValid() const { return valid() && offSum == offChecksum() && std::isfinite(bmsOff); }
     [[nodiscard]] uint32_t termChecksum() const { return (fnv(&rtcLo, 2) ^ sum ^ 0x5445524d) * 16777619u; }
-    [[nodiscard]] bool terminated() const {
-        return valid() && (termSum == termChecksum() || termSum == (termChecksum() ^ STALE_KEY));
-    }
-    [[nodiscard]] bool staleHeld() const {
-        return valid() && (termSum == (termChecksum() ^ STALE_KEY) || termSum == (~termChecksum() ^ STALE_KEY));
-    }
+    [[nodiscard]] bool terminated() const { return valid() && termSum == termChecksum(); }
+    [[nodiscard]] bool staleHeld() const { return valid() && termSum == (~termChecksum() ^ STALE_KEY); }
 };
 static_assert(offsetof(ChargerRtc, sum) == 16 && offsetof(ChargerRtc, balMagic) == 20
               && offsetof(ChargerRtc, balCeilS) == 40 && offsetof(ChargerRtc, bmsOff) == 48
@@ -551,10 +547,10 @@ class BatteryCharger {
     bool _wasTerminated = false;
     float _staleCap = NAN; // [V] bus cap latched for the cell-data gap that began at _staleCapTicks
     uint32_t _staleCapTicks = 0;
-    // BMS cells stale at or near full: 1 converter held off, 2 released until fresh cells (no re-latch)
+    // BMS cells stale near full: 1 converter held off, released 2 by the idle Vout, 3 by a measured discharge
     std::atomic<uint8_t> _staleFull{0};
-    float _staleFullAh = NAN; // 1: ahSinceFull baseline, 2: Ah output since the release
-    uint32_t _staleLowT = 0; // 1: wallClockTicks() since the idle Vout is below the release level (0 none), 2: last output sample
+    float _staleFullAh = NAN; // 1, 3: ahSinceFull at the hold-off (rebased on an ibat gap), 2: output Ah since the release
+    uint32_t _staleLowT = 0, _staleRelT = 0; // wallClockTicks(): 1: idle Vout low since (0 none), 2: last sample; release
     // terminated without authority, joined at float because the pack discharges; also read on the RT core
     std::atomic<bool> _termJoin{false};
     uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched
@@ -778,25 +774,33 @@ public:
     // A Vout reading low by more than vout_offset_max lets the stale-cell float pin overcharge a full pack
     // (2026-12-06), so a pack that was full, held or near cv_eoc gets no charge until the cells are fresh. Without
     // the BMS feed the discharge is counted when ibat stays fresh, else read from the idle pack voltage.
+    // Releases need no BMS data and repeat: the idle Vout below cv_float - 0.1 V/cell for 300 s lets the unit run for
+    // recharge_dod x bat_c of its own output or RUN_S, then it holds off and checks again.
     void _updateStaleFull(float vout, float iout, bool psu) {
         constexpr float NEAR_EOC = 0.05f, REL_CELL_DROP = 0.1f; // [V/cell] below cv_eoc, cv_min
-        constexpr uint32_t REL_S = 300;
+        constexpr uint32_t REL_S = 300, RUN_S = 1800, COVER_S = 25; // COVER_S: below the coulomb counter's 30 s gap
         const uint8_t st = _staleFull.load(RLX);
         if (psu || !_bmsCellSource || batSt.haveValidCellVoltage()) {
             if (st == 1) ESP_LOGW("charger", "stale-full hold-off ended: %s", psu ? "PSU" : "cells fresh");
             _staleFull.store(0, RLX);
             return;
         }
-        // the release budget: the output Ah after a release is an upper bound of the pack charge (loads draw part)
-        const float budget = std::isfinite(params.Cbat) && params.recharge_dod > 0.f ? params.recharge_dod * params.Cbat
-                                                                                      : NAN;
-        if (st == 2) {
-            const uint32_t now = wallClockTicks(), dt = now - _staleLowT;
+        const float dod = std::isfinite(params.Cbat) && params.recharge_dod > 0.f ? params.recharge_dod * params.Cbat
+                                                                                   : NAN;
+        const bool covered = ibatFresh() && ibatAgeS() < COVER_S; // pack current of all units, without gaps
+        const float ah = batSt.coulombCounter.ahSinceFull();
+        const uint32_t now = wallClockTicks();
+        const char *again = nullptr;
+        if (st == 2) { // idle-Vout release: this unit's output Ah and run time
+            const uint32_t dt = now - _staleLowT;
             if (!dt) return;
             _staleLowT = now;
-            if (std::isfinite(iout) && iout > 0.f) _staleFullAh += iout * (float) dt * (1.048576f / 3600.f); // coarse tick 2^20 us
-            if (!(_staleFullAh >= budget)) return;
-            ESP_LOGW("charger", "stale-full: %.1f Ah out since the release, converter held off again", _staleFullAh);
+            if (std::isfinite(iout) && iout > 0.f) _staleFullAh += iout * (float) dt * (1.048576f / 3600.f); // 2^20 us
+            if (!(_staleFullAh >= dod) && now - _staleRelT < secToCoarseTicks(RUN_S)) return;
+            again = _staleFullAh >= dod ? "output Ah" : "run time";
+        } else if (st == 3) { // DoD release: half of the measured discharge back
+            if (covered && ah - _staleFullAh > 0.5f * dod) return;
+            again = covered ? "half the DoD back" : "ibat lost";
         } else if (st == 0) {
             if (!(bool(termCond) || termCond.cvHold() || termCond.stalePaused() || _termRestore == 1 ||
                   batSt.vcell_high >= params.cv_eoc - NEAR_EOC))
@@ -805,26 +809,25 @@ public:
                      bool(termCond) ? ", terminated" : _termRestore == 1 ? ", kept latch" : "");
         }
         if (st != 1) {
+            if (again) ESP_LOGW("charger", "stale-full: converter held off again (%s)", again);
             _staleFull.store(1, RLX);
-            _staleFullAh = batSt.coulombCounter.ahSinceFull();
+            _staleFullAh = ah;
             _staleLowT = 0;
             return;
         }
-        const char *why = nullptr;
-        // the discharge counts only while ibat stays fresh: a gap rebases it
-        if (!ibatFresh() || std::isnan(_staleFullAh)) _staleFullAh = batSt.coulombCounter.ahSinceFull();
-        else if (batSt.coulombCounter.ahSinceFull() - _staleFullAh > budget) why = "DoD";
+        uint8_t rel = 0;
+        if (!covered || std::isnan(_staleFullAh)) _staleFullAh = ah; // a coverage gap rebases the count
+        else if (ah - _staleFullAh > dod) rel = 3;
         if (params.n_cells && std::isfinite(iout) && iout < 0.05f && std::isfinite(vout) && vout > 0.f &&
             vout < params.n_cells * (params.cv_min - REL_CELL_DROP)) {
-            if (!_staleLowT) _staleLowT = wallClockTicks() | 1;
-            else if (wallClockTicks() - _staleLowT > secToCoarseTicks(REL_S)) why = "idle Vout";
+            if (!_staleLowT) _staleLowT = now | 1;
+            else if ((int32_t) (now - _staleLowT) > (int32_t) secToCoarseTicks(REL_S) && !rel) rel = 2;
         } else _staleLowT = 0;
-        if (why) {
-            _staleFull.store(2, RLX);
-            _staleFullAh = 0.f;
-            _staleLowT = wallClockTicks();
-            ESP_LOGW("charger", "stale-full hold-off released (%s, Vout %.2f), up to %.1f Ah", why, vout, budget);
-        }
+        if (!rel) return;
+        ESP_LOGW("charger", "stale-full hold-off released (%s, Vout %.2f, %.1f Ah)", rel == 3 ? "DoD" : "idle Vout", vout,
+                 rel == 3 ? ah - _staleFullAh : dod);
+        _staleFull.store(rel, RLX);
+        if (rel == 2) _staleFullAh = 0.f, _staleLowT = _staleRelT = now;
     }
 
     // Top-balancing run: while due and not deferred, a line crossing enters the CV hold (termCond.balance) and
@@ -1083,7 +1086,8 @@ public:
                 _termRestore = fullAgeS() < params.full_charge_interval_s;
             }
         }
-        if (r->staleHeld()) _staleFull.store(1, RLX); // ahSinceFull baseline NAN: set on the first update
+        // held off until fresh cells (a release also returns held); ahSinceFull baseline NAN: set on the first update
+        if (r->staleHeld() || r->terminated()) _staleFull.store(1, RLX);
         _holiday = r->holiday;
         _hStreak = r->streak;
         _hGaps = r->gaps;
@@ -1126,8 +1130,9 @@ public:
         float tickUs;
         const uint64_t rtc = rtcSlowTicks(tickUs);
         r.rtcLo = (uint32_t) rtc, r.rtcHi = (uint32_t) (rtc >> 32);
-        r.termSum = (bool(termCond) || _termRestore == 1 ? r.termChecksum() : ~r.termChecksum()) // pending: kept
-                    ^ (_staleFull.load(RLX) ? ChargerRtc::STALE_KEY : 0u); // a release holds off again after a reset
+        // pending: kept; a terminated word restores the hold-off too (an older build reads it unchanged)
+        r.termSum = bool(termCond) || _termRestore == 1 ? r.termChecksum()
+                    : ~r.termChecksum() ^ (_staleFull.load(RLX) ? ChargerRtc::STALE_KEY : 0u);
         *_rtc = r;
     }
 
