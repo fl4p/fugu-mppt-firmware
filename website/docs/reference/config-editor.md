@@ -5,14 +5,25 @@ sidebar_position: 2
 
 # Config editor
 
+**Open the editor:** [fl4p.github.io/fugu-mppt-firmware/tools/conf-editor.html](https://fl4p.github.io/fugu-mppt-firmware/tools/conf-editor.html)
+
 [`etc/config-tool/conf-editor.html`](https://github.com/fl4p/fugu-mppt-firmware/blob/main/etc/config-tool/conf-editor.html)
 is a single-page browser editor for the board `.conf` files. It reads them from a device, an archive or a shipped
 board preset, shows each key with its unit, description and default, and then downloads a `.zip` or writes only the
-changes back to the device. A hosted copy is at [/tools/conf-editor.html](pathname:///tools/conf-editor.html).
+changes back to the device.
 
-The editor is one self-contained HTML file with no build step. The MQTT transport loads `mqtt.js` from a CDN. The
-other paths work offline. The sweep chart in the Tests panel also loads `teledec.js` from the same folder (the hosted
-copy has it); opened on its own, the editor shows the sweep result as text only.
+Connected to a device, the editor also shows a [live status strip](#live-strip) and offers three panels: a
+[console](#status-and-console) for the device output and commands, [Services](#services) to switch firmware services
+on, off or restart them, and [Tests](#tests) to run measurements (MPP sweep, coil inductance), self-tests and
+calibrations.
+
+The editor has no build step. Next to `conf-editor.html` it loads three scripts from the same folder:
+
+- `fugu-link.js`, the console link over serial, Bluetooth and MQTT. The editor does not work without it.
+- `teledec.js` and `pmini.js`, which decode the sweep curve that the **MPP sweep** entry in the [Tests](#tests) panel
+  draws. Without them the entry shows the sweep result as text only.
+
+The hosted copy has all three. The MQTT transport loads `mqtt.js` from a CDN; the other paths work offline.
 
 ## Quick start
 
@@ -44,16 +55,14 @@ To read, edit and write back a device config over USB, follow these steps:
 
 ## Sources
 
-The editor can load a config from any of these sources:
-
 | Source          | Button                                           | Notes                                                                 |
 |-----------------|--------------------------------------------------|-----------------------------------------------------------------------|
 | `.zip` archive  | **Choose .zip**, or drop it on the start screen  | Stored and deflate entries                                            |
 | Folder          | **Choose folder**, or drop it on the start screen | e.g. a `config/<board>` folder                                       |
-| Board preset    | **Start from a preset**, then **Load**           | A `config/<board>` shipped with the firmware; see below               |
+| Board preset    | **Start from a preset**, then **Load**           | A `config/<board>` shipped with the firmware; see [Board presets](#board-presets) |
 | USB serial      | **USB serial**                                   | Web Serial at 115200 baud; the port stays open between read and push, so the device is not reset |
 | Bluetooth (NUS) | **Bluetooth**                                    | Web Bluetooth, Nordic UART service; the OS may prompt for pairing     |
-| MQTT            | **MQTT broker…**                                 | WebSocket broker URL (`ws://` / `wss://`); needs `mqtt.conf` `cmd_input=1` |
+| MQTT            | **MQTT broker…**                                 | WebSocket broker URL (`ws://` or `wss://`); needs `mqtt.conf` `cmd_input=1` |
 
 Over Bluetooth, a host without a bond pairs at the editor's first command (see
 [Connecting: BLE](../guide/connecting.md#ble)). If that command is still waiting after about 2 s, the status line
@@ -70,7 +79,8 @@ Files other than `*.conf` in an archive or folder are kept and written back unch
 
 **Start from a preset** loads one of the board configs under `config/`, so you can edit a known board without a
 device or an archive. The list comes from `presets/index.json`, which `etc/config-tool/gen_presets.mjs` generates by
-mirroring every `config/<board>/conf/*.conf`. The `presets/` tree is a build artifact and is not committed, so
+mirroring every `config/<board>/conf/*.conf` except `wifi.conf` and `mqtt.conf`, which hold
+credentials; device captures under `config/dl/` are skipped. The `presets/` tree is a build artifact and is not committed, so
 re-run the script after a config change. The website build regenerates its own copy into `static/tools/presets/`.
 
 ### Overlay on a device read
@@ -124,7 +134,8 @@ For a `wss://` broker that fails the check, the dialog shows:
 **Open https://`<host>:<port>`** opens the broker's address in a new tab. Choose **Advanced** and then
 **Proceed** there. An empty page or an error page follows, because the listener serves no web page. Chrome may also
 ask whether the editor may access devices on the local network; allow it, or the connection fails as well. When you
-return to the editor tab, it repeats the scan (or the **Read `<hostname>`** of a dashboard link) once. If that fails
+return to the editor tab, it repeats the scan (or the **Read `<hostname>`** of a
+[dashboard link](#opening-from-the-dashboard)) once. If that fails
 too, the message and the button stay, and the editor retries again only after another click. See
 [Dashboard: TLS](dashboard.md#tls) for setting up a broker certificate.
 
@@ -162,8 +173,10 @@ loaded, the editor asks first, and nothing is pushed.
 The top bar shows the source name and the connection state. The state always refers to the device a push would go
 to: "Connected to `<hostname>` over MQTT" with a green dot while that link is open, "Disconnected from
 `<hostname>` over MQTT" once it is closed, "Connecting …" during a read, and "Not connected" when there is nothing
-to push to. While that link is open, a [live strip](#live-strip) follows it. Its right side holds the **Open** menu, the **Console** toggle, the **Services** and **Tests** buttons and the
-primary button: **Review changes** with a count, or **Save a copy** when nothing has changed.
+to push to. While that link is open, a [live strip](#live-strip) follows it.
+
+The right side of the top bar holds the **Open** menu, the **Console** toggle, the **Services** and **Tests** buttons
+and the primary button: **Review changes** with a count, or **Save a copy** when nothing has changed.
 
 The file list on the left has one entry per conf file, in three groups:
 
@@ -174,7 +187,7 @@ The file list on the left has one entry per conf file, in three groups:
 | **Not on device** | Files the firmware reads but the source lacks. Fill a key to create the file; untouched, it is not written |
 
 A changed file shows an amber dot with its number of changed fields. A file that still uses the removed
-input/output role keys is drawn in amber (see [Removed role keys](#removed-role-keys)).
+input and output role keys is drawn in amber (see [Removed role keys](#removed-role-keys)).
 
 Each file page starts with the file name, its path, "N of M keys set" and a one-line note on what the file
 controls. The keys follow, grouped by shared prefix (`i2c_`, `ina226_`, …) into groups that start collapsed. A collapsed
@@ -227,7 +240,7 @@ field. Click it, or press Enter on it, to restore the loaded value.
 A `float`, `byte` or `long` field is checked the way the firmware's `ConfFile` getters parse it. A value that fails
 gets a dashed border and a message under the field:
 
-- `float`: a decimal number with an optional sign, dot and exponent (`0.5`, `-1e-3`), or `inf`/`nan`. A comma, a
+- `float`: a decimal number with an optional sign, dot and exponent (`0.5`, `-1e-3`), or `inf` or `nan`. A comma, a
   trailing letter or a value beyond the float range fails.
 - `byte`, `long`: decimal, lowercase `0x` hex or lowercase `0b` binary. A leading `0` means octal, so `08` fails and
   `010` reads as 8. A sign forces decimal, so `-0x10` fails. A `byte` must be 0–255, a `long` must fit in 32 bits.
@@ -256,7 +269,7 @@ Some keys only matter for a certain value of another key. The editor follows the
 | `pwm_sd` (board) | Read with `HiLi`, optional |
 | `psu_vout` (converter) | Read with `mode=psu`, required |
 | `pvemu_isc`, `pvemu_voc` (converter) | Read with `mode=pvemu`, required |
-| `pvemu_k`, `pvemu_slew`, `pvemu_iout_span` (converter) | Read with `mode=pvemu` |
+| `pvemu_k`, `pvemu_slew`, `pvemu_iout_span`, `pvemu_shade` (converter) | Read with `mode=pvemu` |
 | `psu_vout`, `pvemu_*` (converter) | Not read while tracker.conf `target_duty_cycle` is between 0 and 1, which overrides `mode` |
 | `hs_clamp` (board) | Needs `bflow_bat` on (any non-zero value) |
 | `bflow_bat` (board) | Needs `bflow_en` or `bflow_sd` set to a pin (non-zero) |
@@ -283,7 +296,7 @@ above them names the switching and the rectifying pin for the converter.conf `to
 ### Removed role keys
 
 The firmware names sensor channels and the four mapped limits by converter side (`hv_v_*`, `lv_i_*`, `hv_max`, …)
-and fails setup on the old `vin_*`/`vout_*`/`iin_*`/`iout_*` keys. A file with such keys still loads and saves
+and fails setup on the old `vin_*`, `vout_*`, `iin_*` and `iout_*` keys. A file with such keys still loads and saves
 unchanged. The editor shows the firmware's error above the rows, with the replacement key for the configured
 `topo`, and marks each old key in amber. Migrate the file with `etc/migrate_side_keys.py`.
 
@@ -299,7 +312,8 @@ unchanged. The editor shows the firmware's error above the rows, with the replac
   footer sums it up, for example "Takes effect after: restarting mqtt, reboot".
 - An amber list above the files warns about dependent keys a change breaks (see [Dependent keys](#dependent-keys)),
   and about switching off a service that carries a console: `mqtt` (a charger that gets its [BMS data](../guide/charging/bms-integration.md) over MQTT then
-  falls back to its stale-cell voltage cap), `ble`, `telnet` or `tlscon`.
+  falls back to its stale-cell voltage cap), `ble`, `telnet` or `tlscon`. Switching off `ha` warns that a charger
+  with `bms_source=ha` loses its BMS data and falls back to the same cap.
 - **Commands sent to the device** unfolds the exact command list.
 
 The sheet footer holds the save actions:
@@ -307,7 +321,7 @@ The sheet footer holds the save actions:
 | Action                         | Result                                                                                   |
 |--------------------------------|------------------------------------------------------------------------------------------|
 | **Download .zip**              | `<source>-edited.zip` if anything changed, else `<source>-backup-<YYYY-MM-DD>.zip`. Non-`.conf` files from the source are carried over unchanged |
-| **Push N changes to `<hostname>` over …** | `set-config <file> <key> <value>` per added or edited key, `del-config <file> <key>` per cleared key. A service's `enabled` and `log_level` go as `svc on`/`svc off <name>` and `svc log <name> <level>` ([services](services.md)) instead, unless the firmware does not have that service: then they go as `set-config` and take effect after a reboot. Only changed fields are sent |
+| **Push N changes to `<hostname>` over …** | `set-config <file> <key> <value>` per added or edited key, `del-config <file> <key>` per cleared key. A service's `enabled` and `log_level` go as `svc on <name>` or `svc off <name>` and `svc log <name> <level>` ([services](services.md)) instead, unless the firmware does not have that service: then they go as `set-config` and take effect after a reboot. Only changed fields are sent |
 
 The push button appears only when the loaded config was read from a device, and names that device. It stays
 available after a file or preset is overlaid onto that read. A config loaded from a file or preset alone has no
@@ -329,11 +343,11 @@ The firmware writes a pushed key to its file but does not apply it. When it take
 
 | Change | Takes effect |
 |--------|--------------|
-| `enabled`, `log_level` of a service (mqtt, tele, ftp, http, telnet, tlscon, lcd, scope, ble, bsync, extport) | Now: sent as `svc on`/`svc off`/`svc log`, which also save the file |
+| `enabled`, `log_level` of a service (mqtt, tele, ftp, http, telnet, tlscon, lcd, scope, ble, bsync, extport, ha) | Now: sent as `svc on`, `svc off` or `svc log`, which also save the file |
 | mqtt.conf | After `svc restart mqtt` |
 | tele.conf | After `svc restart tele`; `adv_ms` after `svc restart ble`; `ble` the next time the stream is started; `idle_interval_ms` after a reboot |
 | ftp.conf | After `svc restart ftp`; `ftp_user` and `ftp_pass` also after `svc restart http`, which uses the same login |
-| http.conf, tlscon.conf | After restarting that service |
+| http.conf, tlscon.conf, telnet.conf, lcd.conf, extport.conf, ha.conf | After restarting that service |
 | sync.conf | Beacon keys after `svc restart bsync`; `wired_role`, `wired_phase_deg` and `wired_phase_ns` after a reboot |
 | Everything else, and a cleared `enabled` or `log_level` | After a reboot |
 
@@ -394,7 +408,7 @@ detail, with three controls:
 |-----------|--------------------------------|----------------------------------------------------------------|
 | Log level | `svc log <name> <level>`       | Saved in the service's `.conf` file and applied at once        |
 | Restart   | `svc restart <name>`           | Stops and starts the service; off while the service is switched off, which the firmware refuses too |
-| On/off    | `svc on <name>` / `svc off <name>` | Saved in the service's `.conf` file and started or stopped at once |
+| On/off    | `svc on <name>` or `svc off <name>` | Saved in the service's `.conf` file and started or stopped at once |
 
 The list is read again after each action and with the refresh button. A rejected command shows the firmware's
 reason, and a service that fails to start after **On** or **Restart** shows why. A command without a reply reads
@@ -407,6 +421,7 @@ therefore counts as confirmed only when the link visibly goes down: an `offline`
 device dropping the Bluetooth link. Otherwise the panel says the command was sent but not confirmed. After a stop
 the top bar shows the device as disconnected either way; turning the service back on needs another connection.
 After a restart the editor waits for the device to answer again and checks that the service is Running.
+
 Stopping `mqtt` also asks first, because a charger that gets its BMS data over MQTT loses it and falls back to
 its stale-cell voltage cap.
 
@@ -417,16 +432,6 @@ its stale-cell voltage cap.
 open it sends `help` to learn which commands the firmware build has, and probes `measure-coil` with no arguments if
 `help` does not list it; tests the build lacks are hidden and named at the end.
 
-The panel opens with a **Status** block. Each time the panel opens, the editor reads the four read-only status
-commands in turn (`selftest`, `rect-cal status`, `wire`, `adc-cal`) and shows one line per check, for example
-"OK, nothing latched" or "offset 500 ns, idle". A dot before the value rates it: green when the check is fine, amber
-when it needs attention (an uncalibrated or failed low-side timing, a raised wire guard level, a refusal or no reply),
-red for a latched fault or a tripped wire guard, grey while unknown. ADC calibration and a switched-off wire guard
-have no dot: they only inform. Click a line to see the device's raw output and,
-after a refusal or no reply, the reason; such a line opens by itself when the reason arrives. The
-block shows when it was last read, and its refresh button reads it again. Nothing that drives the converter runs
-until you click.
-
 | Test | Group | Command | Asks first |
 |------|-------|---------|------------|
 | Protection self-checks | Status | `selftest` | no |
@@ -434,53 +439,94 @@ until you click.
 | Output wire guard | Status | `wire` | no |
 | ADC calibration (eFuse) | Status | `adc-cal` (ESP32-S3 builds) | no |
 | MPP sweep | Measurements | `sweep`; **Read last sweep** sends `sweep-curve` | yes; not for reading |
-| Coil inductance (L0) | Measurements | `measure-coil l0` (`CONFIG_FUGU_WITH_MEASURE_COIL`); **Save L0** sends `set-config coil.conf L0 <value>` | device name; not for saving |
-| Coil DC bias | Measurements | `measure-coil l0`, then `measure-coil l0 f=<Hz>` | device name |
+| Coil inductance (L0) | Measurements | `measure-coil l0` (`CONFIG_FUGU_WITH_MEASURE_COIL`); **Save L0** sends `set-config coil.conf L0 <value>` | yes; not for saving |
+| Coil DC bias | Measurements | `measure-coil l0`, then `measure-coil l0 f=<Hz>` | yes |
 | Backflow switch | Self-tests | `selftest bflow`, abort with `selftest abort` | device name |
 | Clear latched faults | Self-tests | `selftest clear` | device name |
 | Low-side timing (rect-cal) | Calibration | `rect-cal [force]`, abort with `rect-cal abort` | yes; device name with `force` |
-| Low-side timing from a coil sweep | Calibration | `measure-coil ls [apply]` | device name |
+| Low-side timing from a coil sweep | Calibration | `measure-coil ls [apply]` | yes |
 
-The other entries are folded to a title and a one-line description. Click the line to unfold the entry: what the test
-does to the converter where the description does not say (for example "Drives the converter · writes coil.conf"), the
-option where there is one, the risk, what the test needs, how long it takes and which command it sends, then its
-buttons, its last result and the device output. A
-folded entry hides all of these, so a test starts only from an unfolded entry. Starting a test unfolds its entry, and a new
-result or a note that the test's state is unknown unfolds it once; after that the entry stays as you leave it.
-Before any of them starts, the editor reads `selftest` and the status line, then
-asks; the question names the device, says what happens (for example that the converter is taken over and conversion
-stops for about a minute) and states whether the converter is delivering power now and how much. The most invasive
-ones need the device name typed in. A refusal shows the firmware's reason as it printed it. Nothing is retried.
+### Status block
+
+The panel opens with a **Status** block. Each time the panel opens, the editor reads the four read-only status
+commands in turn (`selftest`, `rect-cal status`, `wire`, `adc-cal`) and shows one line per check, for example
+"OK, nothing latched" or "offset 500 ns, idle". A dot before the value rates it:
+
+- green: the check is fine;
+- amber: it needs attention (an uncalibrated or failed low-side timing, a raised wire guard level, a refusal or no
+  reply);
+- red: a latched fault or a tripped wire guard;
+- grey: unknown.
+
+ADC calibration and a switched-off wire guard have no dot: they only inform. Click a line to see the device's raw
+output and, after a refusal or no reply, the reason; such a line opens by itself when the reason arrives. The block
+shows when it was last read, and its refresh button reads it again. Nothing that drives the converter runs until you
+click.
+
+### Running a test
+
+The entries outside the Status block are folded to a title and a one-line description. Click the line to unfold the
+entry. It shows what the test does to the converter where the description does not say (for example "Drives the
+converter · writes coil.conf"), the option where there is one, the risk, what the test needs, how long it takes and
+which command it sends, then its buttons, its last result and the device output.
+
+A folded entry hides all of these, so a test starts only from an unfolded entry. Starting a test unfolds its entry,
+and a new result or a note that the test's state is unknown unfolds it once; after that the entry stays as you leave
+it.
+
+Before one of these tests starts, the editor reads `selftest` and the status line, then asks. The question names the
+device, says what happens (for example that the converter is taken over and conversion stops for about a minute) and
+states whether the converter is delivering power now and how much. The most invasive tests need the device name typed
+in. A refusal shows the firmware's reason as it printed it. Apart from the coil tests' wait for `dc 0` ([Coil measurements](#coil-measurements)), nothing is
+retried.
 
 While a test runs, a thin progress bar sits below the buttons. The coil measurements fill it from the sweep the
-firmware prints: the L0 run as "step i of n" over its duty band, the DC-bias run the same for each of its two passes
-("pass 1 of 2: step i of n", half the bar each), the low-side run as a percentage of its low-side
-window; it fills up when the sweep stops early, and shows "stopping the converter …" while `dc 0` ramps the converter
-down. The other tests print no progress, so their bar only moves back and forth. Its output appears in the unfolded
-entry, and **Abort** appears on the entry's line where the
-firmware has an abort command (`measure-coil` has none). Folding a running entry hides the output; its line then says
-"running …" and keeps **Abort**. The result is a short summary:
+firmware prints:
 
-- the latched faults and the backflow switch state, with this boot's last test verdicts;
-- backflow switch PASS, or FAIL with the failing phase (every start stays blocked until the latch is cleared), or no
+- the L0 run as "step i of n" over its duty band;
+- the DC-bias run the same for each of its two passes ("pass 1 of 2: step i of n", half the bar each);
+- the low-side run as a percentage of its low-side window.
+
+The bar fills up when the sweep stops early, and shows "stopping the converter …" while `dc 0` ramps the converter
+down. The other tests print no progress, so their bar only moves back and forth.
+
+The test's output appears in the unfolded entry, and **Abort** appears on the entry's line where the firmware has an
+abort command (`measure-coil` has none). Folding a running entry hides the output; its line then says "running …" and
+keeps **Abort**. The result is a short summary:
+
+- Protection self-checks: the latched faults and the backflow switch state, with this boot's last test verdicts.
+- Backflow switch: PASS, or FAIL with the failing phase (every start stays blocked until the latch is cleared), or no
   verdict naming the check that did not finish. One line per phase follows, for example "Blocks: passed (0.00 A at
   D 0.370, Vin 68.7 V)" or "Conducts: not reached" for a phase that never measured, then the firmware's reason as a
-  sentence (an unknown reason is shown as printed). The raw lines stay under **Device output**;
-- the coil inductance in µH with its fit and error estimate, or the reason there is no result;
-- the coil's inductance at low current and the currents where it is 10 % and 20 % lower;
-- the calibrated low-side offset, or the reason the calibration failed;
-- the maximum power point of the sweep, with its power-over-voltage curve.
+  sentence (an unknown reason is shown as printed). The raw lines stay under **Device output**.
+- Coil inductance (L0): the coil inductance in µH with its fit and error estimate, or the reason there is no result.
+- Coil DC bias: the coil's inductance at low current and the currents where it is 10 % and 20 % lower.
+- Low-side timing: the calibrated low-side offset, or the reason the calibration failed.
+- MPP sweep: the maximum power point of the sweep, with its power-over-voltage curve.
+
+`rect-cal` and `measure-coil ls apply` save `rect_offset_ns` only once the converter has been off for a while, so read
+the device again later to see it.
+
+If the connection drops or a test does not end in time, the panel reports its state as unknown and offers a check
+(`selftest`, `rect-cal status`, `sweep-curve`, or `uptime` for the coil tests) instead of a result. While a test runs, service actions and pushes
+wait; while a push or a service command runs, tests wait. See [serial console](console.md#selftest) for the
+commands and their refusals.
+
+### MPP sweep
 
 The **MPP sweep** entry has two buttons. **Read last sweep** fetches the curve of the device's latest sweep without
 driving the converter. **Run sweep** asks first, sweeps, then fetches the new curve. Either way the entry draws power
-over input voltage with the maximum power point marked, and the caption says when that sweep ran. A sweep still in
-progress shows the points so far. A sweep the firmware flagged because the light changed while it ran is drawn dashed.
-Without a sweep since boot there is no curve to draw, and with fewer than three points the entry says so instead of
-drawing one. If a limiter (output voltage, input or output current, or power) ended the sweep early, the result
-reads "Stop point" instead of "MPP" and names the limit and its setting: the point shown is where the sweep stopped,
-not the panel's maximum. The entry counts a limiter as the cause only when its reading at the stop reached about 98 %
-of its setting. The firmware's stop line names the controller closest to its limit, even when the sweep simply reached
-the end of the duty range (or the input-voltage floor), and such a sweep is a normal full-range one.
+over input voltage with the maximum power point marked, and the caption says when that sweep ran.
+
+A sweep still in progress shows the points so far. A sweep the firmware flagged because the light changed while it ran
+is drawn dashed. Without a sweep since boot there is no curve to draw, and with fewer than three points the entry says
+so instead of drawing one.
+
+If a limiter (output voltage, input or output current, or power) ended the sweep early, the result reads "Stop point"
+instead of "MPP" and names the limit and its setting: the point shown is where the sweep stopped, not the panel's
+maximum. The firmware's stop line names the controller closest to its limit, even when the sweep simply reached the
+end of the duty range (or the input-voltage floor), and such a sweep is a normal full-range one. The entry therefore
+counts a limiter as the cause only when its reading at the stop reached about 98 % of its setting.
 
 A sweep only runs once the converter can start. At night, during a protection backoff or with a latched fault, the
 firmware keeps the sweep waiting until it can. When the device's status says the converter is stopped or in
@@ -488,64 +534,65 @@ undervoltage, **Run sweep** says so before sending anything, with the firmware's
 voltages, and **OK** queues the sweep anyway. A queued run ends at once with "Sweep queued: the converter can't start
 (…)" instead of waiting for a result; the curve is there after the sweep has run (**Read last sweep**).
 
+### Coil measurements
+
 The firmware runs `measure-coil` only from a converter stopped with `dc 0`. When the device is tracking (MPPT),
 **Run** on the coil entries stops charging with `dc 0`, retries while the converter ramps down (up to 10 s), runs
 the measurement and sends `mppt` afterwards in every outcome: a result, a failure, a timeout or a lost link. The entry
 ends with "Resumed MPPT." or, in amber, why MPPT was not resumed. A device already at `dc 0` is measured as it is and
-left there. In PSU/PV mode or at a manual duty the editor stops nothing: the entry shows the firmware's refusal.
+left there. In PSU or PV mode or at a manual duty the editor stops nothing: the entry shows the firmware's refusal.
 
 On a boost converter both coil entries run backwards, from the battery into the PV string, and need the panels dark:
 run them at night with the string connected. The firmware disables the converter above 80 V or 8 A battery
 current ([boost converters](../lab/coil-inductance.md#boost-converters)).
 
-The coil entries draw their sweep as the rows arrive, with the device output folded below the chart:
+The coil entries draw their sweep as the rows arrive, with the device output folded below the chart.
 
-- **Coil inductance (L0)** plots the inductance of each DCM row over the coil's peak current,
-  Ipk = (Vin − Vout)·D / (fsw·L) with the row's own L (Vin·D / (fsw·L) on a boost), the formula the firmware's fit
-  uses. Rows below the fit's
-  current floor are grey. The raw rows are small faded dots joined in step order by a faint line: on a board with
-  DCM switch-node ringing each duty step catches the ring at another phase, so they swing ±10 % or more in a sawtooth
-  that the firmware's ring fit corrects. Once the run ends the chart adds the fit: its current bins as points with
-  error bars (thin: noise, wide: offset bounds), the fitted slope as a dashed line over its range, the result as a bold
-  line "L = … (ring fit)" or "L = … (median, ring not resolved)", the device's
-  `coil.conf` L0 and, dashed, the converter model's 0.95·L0 (the fixed DC-bias allowance). When the fit resolves a
-  drop the chart also draws the incremental inductance a datasheet DC-bias curve shows, L_inc = L(0)·(1 + 3k·I)
-  from the fitted slope k, labelled "incremental (DC bias)": a DCM row measures an energy-weighted value that falls
-  a third as fast ([Peak-current dependence](../lab/coil-inductance.md#peak-current-dependence)).
-  Under the chart the verdict reads, for example, "L drops ≤ 2.2 %/A up to 2.2 A; incremental L at 2.2 A: 47.7 µH
-  (−7.3 % vs 0 A)" or "No drop resolved up to 1.8 A, so no incremental L".
-- **Coil DC bias** runs the L0 sweep twice: at the normal switching frequency, then at the lowest frequency the
-  firmware accepts, 20 kHz or, for a small `coil.conf` L0, the first 500 Hz step with fsw·L0·0.95 above 1 Ω. The
-  lower frequency drives about 1.4 times the peak current through the coil at the same output current. Both passes
-  share one chart, the second pass's marks square, with a legend naming each pass's frequency. A curve is fitted
-  through the ring-corrected bins of both passes (each pass's result where it has no bins) and drawn from 0 A with
-  the incremental inductance it implies. The fit treats the inductance as even in the current (flat at 0 A),
-  with 1/L quadratic in the flux, plus a quartic term where that fits clearly better. Rows sit at the firmware's
-  peak current; the curves use the current the fit implies, a little higher for a saturating coil. The result reads,
-  for example, "50.6 µH at low current; 10 % lower at 4.0 A, 20 % lower at 6.2 A" or "no 10 % drop up to 5.9 A",
-  for the incremental inductance; the secant inductance (flux over current) and each pass's frequency and peak
-  current follow below. A first pass without a value ends the run. A refused second pass, firmware that ignores
-  `f=` (it then repeats the normal pass, which the chart leaves out) or a failed frequency change keep the first
-  pass's result, in amber, and say why. A frequency the firmware could not restore is named with the `pwm-freq`
-  command that fixes it.
-- **Low-side timing from a coil sweep** plots the output current over the low-side count (CCM rows grey), with the
-  ideal and automatic low-side counts and the peak marked.
+The **Coil inductance (L0)** chart plots the inductance of each DCM row over the coil's peak current,
+Ipk = (Vin − Vout)·D / (fsw·L) with the row's own L (Vin·D / (fsw·L) on a boost), the formula the firmware's fit
+uses. Rows below the fit's current floor are grey. The raw rows are small faded dots joined in step order by a faint
+line: on a board with DCM switch-node ringing each duty step catches the ring at another phase, so they swing ±10 %
+or more in a sawtooth that the firmware's ring fit corrects. Once the run ends, the chart adds the fit:
 
-The coil inductance run writes nothing. Next to **Run** the entry shows the device's current `L0` (read with
-`get-config coil.conf` when the entry unfolds) and, after a run with a value, the measured one with the difference,
-for example "Current L0: 50.9 µH · Measured 50.34 µH (−1.1 %)". **Save L0 to coil.conf** is enabled only then: it
-writes the value as the firmware prints it (`5.034000e-05`), reads `coil.conf` back and the loaded `coil.conf` follows.
-A run without a value (a failure, or a zero current that moved during the sweep) leaves it disabled. The converter
-reads `L0` at boot, so the new value takes effect after a restart; a save during conversion is a flash write like any
-other `set-config`.
+- its current bins as points with error bars (thin: noise, wide: offset bounds);
+- the fitted slope as a dashed line over its range;
+- the result as a bold line "L = … (ring fit)" or "L = … (median, ring not resolved)";
+- the device's `coil.conf` L0 and, dashed, the converter model's 0.95·L0 (the fixed DC-bias allowance).
 
-rect-cal and `measure-coil ls apply` save `rect_offset_ns` only once the converter has been off for a while, so read
-the device again later to see it.
+When the fit resolves a drop, the chart also draws the incremental inductance a datasheet DC-bias curve shows,
+L_inc = L(0)·(1 + 3k·I) from the fitted slope k, labelled "incremental (DC bias)": a DCM row measures an
+energy-weighted value that falls a third as fast
+([Peak-current dependence](../lab/coil-inductance.md#peak-current-dependence)). Under the chart the verdict reads,
+for example, "L drops ≤ 2.2 %/A up to 2.2 A; incremental L at 2.2 A: 47.7 µH (−7.3 % vs 0 A)" or "No drop resolved
+up to 1.8 A, so no incremental L".
 
-If the connection drops or a test does not end in time, the panel reports its state as unknown and offers a check
-(`selftest`, `rect-cal status` or `sweep-curve`) instead of a result. While a test runs, service actions and pushes
-wait; while a push or a service command runs, tests wait. See [serial console](console.md#selftest) for the
-commands and their refusals.
+The **Coil DC bias** entry runs the L0 sweep twice: at the normal switching frequency, then at the lowest frequency the
+firmware accepts, 20 kHz or, for a small `coil.conf` L0, the first 500 Hz step with fsw·L0·0.95 above 1 Ω. The lower
+frequency drives about 1.4 times the peak current through the coil at the same output current. Both passes share one
+chart, the second pass's marks square, with a legend naming each pass's frequency.
+
+A curve is fitted through the ring-corrected bins of both passes (each pass's result where it has no bins) and drawn
+from 0 A with the incremental inductance it implies. The fit treats the inductance as even in the current (flat at
+0 A), with 1/L quadratic in the flux, plus a quartic term where that fits clearly better. Rows sit at the firmware's
+peak current; the curves use the current the fit implies, a little higher for a saturating coil.
+
+The result reads, for example, "50.6 µH at low current; 10 % lower at 4.0 A, 20 % lower at 6.2 A" or "no 10 % drop
+up to 5.9 A", for the incremental inductance; the secant inductance (flux over current) and each pass's frequency and
+peak current follow below. A first pass without a value ends the run. A refused second pass, firmware that ignores
+`f=` (it then repeats the normal pass, which the chart leaves out) or a failed frequency change keep the first pass's
+result, in amber, and say why. A frequency the firmware could not restore is named with the `pwm-freq` command that
+fixes it.
+
+The **Low-side timing from a coil sweep** chart plots the output current over the low-side count (CCM rows grey),
+with the ideal and automatic low-side counts and the peak marked.
+
+The coil inductance run leaves `coil.conf` as it is. Next to **Run** the entry shows the device's current `L0` (read
+with `get-config coil.conf` when the entry unfolds) and, after a run with a value, the measured one with the
+difference, for example "Current L0: 50.9 µH · Measured 50.34 µH (−1.1 %)". **Save L0 to coil.conf** is enabled only
+then: it writes the value as the firmware prints it (`5.034000e-05`), reads `coil.conf` back and the loaded
+`coil.conf` follows. A run without a value (a failure, or a zero current that moved during the sweep) leaves it
+disabled. The converter reads `L0` at boot, so the new value takes effect after a restart; a save during conversion
+is a flash write like any other `set-config`.
 
 ## conf-tool.py (FTP)
 
@@ -563,8 +610,6 @@ A typical invocation looks like this:
 etc/config-tool/conf-tool.py --hosts '<hostname-regex>' --local-conf config/fmetal \
     --user <user> --password <password>
 ```
-
-The tool accepts these flags:
 
 | Flag             | Default       | Meaning                                                   |
 |------------------|---------------|-----------------------------------------------------------|
@@ -588,7 +633,7 @@ tables:
 
 ```bash
 python3 etc/config-tool/scrape_conf_keys.py            # drift report
-python3 etc/config-tool/scrape_conf_keys.py --write    # rewrite FILE_KEYS, TYPE_KEYS, DEFAULTS
+python3 etc/config-tool/scrape_conf_keys.py --write    # rewrite FILE_KEYS, TYPE_KEYS, DEFAULTS, FILE_DEFAULTS
 python3 etc/config-tool/scrape_conf_keys.py --check    # exit 1 on drift, 2 on a getter it cannot resolve (CI)
 ```
 
