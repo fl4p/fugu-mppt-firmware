@@ -52,7 +52,8 @@ static uint16_t rxLen = 0;
 static bool rxOverflow = false;
 static uint32_t rxMs = 0; // millis()
 
-bool improvProvisioning() { return state == ST_PROVISIONING; }
+// own deadline: improvTick stops with the BLE service and would leave the state set
+bool improvProvisioning() { return state == ST_PROVISIONING && wallClockMs() - attemptMs <= CONNECT_TIMEOUT_MS; }
 
 static void notify(BLECharacteristic *c, const uint8_t *d, size_t n) {
     c->setValue((uint8_t *) d, n);
