@@ -1,39 +1,44 @@
-// Builds the AP portal page: setup.html with fugu-link.js inlined, the older-firmware paths dropped (COMPAT=false),
-// JS and CSS minified, gzipped. Usage: node bundle-portal.mjs [out dir] [version]
+// Builds the AP portal page: setup.html with fugu-link.js inlined into one script, the older-firmware paths dropped
+// (COMPAT=false), JS minified by terser, CSS by esbuild, gzipped by zopfli.
+// Usage: node bundle-portal.mjs [out dir] [version]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
 import { transformSync } from 'esbuild';
+import { minify } from 'terser';
+import zopfli from '@gfx/zopfli';
 
 const src = dirname(fileURLToPath(import.meta.url));
 
 function one(s, a, b) {
   const n = s.split(a).length - 1;
-  if (n !== 1) throw new Error(`bundle-portal: expected one "${a}" in setup.html, found ${n}`);
+  if (n !== 1) throw new Error(`bundle-portal: expected one "${a}", found ${n}`);
   return s.replace(a, typeof b === 'function' ? b : () => b);
 }
 
-export function bundlePortal(version = 'dev') {
+// expose: functions the page keeps on window (the script is wrapped, so its top-level names are renamed)
+export async function bundlePortal({ version = 'dev', expose = ['wizConnect', 'wizNext'] } = {}) {
   let html = readFileSync(join(src, 'setup.html'), 'utf8');
-  const js = (code, name) => transformSync(code, { loader: 'js', minify: true, target: 'es2020', sourcefile: name }).code.trim();
   const css = html.match(/<style>([\s\S]*?)<\/style>/);
   const main = html.match(/<script>\n([\s\S]*?)<\/script>/);
   if (!css || !main) throw new Error('bundle-portal: no <style> or main <script> in setup.html');
   const app = one(main[1], 'const COMPAT = true;', 'const COMPAT = false;');
-  // indentation only (the page has no <pre>/<textarea>), before the scripts go in: their strings keep theirs
-  html = one(one(html, css[0], '\0S'), main[0], '\0M').replace(/\n\s+/g, '\n');
-  html = one(html, '\0S', () => `<style>${transformSync(css[1], { loader: 'css', minify: true }).code.trim()}</style>`);
-  html = one(html, '\0M', () => `<script>${js(app, 'setup.html').replace(/<\/script/gi, '<\\/script')}</script>`);
   const link = readFileSync(join(src, 'fugu-link.js'), 'utf8');
-  html = one(html, '<script src="fugu-link.js"></script>', () => `<script>${js(link, 'fugu-link.js')}</script>`);
+  const js = (await minify(`(()=>{${link}\n${app}\n;Object.assign(window,{${expose.join(',')}})})()`,
+    { ecma: 2020, compress: { passes: 3 }, mangle: true })).code;
+  // indentation only (the page has no <pre>/<textarea>), before the script goes in: its strings keep theirs
+  html = one(one(one(html, css[0], '\0S'), main[0], ''), '<script src="fugu-link.js"></script>', '\0M').replace(/\n\s+/g, '\n');
+  html = one(html, '\0S', () => `<style>${transformSync(css[1], { loader: 'css', minify: true }).code.trim()}</style>`);
+  html = one(html, '\0M', () => `<script>${js.replace(/<\/script/gi, '<\\/script')}</script>`);
   return one(html, '__WIZ_VERSION__', version);
 }
 
+export const gzip = async html => Buffer.from(await zopfli.gzipAsync(Buffer.from(html), { numiterations: 30 }));
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const out = process.argv[2] || join(src, 'build');
-  const html = bundlePortal(process.argv[3]);
-  const gz = gzipSync(html, { level: 9 });
+  const html = await bundlePortal({ version: process.argv[3] });
+  const gz = await gzip(html);
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'setup.html'), html);
   writeFileSync(join(out, 'setup.html.gz'), gz);

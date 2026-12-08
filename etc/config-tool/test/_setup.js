@@ -122,11 +122,11 @@ function fakeScrollGeometry(el, { scrollHeight, clientHeight, scrollTop = 0 }) {
 }
 
 // setup.html with fugu-link.js inlined; opts.beforeParse(window) runs before the script (WIZ_T, navigator).
-// opts.portal: the AP portal bundle (bundle-portal.mjs) instead.
+// opts.portal: the AP portal bundle (bundle-portal.mjs) instead, with these extra functions on window.
 async function loadSetup(opts = {}) {
   const dir = path.resolve(__dirname, '..');
   let html;
-  if (opts.portal) html = (await import(path.join(dir, 'bundle-portal.mjs'))).bundlePortal();
+  if (opts.portal) html = await (await import(path.join(dir, 'bundle-portal.mjs'))).bundlePortal({ expose: ['wizConnect', 'wizNext', ...opts.portal] });
   else {
     html = fs.readFileSync(path.join(dir, 'setup.html'), 'utf8');
     const link = '<script src="fugu-link.js"></script>';

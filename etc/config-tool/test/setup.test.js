@@ -454,9 +454,9 @@ test('a rejected bat_c=auto names the capacity in the commit failure', async () 
 
 test('portal bundle: minified, older-firmware paths dropped, the happy path still completes', async () => {
   const { bundlePortal } = await import('../bundle-portal.mjs');
-  const html = bundlePortal();
+  const html = await bundlePortal();
   assert.doesNotMatch(html, /cannot list the broker's topics|may not take the capacity|"wifi-add"|__WIZ_VERSION__/);
-  const t = await start({}, CONF, true);
+  const t = await start({}, CONF, ['mqttGo']);
   assert.equal(t.w.wizState.dev.iout, true);
   await fill(t);
   assert.equal(step(t.w), 6, t.$('msg').textContent);

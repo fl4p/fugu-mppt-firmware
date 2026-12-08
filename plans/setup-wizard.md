@@ -112,9 +112,11 @@ Steps:
    - Verify: no `setup: FAILED`; `n_cells` and `Vbat_max` equal the intended values; with a BMS, cell age is a
      number < 180 s (not `never`) and ibat is warmed up.
 - No mqtt.js on the default path. Target ≤ 20 KB gzipped for the phase 3 embedded bundle. The hosted source stays
-  unminified. `etc/config-tool/bundle-portal.mjs` builds the embedded page: fugu-link.js inlined, JS and CSS minified
-  (esbuild), the older-firmware paths dropped (`COMPAT = false`). 12-07: 26.5 KB gzipped (27.3 KB with the compat
-  paths, 28.1 KB unminified source). The target is not met. Parts gzipped alone: wizard logic 15.6 KB, its message
+  unminified. `etc/config-tool/bundle-portal.mjs` builds the embedded page: fugu-link.js inlined, JS minified by
+  terser in one wrapped script, CSS by esbuild, gzip by zopfli, the older-firmware paths dropped (`COMPAT = false`).
+  12-08: 24.5 KB gzipped (esbuild + gzip -9: 26.5 KB, 27.3 KB with the compat paths, 28.1 KB unminified source).
+  Brotli fails on plain HTTP in Chrome; Roadroller reaches 21.7 KB but needs 150 MB and ~6 s on a slow phone (22.9 KB
+  at 8 MB, 3.6 s). The target is not met. Parts gzipped alone: wizard logic 15.6 KB, its message
   strings 2.2 KB, markup 3.6 KB, CSS 3.3 KB, fugu-link.js 3.1 KB. Shorter texts save little; reaching 20 KB means
   fewer steps or features in the portal (Home Assistant, topic picker).
 - Hosting: `website/scripts/copy-tools.mjs`, plus a guide page `website/docs/guide/getting-started/setup-wizard.md`
