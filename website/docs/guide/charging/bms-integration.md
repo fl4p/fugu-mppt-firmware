@@ -175,3 +175,10 @@ svc list
 
 `svc list` must show `mqtt` running, and `status` must show a fresh `vcell_high`. For topics the device publishes
 itself, see [MQTT topics](../../reference/mqtt.md).
+
+## Further reading
+
+- [LFP charging](lfp-charging.md): what the charger does with the BMS data.
+- [`mqtt.conf`](../../reference/config/mqtt.md) and [`ha.conf`](../../reference/config/ha.md): the topic and entity keys.
+- [Charger internals](../../internals/charger.md#stale-cell-data): stale data, holds and parallel chargers.
+- [MQTT topics](../../reference/mqtt.md): what the device publishes itself.

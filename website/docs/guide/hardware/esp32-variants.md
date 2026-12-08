@@ -137,3 +137,8 @@ see [Internal ADC](internal-adc.md).
 
 The usual cause is an S3 configuration provisioned on a classic ESP32, or the reverse. Check the boot log for the
 `board.conf expects MCU` line.
+
+## Further reading
+
+- [Build options](../getting-started/build-options.md) and [Internal ADC](internal-adc.md).
+- [esp-bootguard](../../development/bootguard.md) and the [bootloader update](../updating/ota-wifi.md#bootloader-update).

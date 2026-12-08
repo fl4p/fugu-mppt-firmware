@@ -215,3 +215,9 @@ stops charging. The sensors stay real, so the device looks healthy: it keeps swe
 open-circuit voltage, and the log repeats `Vr-sensor-fail`. Meanwhile the loads drain the battery. `etc/ota.py` warns
 about VCONV images and refuses them in non-interactive runs.
 :::
+
+## Further reading
+
+- [Configuration files](../../reference/config/index.md): runtime settings that need no rebuild.
+- [Simulation](../../development/simulation.md) for VCONV builds, and [Binary size](../../development/binary-size.md).
+- [Build](../../development/build.md) for the development build setup.

@@ -153,4 +153,7 @@ The following table lists charging symptoms and what to check.
 | Converter idles in daylight | The log line `START blocked: <reason>` names the condition, see [First power-up](getting-started/first-power-up.md#common-scenarios). |
 | Unknown or misspelled keys | `conf-check` lists the `charger.conf` and `limits.conf` keys no loader reads. At boot, `charger.conf`, `coil.conf`, `converter.conf`, `tracker.conf` and `limits.conf` also log their unknown keys. |
 
-See also: [Console reference](../reference/console.md), [Connecting](connecting.md).
+## Further reading
+
+- [Console reference](../reference/console.md)
+- [Connecting](connecting.md)

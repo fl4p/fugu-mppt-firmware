@@ -87,3 +87,9 @@ only.
    Every key is described in the [configuration reference](../../reference/config/index.md).
 3. Start with a mock or dry configuration to check pins and sensor readings before enabling the power stage.
 4. Run `./provision.py myboard`.
+
+## Further reading
+
+- [Configuration reference](../../reference/config/index.md): every key, and when changes take effect.
+- [Supported boards](../hardware/supported-boards.md) and [First power-up](first-power-up.md).
+- [Config editor](../../reference/config-editor.md) and [USB config drive](../usb-drive.md) for editing on the device.

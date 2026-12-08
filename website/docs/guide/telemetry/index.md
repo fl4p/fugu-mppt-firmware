@@ -165,5 +165,8 @@ for BTHome advertising is in
 | Debug one device from a laptop | `fugu_console.py --ble --tele` |
 | Live view in a browser, no server | [Dashboard](pathname:///tools/dashboard.html) over BLE or MQTT ([docs](../../reference/dashboard.md)) |
 
-See also: [`tele.conf`](../../reference/config/tele.md), [`mqtt.conf`](../../reference/config/mqtt.md),
-[Host tools](../../reference/host-tools.md).
+## Further reading
+
+- [`tele.conf`](../../reference/config/tele.md)
+- [`mqtt.conf`](../../reference/config/mqtt.md)
+- [Host tools](../../reference/host-tools.md)

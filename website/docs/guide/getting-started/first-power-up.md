@@ -102,3 +102,9 @@ The following table lists common symptoms during bring-up and where to look for 
 | Protection trips at low power | Divider values or current `_factor` sign in `sensor.conf` |
 
 For more symptoms, see [Troubleshooting](../troubleshooting.md).
+
+## Further reading
+
+- [Troubleshooting](../troubleshooting.md) and [Setup failure](../../reference/console.md#setup-failure).
+- [`sensor.conf`](../../reference/config/sensor.md) and [`limits.conf`](../../reference/config/limits.md).
+- [Operating modes](../operating-modes.md) and [LFP charging](../charging/lfp-charging.md).

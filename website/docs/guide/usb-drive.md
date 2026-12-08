@@ -88,3 +88,8 @@ The firmware takes the USB port from the chip's built-in USB-Serial-JTAG control
   download mode, which uses USB-Serial-JTAG again. The CDC port disappears, so esptool stops with a serial error.
   Flash again on the port that appeared (on macOS it has a different `/dev/cu.usbmodem*` name). Holding BOOT while
   pressing RESET reaches the same download mode.
+
+## Further reading
+
+- [Provisioning](getting-started/provisioning.md) and the [configuration reference](../reference/config/index.md).
+- [Console commands](../reference/console.md) for `get-config` and `set-config`.

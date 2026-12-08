@@ -106,3 +106,9 @@ See [`converter.conf`](../../reference/config/converter.md#fpwm_gate-fpwm_gate_m
 Folders under `config/lab/` may contain `mqtt.conf` or `wifi.conf` from the maintainer's lab. Remove or replace
 these files in your copy.
 :::
+
+## Further reading
+
+- [Provisioning](../getting-started/provisioning.md) and the [first power-up checklist](../getting-started/first-power-up.md).
+- [`board.conf`](../../reference/config/board.md), [`sensor.conf`](../../reference/config/sensor.md),
+  [`converter.conf`](../../reference/config/converter.md) and [`limits.conf`](../../reference/config/limits.md).
