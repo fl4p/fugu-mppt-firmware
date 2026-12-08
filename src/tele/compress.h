@@ -46,7 +46,10 @@ public:
     explicit TampCompress(uint8_t windowBits = 10);
     uint8_t id() const override { return 1; }
     const char *name() const override { return "tamp"; }
-    bool packet(const uint8_t *in, size_t n, std::string &out) override;
+    bool packet(const uint8_t *in, size_t n, std::string &out) override { return packet(in, n, out, worstCase(n)); }
+    // Fails, leaving out unchanged, when the output exceeds maxOut bytes.
+    bool packet(const uint8_t *in, size_t n, std::string &out, size_t maxOut);
+    static size_t worstCase(size_t n) { return n + n / 8 + 16; }  // ~1 flag bit/literal + header + flush
     size_t maxBatchRaw(size_t mtu) const override { return mtu * 3 / 2; }  // ~1.5x; telemetry tamps ~2x, margin for variance
 };
 

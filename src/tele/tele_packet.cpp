@@ -1,39 +1,47 @@
 #include "tele_packet.h"
+#include <algorithm>
+#include <cstdint>
 #include <new>
 
 namespace {
 // Strict canonical length prefix; no out-of-range pointer arithmetic.
-bool frameEnds(std::string_view raw, std::vector<size_t> &ends) {
-    size_t at = 0;
+// Returns the frame count (0 = malformed); stop > 0 returns the end offset
+// of frame number stop instead.
+size_t frameEnds(std::string_view raw, size_t stop = 0) {
+    size_t at = 0, count = 0;
     while (at < raw.size()) {
-        uint64_t n = 0; unsigned shift = 0, count = 0; uint8_t byte;
+        uint64_t n = 0; unsigned shift = 0, bytes = 0; uint8_t byte;
         do {
-            if (at == raw.size() || count == 10) return false;
+            if (at == raw.size() || bytes == 10) return 0;
             byte = uint8_t(raw[at++]);
-            if (shift == 63 && (byte & 0x7e)) return false;
+            if (shift == 63 && (byte & 0x7e)) return 0;
             n |= uint64_t(byte & 127) << shift;
-            shift += 7; ++count;
+            shift += 7; ++bytes;
         } while (byte & 128);
-        if ((count > 1 && byte == 0) || !n || n > raw.size() - at) return false;
-        at += size_t(n); ends.push_back(at);
-        if (ends.size() > 512) return false;
+        if ((bytes > 1 && byte == 0) || !n || n > raw.size() - at) return 0;
+        at += size_t(n);
+        if (++count == stop) return at;
+        if (count > 512) return 0;
     }
-    return !ends.empty();
+    return count;
 }
 }
 
 bool TelePacketEncoder::split(std::string_view raw, size_t limit, std::vector<std::string> &out, PminiPacket &candidate) {
-    std::vector<size_t> ends;
-    if (!frameEnds(raw, ends)) return false;
+    const size_t frames = frameEnds(raw);
+    if (!frames) return false;
     // Try pmini before allocating tamp's worst-case output buffer. Never keep
     // a full raw candidate alive alongside the adapter's scratch space.
     PminiPacket trial = candidate;
     std::string best(1, '\2');
     const bool encoded = trial.packet(reinterpret_cast<const uint8_t *>(raw.data()), raw.size(), best);
     if (!encoded) best.clear();
+    // Tamp only has to beat pmini: cap its output so it never allocates
+    // the worst case next to a pmini candidate.
     {
         std::string compressed(1, '\1');
-        if (tamp_.packet(reinterpret_cast<const uint8_t *>(raw.data()), raw.size(), compressed) &&
+        const size_t cap = std::min(TampCompress::worstCase(raw.size()), best.empty() ? SIZE_MAX : best.size() + 8); // tamp wants 6 B headroom
+        if (tamp_.packet(reinterpret_cast<const uint8_t *>(raw.data()), raw.size(), compressed, cap) &&
             (best.empty() || compressed.size() < best.size())) best.swap(compressed);
     }
     if (best.empty() || raw.size() + 1 < best.size()) {
@@ -49,8 +57,8 @@ bool TelePacketEncoder::split(std::string_view raw, size_t limit, std::vector<st
     }
     // Recursive children only see state from packets actually retained.
     std::string().swap(best);
-    if (ends.size() < 2) return false;
-    const size_t cut = ends[ends.size() / 2 - 1];
+    if (frames < 2) return false;
+    const size_t cut = frameEnds(raw, frames / 2);
     return split(raw.substr(0, cut), limit, out, candidate) && split(raw.substr(cut), limit, out, candidate);
 }
 

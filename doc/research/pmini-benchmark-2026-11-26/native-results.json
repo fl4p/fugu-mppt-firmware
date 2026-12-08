@@ -13,8 +13,8 @@
         "2": 56
       },
       "max_payload": 847,
-      "host_median_us": 145.0,
-      "host_max_us": 216.417
+      "host_median_us": 172.542,
+      "host_max_us": 204.041
     },
     {
       "device": "flat",
@@ -29,16 +29,16 @@
         "2": 53
       },
       "max_payload": 975,
-      "host_median_us": 136.208,
-      "host_max_us": 147.167
+      "host_median_us": 163.792,
+      "host_max_us": 210.125
     }
   ],
   "fingerprints": {
     "doc/research/pmini-benchmark-2026-11-26/bridge.cpp": "6d477ce986080c956fc2e89c75bf45bf4f5ae1d127b6e45d72319d15466f8837",
     "test/host-stub/pmini-replay-bridge.cpp": "9f4d201c063511c8eea62ed769a490005d6df4c0be86c7191e7e697cff609878",
-    "src/tele/pmini_codec.cpp": "7df28085ef956e7f193289c4c46804e54ed5d811731b25b5c86ee32605c1d40a",
-    "src/tele/pmini_packet.cpp": "7a7745360e37cd20ce645bbeedeea04a57b4684cd7dbfa0aecb1415f49410efd",
-    "src/tele/tele_packet.cpp": "aef250d3f9c5aa069332f6c6af5329f2b9cca8a770d35b05f09d7b6474ba634b",
-    "src/tele/tamp_compress.cpp": "6deafbc28465604d98398828b552c3939fd302f9801c6eb01132203ff9830fd3"
+    "src/tele/pmini_codec.cpp": "676de71d855c5cd2452fddb25c2c6a60f6b30bf5560b6c59534fbe432fcf9214",
+    "src/tele/pmini_packet.cpp": "80f5157958f784a41f21c9c0a60153a5c5572b91baf768e55ec64fa429c1b985",
+    "src/tele/tele_packet.cpp": "c99ebd8b9d9a10699cb8b76a633076477424211eb549c9d3f4cdd3fa92da555e",
+    "src/tele/tamp_compress.cpp": "a8efa6146e0d90cb7d8bdedb2a6c77b3cda9c3acf117ba5abffb3aae6d821447"
   }
 }

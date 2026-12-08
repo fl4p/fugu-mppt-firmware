@@ -40,3 +40,12 @@ bool pminiEncode(const std::uint32_t* rowMajorWords,
                  std::size_t rows,
                  std::size_t cols,
                  std::string& out);
+
+// Same shard, with columns supplied on demand: fill(ctx, c, dst) writes the
+// rows words of column c to dst, so the caller needs no rows x cols matrix.
+// Workspace is heap-allocated per call and bounded by rows and the shard size.
+using PminiColumnFill = void (*)(void* ctx, std::size_t column, std::uint32_t* dst);
+bool pminiEncodeColumns(PminiColumnFill fill, void* ctx,
+                        std::size_t rows,
+                        std::size_t cols,
+                        std::string& out);

@@ -6,7 +6,7 @@
 
 TampCompress::TampCompress(uint8_t windowBits) : windowBits_(windowBits) {}
 
-bool TampCompress::packet(const uint8_t *in, size_t n, std::string &out) {
+bool TampCompress::packet(const uint8_t *in, size_t n, std::string &out, size_t maxOut) {
     TampConf conf = {};                 // value-init all bitfields (avoids missing-field-initializers)
     conf.window = windowBits_;
     conf.literal = 8;
@@ -17,7 +17,7 @@ bool TampCompress::packet(const uint8_t *in, size_t n, std::string &out) {
     if (tamp_compressor_init(&c, &conf, window.get()) != TAMP_OK) return false;
 
     const size_t at = out.size();
-    out.resize(at + n + n / 8 + 16);    // worst case: ~1 flag bit/literal + header + flush
+    out.resize(at + maxOut);
     size_t written = 0, consumed = 0;
     tamp_res r = tamp_compressor_compress_and_flush(
         &c, reinterpret_cast<unsigned char *>(&out[at]), out.size() - at, &written,

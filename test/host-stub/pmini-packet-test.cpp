@@ -2,6 +2,7 @@
 // src/tele/pmini_packet.cpp; the stub below records the exact row words that
 // would be handed to the native MTP2 encoder.
 #include "src/tele/pmini_packet.h"
+#include "src/tele/pmini_codec.h"
 
 #include <cassert>
 #include <cstdint>
@@ -13,8 +14,13 @@ static std::vector<std::uint32_t> encodedWords;
 static bool failCodec = false;
 static std::size_t encodedRows = 0, encodedCols = 0;
 
-bool pminiEncode(const std::uint32_t *words, std::size_t rows, std::size_t cols, std::string &out) {
-    encodedWords.assign(words, words + rows * cols);
+bool pminiEncodeColumns(PminiColumnFill fill, void *ctx, std::size_t rows, std::size_t cols, std::string &out) {
+    encodedWords.assign(rows * cols, 0);
+    std::vector<std::uint32_t> column(rows);
+    for (std::size_t c = 0; c < cols; ++c) {
+        fill(ctx, c, column.data());
+        for (std::size_t r = 0; r < rows; ++r) encodedWords[r * cols + c] = column[r];
+    }
     encodedRows = rows; encodedCols = cols;
     out += "MTP2stub";
     if (failCodec) return false;

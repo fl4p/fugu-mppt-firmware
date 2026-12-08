@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <utility>
@@ -17,6 +18,7 @@ constexpr std::size_t MAX_ROWS = 128;
 constexpr std::size_t MAX_COLS = 64;
 constexpr std::size_t SYMS_CAP = 8192;
 constexpr std::size_t FTAB_CAP = 2048; // uint16 entries (freq,cumulative pairs)
+static_assert(MAX_ROWS <= 255, "histogram counts are bytes");
 
 constexpr std::uint8_t T_CONST = 0;
 constexpr std::uint8_t T_RAW = 1;
@@ -90,9 +92,9 @@ struct BitWriter {
     }
 };
 
-struct Stream {
-    std::size_t symStart = 0;
-    std::size_t freqStart = 0;
+struct Stream {  // offsets stay below SYMS_CAP / FTAB_CAP
+    std::uint16_t symStart = 0;
+    std::uint16_t freqStart = 0;
 };
 
 struct Plan {
@@ -124,15 +126,13 @@ struct Block {
     }
 };
 
+// Heap-allocated per call: the scratch arrays below stay off the caller's
+// stack. No upfront reserves; vectors grow only as far as the shard needs.
 class Encoder {
 public:
-    Encoder(const std::uint32_t* input, std::size_t nrows, std::size_t ncols)
-        : input_(input), rows_(nrows), cols_(ncols), column_(nrows), work_(nrows),
-          gaps_(nrows), foreground_(nrows) {
-        // No upfront reserves: real shards use about a third of the
-        // worst-case bounds, and the vectors grow only as far as needed.
-        keys_.reserve(ncols);
-    }
+    Encoder(PminiColumnFill fill, void* ctx, std::size_t nrows, std::size_t ncols)
+        : fill_(fill), ctx_(ctx), rows_(nrows), cols_(ncols), column_(nrows), work_(nrows),
+          gaps_(nrows), foreground_(nrows) {}
 
     void encode(std::string& dst, std::size_t start) {
         dst.append("MTP2", 4);
@@ -143,8 +143,7 @@ public:
             return;
         }
         for (std::size_t c = 0; c < cols_; ++c) {
-            for (std::size_t r = 0; r < rows_; ++r)
-                column_[r] = input_[r * cols_ + c];
+            fill_(ctx_, c, column_.data());
             encode_column(c, dst);
         }
         close_block(dst);
@@ -152,12 +151,18 @@ public:
     }
 
 private:
-    const std::uint32_t* input_;
+    PminiColumnFill fill_;
+    void* ctx_;
     std::size_t rows_;
     std::size_t cols_;
     std::vector<std::uint32_t> column_, work_, gaps_, foreground_;
     std::vector<GapKey> keys_;
     Block block_;
+    // Bucket counts never exceed MAX_ROWS.
+    std::array<std::uint8_t, 136> hist_{};
+    std::array<std::uint8_t, 136> dense_{};
+    std::array<std::uint32_t, 32> d_{}, fd_{};
+    Plan whole_, fg_;
 
     static void put_varint(std::string& out, std::size_t value) {
         while (value > 0x7f) {
@@ -191,8 +196,9 @@ private:
         out.push_back(static_cast<char>(crc >> 24));
     }
 
-    static std::uint32_t cost(const std::vector<std::uint32_t>& src, std::size_t n) {
-        std::array<std::uint32_t, 136> h{};
+    std::uint32_t cost(const std::vector<std::uint32_t>& src, std::size_t n) {
+        auto& h = hist_;
+        h.fill(0);
         std::uint32_t offsetBits = 0;
         for (std::size_t i = 0; i < n; ++i) {
             const auto [s, e] = bucket(src[i]);
@@ -269,9 +275,9 @@ private:
         }
     }
 
-    Plan make_plan(const std::vector<std::uint32_t>& src, std::size_t n,
-                   std::size_t nd, std::uint32_t mn) {
-        Plan p;
+    void make_plan(const std::vector<std::uint32_t>& src, std::size_t n,
+                   std::size_t nd, std::uint32_t mn, Plan& p) {
+        p.nd = 0;
         subtract(src, n, mn, work_);
         p.cost = cost(work_, n) + (9u + bit_length(mn)) * 16u;
         p.type = T_RAW;
@@ -288,9 +294,9 @@ private:
             }
         }
         if (nd <= 32) {
-            std::array<std::uint32_t, 32> d{};
             // `scan`'s distinct values are supplied by the caller through
-            // the first nd entries of the scratch array below.
+            // the first nd entries of distinct_; p.dict is only read for T_DICT.
+            auto& d = p.dict;
             for (std::size_t i = 0; i < nd; ++i) d[i] = distinct_[i];
             sort_distinct(d, nd);
             dictionary(src, n, d, nd, work_);
@@ -304,10 +310,8 @@ private:
                 p.type = T_DICT;
                 p.value = static_cast<std::uint32_t>(nd);
                 p.nd = nd;
-                for (std::size_t i = 0; i < nd; ++i) p.dict[i] = d[i];
             }
         }
-        return p;
     }
 
     std::array<std::uint32_t, 32> distinct_{};
@@ -330,11 +334,13 @@ private:
 
     void latents(const std::vector<std::uint32_t>& src, std::size_t n) {
         BitWriter& bw = block_.bits;
-        std::array<std::uint32_t, 136> hist{};
+        auto& hist = hist_;
+        hist.fill(0);
         for (std::size_t i = 0; i < n; ++i) ++hist[bucket(src[i]).first];
         write_bits(bw, 2, 2);
         const std::size_t ft0 = block_.freqs.size();
-        std::array<std::uint8_t, 136> dense{};
+        auto& dense = dense_;
+        dense.fill(0);
         unsigned nu = 0;
         std::uint32_t total = 0;
         unsigned maxIndex = 0;
@@ -371,7 +377,8 @@ private:
             block_.freqs[ft0 + 2 * i + 1] = static_cast<std::uint16_t>(cum);
             cum += block_.freqs[ft0 + 2 * i];
         }
-        block_.streams.push_back({block_.symbols.size(), ft0});
+        block_.streams.push_back({static_cast<std::uint16_t>(block_.symbols.size()),
+                                  static_cast<std::uint16_t>(ft0)});
         for (std::size_t i = 0; i < n; ++i) {
             const auto [s, e] = bucket(src[i]);
             block_.symbols.push_back(dense[s]);
@@ -403,8 +410,8 @@ private:
 
     std::ptrdiff_t find_key(const std::vector<std::uint32_t>& gaps, std::size_t m) const {
         for (std::size_t i = 0; i < keys_.size(); ++i)
-            if (keys_[i].gaps.size() == m && keys_[i].gaps ==
-                std::vector<std::uint32_t>(gaps.begin(), gaps.begin() + static_cast<std::ptrdiff_t>(m)))
+            if (keys_[i].gaps.size() == m &&
+                std::equal(keys_[i].gaps.begin(), keys_[i].gaps.end(), gaps.begin()))
                 return static_cast<std::ptrdiff_t>(i);
         return -1;
     }
@@ -439,9 +446,14 @@ private:
                                block_.bits.bytes.size() > 0xffffu))
             close_block(dst);
 
+        // Typical shards need about one symbol per word; growing by
+        // doubling would hold the old and new buffers at once.
+        if (!block_.columns)
+            block_.symbols.reserve(std::min(SYMS_CAP, rows_ * (cols_ - ci)));
         std::size_t nd = 0, majorityCount = 0;
         std::uint32_t mn = 0, majority = 0;
-        std::array<std::uint32_t, 32> d{};
+        auto& d = d_;
+        d.fill(0);
         scan(column_, rows_, nd, mn, majority, majorityCount, d);
         distinct_ = d;
         if (nd == 1) {
@@ -450,8 +462,9 @@ private:
             ++block_.columns;
             return;
         }
-        Plan whole = make_plan(column_, rows_, nd, mn);
-        Plan fgPlan;
+        Plan& whole = whole_;
+        make_plan(column_, rows_, nd, mn, whole);
+        Plan& fgPlan = fg_;
         std::size_t m = 0;
         std::ptrdiff_t found = -1;
         std::size_t ref = 0;
@@ -460,10 +473,11 @@ private:
             split(column_, rows_, majority, m);
             std::size_t fnd = 0, fcnt = 0;
             std::uint32_t fmn = 0, fmaj = 0;
-            std::array<std::uint32_t, 32> fd{};
+            auto& fd = fd_;
+            fd.fill(0);
             scan(foreground_, m, fnd, fmn, fmaj, fcnt, fd);
             distinct_ = fd;
-            fgPlan = make_plan(foreground_, m, fnd, fmn);
+            make_plan(foreground_, m, fnd, fmn, fgPlan);
             distinct_ = d;
             const std::uint32_t base = (9u + bit_length(majority)) * 16u + fgPlan.cost;
             found = find_key(gaps_, m);
@@ -497,8 +511,16 @@ private:
     void close_block(std::string& out) {
         if (!block_.columns) return;
         block_.bits.finish();
-        std::vector<std::uint8_t> rans;
-        rans.reserve(block_.symbols.size() + 3);
+        const std::size_t nbits = block_.bits.bytes.size();
+        if (nbits > 0xffffu || block_.columns > 0xffffu)
+            throw std::runtime_error("pmini block overflow");
+        // Bits first, then the rANS bytes straight into out: no rANS buffer.
+        // The reserve fits typical rANS output (under a byte per symbol).
+        out.reserve(out.size() + nbits + block_.symbols.size() + 9);
+        out.append(reinterpret_cast<const char*>(block_.bits.bytes.data()), nbits);
+        block_.bits = BitWriter{};
+        const std::size_t ransAt = out.size();
+        std::string& rans = out;
         std::uint32_t x = 1u << 16;
         for (std::ptrdiff_t si = static_cast<std::ptrdiff_t>(block_.streams.size()) - 1; si >= 0; --si) {
             const std::size_t streamIndex = static_cast<std::size_t>(si);
@@ -512,23 +534,21 @@ private:
                 const std::size_t q = st.freqStart + 2 * block_.symbols[p];
                 const std::uint32_t f = block_.freqs[q];
                 while (x >= (f << 12)) {
-                    rans.push_back(static_cast<std::uint8_t>(x));
+                    rans.push_back(static_cast<char>(x));
                     x >>= 8;
                 }
                 x = (x / f << 12) + (x % f) + block_.freqs[q + 1];
             }
         }
         if (!block_.symbols.empty()) {
-            rans.push_back(static_cast<std::uint8_t>(x));
-            rans.push_back(static_cast<std::uint8_t>(x >> 8));
-            rans.push_back(static_cast<std::uint8_t>(x >> 16));
+            rans.push_back(static_cast<char>(x));
+            rans.push_back(static_cast<char>(x >> 8));
+            rans.push_back(static_cast<char>(x >> 16));
         }
-        if (block_.bits.bytes.size() > 0xffffu || rans.size() > 0xffffu || block_.columns > 0xffffu)
-            throw std::runtime_error("pmini block overflow");
-        out.append(reinterpret_cast<const char*>(block_.bits.bytes.data()), block_.bits.bytes.size());
-        out.append(reinterpret_cast<const char*>(rans.data()), rans.size());
-        put16(out, block_.bits.bytes.size());
-        put16(out, rans.size());
+        const std::size_t nrans = out.size() - ransAt;
+        if (nrans > 0xffffu) throw std::runtime_error("pmini block overflow");
+        put16(out, nbits);
+        put16(out, nrans);
         put16(out, block_.columns);
         block_.reset();
     }
@@ -536,23 +556,32 @@ private:
 
 } // namespace
 
-bool pminiEncode(const std::uint32_t* rowMajorWords, std::size_t rows,
-                 std::size_t cols, std::string& out) {
-    if (!rows || !cols || (rows && !rowMajorWords) || rows > MAX_ROWS || cols > MAX_COLS)
-        return false;
-    if (rows && cols > std::numeric_limits<std::size_t>::max() / rows)
+namespace {
+struct RowMajor { const std::uint32_t* words; std::size_t rows, cols; };
+void fillRowMajor(void* ctx, std::size_t c, std::uint32_t* dst) {
+    const auto& m = *static_cast<const RowMajor*>(ctx);
+    for (std::size_t r = 0; r < m.rows; ++r) dst[r] = m.words[r * m.cols + c];
+}
+} // namespace
+
+bool pminiEncodeColumns(PminiColumnFill fill, void* ctx, std::size_t rows,
+                        std::size_t cols, std::string& out) {
+    if (!rows || !cols || !fill || rows > MAX_ROWS || cols > MAX_COLS)
         return false;
     const std::size_t oldSize = out.size();
-    const std::size_t reserveExtra = 16 + rows * cols + 1024;
-    if (oldSize > std::numeric_limits<std::size_t>::max() - reserveExtra)
-        return false;
     try {
-        out.reserve(oldSize + reserveExtra);
-        Encoder enc(rowMajorWords, rows, cols);
-        enc.encode(out, oldSize);
+        std::unique_ptr<Encoder> enc(new Encoder(fill, ctx, rows, cols));
+        enc->encode(out, oldSize);
         return true;
     } catch (...) {
         out.resize(oldSize);
         return false;
     }
+}
+
+bool pminiEncode(const std::uint32_t* rowMajorWords, std::size_t rows,
+                 std::size_t cols, std::string& out) {
+    if (!rowMajorWords) return false;
+    RowMajor m{rowMajorWords, rows, cols};
+    return pminiEncodeColumns(fillRowMajor, &m, rows, cols, out);
 }
