@@ -10,7 +10,7 @@ is a single-page browser dashboard for one or more converters. It connects to th
 over an MQTT broker, or both, and shows one card per converter.
 
 A hosted copy is at [/tools/dashboard.html](pathname:///tools/dashboard.html). The page is one HTML file plus the
-telemetry decoder `teledec.js`, with no build step. The MQTT transport loads `mqtt.js` from a CDN, pinned to one
+telemetry decoder `teledec.js` and its `pmini.js` codec, with no build step. The MQTT transport loads `mqtt.js` from a CDN, pinned to one
 version and checked with a subresource integrity hash.
 
 ## What a card shows
@@ -30,8 +30,11 @@ Each converter gets a card, keyed by its hostname:
   minutes are drawn faded, and the line breaks where neighbouring bins are more than 2 V apart. The power axis grows to the highest plotted value and does not shrink until a new sweep curve arrives or the refresh button is pressed, which start it over.
 - **Input voltage, last 30 s**: a small chart under the sweep curve with the input voltage of the last 30 s of
   telemetry (the last sample of each 0.1 s), the newest sample at the right edge and the current value in its
-  caption. The voltage axis spans the window's minimum to maximum plus 5 %, and at least 1 V around the data, so a
-  slow drift of a few tenths of a volt shows while noise stays a narrow band. Hidden until telemetry arrives.
+  caption. The voltage axis is refitted with 25 % headroom on each side and at least 1 V of span, then held until
+  the trace leaves it or fills less than a quarter of it, so a slow drift of a few tenths of a volt shows while noise
+  stays a narrow band. A **P** button, on by default and remembered, adds the output power on a right-hand axis,
+  fitted the same way with at least 10 W of span and not below 0 W unless the power is; the caption then also shows
+  the power. Hidden until telemetry arrives.
 - **Log tail and console**: the device console log, including the replies to commands sent from the page,
   and an input line that sends a command to the device over the active link. Both are hidden until the
   **log & console** checkbox in the header is ticked; the page remembers the setting in this browser.
@@ -47,7 +50,9 @@ Each converter gets a card, keyed by its hostname:
   header shows the status line's word for it (`start`, `uv`, `manu`, `psu`, `pvs`) instead of "N/A".
 - **Charger state**: from the `status` reply. The state (terminated, charging, partial hold, CV hold or blocked, with
   its reason) stands in the card header next to the mode: green while charging, blue when terminated, yellow in a
-  hold, orange when blocked or when a hold is paused on [stale BMS data](../guide/charging/bms-integration.md#stale-data-and-fallback), and grey when idle. The firmware reports "charging" whenever the charger is not
+  hold, orange when blocked or when a hold is paused on [stale BMS data](../guide/charging/bms-integration.md#stale-data-and-fallback), and grey when idle.
+  When the firmware switches the converter off because the BMS data went stale near full, the state reads, for
+  example, "terminated (float), off (BMS stale near full)" in orange. The firmware reports "charging" whenever the charger is not
   terminated; while the converter delivers less than 1 W, for example at night, the card shows "idle" instead. The
   more info box lists the effective output cap `Vout_max`, the highest BMS cell voltage and, once
   terminated, the depth of discharge since full against the recharge threshold; "holiday" is appended while the
@@ -68,7 +73,7 @@ Each converter gets a card, keyed by its hostname:
   broker URL, user and hostname, never the password; the editor uses its own stored password for that broker and
   user, or asks for it. Otherwise, over Bluetooth, the link carries the browser's id for the device. The firmware
   accepts one Bluetooth connection at a time, so the dashboard releases its own link first; the card says so and
-  shows **Reconnect** for when you are done in the editor. Cards with neither a broker nor a Bluetooth device have
+  shows **Reconnect BLE** for when you are done in the editor. Cards with neither a broker nor a Bluetooth device have
   no Configure action.
 - **More info**: a collapsed box under the values with the stream rate and dropped bytes per link, the
   slower telemetry fields (`mcu_temp`, `lag`, `heap`, `heap_min`, lifetime `E`, the `Ro`/`Rc`/`Rb` resistances
@@ -121,12 +126,13 @@ Then do one or both of the following:
 
 The page remembers the broker URL, user and, unless **remember** is unticked, the password; with a user but no stored password it does not connect by itself and asks for the password instead. Where the browser supports `navigator.bluetooth.getDevices()`, devices
 allowed earlier reappear after a reload. The page tries one connection to each `fugu-*` device without a click; when
-that fails, or the browser requires a click, the card shows a **Reconnect** button instead.
+that fails, or the browser requires a click, the card shows a **Reconnect BLE** button instead.
 
 The page also keeps a snapshot of up to 16 converters (the 16 seen most recently) in the browser's `localStorage`:
 hostname, links seen, the last telemetry values, the last sweep curve, the last charger state and the BLE device name. After a reload these
 cards appear at once, greyed, with the age of the values, until live data arrives; on connect the page asks each saved
-host on the broker for its `hostname`. The **×** on a card removes the card and its snapshot. Log lines, live curve
+host on the broker, and each host seen on that broker before, for its `hostname`. The **×** on a card asks first,
+then removes the card and its snapshot. Log lines, live curve
 bins and credentials are not part of the snapshot.
 
 A saved sweep curve is drawn faded, with "(saved)" after its time in the caption. The page asks for the current
@@ -220,7 +226,7 @@ when the browser has not allowed this page that device yet. It scrolls the devic
 | Command | When the page sends it |
 |---------|------------------------|
 | `set-time <epoch_ms>` | Only when `tele-ble 1` or `tele-mqtt` is refused because the device clock is not set, followed by one retry of that command. |
-| `hostname` | After a BLE connect, to name the card. The page waits up to 8 s and asks once more; without a reply it uses the advertised name minus `fugu-`. |
+| `hostname` | After a BLE connect, to name the card. The page waits up to 8 s and asks once more; without a reply it uses the advertised name minus `fugu-`. Also on each broker connect, to every saved host and to each host seen on that broker before (up to 32). |
 | `tele-ble 1` | After a BLE connect, to start the BLE telemetry stream. |
 | `get-config mqtt.conf` | After the BLE enable sequence, while no broker URL is stored and no MQTT client is connected, to find the broker (see [Finding the broker](#finding-the-broker)). |
 | `tele-mqtt 120` | Over MQTT, about 5 s after a device first appears, also when its telemetry already arrives (another client's lease can expire at any time). The page renews the lease every 60 s while the tab is open, on a broker reconnect, and once more when the tab becomes visible again. When telemetry had been arriving and stops for 15 s, the page requests the lease again, at most once per 15 s, while the lease is running, unanswered, or refused for a transient reason; not for relay-fed devices or after a permanent error such as `disabled`. Devices without the command are not asked again. |
@@ -239,7 +245,7 @@ Hover a badge for its reason. The badge colour shows the state:
 | BLE | on (white) | Connected, telemetry stream running. |
 | BLE | pending | Connecting, reconnecting, or enabling telemetry. |
 | BLE | refused | Connected, but telemetry did not start: the firmware has no telemetry characteristic or no `tele-ble` command, or `tele-ble 1` returned an error such as an unset clock. |
-| BLE | off | No BLE link, or disconnected. A **Reconnect** button appears on the card. |
+| BLE | off | No BLE link, or disconnected. A **Reconnect BLE** button appears on the card. |
 | MQTT | on (white) | Telemetry lease running (seconds left and dropped bytes in the tooltip), telemetry from a relay, a device without `tele-mqtt` (relay-fed), or log only. |
 | MQTT | pending | Requesting a lease. |
 | MQTT | refused | `tele-mqtt` returned an error (reason in the tooltip), or the device did not reply. The page retries every 60 s after a missing reply or a transient error (`mqtt not connected`, `clock not set`, `low heap`, `out of memory`), not after other errors such as `disabled`. |
@@ -257,8 +263,8 @@ Without telemetry, a card shows the log and the sweep curve but no live values. 
 
 :::caution
 With **remember** ticked next to the password field (the default), the broker password is stored in plain text in the browser's
-`localStorage` for the page's origin. Unticked (the default), the password stays in memory for the session only, and
-a stored password is removed. The URL and user are always stored, as are the device snapshots (no credentials). The dashboard keeps its password under its own
+`localStorage` for the page's origin. Unticked, the password stays in memory for the session only, and a stored
+password is removed. The URL and user are always stored, as are the device snapshots (no credentials). The dashboard keeps its password under its own
 keys, separate from the configuration editor's.
 
 The hosted copy shares its `github.io` origin with every other project page on that host, and script on any of those
