@@ -77,9 +77,9 @@ resistance:
 The firmware regulates Vout to the curve's voltage at the filtered Iout. `k` sets the diode's steepness, and this
 curve has exactly one maximum. [Simulation](../development/simulation.md#pv-source) gives the curve equation.
 
-- The setpoint moves along the curve, slew-limited by `pvemu_slew` (V/s) and clamped to
-  [Vin + 0.5 V, min(Voc, Vout max)], where Vout max is `limits.conf::hv_max` in a boost (`lv_max` in a buck). A boost
-  can only emulate the part of the curve above Vin.
+- The setpoint moves along the curve, slew-limited by `pvemu_slew` (V/s) and capped at min(Voc, Vout max), where
+  Vout max is `limits.conf::hv_max` in a boost (`lv_max` in a buck). In a boost it is also held at Vin + 0.5 V or
+  above, so a boost can only emulate the part of the curve above Vin.
 - The Iout limiter is capped at 1.1 × Isc (with [partial shade](#partial-shade), at 1.1 × the string's Isc).
 - In buck topology the same ratio limit as in PSU mode applies: no start while the setpoint is at or above about
   Vin / 1.18.

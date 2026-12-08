@@ -44,8 +44,11 @@ public:
         pinSD = pin.getByte("bflow_sd", 0);
 #endif
 
+        if (pinEN && pinSD) {
+            pinEN = pinSD = 0;
+            throw std::runtime_error("board.conf: set bflow_en or bflow_sd, not both");
+        }
         if (pinEN) {
-            assert(!pinSD);
             pinMode(pinEN, OUTPUT);
             digitalWrite(pinEN, false);
         } else if (pinSD) {
@@ -89,6 +92,6 @@ public:
 #if CONFIG_FUGU_WITH_VCONV
         if (g_vconv.bfModel) return true;
 #endif
-        return pinSD != 0 or pinEN != 0;   // init() asserts the two are mutually exclusive
+        return pinSD != 0 or pinEN != 0;   // init() rejects both set
     }
 };

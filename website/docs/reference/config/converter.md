@@ -90,8 +90,8 @@ PSU mode runs the same chain. When no limiter binds, the Vout controller's outpu
 the setpoint (CV). When a current or power limit binds, it folds back (CC).
 
 `mode=pvemu` runs the identical chain, but it recomputes the Vout setpoint each tick from the PV curve
-V=f(Iout). The setpoint is clamped to [Vin+0.5, min(`pvemu_voc`, Vout max)] and slew-limited by `pvemu_slew`; Vout max
-is `limits.conf::lv_max` in a buck and `hv_max` in a boost. The OV threshold and feasibility checks stay pinned at `pvemu_voc`, not at the moving setpoint.
+V=f(Iout). The setpoint is capped at min(`pvemu_voc`, Vout max), held at Vin+0.5 or above in a boost, and slew-limited by
+`pvemu_slew`; Vout max is `limits.conf::lv_max` in a buck and `hv_max` in a boost. The OV threshold and feasibility checks stay pinned at `pvemu_voc`, not at the moving setpoint.
 
 ### `_kd` and `_td`
 

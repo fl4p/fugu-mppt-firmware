@@ -69,6 +69,8 @@ bool handleCommand(const String &s, const char *ro) {
     return false;
 }
 
+bool cmdDeferred() { return false; }
+
 // Mirror of src/main.cpp's shim: arduino-esp32 WiFiGeneric.cpp calls esp_netif_create_default_wifi_ap()
 // unconditionally, but esp_wifi only defines it under CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y (we keep it off).
 // RUN_TESTS swaps main.cpp out, so re-provide the stub here.

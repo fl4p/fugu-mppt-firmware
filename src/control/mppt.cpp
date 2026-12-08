@@ -144,7 +144,7 @@ void MpptController::update() {
     constexpr auto CV = MpptControlMode::CV, CC = MpptControlMode::CC, CP = MpptControlMode::CP;
 
     if (g_app.psuMode() && pvSim.active)
-        pvAdvanceSetpoint(sensors.Iout->med3.get(), sensors.Vin->ewm.avg.get(), dtCtrl);
+        pvAdvanceSetpoint(sensors.Iout->med3.get(), converter.boost() ? sensors.Vin->ewm.avg.get() : NAN, dtCtrl);
     else if (g_app.psuMode())
         psuAdvanceSetpoint(dtCtrl);
 

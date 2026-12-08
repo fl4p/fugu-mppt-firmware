@@ -115,7 +115,7 @@ emulate the part of the curve above Vin + 0.5 V. The [power-loop rig](../lab/pow
 the panel model and the limits.
 
 :::danger
-Below the Vin floor the body diode conducts current the firmware cannot limit. Keep the current limit of the supply
+In a boost, below the Vin floor the body diode conducts current the firmware cannot limit. Keep the current limit of the supply
 feeding the emulator low.
 :::
 

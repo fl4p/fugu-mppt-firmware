@@ -74,11 +74,15 @@ struct Limits {
           P_max(limits.getFloat("p_max")), Temp_max(limits.getFloat("temp_max", 90.0f)),
           Temp_derate(limits.getFloat("temp_derate")),
           reverse_current_paranoia(limits.getByte("reverse_current_paranoia", 1) != 0) {
-        assert_throw(Vin_max > Vin_min, "");
-        assert_throw(Vin_max * Iin_max > P_max, "");
-        assert_throw(Vin_max * Iin_max < P_max * 4, "");
-        assert_throw(Temp_derate < Temp_max, "");
-        assert_throw(20 < Temp_max and Temp_max < 120, "");
+        auto chk = [](bool ok, const char *m) {
+            if (!ok) throw std::runtime_error(std::string("limits.conf: ") + m);
+        };
+        chk(Vin_max > Vin_min, boost ? "lv_max (Vin max) must exceed vin_min" : "hv_max (Vin max) must exceed vin_min");
+        chk(Vin_max * Iin_max > P_max && Vin_max * Iin_max < P_max * 4,
+            boost ? "lv_max * lv_i_max (Vin max * Iin max) must lie between p_max and 4 * p_max"
+                  : "hv_max * hv_i_max (Vin max * Iin max) must lie between p_max and 4 * p_max");
+        chk(Temp_derate < Temp_max, "temp_derate must be below temp_max");
+        chk(20 < Temp_max && Temp_max < 120, "temp_max must lie between 20 and 120");
     }
 
     explicit Limits(const ConfFile &limits) : Limits(limits, readTopoIsBoost("limits.conf")) {}
@@ -942,7 +946,7 @@ public:
 
     // RT-only, PV-sim active: advance psuVsetpoint one tick along the curve.
     // No controller reset (a per-tick reset would kill the Vout PD's derivative).
-    void pvAdvanceSetpoint(float iout, float vin, float dt);
+    void pvAdvanceSetpoint(float iout, float vin, float dt); // vin: floor vin + BoostHeadroomV, NAN = none
 
     [[nodiscard]] PsuSetpointError getLastPsuRequestError() const {
         return lastPsuRequestError.load(std::memory_order_relaxed);
