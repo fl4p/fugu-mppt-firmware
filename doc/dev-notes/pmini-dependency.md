@@ -79,3 +79,14 @@ On target (bench S3, fleet options + vconv, ~22 min each, `pmini encode` stat li
 the 2048-byte cap: max heap drop per encode 22.2 KB, min-ever internal 5.2 KB / DMA 0.4 KB;
 this refresh with 1536 bytes: 14.4 KB, min-ever 15.0 KB / 7.2 KB. The slowest encode stays
 near 200 ms in both (wall time on the low-priority flush task).
+
+## Local codec change 2026-12-08 (upstream pending)
+
+The vendored `native/pmini_codec.{cpp,h}` now differ from revision 522c420: the encoder
+is heap-allocated with its histogram and dictionary scratch as members (off the caller's
+stack), takes columns on demand through `pminiEncodeColumns` (`pminiEncode` wraps it),
+writes rANS bytes straight into the output and reserves its symbol buffer instead of
+growing it by doubling. Output is byte-identical (golden test; the saved fry/flat corpus in 148 batches of
+1536 bytes; the native replay keeps its sizes).
+`third_party/pmini.lock.json` carries the new hashes and a `local_changes` note; the same
+commit still has to land in fl4p/pmini, after which the lock's revision moves to it.
