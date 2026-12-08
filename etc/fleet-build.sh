@@ -86,7 +86,9 @@ cp "$wt/build/fleet/fugu-firmware.elf" "$keep/fugu-firmware.elf"
 python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import ota_common as o; o.write_build_config_sidecar(sys.argv[2], sys.argv[3])' \
     "$wt/etc" "$keep/fugu-firmware.bin" "$wt/build/fleet/config/sdkconfig.json"
 touch "$keep"
-if ! python3 "$etc/idf-devtools/elf_archive.py" store --bin "$keep/fugu-firmware.bin" \
+# the invoking checkout's archiver (current flags); a worktree without submodules uses the built revision's
+arch=$etc/idf-devtools/elf_archive.py; [ -f "$arch" ] || arch=$wt/etc/idf-devtools/elf_archive.py
+if ! python3 "$arch" store --bin "$keep/fugu-firmware.bin" \
         --elf "$keep/fugu-firmware.elf" --foreground; then
     echo "fleet-build: ERROR the ELF of $ver is not in the ELF archive, a coredump of it will not decode ($keep)" >&2
     exit 1
