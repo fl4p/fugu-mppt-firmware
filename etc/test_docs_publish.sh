@@ -55,5 +55,24 @@ printf '#!/bin/sh\necho "<html>garbage"\n' > "$T/bin/gh"; echo w2 > website/w.tx
 out=$(PATH="$T/bin:$PATH" DOCS_PUBLISH_WAIT_TRIES=2 DOCS_PUBLISH_WAIT_SLEEP=0 "$S" -m t --no-build website/w.txt 2>&1); rc=$?
 [ $rc != 0 ] && echo "$out" | grep -q 'unreadable gh output: <html>garbage' && ! echo "$out" | grep -q Traceback && echo "PASS gh garbage reported" ||
   { fails=$((fails+1)); echo "FAIL gh garbage rc=$rc"; echo "$out" | sed 's/^/    /'; }
+# push race: the first build pushes another commit to origin; a retry rebuilds only when that one touched the site or deleted a file
+mkdir -p website/node_modules
+race() { # $1 = name, $2 = what the racing commit does, $3 = expected builds
+  : > "$T/npx.log"
+  cat > "$T/bin/npx" <<EOF
+#!/bin/sh
+echo b >> "$T/npx.log"
+[ \$(wc -l < "$T/npx.log") = 1 ] || exit 0
+cd "$T/o" && git pull -q --rebase origin main && $2 && git commit -qm r && git push -q origin HEAD:main
+EOF
+  chmod +x "$T/bin/npx"; git fetch -q origin; echo "$1$RANDOM" > website/w.txt
+  out=$(PATH="$T/bin:$PATH" "$S" -m t --no-wait website/w.txt 2>&1); rc=$?; n=$(wc -l < "$T/npx.log" | tr -d ' ')
+  if [ $rc = 0 ] && [ "$n" = "$3" ] && echo "$out" | grep -q '^pushed'; then echo "PASS race $1: $n builds"
+  else fails=$((fails+1)); echo "FAIL race $1 rc=$rc builds=$n want $3"; echo "$out" | sed 's/^/    /'; fi; }
+race other 'echo x >> a.txt && git add a.txt' 1
+echo "$out" | grep -q 'without site changes.*not rebuilt' || { fails=$((fails+1)); echo "FAIL race other: no skip message"; }
+race site 'mkdir -p website && echo s >> website/s.txt && git add website/s.txt' 2
+race del 'git rm -q b.txt' 2
+race mv 'git mv a.txt a2.txt' 2
 rm -rf "$T"
 exit $fails

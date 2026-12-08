@@ -10,7 +10,8 @@
 # and content that lacks changes origin made since this checkout's merge-base with it (a stale base);
 # --force overrides that when the content changes the same lines on purpose. --rm deletes PATH (it must exist on
 # origin), e.g. a page merged into another. -n builds but does not push.
-# The deploy wait polls `gh run list` DOCS_PUBLISH_WAIT_TRIES times (default 60) every DOCS_PUBLISH_WAIT_SLEEP s (20).
+# A push that loses a race re-commits onto the new origin/main and rebuilds only when that moved the site inputs
+# or deleted/renamed a file. The deploy wait polls `gh run list` DOCS_PUBLISH_WAIT_TRIES times (default 60) every DOCS_PUBLISH_WAIT_SLEEP s (20).
 set -u
 top=$(git rev-parse --show-toplevel) || exit 2
 
@@ -27,12 +28,12 @@ while [ $# -gt 0 ]; do
     --force) force=1; shift ;;
     --from) paths+=("$(norm "${2#*=}")"); srcs+=("$(abs "${2%%=*}")"); shift 2 ;;
     --rm) rms+=("$(norm "$2")"); shift 2 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) paths+=("$(norm "$1")"); srcs+=("$top/$1"); shift ;;
   esac
 done
-[ -n "$msg" ] && [ $((${#paths[@]} + ${#rms[@]})) -gt 0 ] || { sed -n '2,12p' "$0"; exit 2; }
+[ -n "$msg" ] && [ $((${#paths[@]} + ${#rms[@]})) -gt 0 ] || { sed -n '2,14p' "$0"; exit 2; }
 dup=$(printf '%s\n' ${paths[@]+"${paths[@]}"} ${rms[@]+"${rms[@]}"} | sort | uniq -d | paste -sd ' ' -)
 [ -z "$dup" ] || { echo "path given more than once (as PATH, --from target or --rm): $dup" >&2; exit 2; }
 cd "$top" || exit 2
@@ -137,6 +138,9 @@ if [ $dry = 1 ]; then
   exit 0
 fi
 
+# what the site build reads; a retry rebuilds only when origin/main moved these (or deleted/renamed/retyped a file a link may name)
+site=(website etc/config-tool/conf-editor.html etc/config-tool/dashboard.html etc/config-tool/teledec.js
+  etc/config-tool/pmini.js etc/config-tool/fugu-link.js etc/config-tool/setup.html .github/workflows/docs.yml)
 pushed=0
 for try in 1 2 3 4 5; do
   if git push -q origin "$new:refs/heads/main" 2>"$tmp/push.err"; then echo "pushed $new"; pushed=1; break; fi
@@ -149,15 +153,19 @@ for try in 1 2 3 4 5; do
   [ $try = 5 ] && break
   over=$(git diff --name-only "$base" origin/main -- ${paths[@]+"${paths[@]}"} ${rms[@]+"${rms[@]}"})
   [ -z "$over" ] || { echo "origin/main changed these files meanwhile, re-check them: $over" >&2; exit 1; }
-  base=$(git rev-parse origin/main)
+  old=$base base=$(git rev-parse origin/main)
   new=$(mkcommit "$base") || exit 1
-  build_site "$new" || exit 1
+  if [ $build = 1 ] && git diff --quiet "$old" "$base" -- "${site[@]}" &&
+     gone=$(git diff --name-only --diff-filter=DRT "$old" "$base") && [ -z "$gone" ]; then
+    echo "origin/main moved without site changes: $new not rebuilt"
+  else
+    build_site "$new" || exit 1
+  fi
 done
 [ $pushed = 1 ] || { echo "push failed:" >&2; cat "$tmp/push.err" >&2; exit 1; }
 
 [ $wait = 1 ] || exit 0
-git diff --quiet "$base" "$new" -- website etc/config-tool/conf-editor.html etc/config-tool/dashboard.html \
-  etc/config-tool/teledec.js etc/config-tool/pmini.js etc/config-tool/fugu-link.js etc/config-tool/setup.html .github/workflows/docs.yml && { echo "no docs paths changed, no deploy to wait for"; exit 0; }
+git diff --quiet "$base" "$new" -- "${site[@]}" && { echo "no docs paths changed, no deploy to wait for"; exit 0; }
 tries=${DOCS_PUBLISH_WAIT_TRIES:-60} nap=${DOCS_PUBLISH_WAIT_SLEEP:-20}
 for i in $(seq 1 "$tries"); do
   git fetch -q origin 2>/dev/null
