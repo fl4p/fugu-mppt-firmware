@@ -123,7 +123,7 @@ A hold [paused](../internals/charger.md#stale-pause) for stale [BMS data](../gui
 `balance_hold_s`: when the run completes, is skipped or ends early, `bal` drops to 0 together with the
 due flag, so the console log tells which.
 
-For the charge stages, see [Charge termination](../guide/charging/termination.md).
+For the charge stages, see [Charge termination](../guide/charging/lfp-charging.md).
 
 ### `cv_lim_idx`
 

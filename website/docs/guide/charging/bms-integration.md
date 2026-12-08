@@ -19,7 +19,7 @@ With the cell voltages available, the charger keeps the highest cell below the B
 
 - no BMS over-voltage cut-off and no disconnect transient,
 - more time for cell balancing,
-- proper [termination](termination.md) instead of a trickle charge into a full pack.
+- proper [termination](lfp-charging.md) instead of a trickle charge into a full pack.
 
 Without this data, a BMS may disconnect the battery at any time during charging, for example on a cell over-voltage.
 Only the fast shutdown limits the resulting transient at the charger output.
@@ -51,10 +51,10 @@ example `3.412`. The following table lists the topic keys:
 | `ibat_topic` | battery current, A, positive while charging | termination, recharge counter, `partial_charge` hold, temperature derating, `ibat_pack_max` |
 | `iout_lim_topic` | output-current limit, A (≥ 0) | overrides `charger.conf::iout_max` at runtime (old name `ibat_lim_topic`) |
 | `bat_temp_topic` | pack temperature, °C; up to 4 comma-separated topics | `bat_temp_min` / `bat_temp_derate` / `bat_temp_max` policy |
-| `bat_charge_topic` | BMS remaining charge, Ah (≥ 0) | charge deficit since full, shared by all chargers on the BMS; see [recharge hysteresis](termination.md#recharge-hysteresis-dod-based-release) |
+| `bat_charge_topic` | BMS remaining charge, Ah (≥ 0) | charge deficit since full, shared by all chargers on the BMS; see [recharge hysteresis](lfp-charging.md#recharge-hysteresis-dod-based-release) |
 | `bat_capacity_topic` | pack capacity, Ah (1..10000) | `charger.conf::bat_c=auto`, see [capacity from the BMS](../../reference/config/charger.md#capacity-from-the-bms) |
 | `bat_voltage_topic` | pack voltage, V | output wiring resistance fit (with `ibat_topic`); see [wire-fault protection](../../reference/config/limits.md#output-wire-fault-protection) |
-| `cell_voltages_delta_topic` | cell-voltage spread (max − min), V (≥ 0) | early end of a [top-balancing](termination.md#top-balancing) run |
+| `cell_voltages_delta_topic` | cell-voltage spread (max − min), V (≥ 0) | early end of a [top-balancing](lfp-charging.md#top-balancing) run |
 
 A temperature outside −40…100 °C drops that sensor, and a sensor without a frame for 1 h expires.
 
@@ -110,7 +110,7 @@ The charger uses the data in three places:
 - Pack voltage limit: the charger adjusts the Vout setpoint so that the highest cell stays at `charger.conf::cv_eoc`,
   instead of charging to `vout_max` blind. See [LFP charging](lfp-charging.md).
 - Termination: the charger evaluates it on each new cell-voltage frame, and only while both the cell-voltage and the
-  current feed are fresh. See [Termination & recharge](termination.md).
+  current feed are fresh. See [Charge cycle](lfp-charging.md#charge-cycle).
 - Cell count: the charger derives it from the charger settings as `floor(vout_max / cv_eoc)`. With `vout_max=auto` it
   detects the count from Vout at boot, and fresh BMS frames must agree with it
   ([Pack detection](../../reference/config/charger.md#pack-detection)).

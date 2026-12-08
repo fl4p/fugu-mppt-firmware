@@ -9,7 +9,7 @@ sidebar_position: 6
 
 ## Charge voltages
 
-The following keys set the pack voltage, the per-cell voltages of the [termination line](../../guide/charging/termination.md), and the output limit without BMS data:
+The following keys set the pack voltage, the per-cell voltages of the [termination line](../../guide/charging/lfp-charging.md), and the output limit without BMS data:
 
 | key                 | unit | type  | default    | description                                                    |
 |---------------------|------|-------|------------|----------------------------------------------------------------|
@@ -212,8 +212,8 @@ configured number and `(auto, none yet)`. Firmware older than this feature refus
 
 ## CV hold and top balancing
 
-A [CV hold](../../guide/charging/termination.md#cv-hold) keeps the highest cell at `cv_eoc` until the tail current
-ends the charge. [Top balancing](../../guide/charging/termination.md#top-balancing) holds it there periodically for an
+A [CV hold](../../guide/charging/lfp-charging.md#cv-hold) keeps the highest cell at `cv_eoc` until the tail current
+ends the charge. [Top balancing](../../guide/charging/lfp-charging.md#top-balancing) holds it there periodically for an
 active cell balancer. The following keys set both:
 
 | key                 | unit | type  | default    | description                                                    |
@@ -236,8 +236,8 @@ cv_hold_max_s=5400
 ## Partial and holiday charge
 
 Between full charges the pack can stop at a lower state of charge: always with
-[`partial_charge`](../../guide/charging/termination.md#partial-charge-ceiling-partial_charge), or with
-[holiday auto mode](../../guide/charging/termination.md#holiday-auto-mode-holiday_charge) once the pack barely
+[`partial_charge`](../../guide/charging/lfp-charging.md#partial-charge-ceiling-partial_charge), or with
+[holiday auto mode](../../guide/charging/lfp-charging.md#holiday-auto-mode-holiday_charge) once the pack barely
 cycles. The following keys set both:
 
 | key                 | unit | type  | default    | description                                                    |
@@ -269,7 +269,7 @@ holiday_band=0.1
 
 ## Pack temperature
 
-The following keys set the [pack temperature](../../guide/charging/termination.md#pack-temperature-bat_temp_) limits,
+The following keys set the [pack temperature](../../guide/charging/lfp-charging.md#pack-temperature-bat_temp_) limits,
 taken from the BMS `bat_temp_topic`:
 
 | key                 | unit | type  | default    | description                                                    |

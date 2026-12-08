@@ -83,7 +83,7 @@ The wizard writes these [`charger.conf`](../../reference/config/charger.md) keys
 | `bat_c` | capacity in Ah, or `auto` |
 | `iout_max` | charge current (older firmware: `ibat_max`, its old name) |
 
-[Termination](../charging/termination.md) explains how the charger uses `cv_eoc`, `cv_float`, `tail_c_rate` and
+[Termination](../charging/lfp-charging.md) explains how the charger uses `cv_eoc`, `cv_float`, `tail_c_rate` and
 `recharge_dod`.
 
 The firmware derives the cell count as ⌊`vout_max` / `cv_eoc`⌋ in single precision. Where the plain product

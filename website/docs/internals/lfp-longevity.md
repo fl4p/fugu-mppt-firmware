@@ -493,8 +493,8 @@ After termination it lowers its voltage target to `vout_max_fallback` (by defaul
 loop can pull the target further down, by at most `vout_offset_max`. This regulates a voltage,
 not the pack current. Charging is allowed again once the pack has discharged
 `recharge_dod × bat_c` since the full point, or once its highest cell stays
-`recharge_vfloor_band` below `cv_float`. [LFP charging](../guide/charging/lfp-charging.md) and
-[Termination](../guide/charging/termination.md) describe the logic in detail.
+`recharge_vfloor_band` below `cv_float`. [Recharge release](charger.md#recharge-release)
+describes the logic in detail.
 
 A voltage target near the rest voltage of a full cell keeps the charge current small, so while
 the solar array covers the load the pack tends to stay close to full and to discharge only when
@@ -507,7 +507,7 @@ it has lost 20 % spends much of its time in the top fifth of its range, a high-S
 the 75–100 % window that aged fastest in [[2](#ref-2)], and above the calendar-aging step of
 [[1](#ref-1)]. A larger `recharge_dod`, deep discharges overnight or cloudy days lower the
 average SoC. Stopping short of full lowers it on every cycle, which is what
-[`partial_charge`](../guide/charging/termination.md#partial-charge-ceiling-partial_charge) does.
+[`partial_charge`](../guide/charging/lfp-charging.md#partial-charge-ceiling-partial_charge) does.
 
 These mechanisms depend on data from the BMS. The termination line and the recharge release need
 `bat_c` and the BMS cell-voltage and pack-current reports. `partial_charge` additionally needs:

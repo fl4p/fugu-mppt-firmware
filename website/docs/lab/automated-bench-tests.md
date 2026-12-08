@@ -217,7 +217,7 @@ Requires a battery emulator on the output.
 ### 4.2 CV phase & taper
 - **Setup**: sink CV at/near `Vbat_max`.
 - **Expected**: enters CV, current tapers along the LFP termination line between `cv_float` and
-  `cv_eoc`. See [LFP charging](../guide/charging/lfp-charging.md) and [Termination](../guide/charging/termination.md).
+  `cv_eoc`. See [LFP charging](../guide/charging/lfp-charging.md).
 
 ### 4.3 Termination
 - **Setup**: continue CV until tail current < `tail_c_rate·bat_c`.

@@ -10,7 +10,7 @@ description: "How the charger decides termination, holds the top of charge, rele
 
 The charger (`src/charge/charger.h`) sets the output voltage and current limits of the converter from the BMS data:
 the highest cell voltage, the pack current, and optionally the remaining charge, cell spread and pack temperature.
-[Charge termination](../guide/charging/termination.md) describes the settings; this page describes how the charger
+[LFP charging](../guide/charging/lfp-charging.md) describes the settings; this page describes how the charger
 uses them. [BMS integration](../guide/charging/bms-integration.md) covers the data feed.
 
 ## Termination line
@@ -32,14 +32,23 @@ The charger declares termination when the highest reported cell voltage
 is above `v_term` on two consecutive BMS cell frames (`termCond.update()` runs
 once per cell frame) while the pack is not discharging (`ibat` above
 −0.02 × `tail_c_rate` × `bat_c`). The line is evaluated only while both the cell
-voltages and `ibat` are fresh. The `cv_ceiling` backstop (see
-[Related parameters](../guide/charging/termination.md#related-parameters)) also needs two consecutive frames,
+voltages and `ibat` are fresh. The `cv_ceiling` backstop (default `cv_eoc` + 0.05 V) also needs two consecutive frames,
 regardless of current.
 
 The current that places the line is the recent peak of the battery current, decaying with a time
 constant of 2 minutes, not the instantaneous value. When the charge current drops suddenly, for example
 under a passing cloud, the cell voltage needs minutes to relax, and an instantaneous line would
 drop below it at once and end the charge early.
+
+The Nordkyn article states the manufacturer termination condition for LFP as 3.65 V at 0.033C (older cells) or 0.05C
+(newer cells), and about 3.37 V as the resting voltage of a fully charged cell; its own table puts the tail at 3.5 V at
+0.015C and 0.023C. The firmware defaults lie below that line: 3.5 V at 0.05C, which the article calls a conservative
+charging voltage, and 3.325 V at zero current, its suggested voltage for supplying loads without charging. Termination
+thus comes earlier, trading some capacity for less time at full charge.
+
+Setup fails and the converter stays off if `cv_eoc` is below `cv_float`, `cv_ceiling` is below `cv_eoc`, or
+`cv_hold_band` is not positive. With the CV hold or top balancing enabled, `cv_hold_band` must also be smaller than
+`cv_eoc − cv_float`.
 
 ## Absorption target
 

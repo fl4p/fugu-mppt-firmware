@@ -31,8 +31,8 @@ struct BatChargerParams {
     uint8_t n_cells = 0; // number of series cells, inferred from Vbat_max / cv_eoc
     float tail_c_rate = 0.05f; // [1/h] ratio of EOC tail current to capacity.
     // ^ LFP: 0.05. NCR (Sanyo NCR18650GA, 67mA on 3500mAh): ~0.02. EVE INR18650: 0.033. Higher = safer (terminates earlier).
-    float recharge_dod = 0.20f; // DoD-since-EoC to release termination. LFP  ~0.20. See website/docs/guide/charging/termination.md.
-    float recharge_vfloor_band = 0.05f; // [V] cell-voltage drop below cv_min to release termination (fallback to DoD). See website/docs/guide/charging/termination.md.
+    float recharge_dod = 0.20f; // DoD-since-EoC to release termination. LFP  ~0.20. See website/docs/guide/charging/lfp-charging.md.
+    float recharge_vfloor_band = 0.05f; // [V] cell-voltage drop below cv_min to release termination (fallback to DoD). See website/docs/guide/charging/lfp-charging.md.
     uint32_t cv_hold_max_s = 0; // [s] CV hold at cv_eoc before termination, max duration (0 = off: latch on the line)
     uint32_t tail_hold_s = 180; // [s] the hold latches once ibat stays below the tail this long
     float cv_hold_band = 0.02f; // [V] cell band below cv_eoc for the hold's tail test
@@ -62,7 +62,7 @@ struct BatChargerParams {
     // The EOC feedback loop drives the highest cell (BMS, accurate) down to its target by lowering vpack_pin;
     // this is how far below the nominal float floor (Vbat_fallback, expressed in this converter's possibly-
     // offset Vout frame) it may pull. Without it a converter that reads Vout high pins a full pack above EOC
-    // and trickles current into it indefinitely. See website/docs/guide/charging/termination.md.
+    // and trickles current into it indefinitely. See website/docs/guide/charging/lfp-charging.md.
 
     // Vbat_max doubles as the "battery not identified yet" flag (boot before auto-detect, a failed
     // detect, a bad `vset`). Test it here rather than for NAN at each use: a 0 or negative is just
@@ -415,7 +415,7 @@ public:
     bool update(float vcell_high, float ibat, float ahSinceFull) {
         // Termination line: at ibat = tail_c_rate * Cbat the cell sits at cv_eoc; at ibat = 0 it sits at cv_min.
         // r models the apparent cell resistance implied by that line (defaults 3.5/3.325 V, 280Ah / 0.05 → 12.5mΩ).
-        // See website/docs/guide/charging/termination.md.
+        // See website/docs/internals/charger.md.
         float r = (p.cv_eoc - p.cv_min) / (p.tail_c_rate * p.Cbat);
         auto now = wallClockUs();
         _iHold = fmaxf(ibat, _iHoldUs ? _iHold * expf((float) (now - _iHoldUs) * (-1e-6f / ILINE_TAU_S)) : ibat);

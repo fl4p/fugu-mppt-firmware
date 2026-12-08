@@ -178,7 +178,7 @@ When `cell_voltages_max_topic` is set, a converter restarting after a stop waits
 decision before it sweeps. The first sweep after boot starts without this wait, under the
 `charger.conf::vout_max_fallback` cap; when BMS data lifts the cap during a no-MPP backoff, a sweep starts at once. See
 [sweep gating](../internals/mppt-tracker.md#when-the-tracker-does-not-sweep) on the MPP tracker page and
-[charge termination](../guide/charging/termination.md).
+[charge termination](../guide/charging/lfp-charging.md).
 
 This example `mqtt.conf` subscribes to a BMS that publishes each value on its own topic:
 

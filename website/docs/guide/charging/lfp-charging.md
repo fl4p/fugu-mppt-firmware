@@ -1,121 +1,59 @@
 ---
-title: "LFP Battery Charging"
+title: "LFP charging"
 sidebar_position: 1
 ---
 
 
-# LFP Battery Charging
+# LFP charging
 
-This page describes how the firmware charges a Lithium Iron Phosphate
-(LFP / LiFePO4) battery, what each configurable parameter does, and how the
-termination and recharge logic work. For a strictly developer-facing view of
-the same algorithm, see [Termination.md](termination.md).
+*Configuration: [`charger.conf`](../../reference/config/charger.md). Mechanism: [Charger](../../internals/charger.md).*
 
-## Overview
+The charger charges a lithium iron phosphate (LFP) pack from the highest cell voltage and the pack current that the
+[BMS](bms-integration.md) reports. It keeps every cell below the BMS over-voltage cut-off, ends the charge when the
+pack is full, and waits for a set discharge before it charges again. Other lithium chemistries work with a different
+`cv_eoc`, `cv_float` and `tail_c_rate`.
 
-The charger drives a synchronous DC/DC converter to push solar power into an
-LFP battery pack. It's designed to work with a Battery Management System
-(BMS) that publishes per-cell voltages and pack current over MQTT (see
-[BMS integration](bms-integration.md)). The BMS
-is the source of truth about how full the pack is. The firmware uses that
-data to decide when to taper charging, when to hold, and when to back off.
+## Quick start
 
-If the BMS goes offline, the charger keeps running but clamps the pack
-voltage at a conservative fallback level until BMS communication resumes.
+1. Connect the BMS feed: `mqtt.conf` `cell_voltages_max_topic` (highest cell) and `ibat_topic` (pack current), or
+   Home Assistant entities ([BMS integration](bms-integration.md)).
+2. Set the pack in `charger.conf`. An 8s 280 Ah pack with the firmware defaults for the rest:
 
-### Charging phases
+   ```
+   vout_max=29.0
+   bat_c=280
+   ```
 
-In a normal cycle, the charger moves through these phases in order and then
-returns to MPPT:
+3. Apply with `set-config charger.conf <key> <value>`, then `restart`. The charger reads the file at boot only.
+4. Check with `status`: it shows the charger state, the output limit, the highest cell and the age of the BMS data.
 
-1. MPPT: the panel is producing and the pack is below the per-cell
-   end-of-charge voltage. The charger pulls maximum power.
-2. Pack-voltage pinning (absorption): the highest cell has reached the
-   end-of-charge voltage. The charger clamps the pack voltage so the highest
-   cell stays at or below that threshold. Charging current tapers
-   as the cells fill up.
-3. Termination: the pack is full, because the highest cell has crossed the
-   termination line described below. The charger backs off.
-4. Recharge wait: the charger holds termination until the pack has
-   discharged by a configurable amount. This avoids constant micro-cycling at
-   the top of charge, which shortens cycle life on LFP cells.
+`vset <V>` and `iset <A>` change the voltage and current limits at once, until the next reboot; a message on
+`mqtt.conf::iout_lim_topic` replaces an `iset` value. `iout_max` limits the converter output (charge plus loads), not
+the battery current, and a limit of 0 still allows 0.25 A.
 
-## Configuration
+## Charge cycle
 
-All charging parameters live in `charger.conf` on the device's storage
-partition. The firmware reads the file at boot only, so edit a parameter with
-`set-config charger.conf <key> <value>` and then run `restart`. `vset <V>` and
-`iset <A>` change `vout_max` and `iout_max` immediately, but the change is
-lost on reboot.
+1. Bulk (MPPT): the highest cell is below `cv_eoc` (default 3.5 V). The converter delivers all available power up
+   to `iout_max`.
+2. Absorption: the highest cell reaches `cv_eoc`. The charger lowers the output voltage to hold it there, and the
+   current tapers.
+3. Termination: the highest cell crosses the termination line on two consecutive BMS frames. The output drops to
+   the float voltage `vout_max_fallback` (default cell count × `cv_float`). With the [CV hold](#cv-hold) on, the
+   crossing starts the hold instead.
+4. Recharge wait: termination holds until the pack has discharged by `recharge_dod` of its capacity, or the highest
+   cell sags below float ([Recharge](#recharge-hysteresis-dod-based-release)).
 
-:::danger
-`iout_max` limits the converter output, not the battery current. A runtime
-current limit of 0 is not a stop. `vout_max_fallback` must be greater than
-`vout_offset_max`; `0` is rejected at boot. See the table below.
-:::
-
-The following table lists the `charger.conf` keys.
-
-| Key                  | Unit      | Range                              | Description |
-| -------------------- | --------- | ---------------------------------- | ----------- |
-| `vout_max`           | V         | > 0, or `auto`                     | Nominal maximum pack voltage. Hard upper bound for the converter setpoint. Typical: ~14.6 V (4s LFP), ~29 V (8s), ~57 V (16s). `auto` detects 4, 8 or 16 cells at boot ([Pack detection](../../reference/config/charger.md#pack-detection)). |
-| `cv_eoc`             | V         | ≥ `cv_float`                       | End-of-charge voltage **per cell** (absorption ceiling). The charger keeps the highest cell at or below this. Typical LFP: 3.55–3.65. |
-| `cv_float`           | V         | 0 < `cv_float` ≤ `cv_eoc`          | Float voltage **per cell**, i.e. where the termination line crosses zero current. Typical LFP: 3.37. |
-| `vout_max_fallback`  | V         | > 0                                | Pack-voltage limit used when BMS data is unavailable, and the float target after termination. Default `N_cells × cv_float`. Must be a positive voltage: `0` does **not** disable the converter. A non-positive pin is ignored and the limit returns to `vout_max`, both when the BMS goes stale and during terminated float. |
-| `iout_max`           | A         | > 0, capped at the `limits.conf` output current limit (`lv_i_max` in a buck, `hv_i_max` in a boost) | Output-current limit of the converter (charge current plus any connected loads). The firmware does not compensate for loads, so with loads the battery receives less than this, and with several chargers on one pack the limits add up. Default 20 A. A runtime limit of 0 (`iset 0`, `mqtt.conf::iout_lim_topic`) still allows 0.25 A; it is not a stop. Old name `ibat_max`, still read with a warning. |
-| `ibat_pack_max`      | A         | >= 1, unset = off                  | Pack charge current of all chargers on the BMS together, from the BMS battery current (`ibat_topic`). Each charger backs off its own output when the pack current exceeds it; without fresh BMS current each falls back to `iout_max`. See [Total charge current](../../reference/config/charger.md#total-charge-current). |
-| `bat_c`              | Ah        | > 0 (pack-effective), or `auto`    | Pack capacity. For parallel packs use the summed Ah (e.g. 2P × 280 Ah → 560). Used by both the termination line and the recharge hysteresis. If unset, both features degrade (see below). `auto` reads it from the BMS. |
-| `tail_c_rate`        | unitless  | > 0                                | Ratio of "fully-charged" tail current to capacity. Default 0.05 (LFP). See the table further down for other chemistries. |
-| `recharge_dod`       | fraction  | 0 < x < 1                          | Depth of discharge below the last full-charge event at which the charger is permitted to recharge. Default 0.20. LFP off-grid typical: 0.10–0.30. |
-
-You configure the BMS link itself separately in `mqtt.conf`:
-`cell_voltages_max_topic` for the highest cell voltage and `ibat_topic` for
-pack current. Without those topics configured, the charger runs in
-fallback mode.
-
-## Termination logic
-
-The pack is considered "full" when the highest cell sits at or above a
-current-dependent voltage threshold. The threshold is a straight line in
-the (current, cell-voltage) plane. At zero charging current it sits at the
-float voltage `cv_float`. At the configured tail current it reaches the
-end-of-charge voltage `cv_eoc`. A cell voltage above the line means the cell
-is more charged than the line predicts for its current, so the pack is full.
-
-The following formula defines the threshold for pack current $I_\text{bat}$
-(positive when charging), per-cell float voltage $V_\text{float}$ (`cv_float`), end-of-charge voltage $V_\text{EoC}$
-(`cv_eoc`), tail-current ratio $r_\text{tail}$ (`tail_c_rate`), and
-pack-effective capacity $C$ (`bat_c`):
-
-$$
-V_\text{term}(I_\text{bat}) = \min\!\left(\, V_\text{float} + I_\text{bat} \cdot \frac{V_\text{EoC} - V_\text{float}}{r_\text{tail} \cdot C},\; V_\text{EoC} \,\right)
-$$
-
-The clamp at $V_\text{EoC}$ keeps the threshold from rising above the
-absorption ceiling at high charging currents. A "dumb" BMS may cut off at
-$V_\text{EoC}$ regardless of current, so the charger stays below that line to
-avoid voltage transients.
-
-Termination latches when the highest cell voltage reported by the BMS rises
-above $V_\text{term}$ on two consecutive BMS cell frames while the pack is
-being charged. The following plot shows the termination line for typical LFP
-settings:
+The termination line runs from `cv_float` (default 3.325 V) at zero current to `cv_eoc` at the tail current
+`tail_c_rate × bat_c`. The current that places the line is the recent peak charge current, decaying over about
+2 minutes, so a passing cloud does not end the charge. A highest cell to the right of the line means the pack is full:
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 410" font-family="sans-serif" font-size="12">
   <text x="300" y="20" text-anchor="middle" font-size="14" font-weight="bold">LFP cell termination line</text>
-  <text x="300" y="38" text-anchor="middle" font-size="11" fill="#666">cv_float = 3.37, cv_eoc = 3.65, tail_c_rate = 0.05</text>
-
-  <!-- still-charging region (above line) -->
-  <polygon points="80,350 80,50 500,50 500,100 164,350" fill="#c8e6c9" />
-
-  <!-- plot area border -->
+  <text x="300" y="38" text-anchor="middle" font-size="11" fill="#666">firmware defaults: cv_float = 3.325, cv_eoc = 3.5, tail_c_rate = 0.05</text>
+  <polygon points="80,350 80,50 320,50 320,100 110,350" fill="#c8e6c9" />
   <rect x="80" y="50" width="480" height="300" fill="none" stroke="#999" />
-
-  <!-- axes -->
   <line x1="80" y1="350" x2="560" y2="350" stroke="black" stroke-width="1.5" />
   <line x1="80" y1="50" x2="80" y2="350" stroke="black" stroke-width="1.5" />
-
-  <!-- x ticks -->
   <g text-anchor="middle">
     <line x1="80" y1="350" x2="80" y2="355" stroke="black" /><text x="80" y="370">3.30</text>
     <line x1="200" y1="350" x2="200" y2="355" stroke="black" /><text x="200" y="370">3.40</text>
@@ -124,8 +62,6 @@ settings:
     <line x1="560" y1="350" x2="560" y2="355" stroke="black" /><text x="560" y="370">3.70</text>
   </g>
   <text x="320" y="395" text-anchor="middle">Highest cell voltage (V)</text>
-
-  <!-- y ticks -->
   <g text-anchor="end">
     <line x1="75" y1="350" x2="80" y2="350" stroke="black" /><text x="72" y="354">0.00</text>
     <line x1="75" y1="275" x2="80" y2="275" stroke="black" /><text x="72" y="279">0.015</text>
@@ -134,150 +70,104 @@ settings:
     <line x1="75" y1="50" x2="80" y2="50" stroke="black" /><text x="72" y="54">0.060</text>
   </g>
   <text x="20" y="200" text-anchor="middle" transform="rotate(-90 20 200)">Charge current (C-rate)</text>
-
-  <!-- termination line -->
-  <polyline points="80,350 164,350 500,100 500,50" fill="none" stroke="#1565c0" stroke-width="2.5" />
-
-  <!-- labels -->
-  <text x="170" y="130" fill="#2e7d32" font-weight="bold">still charging</text>
+  <polyline points="80,350 110,350 320,100 320,50" fill="none" stroke="#1565c0" stroke-width="2.5" />
+  <text x="110" y="130" fill="#2e7d32" font-weight="bold">still charging</text>
   <text x="430" y="320" fill="#888" font-style="italic">terminated</text>
 </svg>
 
-The line is the termination boundary. The plot puts voltage on the
-horizontal axis, so the shaded (green) region above the line is where the
-cell's voltage is below the threshold for the present charging rate. There
-the cell still accepts meaningful charge. Below the line, further charging at
-that current would only push voltage up without storing useful energy, and
-termination latches.
+`cv_ceiling` (default `cv_eoc` + 0.05 V) latches termination at any current after two frames, as a backstop for an imbalanced pack.
+[Termination line](../../internals/charger.md#termination-line) gives the formula and why the defaults sit below the
+Nordkyn reference line.
 
-The full algorithm follows
-[Charging Marine Lithium Battery Banks](https://nordkyndesign.com/charging-marine-lithium-battery-banks/),
-which is the original reference for this approach.
+## Tail current {#the-tail_c_rate-parameter}
 
-## The `tail_c_rate` parameter
+`tail_c_rate` is the current, as a fraction of capacity, at which the line reaches `cv_eoc`.
 
-`tail_c_rate` is the C-rate at which a cell is considered "fully charged",
-that is, the tail current expressed as a fraction of capacity. It sets the
-steepness of the termination line:
+| Chemistry                                                                                                                                                       | `tail_c_rate` |
+|-----------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
+| LFP (default)                                                                                                                                                   | `0.05`        |
+| Sanyo/Panasonic NCR18650GA (67 mA / 3500 mAh, [spec sheet copy at a reseller](https://www.orbtronic.com/content/Datasheet-specs-Sanyo-Panasonic-NCR18650GA-3500mah.pdf)) | `~0.02`       |
+| EVE INR18650 (no cited source; check the datasheet)                                                                                                             | `0.033`       |
 
-- A lower value gives a shallower line. The cell must accept very little
-  current before it's considered full.
-- A higher value gives a steeper line. More current is still permitted at
-  the EoC voltage.
+A larger value terminates earlier, at a higher current, and leaves more headroom against overcharge. A smaller value
+charges closer to full. For unknown cells keep `0.05`.
 
-The following table lists typical values:
+## Recharge {#recharge-hysteresis-dod-based-release}
 
-| Chemistry                                       | `tail_c_rate` |
-| ----------------------------------------------- | ------------- |
-| LFP (LiFePO4)                                   | 0.05          |
-| Sanyo/Panasonic NCR18650GA (67 mA on 3500 mAh)  | ~0.02         |
-| EVE INR18650                                    | 0.033         |
+LFP voltage is nearly flat near full, so the charger releases termination on discharged charge, not on voltage. It
+charges again when either condition holds:
 
-A larger `tail_c_rate` is safer. It produces a steeper termination
-line, so termination triggers at a higher current (earlier in the
-constant-voltage phase), leaving the cell less than 100 % full but with more
-headroom against over-charge.
+- The pack has discharged `recharge_dod × bat_c` since the last full charge (default 0.20, about 56 Ah on 280 Ah).
+- The highest cell stays below `cv_float − recharge_vfloor_band` (default 0.05 V) for 4 BMS frames.
 
-A smaller `tail_c_rate` charges more fully but with a tighter margin.
-The charger holds the EoC voltage down to a smaller tail current before
-terminating. The cell ends up closer to true full charge, but the
-voltage tolerance is narrower.
+A higher `recharge_dod` means deeper cycles and less time at full; 0.10–0.30 is common off-grid. With several chargers
+on one pack, set `mqtt.conf::bat_charge_topic` so they all count from the BMS and release together. A software reset
+(restart, crash, OTA) keeps the termination while `bat_charge_topic` reports and the last full charge is younger
+than `full_charge_interval`; a power loss starts the charger not terminated
+([Termination after a reboot](../../internals/charger.md#termination-after-a-reboot)).
 
-For unknown cells, the default `0.05` is the conservative choice. Termination
-may be slightly early for chemistries that prefer a smaller tail. The tail rate
-leaves the voltage limit unchanged: for any `tail_c_rate`, the termination line
-is capped at `cv_eoc`, and `cv_ceiling` is a current-independent per-cell
-backstop above it.
+## Missing data
 
-## Recharge hysteresis (DoD-based release)
-
-After termination, the firmware holds termination until the pack has
-discharged by a configurable amount, which avoids micro-cycling at the top of
-charge.
-
-LFP cells discharge nearly flat. A single percent of state-of-charge drop
-from full can take cell voltage from 3.45 V down to 3.35 V. If termination
-were released as soon as the highest cell fell below the float voltage, the
-charger would oscillate between "terminated" and "charging" every few
-minutes while the cells barely moved. That micro-cycling shortens cycle life
-on LFP unnecessarily.
-
-To avoid this, the firmware integrates pack current over time and tracks
-Ampere-hours discharged since the last full-charge event. Termination
-releases, and charging is permitted again, when either of these conditions
-is met:
-
-- Discharge condition (primary): the integrated discharge exceeds
-  `recharge_dod × bat_c`. With the default `recharge_dod = 0.20` and a
-  280 Ah pack, that's about 56 Ah of net discharge before recharging is
-  permitted.
-- Voltage floor (fallback): the highest cell stays below
-  `cv_float − recharge_vfloor_band` (band default 0.05 V) for 4 consecutive
-  BMS cell frames. That's 3.275 V with the firmware defaults and 3.32 V with
-  `cv_float=3.37`. This is well below normal LFP operating voltage and only
-  trips when the pack is deep into discharge. It's a backup for cases where
-  the Ah counter can't be trusted, such as a wrong `bat_c`, a BMS reporting
-  bad current, or long communication outages.
-
-The firmware re-zeroes the Ah counter on every termination event, so the
-counter doesn't need to be a precise long-term state-of-charge gauge. It's a
-"discharge deficit since the last known full" counter that self-recalibrates
-each cycle.
-
-The counter and the termination latch are RAM-only. After a reboot the
-charger isn't terminated, so it charges until termination latches again
-(within two cell frames if the pack is still full). That termination
-re-zeroes the counter, and from then on both release conditions apply as
-usual.
-
-### Tuning `recharge_dod`
-
-Higher values mean deeper discharges between full charges: fewer full cycles
-per year and more time at mid state-of-charge, which LFP prefers. Lower values
-mean more frequent topping up, with more cycle wear but more time spent near
-100 %. For LFP off-grid systems, 0.10–0.30 is typical, and 0.20 is the
-default.
-
-## When `bat_c` is missing
-
-:::warning
-Set `bat_c` on any battery system. Without it the termination line and the
-per-cell EOC feedback are disabled.
+:::warning Set `bat_c` on any battery system
+Without `bat_c` the termination line and the cell feedback are disabled; only the `cv_ceiling` latch remains. The output sits at `vout_max_fallback`,
+open-loop on the Vout reading, and the highest cell is not individually limited.
 :::
 
-Without `bat_c`, the pack floats near `cv_float` per cell and doesn't reach
-full, and the highest cell isn't individually limited. The firmware logs a
-warning on boot if `bat_c` is unset. `bat_c=auto` behaves the same until the BMS has reported the capacity
-([capacity from the BMS](../../reference/config/charger.md#capacity-from-the-bms)).
+Cell data older than 180 s counts as stale. The output limit then drops to `vout_max_fallback − vout_offset_max`
+(over 600 s when the last highest cell was below `cv_float` + 50 mV), and
+a pack that is terminated, in a CV hold or near `cv_eoc` gets no charge until the data returns: the converter switches
+off. [Stale cell data](../../internals/charger.md#stale-cell-data) gives the rules.
 
-If `bat_c` isn't configured, the charger behaves as follows:
+## Optional features
 
-- The termination line and the EOC feedback on the highest cell are
-  disabled. The output is held at the pack-level `vout_max_fallback`
-  (default `N_cells × cv_float`), open-loop on the Vout reading. Stale
-  cell data lowers it further by `vout_offset_max`.
-- Only the hard `cv_ceiling` latch can still flag termination, and it
-  doesn't lower the output.
-- The Ah recharge condition is disabled. Only the voltage floor releases
-  termination.
+All are off by default.
 
-## When the BMS goes offline
+### CV hold {#cv-hold}
 
-If MQTT delivery of cell-voltage data stops for more than 3 minutes, the
-firmware considers the BMS offline. In that state, the charger behaves as
-follows:
+At high current the cell's internal resistance crosses the line before the pack is full. With `cv_hold_max_s` > 0
+the charger holds the highest cell at `cv_eoc` and lets the current taper; it terminates once the current stays below
+the tail current for `tail_hold_s` (180 s), or after `cv_hold_max_s`. `status` shows `CV HOLD (<s>s, ilim <A>A)`.
+See [CV hold](../../internals/charger.md#cv-hold).
 
-- Pack-voltage pinning is disabled, since there's no per-cell data to pin
-  against. The pack-voltage limit drops to `vout_max_fallback` −
-  `vout_offset_max` over a 5-second linear glide, which avoids a sudden
-  setpoint step on the converter. A pack that was still charging below
-  float is held near its bus voltage first and reaches that limit over
-  600 s ([stale cell data](../../internals/charger.md#stale-cell-data)).
-- The termination decision is frozen. The charger holds the latched state
-  (terminated or not) until BMS data returns. A CV hold pauses instead and
-  latches if the data stays away for 600 s
-  ([stale pause](../../internals/charger.md#stale-pause)).
-- The Ah counter pauses. Current integration drops gaps longer than
-  30 seconds rather than extrapolating across them.
+### Top balancing {#top-balancing}
 
-When the BMS reconnects, normal operation resumes from the existing state.
+A balancer only equalizes cells at the top of the curve. With `balance_interval` (days) set, the charger holds the
+pack in a CV hold for `balance_hold_s` (7200 s), or until the cell spread is at or below `balance_delta` when
+`mqtt.conf::cell_voltages_delta_topic` is set. Holiday mode, stale BMS data, a recent stop on `cv_ceiling` and,
+with `bat_temp_topic`, a pack above 35 °C defer the run. `balance` shows the state,
+`balance now` and `balance skip` override it. See [Top balancing](../../internals/charger.md#top-balancing).
+
+### Partial-charge ceiling {#partial-charge-ceiling-partial_charge}
+
+A lower average state of charge is the best-evidenced lever for LFP life ([LFP longevity](../../internals/lfp-longevity.md)).
+With `partial_charge` (for example `0.8`) the charger stops a recharge at that fraction of full and holds the pack
+there, covering the loads. It charges to full every `full_charge_interval` days for balancing. `status` shows
+`PARTIAL HOLD (load-following)`. See [Partial-charge hold](../../internals/charger.md#partial-charge-hold).
+
+### Holiday mode {#holiday-auto-mode-holiday_charge}
+
+With `holiday_charge` and `holiday_ibat` set, the charger detects days on which the pack barely discharges and then
+applies `holiday_charge` as the ceiling (`0.6` cycles the pack between about 50 and 60 %). Set `holiday_ibat` to
+about 1.5 × the pack's idle discharge current. `holiday on|off|auto` overrides the detection. See
+[Holiday detection](../../internals/charger.md#holiday-detection).
+
+### Pack temperature {#pack-temperature-bat_temp_}
+
+With `mqtt.conf::bat_temp_topic` set, the charger stops charging below `bat_temp_min` (0 °C) and derates the current
+from `bat_temp_derate` (45 °C) to zero at `bat_temp_max` (55 °C). See
+[Pack temperature](../../internals/charger.md#pack-temperature).
+
+### Parallel chargers {#parallel-chargers}
+
+Several chargers can feed one pack from the same BMS data. Set `ibat_pack_max` to limit their sum. See
+[Several chargers on one battery](bms-integration.md#several-chargers-on-one-battery) and
+[Parallel chargers on one pack](../../internals/charger.md#parallel-chargers-on-one-pack).
+
+## Further reading
+
+- [`charger.conf` reference](../../reference/config/charger.md): every key, its default and validation.
+- [Charger internals](../../internals/charger.md): control loops, timings and edge cases.
+- [BMS integration](bms-integration.md): the cell, current and charge feeds.
+- [LFP longevity](../../internals/lfp-longevity.md): what the settings trade off.
+- [Charging Marine Lithium Battery Banks](https://nordkyndesign.com/charging-marine-lithium-battery-banks/): the
+  termination model.

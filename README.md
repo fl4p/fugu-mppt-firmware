@@ -13,12 +13,12 @@ Browser tools: [live dashboard](https://fl4p.github.io/fugu-mppt-firmware/tools/
 [config editor](https://fl4p.github.io/fugu-mppt-firmware/tools/conf-editor.html).
 
 The charger implements proper charge termination for Lithium-Batteries (e.g. LiFePo4, NCA, NCM, Sodium-Ion) as described in
-[Charge termination](https://fl4p.github.io/fugu-mppt-firmware/docs/guide/charging/termination/)
+[Charge termination](https://fl4p.github.io/fugu-mppt-firmware/docs/guide/charging/lfp-charging/)
 (based on [this article](https://nordkyndesign.com/charging-marine-lithium-battery-banks)).
 
 Highlights:
 
-* Proper LiFePo4 [charge termination](https://fl4p.github.io/fugu-mppt-firmware/docs/guide/charging/termination/)
+* Proper LiFePo4 [charge termination](https://fl4p.github.io/fugu-mppt-firmware/docs/guide/charging/lfp-charging/)
 * Supports ESP32 and ESP32-S3
 * Robust [signal processing](https://fl4p.github.io/fugu-mppt-firmware/docs/internals/signal-filters/) using notch
   filters (reject inverter noise), rolling median (reject burst noise) and fast IIR filters (low pass)

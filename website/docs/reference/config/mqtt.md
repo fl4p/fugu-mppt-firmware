@@ -74,7 +74,7 @@ name those topics; an empty key is not subscribed. They are subscribed only with
 | `bat_capacity_topic`      |      | string | `""`    | BMS pack capacity in Ah (batmon-ha: `<dev>/soc/aged_capacity`, else `<dev>/soc/capacity`). Read only with `charger.conf` `bat_c=auto`, see [Capacity from the BMS](charger.md#capacity-from-the-bms) |
 | `bat_voltage_topic`       |      | string | `""`    | BMS pack voltage (batmon-ha: `<dev>/soc/total_voltage`). With `ibat_topic`, it feeds a fit of the output-to-pack voltage drop against output and battery current; telemetry `Rc`/`Rb` |
 | `bat_temp_topic`          |      | string | `""`    | Up to 4 comma-separated topics for pack temperatures from the BMS (batmon-ha: `<dev>/temperatures/1,<dev>/temperatures/2`); drives `bat_temp_*` in charger.conf |
-| `cell_voltages_delta_topic` |    | string | `""`    | BMS cell-voltage spread in volts (batmon-ha: `<dev>/cell_voltages/delta`); lets a [top-balancing](../../guide/charging/termination.md#top-balancing) run finish early (`balance_delta` in charger.conf) |
+| `cell_voltages_delta_topic` |    | string | `""`    | BMS cell-voltage spread in volts (batmon-ha: `<dev>/cell_voltages/delta`); lets a [top-balancing](../../guide/charging/lfp-charging.md#top-balancing) run finish early (`balance_delta` in charger.conf) |
 
 ### Example
 
