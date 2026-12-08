@@ -72,7 +72,7 @@ characters.
 
 To find the entity ids, run [`ha scan`](../console.md): it lists the Home Assistant sensors that fit a role, with
 their state and unit, from `url` with `token`. It needs the token of a Home Assistant administrator; the service
-itself also works with another user's token. The [setup wizard](../../guide/getting-started/setup-wizard.md#home-assistant)
+itself also works with another user's token. The [setup wizard](../setup-wizard.md#home-assistant)
 uses it to offer the entities and writes them to `ha.conf`.
 
 ### Examples
