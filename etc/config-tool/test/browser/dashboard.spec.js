@@ -89,7 +89,7 @@ test('ingestTele renders a card with KPIs, the live dot and a sweep curve', asyn
   expect(errs).toEqual([]);
 });
 
-test('charger state in the header with its colour, extras under the KPIs', async ({ page }) => {
+test('charger state in the header with its colour, extras under more info', async ({ page }) => {
   const errs = await gotoDash(page);
   await page.evaluate((b) => {
     window.Dash.ingestTele('demo', new Uint8Array(b));
@@ -101,19 +101,19 @@ test('charger state in the header with its colour, extras under the KPIs', async
     window.Dash.ingest(dev, { fields: { P: 1 }, ts: 0 }, 'test');
     window.Dash.flush();
   }, [...mqttMsg([{ fields: { P: 10, Ui: 30 }, ts: Date.now() }])]);
-  const chg = page.locator('.card[data-host="demo"] .kpis .chg');
+  const chg = page.locator('.card[data-host="demo"] details.more .chg');
   await expect(chg).toHaveText('cap 26.80 V · cell 3.341 V stale · DoD 0 % / 15 %');
   await expect(page.locator('.card[data-host="demo"] .top .cstate')).toHaveText('terminated (float)');
   const st = await chg.evaluate((e) => ({
     color: getComputedStyle(e.closest('.card').querySelector('.top .cstate.s-terminated')).color,
-    accent2: getComputedStyle(document.documentElement).getPropertyValue('--accent2').trim(),
+    accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
     dim: getComputedStyle(e.querySelector('.dim')).opacity,
-    below: e.getBoundingClientRect().top >= e.parentElement.querySelector('.small').getBoundingClientRect().bottom - 1,
+    inMore: e.parentElement.matches('details.more') && !e.closest('.kpis'),
   }));
-  expect(st.color).toBe('rgb(46, 160, 67)');
-  expect(st.accent2).toBe('#2ea043');
+  expect(st.color).toBe('rgb(68, 147, 248)');
+  expect(st.accent).toBe('#4493f8');
   expect(st.dim).toBe('0.5');
-  expect(st.below).toBe(true);
+  expect(st.inMore).toBe(true);
   expect(errs).toEqual([]);
 });
 
