@@ -119,44 +119,51 @@ through R22 47 kΩ)? `q13_isafe.py` stops PWM and turns Q4 on at the instant the
 10-300 A after the short (crossing times from an untripped run of the same case), for HO pump at 25 and 10 mΩ and the
 VDDB pump at 25 mΩ.
 
-| case | BF energy after off | per die (/3) | vs EAS 455 mJ | peak power | at Vds, I_BF | dissipation width |
+| case | BF energy after off | per die (/3) | vs EAS 455 mJ | peak power | at Vds, I_BF | span above 10 % of peak power |
 |---|---|---|---|---|---|---|
 | HO, 25 mΩ | 1.89-1.91 J | 0.63-0.64 J | 1.38-1.40x | 4.38 kW | 14.3 V, 305 A | 0.89 ms |
 | HO, 10 mΩ | 2.38-2.41 J | 0.79-0.80 J | 1.74-1.77x | 7.39 kW | 14.9 V, 496 A | 0.72 ms |
 | VDDB, 25 mΩ | 2.44-2.47 J | 0.82 J | 1.79-1.81x | 4.26 kW | 14.0 V, 305 A | 1.30 ms |
 
-The BF energy does not depend on I_off; from 10 A to 300 A it changes by less than 1 %. Vds stays below 29 V (no
+The BF energy barely depends on I_off; from 10 A to 300 A it rises by 1.3 % or less. Vds stays below 29 V (no
 avalanche); the energy is linear-mode dissipation.
 
-- **The turn-off is slower than the fault.** R22 47 kΩ discharges C20 and the three gates: Vgs falls from 12.8 V to
+- **The turn-off is slower than the fault.** R22 47 kΩ discharges C20 and the three gates (about 29 nF; R22 x C
+  about 1.4 ms, not a simple exponential with the source moving). In the HO, 25 mΩ case: Vgs falls from 12.8 V to
   10.2 V in 100 µs and to 5.7 V in 400 µs (I_off = 10 A run). Stopping PWM does not stop the current: the battery
   keeps feeding the short through BF, coil and the HS body diode. The current passes 440-500 A 100-200 µs after the
-  off command, and the BF enters its linear region about 600 µs after it at about 450-530 A, whatever I_off was.
+  off command, and the BF enters its linear region about 600 µs after it at about 450-530 A, whatever I_off was. At 10 mΩ the current
+  peaks earlier (762 A at 400 µs) and is down to 289 A at 600 µs.
 - After that the gate settles near 2.8-3 V in the HO runs (Q4 at ground, BflowS swinging to -2.3 V, the Q12 re-enable mechanism)
   and the current tails off over about 1 ms.
-- **No firmware threshold exists for this fault.** An I_safe current would need the BF to finish turning off before
+- **No tested threshold reduces the stress, and no safe firmware threshold was found** (nine thresholds, one
+  operating point, no thermal failure criterion). An I_safe current would need the BF to finish turning off before
   the short current rises, which takes a much faster gate path than R22 (the Q12 trip with 1 kΩ: 0.60 J at
   25 A; with BflowS-referenced 100 Ω: 0.5-9 mJ). The firmware also sees the current only at its sample rate, so in
   this fault it would read a stale low value.
 - Leaving the BF on keeps it fully enhanced at low Vds: Q10's never-stopped run peaks at 150 W (0.24 V), and the
   Q12 stop1ms runs put 0.16-1.5 J into it up to the first fuse I²t, spread over milliseconds.
-- What separates this fault from a normal trip is the HV side, not the current: in boost with the HV side below the
-  battery, the battery is feeding it through the HS body diode, and PWM off does not stop that. In a normal trip
+- In boost with the HV side below the battery and the BF conducting, the battery feeds it through the HS body diode,
+  and PWM off does not stop that. HV below the battery is necessary for this, not sufficient: the firmware also sees
+  it with an open input path (`boost-no-input`) and while `bf_pump` arms the BF from cold. In a normal trip
   with the HV side above the battery, the coil current commutates into the HV side and decays; that case was not
   simulated here.
 - The EAS comparison is a proxy: avalanche heat at Tch 25 C initial versus linear-mode heat over 0.7-1.3 ms, with
-  equal sharing assumed. Linear mode can concentrate current in a hot spot, so the proxy is not conservative, and
+  equal sharing assumed. Linear mode can concentrate current in a hot spot, so the proxy is not guaranteed conservative, and
   without the Zth curve (datasheet Fig. 8.13, not digitized) there is no Tj figure.
 
 ## Implications
 
 **Firmware (fry/flat today).** `shutdownDcdc()` (`src/control/mppt.cpp`) and the reverse-current response open the BF
 on every trip. In this fault that costs the BF 1.9-2.5 J at any trip current (Q13), against 0.16-1.5 J at low Vds when
-it is left on until a fuse reaches its I²t. No current threshold makes the firmware turn-off safe; a firmware rule can
-only key on the fault signature (boosting, HV side collapsed below the battery: stop PWM, keep the BF on) and leaves
-the clearing to a fuse. Whether that is better than opening depends on the HS (1.2-12 J through its body diode until
-a fuse clears) and on what clears the fault, so it is a decision for the fuse and PCB options below, not a standalone
-fix.
+it is left on until a fuse reaches its I²t. No tested trip current makes the firmware turn-off safer, so a current threshold is not a fix. A firmware rule could
+only keep an already-enhanced BF on during an established battery-fed short (BF conducting, HV side collapsed below
+the battery while boosting, high battery-loop current), stop PWM and leave the clearing to a fuse; HV below the
+battery alone also occurs at an open input and during `bf_pump` arming, and those must keep opening the BF. Keeping
+it on is temporary: converter disable stops the gate pump, so the gate holds its charge only for the R24 time
+constant (about 29 ms), and the fault has to clear within that. Whether this beats opening depends on the HS (1.2-12 J
+at its terminals from the short to the first fuse I²t, Q12) and on what clears the fault, so it is a decision for the
+fuse and PCB options below, not a standalone fix.
 
 **fry/flat (no PCB change).** A gPV fuse (1000 V DC, 10x38) in the panel lead at the converter:
 
