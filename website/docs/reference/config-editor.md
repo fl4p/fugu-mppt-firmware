@@ -308,7 +308,9 @@ unchanged. The editor shows the firmware's error above the rows, with the replac
   repeated.
 - **Undo** reverts that change. Clicking a key name jumps to its field.
 - With a device to push to, each change says when it takes effect: "now", "after restarting mqtt", "after reboot",
-  or "when next used". `ftp_user` and `ftp_pass` add that they are ignored while credentials are stored in NVS. The
+  or "when next used". `ftp_user` and `ftp_pass` add that they are ignored while credentials are stored in NVS,
+  `lcd.conf` `addr` that it applies only while no display has been found, and the `vconv.conf` keys of the [simulated converter](../development/simulation.md) that `vconv set`,
+  `vconv pv` or `vconv bat` changes them at once, in RAM only. The
   footer sums it up, for example "Takes effect after: restarting mqtt, reboot".
 - An amber list above the files warns about dependent keys a change breaks (see [Dependent keys](#dependent-keys)),
   and about switching off a service that carries a console: `mqtt` (a charger that gets its [BMS data](../guide/charging/bms-integration.md) over MQTT then
@@ -477,8 +479,12 @@ it.
 Before one of these tests starts, the editor reads `selftest` and the status line, then asks. The question names the
 device, says what happens (for example that the converter is taken over and conversion stops for about a minute) and
 states whether the converter is delivering power now and how much. The most invasive tests need the device name typed
-in. A refusal shows the firmware's reason as it printed it. Apart from the coil tests' wait for `dc 0` ([Coil measurements](#coil-measurements)), nothing is
-retried.
+in. A refusal shows the firmware's reason as it printed it. Apart from the coil tests' wait for `dc 0`
+([Coil measurements](#coil-measurements)), nothing is retried.
+
+Two tests check the `selftest` reply before they ask. **Clear latched faults** sends nothing when no fault is latched,
+and its question names the latched one (high-side short, backflow switch failure). **Backflow switch** stops before
+the question while a backflow switch test is already running on the device, for example its daily run.
 
 While a test runs, a thin progress bar sits below the buttons. The coil measurements fill it from the sweep the
 firmware prints:
@@ -498,8 +504,12 @@ keeps **Abort**. The result is a short summary:
 - Backflow switch: PASS, or FAIL with the failing phase (every start stays blocked until the latch is cleared), or no
   verdict naming the check that did not finish. One line per phase follows, for example "Blocks: passed (0.00 A at
   D 0.370, Vin 68.7 V)" or "Conducts: not reached" for a phase that never measured, then the firmware's reason as a
-  sentence (an unknown reason is shown as printed). The raw lines stay under **Device output**.
-- Coil inductance (L0): the coil inductance in µH with its fit and error estimate, or the reason there is no result.
+  sentence (an unknown reason is shown as printed). A run of the
+  [toggle variant](../internals/protection.md#toggle-variant) shows one "Toggle (…)" line with the mean on and off
+  readings and the smallest off step instead. The raw lines stay under **Device output**.
+- Coil inductance (L0): the coil inductance in µH with its fit, error estimate and the firmware's "on-time corrected"
+  or "uncorrected" tag, or the reason there is no result. When the firmware marks the value as not for `coil.conf`,
+  the result is amber and names its reason, for example "L error over 3 %".
 - Coil DC bias: the coil's inductance at low current and the currents where it is 10 % and 20 % lower.
 - Low-side timing: the calibrated low-side offset, or the reason the calibration failed.
 - MPP sweep: the maximum power point of the sweep, with its power-over-voltage curve.
@@ -544,13 +554,15 @@ left there. In PSU or PV mode or at a manual duty the editor stops nothing: the 
 
 On a boost converter both coil entries run backwards, from the battery into the PV string, and need the panels dark:
 run them at night with the string connected. The firmware disables the converter above 80 V or 8 A battery
-current ([boost converters](../lab/coil-inductance.md#boost-converters)).
+current ([boost converters](../lab/coil-inductance.md#boost-converters)). Before the sweep the firmware precharges
+the output by switching, with the backflow switch on. If Vout does not follow Vin (the switch not conducting) or a
+shutdown hits the precharge, the run ends with that reason.
 
 The coil entries draw their sweep as the rows arrive, with the device output folded below the chart.
 
 The **Coil inductance (L0)** chart plots the inductance of each DCM row over the coil's peak current,
-Ipk = (Vin − Vout)·D / (fsw·L) with the row's own L (Vin·D / (fsw·L) on a boost), the formula the firmware's fit
-uses. Rows below the fit's current floor are grey. The raw rows are small faded dots joined in step order by a faint
+Ipk = (Vin − Vout)·D / (fsw·L) with the row's own L (Vin·D / (fsw·L) on a boost), the formula of the firmware's
+uncorrected fit. Rows below the fit's current floor are grey. The raw rows are small faded dots joined in step order by a faint
 line: on a board with DCM switch-node ringing each duty step catches the ring at another phase, so they swing ±10 %
 or more in a sawtooth that the firmware's ring fit corrects. Once the run ends, the chart adds the fit:
 
@@ -558,6 +570,10 @@ or more in a sawtooth that the firmware's ring fit corrects. Once the run ends, 
 - the fitted slope as a dashed line over its range;
 - the result as a bold line "L = … (ring fit)" or "L = … (median, ring not resolved)";
 - the device's `coil.conf` L0 and, dashed, the converter model's 0.95·L0 (the fixed DC-bias allowance).
+
+When the firmware applies its on-time correction it prints two fits. The bins and the slope come from the uncorrected
+one: one run cannot separate the on-time offset from an L(Ipk) slope, so the corrected fit folds the slope into the
+offset. The value to save is the uncorrected one too.
 
 When the fit resolves a drop, the chart also draws the incremental inductance a datasheet DC-bias curve shows,
 L_inc = L(0)·(1 + 3k·I) from the fitted slope k, labelled "incremental (DC bias)": a DCM row measures an
@@ -590,8 +606,8 @@ The coil inductance run leaves `coil.conf` as it is. Next to **Run** the entry s
 with `get-config coil.conf` when the entry unfolds) and, after a run with a value, the measured one with the
 difference, for example "Current L0: 50.9 µH · Measured 50.34 µH (−1.1 %)". **Save L0 to coil.conf** is enabled only
 then: it writes the value as the firmware prints it (`5.034000e-05`), reads `coil.conf` back and the loaded
-`coil.conf` follows. A run without a value (a failure, or a zero current that moved during the sweep) leaves it
-disabled. The converter reads `L0` at boot, so the new value takes effect after a restart; a save during conversion
+`coil.conf` follows. A run without a value to save (a failure, a zero current that moved during the sweep, or another
+reason the firmware gives for "not for coil.conf") leaves it disabled. The converter reads `L0` at boot, so the new value takes effect after a restart; a save during conversion
 is a flash write like any other `set-config`.
 
 ## conf-tool.py (FTP)
