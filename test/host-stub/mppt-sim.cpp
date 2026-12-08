@@ -56,7 +56,7 @@
 //     wx-cloud-cv       same with the battery at the Vout cap in full sun; -ripple adds 100 Hz bus ripple
 //     wx-edge-a, wx-edge-b  flat 2026-12-04 cloud edges (light and battery EMF replayed; -a has a -1.1 V load step);
 //                       wx-edge-ramp: steady light, -20 % / +23 % edges in 60..120 s ("== VOFF": Vin off the GMPP;
-//                       -a: "== EDGE" PASS/FAIL)
+//                       -a, -b: "== EDGE" PASS/FAIL)
 //     wx-shade2, wx-shade3            static partial shade on a 6-substring string (2 modules x 3 bypass diodes)
 //     wx-shade2-move, wx-shade3-move  shade moves, the global maximum changes peak after the boot sweep
 //     wx-shade-walk                   a shadow walks across the substrings, the global peak moves several times
@@ -1459,7 +1459,7 @@ static int runWx(const std::string &name, Wx &wx) {
     Peak pk[6];
     float valley[6], key[7] = {-1, -1, -1, -1, -1, -1, -1};
     int nPk = 0, maxPk = 0;
-    struct { double t0, n, dv, run, longest, off1, off2; } vb{wx.statsFrom, 0, 0, 0, 0, 0, 0};
+    struct { double t0, n, dv, run, longest, off1, off2, abs, nAll; } vb{wx.statsFrom, 0, 0, 0, 0, 0, 0, 0, 0};
     // scan probes against the plant at the scan start (maxima and probe powers from one plant state); the outcome from
     // where the operating point landed 5 s after the scan ended, on the plant then (PROBE lines)
     struct ProbeRec {
@@ -1763,7 +1763,7 @@ static int runWx(const std::string &name, Wx &wx) {
         loss[cat] += (pG - pPv) * dt;
         const auto &trk = mppt.tracker;
         // tracking time in 10 s means: Vin vs the GMPP voltage (VOFF line)
-        if (cat == TRACK && iG >= 0) vb.n += dt, vb.dv += (vin - pk[iG].v) * dt;
+        if (cat == TRACK && iG >= 0) vb.n += dt, vb.dv += (vin - pk[iG].v) * dt, vb.abs += std::fabs(vin - pk[iG].v) * dt, vb.nAll += dt;
         if (tb >= vb.t0 + 10) {
             const double d = vb.n >= 5 ? std::fabs(vb.dv / vb.n) : 0;
             vb.run = d > 2 ? vb.run + (tb - vb.t0) : 0, vb.longest = std::max(vb.longest, vb.run);
@@ -1833,8 +1833,9 @@ static int runWx(const std::string &name, Wx &wx) {
            " basin (op off it, gain > 3 %%): %d, |dV| mean %.1f %% max %.1f %%, read / true gain %.3f\n", name.c_str(), prN[0],
            prN[1], prN[2], prN[3], prN[4], prN[5], prN[6], prNG, prNG ? 100 * prErrG / prNG : 0.0, 100 * prErrGMax,
            prNG ? prRelG / prNG : 0.0);
-    printf("== VOFF %-18s tracking Vin (10 s means) off the GMPP: > 1 V %.0f s, > 2 V %.0f s, longest > 2 V %.0f s\n",
-           name.c_str(), vb.off1, vb.off2, vb.longest);
+    printf("== VOFF %-18s tracking Vin (10 s means) off the GMPP: > 1 V %.0f s, > 2 V %.0f s, longest > 2 V %.0f s, "
+           "mean |dV| %.2f V, slow entries %u\n",
+           name.c_str(), vb.off1, vb.off2, vb.longest, vb.nAll > 0 ? vb.abs / vb.nAll : 0.0, nSlowIn);
     if (mppt.scan.unsaved()) { // learned in this run: the save and the reload
         mppt.scanSave();
         ConfFile tc{"/littlefs/conf/tracker.conf"};
@@ -1910,8 +1911,8 @@ static int runWx(const std::string &name, Wx &wx) {
                g_calStarts, wx.maxCals, offMin, offMax, ePv * pc, ok ? "PASS" : "FAIL");
         if (!ok) return 1;
     }
-    if (name == "wx-edge-a") {
-        // the load step and the rising edges walked Vin 2..4 V off in slow mode (70..190 s here before the band)
+    if (name == "wx-edge-a" || name == "wx-edge-b") {
+        // the load step and the rising edges walked Vin 2..4 V off in slow mode (-a: 70..190 s here before the band)
         const bool ok = vb.off2 < 45;
         printf("== EDGE %s: tracking Vin > 2 V off the GMPP for %.0f s (want < 45): %s\n", name.c_str(), vb.off2,
                ok ? "PASS" : "FAIL");

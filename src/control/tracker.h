@@ -165,7 +165,7 @@ struct Tracker {
                                 (slowMode && m.vin > 0 && std::abs(vin - m.vin) > VinSlowBand * m.vin))) {
                 ESP_LOGI("mppt", "Reset maxPower %.2f (P=%.2f)", m.power, power);
                 m.power = 0;
-            } else if (slowMode && std::isfinite(vin)) m.vin += (vin - m.vin) * (1 / (30.f * SlowHz));
+            } else if (slowMode && std::isfinite(vin)) m.vin = m.vin > 0 ? m.vin + (vin - m.vin) * (1 / (30.f * SlowHz)) : vin;
             bool newMax = power > m.power * 1.005f;
             if (newMax) m = {power, now, dutyCycle, vin};
 
@@ -178,7 +178,9 @@ struct Tracker {
             setSlowMode(slow);
             // the MPP duty is a reference where a poor or non-linear output current measurement misleads the slow
             // P&O: the caller applies the distance like a control value, i.e. a fraction of it
-            if (enter) return (float) m.dutyCycle - (float) dutyCycle;
+            // m.vin is from the last new MPP, before a fast-mode walk or the previous episode: reseeded after the
+            // entry step
+            if (enter) return m.vin = 0, (float) m.dutyCycle - (float) dutyCycle;
         }
 
         float speed = slowMode ? .02f : .5f;

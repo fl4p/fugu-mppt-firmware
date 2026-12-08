@@ -70,6 +70,20 @@ int main() {
         run(10'000);
         printf("10 s later: Vin %.2f V\n", vin());
         assert(std::fabs(vin() - 55) < 1.f);
+
+        // re-entry with the record's Vin from another operating point (57 V, 3.6 % off): no band exit
+        run(60'000);
+        k.resetDirection(false, vin());
+        k.maxPowerPoint.vin = 57, k.maxPowerPoint.timestamp = wallClockMs();
+        int entries = 0;
+        exits = 0;
+        for (int i = 0; i < 1200; ++i) {
+            const bool was = k.slowMode;
+            run(100);
+            entries += !was && k.slowMode, exits += was && !k.slowMode;
+        }
+        printf("stale record Vin: slow entries %d, exits %d\n", entries, exits);
+        assert(entries == 1 && exits == 0 && k.slowMode);
     }
 
     MeanAccumulator a;

@@ -425,9 +425,10 @@ threshold, so in changing light each decision follows the light, not the P-V slo
 A step of the battery voltage also moves Vin at a constant duty. In CCM $V_{in} = V_{out}/D$, so a 1.1 V load step
 on a 27 V battery moves Vin by about 2.3 V. Slow P&O cannot see that offset on the flat top of the curve.
 
-The MPP voltage barely changes with the light, so slow mode keeps an average of Vin. It starts at the Vin of the
-MPP record and follows the period means with a time constant of 30 s, so it sits in the middle of the slow-mode
-limit cycle. When the period's mean Vin is more than 2 % away from the average, the light or the battery moved the
+The MPP voltage barely changes with the light, so slow mode keeps an average of Vin. It starts at the first period
+mean after slow-mode entry, once the entry step toward the MPP duty has been applied, and follows the period means
+with a time constant of 30 s, so it sits in the middle of the slow-mode limit cycle. The MPP record's own Vin is not
+used: it can be from before a fast-mode walk or from an earlier slow-mode episode. When the period's mean Vin is more than 2 % away from the average, the light or the battery moved the
 operating point. The tracker resets its MPP record, which ends slow mode. Fast mode has a large enough step to find the slope in changing light,
 and it re-enters slow mode after 30 s without a new MPP record.
 
