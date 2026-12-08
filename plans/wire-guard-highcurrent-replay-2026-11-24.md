@@ -172,3 +172,38 @@ warns after 70 min and derates after 234 min; +10 mΩ warns after 61, derates af
 after 234 min. On 11-19, +6 mΩ warns after 137 min; +10 mΩ warns after 93 and derates after
 183 min. So the data does not blind the guard. The faster 11-22 derate (+6 mΩ) comes from that
 day's +4 mΩ apparent offset adding to the fault.
+
+## Field checks
+
+The 12-01 entry cited by the check brief (fry 8 baseline days, Rc 13.23 mΩ, one likely false
+warn on 11-28 at ~18 A; flat 0 days, 11 unverified) was never committed; this section starts
+with the 12-08 check.
+
+### 2026-12-08 (17:40 UTC, read-only: `bootinfo`, `wire` over MQTT)
+
+Both run fry-brk1-1541-g8a89df03 (built 12-07 22:05), rollback=VALID. fry rebooted 16:46 after
+`set-config limits.conf wire_protect 2` (Fab's decision, 16:45:57).
+
+| | fry | flat |
+|---|---|---|
+| `wire` mode | armed (`wire_protect=2`, learning done) | warn only |
+| baseline days | 14 (was 2 on 11-24) | 0 (learning, 0/3) |
+| Rc / Ro baseline | 12.86 / 21.86 mΩ (Rb 1.87, a 51.5 mV) | nan |
+| unverified days | 0 | 18 |
+| today | level ok, 16 Rc samples, 7 sweeps | level ok, 0 Rc samples, 0 sweeps |
+
+fry's Rc baseline keeps drifting down (14.14 on 11-24, 12.86 now); offset vs baseline 17.8 mV,
+slope −0.79 mΩ, no ΔR day warning.
+
+Console log 12-01 17:37 → 12-08 17:37: no `alert: wire` warn, derate or trip on fry or flat. Only
+`wire unverified` after boots and `wire ok` lines (fry fast-path dR −7.3…+2.5 mΩ, Pw ≤ 0.8 W).
+Since `wire_protect=2` went live (16:46) fry saw at most 0.54 A / 14 W (dusk) and `wf` stayed 0,
+so the armed mode has not yet run at real current.
+
+flat still logs `no wire data on the last 4 charging days` after each boot (last 12-07 21:14):
+it has never produced a counted day (no Rc fit samples, no Ro sweeps), so `unvDays` (18) stays
+above `UNV_DAYS`. Not re-diagnosed today; the known cause is flat's Vout error under conversion
+(missing Vout RC filter), which keeps its fits from qualifying.
+
+fry daily max `I` (InfluxDB mppt): 12-01 19.7, 12-02 22.0, 12-03 19.2, 12-04 23.3, 12-05 20.2,
+12-06 19.8, 12-07 17.5, 12-08 19.7 A. No day above 27 A, so no replay rerun is needed.
