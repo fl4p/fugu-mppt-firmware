@@ -7,7 +7,8 @@ channel is the capture minus its zero-phase 0.3 Hz low-pass (drift and the track
 leave, the 100/200 Hz ripple, aliased lines and the 0.5..5 Hz fluctuation stay). Scales: Iout from
 the INA226 current LSB (35 A / 2^15, scope sends |raw| / 3); Vin and Vout by the telemetry mean
 (InfluxDB `mppt` points over the capture; JSON as returned by /query with P, Ui, Uo, I) or, without
-telemetry, by --vin/--vout scope-unit sizes. T0..T1 [s] cut a capture (leave out the tracker's
+telemetry, by --vin/--vout scope-unit sizes. --iout replaces the INA226 LSB (A per scope unit: the scope sends the
+current register, whose LSB depends on the board's shunt and range; fry 2026-12: 15.4 mA, flat 7.5 mA). T0..T1 [s] cut a capture (leave out the tracker's
 duty jumps: their power steps are plant behaviour, the sim makes its own). Several captures are
 concatenated, but a join between two is a step in the ripple's phase and frequency that the adaptive
 notch passes as a power transient: one continuous capture is the clean profile. The sim loops it; the
@@ -41,6 +42,7 @@ def main():
     ap.add_argument("caps", nargs="+")
     ap.add_argument("--vin", type=float, help="V per scope unit (no telemetry)")
     ap.add_argument("--vout", type=float, help="V per scope unit (no telemetry)")
+    ap.add_argument("--iout", type=float, default=I_LSB, help="A per scope unit")
     ap.add_argument("--fc", type=float, default=0.3)
     ap.add_argument("--keep-slow", action="store_true")
     a = ap.parse_args()
@@ -50,7 +52,7 @@ def main():
     for spec in a.caps:
         d, tel, t0, t1 = (spec.split(":") + ["", "", ""])[:4]
         raw = load(d)
-        k = {"iout": I_LSB, "vin": a.vin, "vout": a.vout}
+        k = {"iout": a.iout, "vin": a.vin, "vout": a.vout}
         if tel:
             s = json.load(open(tel))["results"][0]["series"][0]
             col = {c: i for i, c in enumerate(s["columns"])}

@@ -132,6 +132,8 @@
 //     mode and the largest Vin offset from the MPP in slow mode
 //     fry-inv, var-inv, china-inv, pv8a-inv, heater-inv: inverter on the DC bus (2x-line ripple; china-inv and
 //     pv8a-inv spiky with aliased harmonics, heater-inv a 500 W heater switching too), made by inverter_profiles.py
+//     fry-inv2500, flat-inv2500: own ~2.5 kW inverter, 2026-12-04 midday (fry 512 sps, flat 1468 sps), scaled by
+//     telemetry, Iout ref 22.1 / 25.6 A (the converter's output; the battery was discharging 50-75 A)
 //   ripple filter: SIM_CONF=sensor.conf:ripple_filter=notch|comb|both; SIM_NOTCH_DB=-15 sets the notch depth (the
 //     depth every build before the gainAmp fix had); bus ripple on any scenario with
 //     SIM_CONF=vconv.conf:vbat_ac_amp=0.26,vconv.conf:vbat_ac_freq=100,vconv.conf:vbat_ac_shape=0|1|2 (sine, |sin|,
