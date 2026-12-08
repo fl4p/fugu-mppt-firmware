@@ -550,6 +550,7 @@ class BatteryCharger {
     // BMS cells stale near full: 1 converter held off, released 2 by the idle Vout, 3 by a measured discharge
     std::atomic<uint8_t> _staleFull{0};
     float _staleFullAh = NAN; // 1, 3: ahSinceFull at the hold-off (rebased on an ibat gap), 2: output Ah since the release
+    uint16_t _staleBreaks = 0; // coulomb counter breaks seen
     uint32_t _staleLowT = 0, _staleRelT = 0; // wallClockTicks(): 1: idle Vout low since (0 none), 2: last sample; release
     // terminated without authority, joined at float because the pack discharges; also read on the RT core
     std::atomic<bool> _termJoin{false};
@@ -774,11 +775,11 @@ public:
     // A Vout reading low by more than vout_offset_max lets the stale-cell float pin overcharge a full pack
     // (2026-12-06), so a pack that was full, held or near cv_eoc gets no charge until the cells are fresh. Without
     // the BMS feed the discharge is counted when ibat stays fresh, else read from the idle pack voltage.
-    // Releases need no BMS data and repeat: the idle Vout below cv_float - 0.1 V/cell for 300 s lets the unit run for
+    // Releases need no BMS data and repeat: the idle Vout below cv_float - 0.1 V/cell for REL_S lets the unit run for
     // recharge_dod x bat_c of its own output or RUN_S, then it holds off and checks again.
     void _updateStaleFull(float vout, float iout, bool psu) {
         constexpr float NEAR_EOC = 0.05f, REL_CELL_DROP = 0.1f; // [V/cell] below cv_eoc, cv_min
-        constexpr uint32_t REL_S = 300, RUN_S = 1800, COVER_S = 25; // COVER_S: below the coulomb counter's 30 s gap
+        constexpr uint32_t REL_S = 1800, RUN_S = 600;
         const uint8_t st = _staleFull.load(RLX);
         if (psu || !_bmsCellSource || batSt.haveValidCellVoltage()) {
             if (st == 1) ESP_LOGW("charger", "stale-full hold-off ended: %s", psu ? "PSU" : "cells fresh");
@@ -787,8 +788,11 @@ public:
         }
         const float dod = std::isfinite(params.Cbat) && params.recharge_dod > 0.f ? params.recharge_dod * params.Cbat
                                                                                    : NAN;
-        const bool covered = ibatFresh() && ibatAgeS() < COVER_S; // pack current of all units, without gaps
         const float ah = batSt.coulombCounter.ahSinceFull();
+        const uint16_t br = batSt.coulombCounter.breaks(); // after ah
+        // the pack current of all units, integrated without a break since the baseline
+        const bool covered = ibatFresh() && br == _staleBreaks;
+        _staleBreaks = br;
         const uint32_t now = wallClockTicks();
         const char *again = nullptr;
         if (st == 2) { // idle-Vout release: this unit's output Ah and run time
@@ -800,7 +804,7 @@ public:
             again = _staleFullAh >= dod ? "output Ah" : "run time";
         } else if (st == 3) { // DoD release: half of the measured discharge back
             if (covered && ah - _staleFullAh > 0.5f * dod) return;
-            again = covered ? "half the DoD back" : "ibat lost";
+            again = covered ? "half the DoD back" : "ibat break";
         } else if (st == 0) {
             if (!(bool(termCond) || termCond.cvHold() || termCond.stalePaused() || _termRestore == 1 ||
                   batSt.vcell_high >= params.cv_eoc - NEAR_EOC))
@@ -816,7 +820,7 @@ public:
             return;
         }
         uint8_t rel = 0;
-        if (!covered || std::isnan(_staleFullAh)) _staleFullAh = ah; // a coverage gap rebases the count
+        if (!covered || std::isnan(_staleFullAh)) _staleFullAh = ah; // a break rebases the count
         else if (ah - _staleFullAh > dod) rel = 3;
         if (params.n_cells && std::isfinite(iout) && iout < 0.05f && std::isfinite(vout) && vout > 0.f &&
             vout < params.n_cells * (params.cv_min - REL_CELL_DROP)) {

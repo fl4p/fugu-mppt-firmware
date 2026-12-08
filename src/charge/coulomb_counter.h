@@ -37,6 +37,7 @@ class CoulombCounter {
     TrapezoidalIntegrator<> _integrator{1.f / 3600e6f, 30'000'000ULL}; // producer-only
     std::atomic<float> _ahSinceFull{0.f}; // single writer: producer
     std::atomic<bool> _resetRequested{false}; // consumer -> producer
+    std::atomic<uint16_t> _breaks{0}; // ibat intervals dropped or >= BREAK_US, published before _ahSinceFull
     std::atomic<float> _bmsCharge{NAN}; // [Ah] remaining, producer
     std::atomic<uint32_t> _bmsChargeTicks{0}; // wallClockTicks() of _bmsCharge
     std::atomic<float> _bmsAtCell{NAN}; // _bmsCharge sampled on the last cell frame, NAN if stale
@@ -65,6 +66,7 @@ private:
 
 public:
     static constexpr uint32_t BMS_CHARGE_EXPIRE_S = 120;
+    static constexpr uint64_t BREAK_US = 25'000'000ULL;
     static constexpr float BAT_I_MAX_A = 200.f; // pack fuse
     static constexpr float BRIDGE_MAX_S = 120.f;
     static constexpr float DELIVERY_S = 12.f; // one BMS publish period: late, batched or repeated values
@@ -78,16 +80,21 @@ public:
             _intAtCharge -= (float) _integrator.get();
             _integrator.reset();
         }
-        _covS += (float) _integrator.add(-ibat, nowUs) * 1e-6f;
-        _ahSinceFull.store((float) _integrator.get(), std::memory_order_relaxed);
+        const auto dt = _integrator.add(-ibat, nowUs);
+        if (!dt || dt >= BREAK_US) _breaks.fetch_add(1, std::memory_order_relaxed);
+        _covS += (float) dt * 1e-6f;
+        _ahSinceFull.store((float) _integrator.get(), std::memory_order_release);
     }
 
     // consumer thread. A pending markFull() reads as 0 until the producer
     // honors it, so the integrator stays single-writer without a revert window.
     [[nodiscard]] float ahSinceFull() const {
         if (_resetRequested.load(std::memory_order_relaxed)) return 0.f;
-        return _ahSinceFull.load(std::memory_order_relaxed);
+        return _ahSinceFull.load(std::memory_order_acquire);
     }
+
+    // count of coverage breaks; read after ahSinceFull(): an Ah value that holds a break's interval comes with it
+    [[nodiscard]] uint16_t breaks() const { return _breaks.load(std::memory_order_relaxed); }
 
     // consumer thread: zero now (via the pending flag) and reset the integrator
     // on the next producer update (~1 BMS cycle later).
