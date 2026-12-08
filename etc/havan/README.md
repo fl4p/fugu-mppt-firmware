@@ -55,6 +55,16 @@ scp etc/havan/fugu-sweep-collector.service havan-ts:/tmp/ && ssh havan-ts 'sudo 
 
 Tests: `.venv/bin/python3 -m pytest etc/test_sweep_collector.py`.
 
+## Console on havan
+
+`~/pv/fugu-tools/fugu_console.py` is a wrapper that runs `etc/fugu_console.py` from a sparse checkout
+of this repo in `~/pv/fugu-src`, which holds only `etc/*.py`, `etc/fugu`, `etc/idf-devtools` and
+`src/console/con_guard.h` (about 4 MB), with `etc/mqtt.env` linked to `~/pv/fugu-tools/mqtt.env`. The user
+timer `fugu-src-pull.timer` pulls it daily at 03:20 and updates both submodules. Run it with
+`~/miniconda3/bin/python3` (paho v2); the system python's paho is too old. havan has no `lock.sh`, so
+commands to fry or flat need `--no-lock-guard`: take the lock on the Mac first. The copy from May 2026 that
+it replaced is kept as `fugu_console.py.old-20260522`.
+
 ## Plotting
 
 `etc/sweep_surface.py DEVICE [YYYY-MM-DD] [--png] [--open]` draws one UTC day of `sweep` (with `sweep_ascii` where
