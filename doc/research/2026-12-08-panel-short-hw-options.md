@@ -31,46 +31,61 @@ with a full Chrome header set (UA-only curl got Akamai 403); they are kept in th
 
 ## Fuse with the BF left on
 
-The BF stays on (no firmware stop); the run reports when each I²t is reached in the panel path (the F3 position,
-between the panel connector and Solar+) and in F1.
+The BF stays on; the runs report when each I²t is reached in the panel path (the F3 position, between the panel
+connector and Solar+) and in F1. Two PWM policies after the short: stopped 1 ms later with the BF left on (`stop1ms`,
+the response this record examines) and never stopped (`pwm_on`, for reference).
 
-| Panel fuse I²t | Melts after (25 / 10 mΩ) | F1 melts after (25 / 10 mΩ) | First | HS energy to then | BF energy, Vds max |
-|---|---|---|---|---|---|
-| 401 (SPF 10 A) | 2.2 / 1.1 ms | 8.6 / 3.7 ms | panel | 1.2-1.8 J | 0.24-0.30 J, Vds 0.19-0.36 V |
-| 505 (SPF 15 A) | 2.8 / 1.3 ms | | panel | 1.5-2.3 J | 0.30-0.39 J |
-| 625 (MINI 58 V 25 A) | 3.5 / 1.6 ms | | panel | 1.9-2.9 J | 0.38-0.49 J |
-| 1313 (SPF 20 A) | 7.3 / 3.2 ms | | panel | 4.0-6.4 J | 0.83-1.15 J |
-| 2141 (SPF 25 A) | 11.9 / 5.1 ms | | **F1** | 4.7-7.5 J | 0.98-1.38 J |
+| Panel fuse I²t (A²s) | Reached after, 25 / 10 mΩ | HS energy to then | BF energy to then |
+|---|---|---|---|
+| 401 (SPF 10 A) | 1.77-1.80 / 1.06 ms | 1.2-1.5 J | 0.16-0.28 J |
+| 505 (SPF 15 A) | 2.14-2.17 / 1.22-1.23 ms | 1.5-1.9 J | 0.19-0.32 J |
+| 625 (MINI 58 V 25 A) | 2.56-2.60 / 1.43 ms | 1.9-2.4 J | 0.23-0.36 J |
+| 1313 (SPF 20 A) | 5.01-5.05 / 2.59-2.60 ms | 4.1-5.0 J | 0.44-0.63 J |
+| 2141 (SPF 25 A) | 7.96-8.01 / 3.98-4.00 ms | 6.8-8.1 J | 0.71-0.96 J |
+| F1 3300 | 11.6-11.7 / 5.32-5.37 ms | 9.4-12.1 J | 1.0-1.5 J |
 
-Ranges span the HS with sync drive (lower) and body diode only (higher); the current-schematic pump (VDDB) gives the
-same times. The input bank's dump into the short adds 36-50 A²s to the panel fuse within 50 µs, 6-12 % of the
-smallest rating.
+`stop1ms` policy; ranges span the HS with sync drive, body diode only, and the current-schematic pump (VDDB). With
+PWM stopped the battery current falls from about 630 to 530 A (25 mΩ; 980 to 770 A at 10 mΩ), so F1 is reached later
+than with PWM running (`pwm_on`: 8.6-8.9 / 3.7-3.9 ms, where 2141 A²s comes after F1 at 11.9-12.4 / 5.1-5.3 ms).
+The BF's Vds stays below 0.4 V throughout. The input bank's dump into the short adds 36-50 A²s to the panel fuse
+within 50 µs. Full table: `out/q12_fuse.csv`.
 
-- **With the BF left on, the BF only conducts**: 0.2-1.4 J at Vds below 0.5 V until a fuse clears. The damaging step
-  in Q10 was turning it off, not carrying the current.
-- **The HS takes 1.2 J to 7.5 J**, in proportion to the fuse's I²t. Whether the two TO-220 FullPAKs survive that was
-  not checked (no thermal model); a smaller fuse is the only lever on it.
+- **With the BF left on, the BF only conducts** up to the first I²t threshold: 0.16-1.5 J at Vds below 0.4 V. The
+  damaging step in Q10 was turning it off, not carrying the current. Energy after that instant depends on the real
+  clearing, which is not modelled.
+- **The HS takes 1.2 J to 12 J**, rising with the I²t that has to be reached. Whether the two TO-220 FullPAKs
+  survive that was not checked (no thermal model).
+- **Which fuse clears first is a comparison inside this model, not coordination.** The SPF values are clearing I²t
+  from 20 kA tests, applied here to faults of 530-980 A; the 997 value is a typical melting I²t from breaking tests.
+  Neither is the fuses' behaviour at this current and waveform. In the model the 15 A fuse has the widest margin
+  over F1 of the gPV sizes (4-5x in time); establishing real selectivity needs the fuses' time-current data at 0.5-1 kA and
+  their tolerances.
 
-### Clearing
+### Commutation when a fuse opens
 
-A fuse is modelled as an ideal switch opening at its melt instant, its arc held as a clamp at 40-100 V. (An ideal
-opening without the clamp gives kV spikes from the loop inductances, which no real fuse produces.)
+A fuse is modelled as an ideal switch opening at its melt instant (taken from the `stop1ms` runs), with back-to-back
+clamps holding 40-100 V across it. This is a prescribed-voltage commutation experiment: it shows where the coil
+current goes, not whether or how a real fuse arc extinguishes. The voltage across the fuse in these runs is the
+clamp level by construction. (Without the clamp, the ideal opening gives kV spikes from the loop inductances.)
 
-- **Panel fuse (625 A²s, 530-770 A at opening):** the coil current moves into the input bank, which rises to 42-49 V
-  (HS Vds at most 42 V, LS at most 49 V); the current is gone after 0.23-0.31 ms; the BF stays on at Vds below 0.3 V.
-  Independent of the arc voltage. The fuse then holds about 49 V, inside the MINI's 58 V and 1000 A rating.
-- **F1 (battery side):** the board side of F1 (Bat+, BflowS through the still-on BF) swings to −17 V (40 V arc) or
-  −24 V (80 V arc) for about 0.2 ms. That reverse-biases C10 (electrolytic, on BflowS) and needs F1 to hold
-  Vbat + 17-24 V = 43-50 V while clearing, above its 32 V DC rating.
-- **A Schottky from ground to BflowS** (the deck's `schottky_bfs`, ST15100S model) clamps BflowS at −3.0 to −3.4 V;
-  the coil current freewheels through it for about 1.65 ms. F1 then only needs to commutate against about
-  Vbat + 3 V. The fuse voltage in these runs is the clamp level by construction, so the model does not show the arc
-  itself.
+- **Panel fuse (625 A²s, opening at 530 / 770 A):** the coil current moves into the input bank, which rises to
+  42-49 V (HS Vds at most 42 V, LS at most 49 V); it is gone after 0.23-0.31 ms, and the BF stays on at Vds below
+  0.3 V. These figures do not change between a 60 V and a 100 V clamp. The voltage left across the opened fuse is
+  the input bank's 42-49 V.
+- **F1 (battery side, opening at 530 / 770 A):** the board side of F1 (Bat+, and BflowS through the still-on BF)
+  swings to −17 V (40 V clamp) or −24 V (80 V clamp) for about 0.2 ms, which reverse-biases C10 (electrolytic, on
+  BflowS).
+- **A Schottky from ground to BflowS** (the deck's `schottky_bfs`, ST15100S model) holds BflowS at −3.0 to −3.4 V
+  in the same event; the rest of the coil current goes into C10 and the decay takes about 1.65 ms. The diode carries
+  171-196 A peak, 3.5-4.1 A²s, 75-85 mJ. These are the demands on the part, not a validation of the ST15100S or any
+  other part.
 
 ## Fast hardware trip
 
 A comparator stops PWM and turns the BF off 2 µs after the battery current crosses 25, 50 or 100 A (reached
-83-151 µs after the short).
+83-151 µs after the short). The crossing times come from the untripped runs, which follow the same trajectory up to
+the trip; the currents at the off command (26, 52, 106 A) confirm the timing. Gate-drive ramps and logic thresholds of
+a real comparator add to the 2 µs.
 
 ### Gate pulled to ground (Q4 with R22 = 1 kΩ or 100 Ω)
 
@@ -91,45 +106,53 @@ turn-off is fast enough to avalanche (61 V, 17-99 A in the bank). This is the sa
 Both battery resistances give the same figures within 1 %. Battery current peaks 29 / 58 / 120 A.
 
 - **A source-referenced turn-off is the fix that matters**: energy drops from 0.6 J to 0.5-9 mJ, and the BF stays off.
-- **Up to 50 A the BF stays below breakdown**; at 100 A the bank takes about 40 A in avalanche (about 14 A per die
-  with equal sharing, below the 50 A IAS) for 9 mJ. A trip threshold of 50 A or less keeps it out of avalanche.
-- The Schottky adds little to the trip itself but is the same part that protects C10 and F1 in the F1-clearing case.
+- **Up to 50 A the BF stays below 60 V**; at 100 A up to about 40 A flows in the bank while Vds is above 60 V (a
+  proxy for avalanche; about 14 A per die with equal sharing, against IAS 50 A per die at Tj 25 C). The 9 mJ is the
+  BF's total energy after the trip, not an isolated avalanche energy (EAS 455 mJ). A trip threshold of 50 A or less
+  keeps it below 60 V.
+- The Schottky adds little to the trip itself; its role is the F1-opening case above.
 
 ## Implications
 
 **Firmware (fry/flat today).** `shutdownDcdc()` (`src/control/mppt.cpp`) and the reverse-current response open the BF
 on every trip. For a battery-fed short at hundreds of amps that is the damaging step (Q10); leaving the BF on and
-letting a fuse clear costs the BF about 1 J. A rule "do not open the BF while the battery-loop current is above
+letting a fuse reach its I²t costs the BF 0.16-1.5 J in the model. A rule "do not open the BF while the battery-loop current is above
 I_safe" would follow, but I_safe for the as-built 47 kΩ ground-referenced turn-off was not determined (Q10 only ran
 it at hundreds of amps, and the normal backflow trips at a few amps work daily). That sweep is needed before any
 firmware change; this record does not propose a value.
 
 **fry/flat (no PCB change).** A gPV fuse (1000 V DC, 10x38) in the panel lead at the converter:
 
-- clears before F1 if its I²t is well below F1's: 15 A (505 A²s) at both battery resistances, 20 A (1313 A²s) only
-  at 25 mΩ (7.3 vs 8.6 ms) and not reliably at 10 mΩ (3.2 vs 3.7 ms);
-- must still carry the string: the usual sizing is 1.56 x Isc. The strings' Isc is not in this record; it decides
-  whether 15 A is possible. If the string needs 25 A, F1 clears first and the F1-clearing case above applies
-  (C10 reverse bias, F1 beyond its voltage rating) without the Schottky, which needs a board change.
-- A 58 V MINI is not an option there: the fry string reaches about 76 V open circuit.
+- reaches its I²t before F1 in the model at every gPV size up to 25 A with PWM stopped after 1 ms (the 15 A size
+  with the widest margin); as above, that is not proven selectivity;
+- must still carry the string. US practice (NEC 690.8 and 690.9) sizes PV overcurrent protection at 1.25 x 1.25 =
+  1.56 x Isc, below the module's maximum series fuse rating; other codes differ. The strings' Isc is not in this
+  record; it decides the size. If F1 opens first after all, C10 sees the reverse bias above, which only a board
+  change (the Schottky) removes.
+- A 58 V MINI is not an option there: the fry string reached 76 V open circuit on the 12-03 meter check.
 
 **Current schematic (PCB change).**
 
-1. Comparator on the battery-loop shunt R26 (low side, BuckGND to GND, so ground-referenced; 0.5 mΩ: 50 A = 25 mV),
+1. Comparator on the battery-loop shunt R26 (low side, BuckGND to GND, so ground-referenced; 0.5 mΩ in the current
+   schematic: 50 A = 25 mV; a board with flat's effective 1 mΩ would see 50 mV),
    trip at 50 A or less, about 2 µs to action, latched, readable and clearable by the MCU. It disables the gate
    driver and turns the BF off.
 2. BF turn-off referenced to BflowS (about 100 Ω gate to source), in place of or in addition to Q4/R22 to ground.
-3. Schottky from ground to BflowS, rated for 100-150 A pulses at trip and about 800 A for a millisecond-scale
-   F1-clearing freewheel (10 mΩ battery case).
-4. F3 at 625 A²s (25 A MINI 58 V) clears before F1 in this model; it is only usable where the panel side stays below
-   58 V open circuit.
+3. Schottky from ground to BflowS. Simulated demand: 99-135 A pulses at a trip, 171-196 A peak and 3.5-4.1 A²s
+   (75-85 mJ) over about 1.65 ms when F1 opens. The part has to be qualified against that (surge rating, transient
+   thermal impedance, starting Tj); the ST15100S here is only a SPICE model.
+4. F3 at 625 A²s (25 A MINI 58 V) reaches its I²t before F1 in this model; it is only usable where the panel side
+   stays below 58 V open circuit.
 
 ## Limitations
 
 - Not measured. Model as in Q10: BF square-law fit, HS generic Level 1 (energies indicative), battery as R + L,
-  ideal fast short. SPF figures are clearing I²t used as melting I²t (conservative for melt time).
-- Fuse clearing is an ideal switch plus a voltage clamp; real arc voltage and clearing time are not modelled. F1's
-  behaviour above its 32 V rating is not modelled at all.
+  ideal fast short.
+- Fuse data: SPF clearing I²t from 20 kA tests and the 997's typical melting I²t from breaking tests, both applied as
+  melting thresholds at 530-980 A; no tolerances. The melt instants are model comparisons, not clearing times.
+- Fuse opening is an ideal switch plus a voltage clamp: a commutation experiment. Arc voltage, extinction and
+  recovery are not modelled, so nothing here shows that F1 or a panel fuse interrupts at these voltages; F1's DC
+  rating is 32 V.
 - No thermal model: HS and BF energies are compared to datasheet ratings only. Per-die figures assume equal sharing.
 - The comparator is ideal (threshold, 2 µs delay); noise immunity against the normal switching current (fry's
   battery current reaches tens of amps in normal operation) was not studied and sets the lowest usable threshold.
