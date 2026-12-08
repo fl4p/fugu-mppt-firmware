@@ -2438,7 +2438,7 @@ static void test_reboot_rtc_guards() {
     CHECK(u.r.terminated() && !(bool) u.c->termCond, "pending: tag kept before the first cell frame");
     CHECK(u.rebootRestores(), "second reset before the first cell frame: restored");
 
-    // the BMS silent after the reset: no latch (no full without data), the stale path holds float
+    // the BMS silent after the reset: no latch (no full without data), the kept tag holds the converter off
     again();
     u.boot();
     float hi = 0;
@@ -2446,7 +2446,8 @@ static void test_reboot_rtc_guards() {
         u.idle(1, i % 2);
         hi = std::max(hi, u.c->Vout_max());
     }
-    CHECK(!(bool) u.c->termCond && !u.c->chargeHold(), "no BMS frames: not terminated");
+    CHECK(!(bool) u.c->termCond, "no BMS frames: not terminated");
+    CHECK(u.c->staleFull() && u.c->chargeHold() && u.c->fullHoldsOff(), "no BMS frames: stale-full hold-off");
     CHECK(hi <= 26.8f + 0.01f, "no BMS frames: float cap, max %.3f", hi);
 }
 

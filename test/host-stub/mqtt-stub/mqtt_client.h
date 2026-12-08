@@ -37,7 +37,7 @@ typedef enum {
     MQTT_EVENT_BEFORE_CONNECT, MQTT_EVENT_DELETED,
 } esp_mqtt_event_id_t;
 
-enum { MQTT_ERROR_TYPE_NONE = 0, MQTT_ERROR_TYPE_TCP_TRANSPORT };
+enum { MQTT_ERROR_TYPE_NONE = 0, MQTT_ERROR_TYPE_TCP_TRANSPORT, MQTT_ERROR_TYPE_CONNECTION_REFUSED };
 
 struct esp_mqtt_error_codes_t {
     esp_err_t esp_tls_last_esp_err;

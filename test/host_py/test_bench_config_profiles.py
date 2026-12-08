@@ -20,7 +20,7 @@ def test_open_output_profile_is_complete_and_changes_only_the_charger_limit():
     # wifi.conf is gitignored (holds the lab PSK), so it is absent on a fresh clone.
     expected = {
         "board.conf", "charger.conf", "coil.conf", "converter.conf",
-        "limits.conf", "sensor.conf", "tele.conf", "tracker.conf",
+        "limits.conf", "sensor.conf", "sync.conf", "tele.conf", "tracker.conf",
     }
 
     def tracked(profile):
