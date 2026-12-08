@@ -547,9 +547,9 @@ class BatteryCharger {
     float _staleCap = NAN; // [V] bus cap latched for the cell-data gap that began at _staleCapTicks
     uint32_t _staleCapTicks = 0;
     // BMS cells stale at or near full: 1 converter held off, 2 released until fresh cells (no re-latch)
-    volatile uint8_t _staleFull = 0;
-    float _staleFullAh = NAN; // ahSinceFull at the hold-off
-    uint32_t _staleLowT = 0; // wallClockTicks() since the idle pack voltage is below the release level, 0 none
+    std::atomic<uint8_t> _staleFull{0};
+    float _staleFullAh = NAN; // 1: ahSinceFull baseline, 2: Ah output since the release
+    uint32_t _staleLowT = 0; // 1: wallClockTicks() since the idle Vout is below the release level (0 none), 2: last output sample
     // terminated without authority, joined at float because the pack discharges; also read on the RT core
     std::atomic<bool> _termJoin{false};
     uint8_t _termRestore = 0; // terminated at the soft reset: 1 latch on the first fresh cell frame, 2 latched
@@ -759,7 +759,7 @@ public:
                     && batSt.vcell_high < params.cv_min));
     }
     // BMS cells went stale with the pack full, in the CV hold or near cv_eoc: the converter stays off
-    [[nodiscard]] bool staleFull() const { return _staleFull == 1; }
+    [[nodiscard]] bool staleFull() const { return _staleFull.load(RLX) == 1; }
     // a kept latch is back and its cell data fresh: stops a converter that did not start on a discharging pack
     [[nodiscard]] bool restoredFull() const {
         return _termRestore >= 2 && bool(termCond) && batSt.haveValidCellVoltage()
@@ -776,34 +776,49 @@ public:
     void _updateStaleFull(float vout, float iout, bool psu) {
         constexpr float NEAR_EOC = 0.05f, REL_CELL_DROP = 0.1f; // [V/cell] below cv_eoc, cv_min
         constexpr uint32_t REL_S = 300;
+        const uint8_t st = _staleFull.load(RLX);
         if (psu || !_bmsCellSource || batSt.haveValidCellVoltage()) {
-            if (_staleFull == 1) ESP_LOGW("charger", "stale-full hold-off ended: %s", psu ? "PSU" : "cells fresh");
-            _staleFull = 0;
+            if (st == 1) ESP_LOGW("charger", "stale-full hold-off ended: %s", psu ? "PSU" : "cells fresh");
+            _staleFull.store(0, RLX);
             return;
         }
-        if (_staleFull == 0) {
+        // the release budget: the output Ah after a release is an upper bound of the pack charge (loads draw part)
+        const float budget = std::isfinite(params.Cbat) && params.recharge_dod > 0.f ? params.recharge_dod * params.Cbat
+                                                                                      : NAN;
+        if (st == 2) {
+            const uint32_t now = wallClockTicks(), dt = now - _staleLowT;
+            if (!dt) return;
+            _staleLowT = now;
+            if (std::isfinite(iout) && iout > 0.f) _staleFullAh += iout * (float) dt * (1.048576f / 3600.f); // coarse tick 2^20 us
+            if (!(_staleFullAh >= budget)) return;
+            ESP_LOGW("charger", "stale-full: %.1f Ah out since the release, converter held off again", _staleFullAh);
+        } else if (st == 0) {
             if (!(bool(termCond) || termCond.cvHold() || termCond.stalePaused() || _termRestore == 1 ||
                   batSt.vcell_high >= params.cv_eoc - NEAR_EOC))
                 return;
-            _staleFull = 1;
-            _staleFullAh = batSt.coulombCounter.ahSinceFull();
-            _staleLowT = 0;
             ESP_LOGW("charger", "BMS cells stale near full (vcell %.3f%s): converter held off", batSt.vcell_high,
                      bool(termCond) ? ", terminated" : _termRestore == 1 ? ", kept latch" : "");
         }
-        if (_staleFull != 1) return;
+        if (st != 1) {
+            _staleFull.store(1, RLX);
+            _staleFullAh = batSt.coulombCounter.ahSinceFull();
+            _staleLowT = 0;
+            return;
+        }
         const char *why = nullptr;
-        if (std::isfinite(params.Cbat) && params.recharge_dod > 0.f && ibatFresh() &&
-            batSt.coulombCounter.ahSinceFull() - _staleFullAh > params.recharge_dod * params.Cbat)
-            why = "DoD";
-        if (params.n_cells && std::isfinite(iout) && iout < 0.05f &&
+        // the discharge counts only while ibat stays fresh: a gap rebases it
+        if (!ibatFresh()) _staleFullAh = batSt.coulombCounter.ahSinceFull();
+        else if (batSt.coulombCounter.ahSinceFull() - _staleFullAh > budget) why = "DoD";
+        if (params.n_cells && std::isfinite(iout) && iout < 0.05f && std::isfinite(vout) && vout > 0.f &&
             vout < params.n_cells * (params.cv_min - REL_CELL_DROP)) {
             if (!_staleLowT) _staleLowT = wallClockTicks() | 1;
             else if (wallClockTicks() - _staleLowT > secToCoarseTicks(REL_S)) why = "idle Vout";
         } else _staleLowT = 0;
         if (why) {
-            _staleFull = 2;
-            ESP_LOGW("charger", "stale-full hold-off released (%s, Vout %.2f)", why, vout);
+            _staleFull.store(2, RLX);
+            _staleFullAh = 0.f;
+            _staleLowT = wallClockTicks();
+            ESP_LOGW("charger", "stale-full hold-off released (%s, Vout %.2f), up to %.1f Ah", why, vout, budget);
         }
     }
 

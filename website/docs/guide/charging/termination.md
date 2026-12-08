@@ -132,7 +132,7 @@ The hold terminates the charge, and the pack counts as full, when:
 
 When the highest cell stays below `cv_float` for 4 frames (sun gone), the charger returns to charging instead.
 
-Stale BMS data pauses the hold with the converter off; it resumes when the data returns. Data that stays stale for 600 s more terminates the
+Stale BMS data pauses the hold (stale cell data with the converter off); it resumes when the data returns. Data that stays stale for 600 s more terminates the
 charge without counting the pack as full. `status` reports `CV HOLD (<seconds>s, ilim <amps>A)`, or
 `CV HOLD paused, BMS stale (...)`. [CV hold](../../internals/charger.md#cv-hold) describes the control loops, the
 approach before the hold, and the [stale pause](../../internals/charger.md#stale-pause).

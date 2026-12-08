@@ -86,13 +86,16 @@ Loads run from the pack while it is off. It starts again when one of these
 happens:
 
 - fresh cell data arrives;
-- with the BMS pack current still fresh, the pack discharges by
-  `recharge_dod` × `bat_c` from the switch-off;
+- the pack discharges by `recharge_dod` × `bat_c` while the BMS pack current
+  stays fresh (a gap in it restarts the count);
 - the converter stays idle (output below 0.05 A) with its Vout reading below
   `N_cells` × (`cv_float` − 0.1 V) for 300 s.
 
-After a restart by discharge or idle voltage, the stale limits above apply,
-and the converter does not switch off again until the cell data has been fresh.
+After a restart by discharge or idle voltage, the stale limits above apply
+until the converter has put out `recharge_dod` × `bat_c` (its output current,
+an upper bound of the pack charge since loads draw part of it). Then it
+switches off again and the release rules start over. Without `bat_c` the
+restart has no such limit. Manual duty (`dc N`) and PSU mode are not held off.
 The stop logs `backoff 4s [stale-full]`, and `status` adds
 `OFF (BMS stale near full)` to the charger state.
 
@@ -534,9 +537,12 @@ without coordination. The gains are sized for that:
 When the BMS cell voltage or pack current goes stale (older than 180 s)
 during a hold, the hold pauses instead of terminating:
 
-- The charger leaves the hold and switches the converter off
-  ([stale near full](#stale-near-full)); loads run from the pack. It does not
-  mark the pack full.
+- The charger leaves the hold. With stale cell data it switches the
+  converter off ([stale near full](#stale-near-full)) and loads run from the
+  pack; with only the pack current stale it holds the float fallback, as a
+  termination would: the output voltage limit glides from the bus voltage to
+  the float voltage and the hold's current limit is dropped. It does not mark
+  the pack full.
 - With fresh cell and current data again, the hold resumes on the next cell
   frame. Its current limit restarts at the output current and ramps up, so
   the output does not step. The hold time stops during the pause, so

@@ -210,6 +210,7 @@ class BootWatch(unittest.TestCase):
                "Guru Meditation Error: Core  1 panic'ed (LoadProhibited)", 'Rebooting']
         ok = ['I (35000) mppt: backoff 30s [sweep-no-mpp]', 'reset reason: SW',
               'W (35500) mppt: backoff 4s [term-restored] mid-sweep', 'W (35600) mppt: backoff 4s [term-restored]',
+              'W (35700) mppt: backoff 4s [stale-full]',
               'I (36000) mppt: START blocked: backoff (Vin=1 Vout=2 ntc=3 mcu=4)',
               'netguard: mqtt down 0 s, re-inits 0, guard reboots 0 since power-on']
         lines = self.LOG + [(t + 1 + k * 0.1, l) for k, l in enumerate(bad + ok)]

@@ -63,10 +63,11 @@ RE_TOKEN = re.compile(r'^token\s+(\S+)\s*$', re.M)
 RE_STATUS = re.compile(r'V=\s*([\d.]+)/\s*([\d.]+) I=\s*([\d.]+)/\s*([\d.]+)A\s+([-\d.]+)W.*?st=\s*([^,\s]+)')
 RE_DL_TOOK = re.compile(r'Download took (\d+) ms \((\d+) KB/s\)')
 # fault lines of a new boot (src/: main.cpp ADC/latency watchdogs, ina22x, mppt.h shutdownDcdc); the
-# sweep-no-mpp backoff, the term-restored stop (a termination kept across the reset), `START blocked: backoff` and
+# sweep-no-mpp backoff, the term-restored and stale-full stops (a kept termination, BMS cells stale near full;
+# charge_watch flags the stale BMS itself), `START blocked: backoff` and
 # the ina22x self-test line are normal at boot
 RE_FAULT = re.compile(r'ADC stall|Never got a sample|ina22x.*timeout|timeout!|Loop latency high|ADC error|'
-                      r'mppt: (PSU escalated )?backoff \d+s \[(?!sweep-no-mpp\]|term-restored\])|PSU latch|'
+                      r'mppt: (PSU escalated )?backoff \d+s \[(?!sweep-no-mpp\]|term-restored\]|stale-full\])|PSU latch|'
                       r'Guru Meditation|panic|abort\(\)|Backtrace:|assert failed|Rebooting|'
                       r'reset reason: (?!SW\b)', re.I)
 RE_LOGTS = re.compile(r'^[EWIDV] \((\d+)\) ')

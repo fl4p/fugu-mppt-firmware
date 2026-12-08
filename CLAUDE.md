@@ -95,7 +95,7 @@ is missing or is another build), the device's previous OTA record, and
 with a reset uptime. Failed downloads are retried (`--retries 2`, backoff 30/90 s; a broker link lost after `ota` was sent is recorded as `lost`, not retried) with throughput, relay status and
 whether the device rebooted (the firmware's 300 s OTA watchdog restarts it). `--verify` (default; `--no-verify`) then
 waits for `rollback=VALID` (`--valid-timeout 90`), watches the new boot's log (from the first line after the reboot) for ADC stall, INA timeout,
-loop latency, protection backoff (not the boot's `sweep-no-mpp` or a restored termination's `term-restored`), panic, non-SW reset and reboot lines (`--watch 120`) and prints power before/after. Each OTA is recorded in `elf-archive/ota-owners.jsonl` (who, version,
+loop latency, protection backoff (not the boot's `sweep-no-mpp`, a restored termination's `term-restored` or a stale-BMS-near-full `stale-full`), panic, non-SW reset and reboot lines (`--watch 120`) and prints power before/after. Each OTA is recorded in `elf-archive/ota-owners.jsonl` (who, version,
 sha256, git sha, dirty paths, result). Around each transfer the NAT gateway's Wi-Fi TX power gets a timed boost
 (`POST /txpower?wifi=20&for=N`), cancelled afterwards by a plain set of the persisted level, also on failure or Ctrl-C
 (`--gw`, `--gw-tx-dbm`, `--no-gw-boost`); gateway errors only warn, and after a `kill -9` the boost reverts
