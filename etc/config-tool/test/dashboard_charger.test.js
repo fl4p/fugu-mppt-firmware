@@ -193,6 +193,11 @@ test('BLE enable sequence asks for status; charging colour class; more info carr
   Dash.ingest(Dash.devices.get('fbuck'), { fields: { P: 300 }, ts: 0 }, 'test'); Dash.flush();
   assert.equal(card(window, 'fbuck').querySelector('.cstate').textContent, 'cv hold balance (120/1800s, ilim 9.0A)');
   assert.equal(card(window, 'fbuck').querySelector('.cstate').className, 'cstate s-cvhold');
+  // converter off while the BMS is stale near full: named, in the warning colour
+  Dash.devices.get('fbuck').chg = Dash.parseChargerStatus(['Charger: TERMINATED (float), OFF (BMS stale near full)']);
+  Dash.ingest(Dash.devices.get('fbuck'), { fields: { P: 0 }, ts: 0 }, 'test'); Dash.flush();
+  assert.equal(card(window, 'fbuck').querySelector('.cstate').textContent, 'terminated (float), off (BMS stale near full)');
+  assert.equal(card(window, 'fbuck').querySelector('.cstate').className, 'cstate s-terminated paused');
 });
 
 test('snapshot: dev.chg round trip, restored as stale until a fresh reply', async () => {
@@ -255,4 +260,18 @@ test('mode time: drawn as a stacked bar under the charger line', async () => {
   assert.equal(m.querySelectorAll('.bar span').length, 5, 'zero buckets get no segment');
   assert.equal(m.querySelector('.leg').textContent, 'MPPT 50 %CV 10 %float 30 %off 10 %', 'sweep < 0.5 % has no legend');
   assert.match(m.firstChild.textContent, /^today 10\.0 h$/);
+});
+
+test('status: the stale-near-full OFF qualifier and an auto Vbat_max parse (cli.cpp cmdStatus)', async () => {
+  const { window } = await loadDash();
+  const Dash = window.Dash;
+  const off = Dash.parseChargerStatus(['Charger: charging, OFF (BMS stale near full)',
+    '  Vbat_max=28.80V (auto) Vout_max=28.40V  Iout_lim=39.0A Iout_max=20.0A  n_cells=8']);
+  assert.equal(off.state, 'charging'); assert.equal(off.off, 'BMS stale near full');
+  assert.equal(off.vbatMax, 28.8); assert.equal(off.voutMax, 28.4); assert.equal(off.ioutLim, 39); assert.equal(off.ioutMax, 20);
+  const t = Dash.parseChargerStatus(['Charger: TERMINATED (float), OFF (BMS stale near full)']);
+  assert.equal(t.state, 'terminated'); assert.equal(t.detail, 'float'); assert.equal(t.off, 'BMS stale near full');
+  const h = Dash.parseChargerStatus(['Charger: CV HOLD paused, BMS stale (120s, ilim 3.0A)']);
+  assert.equal(h.state, 'cvhold'); assert.equal(h.sub, 'paused, BMS stale'); assert.equal(h.detail, '120s, ilim 3.0A'); assert.equal(h.off, undefined);
+  assert.equal(Dash.parseChargerStatus(['  Vbat_max=29.20V (auto, no pack yet) Vout_max=29.20V  Iout_lim=10.0A Iout_max=10.0A  n_cells=8']).voutMax, 29.2);
 });

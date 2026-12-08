@@ -616,8 +616,8 @@ function finishCurveReq(dev){
 // `status` reply (src/console/cli.cpp cmdStatus) -> charger snapshot; unmatched fields stay undefined.
 const CHG_STATES = ["terminated", "charging", "blocked", "hold", "cvhold"];
 const CHG_RE = {
-  state:   /Charger: (TERMINATED|charging|BLOCKED|PARTIAL HOLD|CV HOLD)\b(?: ([^(]*?))?(?: \(([^)]*)\)|\s*$)/,
-  limits:  /Vbat_max=(\S+?)V Vout_max=(\S+?)V\s+I(?:bat|out)_lim=(\S+?)A Iout_max=(\S+?)A/,
+  state:   /Charger: (TERMINATED|charging|BLOCKED|PARTIAL HOLD|CV HOLD)\b(?: ([^(]*?))?(?: \(([^)]*)\)|(?=, OFF \()|\s*$)(?:, OFF \(([^)]*)\))?/,
+  limits:  /Vbat_max=(\S+?)V(?: \([^)]*\))? Vout_max=(\S+?)V\s+I(?:bat|out)_lim=(\S+?)A Iout_max=(\S+?)A/,
   bms:     /BMS vcell_high=(\S+?)V \(([^,]+), (?:(\d+)s ago|never)\)\s+ibat=(\S+?)A \(([^,]+), (?:(\d+)s ago|never)\)/,
   dod:     /DoD since full: (\S+?)% \/ (\S+?)% to recharge/,
   ceiling: /ceiling=(\S+?)%\s+last full (?:(\S+?)h ago \(full charge every (\S+?) d\)|unknown)/,
@@ -636,6 +636,7 @@ function parseChargerStatus(lines){
     c.state = { TERMINATED:"terminated", charging:"charging", BLOCKED:"blocked", "PARTIAL HOLD":"hold", "CV HOLD":"cvhold" }[m[1]];
     if (m[2]) c.sub = m[2];
     if (m[3]) c.detail = m[3];
+    if (m[4]) c.off = m[4];
   }
   if ((m = find(CHG_RE.limits))){ c.vbatMax = num(m[1]); c.voutMax = num(m[2]); c.ioutLim = num(m[3]); c.ioutMax = num(m[4]); }
   if ((m = find(CHG_RE.bms))){
@@ -1506,8 +1507,8 @@ function renderChg(dev){
   let title = "charger status " + fmtAge(age) + (dev.chgRestored ? " (saved)" : ""), word = c.state;
   // the firmware says "charging" for "not terminated"; without input power that is idle
   if (word === "charging" && Number.isFinite(dev.tele.P) && dev.tele.P < CFG.chargingMinW){ word = "idle"; title += " · not terminated, no input power"; }
-  h.textContent = (word === "cvhold" ? "cv hold" : word) + (c.sub ? " " + c.sub : "") + (c.detail ? " (" + c.detail + ")" : "");
-  h.className = "cstate s-" + word + (/^paused/.test(c.sub || "") ? " paused" : "") + (stale ? " stale" : "");
+  h.textContent = (word === "cvhold" ? "cv hold" : word) + (c.sub ? " " + c.sub : "") + (c.detail ? " (" + c.detail + ")" : "") + (c.off ? ", off (" + c.off + ")" : "");
+  h.className = "cstate s-" + word + (/^paused/.test(c.sub || "") || c.off ? " paused" : "") + (stale ? " stale" : "");
   h.title = e.title = title;
   e.classList.toggle("stale", stale);
   const out = [];
