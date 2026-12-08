@@ -331,5 +331,102 @@ sigma_dP0 and crossing rate at the fleet config, 500 W (flat 600 W), 3 seeds:
 - `analyze.py` (OAT gains, gate, regressions), `analyze_full.py` (full-grid ranking).
 - `oat.jsonl.gz`, `dpn.jsonl.gz`, `full.jsonl.gz`: one row per run (case, config, host, parsed metrics).
 - `plan_h2h.py`, `analyze_h2h.py`, `h2h.jsonl.gz`: the default head-to-head (rows carry the binary sha).
+- `plan_h2h_inv2500.py`, `h2h_inv2500.jsonl.gz`: the head-to-head on the 2.5 kW inverter profiles.
 - Re-run: `offload build-sim <tree> BIN`, then `FA_FAMS=… test/host-stub/filter-grid.py run <plan> BIN RESDIR
   --host H`, `filter-grid.py table RESDIR OUT.jsonl`, `analyze.py OUT.jsonl`.
+
+## Own inverter at 2.5 kW (2026-12-08)
+
+The default head-to-head again, on two new profiles from the fleet's own inverter: the 60 s adcscope captures
+`fry/inverter2500w-midday-20261204T120627Z` and `flat/…` (same moment, ~2.5 kW AC load, battery discharging
+50-75 A, PV 565 W on fry and 637 W on flat).
+
+Profiles (`inverter_profiles.py`, commit `01f33b20`):
+
+- Checked first: no clipping (each channel's extremes occur 1-9 times), no dropped samples (no phase step of the
+  100 Hz line between 64-sample blocks, the smallest that one lost sample would cause is 0.43 rad on flat and
+  1.2 rad on fry; largest isolated step 0.17-0.25 rad). The INA226 channels' line wanders +-0.3 % (fry) and
+  +-0.7 % (flat), the ESP32 Vin channel +-0.03 %: the INA226's own clock drifts, the inverter does not. Kept in the
+  profile.
+- Rates from the 100 Hz line as for the other inverter profiles: fry Vin 461, Vout/Iout 512 sps; flat Vin 461,
+  Vout/Iout 1468 sps (the scope labelled 1449). The script's line search (0.15-0.33 cycles/sample) missed flat's
+  line at 0.068; entries with telemetry now search +-15 % around the line the scope's rate implies.
+- Scaled to the InfluxDB `mppt` means over the capture (not the 60 V / 26.5 V convention): fry Ui 62.60 V,
+  Uo 25.54 V, I 22.14 A; flat 53.73 V, 24.83 V, 25.65 A. flat's Uo reads 0.3-0.9 V low while converting, so its
+  Vout scale is ~2 % high.
+- Iout_capture (the SIM_NOISE_EXP reference) = the converter's output current from telemetry: fry 22.14 A,
+  flat 25.65 A. The battery's 50-75 A discharge is not the converter's current and does not enter.
+- The Iout scale comes from telemetry too (`noise_profile.py --iout`, A per scope unit). The scope sends the INA226
+  current register / 3, whose LSB follows each board's shunt and range: 15.4 mA per scope unit on fry, 7.5 mA on
+  flat here, against the 3.2 mA (`I_LSB`, 35 A range) the older profiles assume. fry's 2026-11-18 dusk capture gives
+  15.2 mA too, so the fry-based profiles were probably built with an Iout residual ~4.8x too small in amperes. That
+  cancels at exp 1 (residual x Iout / Iout_capture, both from the same LSB) but not at exp 0. Not re-verified for the
+  June capture (no telemetry kept from June).
+
+| profile | Vin rms | Vout rms | Iout rms | Iout rms / Iout_capture | 100 Hz share (Vin / Vout / Iout) |
+|---|---|---|---|---|---|
+| fry-inv2500 | 482 mV | 150 mV | 0.91 A | 4.1 % | 100 / 99 / 100 % |
+| flat-inv2500 | 303 mV | 153 mV | 0.30 A | 1.2 % | 100 / 52 / 95 % |
+| fry-inv (June, 2 kW) | 315 mV | 147 mV | 1.21 A (`I_LSB` units) | 22 % | 99 / 100 / 99 % |
+| fry (fleet) | 46 mV | 18 mV | 0.10 A (`I_LSB` units) | 3.8 % | 87 / 86 / 94 % |
+
+Residuals after the 0.3 Hz high-pass; share = power within +-1 Hz of the line over the power above 3 Hz. flat's
+Vout has 23 % of its variance at 0.3-5 Hz. The tone is a pure 2x-line sine; no harmonic carries more than 1 %.
+
+Setup: plan `plan_h2h_inv2500.py`, the same 4 configs (depth -15, Q 20, filt_len 20), 7 energy and limiter
+conditions plus cv-hold-pair and cv-hold-ripple, 3 seeds (ofs 0 / 3.1 / 6.7), exp 1 and exp 0. fry-inv2500 on
+wx-sun-fry at 512 sps, flat-inv2500 on wx-sun-flat at its 1468 sps. fry-inv and fry-inv@exp0 ran again as the
+control. 648 runs, all on vup (pgx93 dropped ssh connections), sim at `65850230` (binary sha256 `23f49aa8225e…` in every
+row), tag `fugu-filterauto-inv2500`. Data: `h2h_inv2500.jsonl.gz`, analysis `analyze_h2h.py`.
+
+Mean paired gain over notch+d0 across the 7 energy conditions (wins / losses beyond 2 sd as above):
+
+| family | both+d8 - notch+d0, pp | wins | losses | both+d0 | notch+d8 |
+|---|---|---|---|---|---|
+| fry-inv2500 | +0.08 | 3/7 | 1/7 | +0.08 | +0.01 |
+| fry-inv2500@exp0 | +0.23 | 3/7 | 0/7 | +0.22 | +0.15 |
+| flat-inv2500 | +1.85 | 3/7 | 0/7 | +1.85 | +0.00 |
+| flat-inv2500@exp0 | +1.83 | 1/7 | 0/7 | +1.84 | -0.01 |
+| fry-inv (control) | +5.28 | 4/7 | 0/7 | +4.83 | +4.90 |
+| fry-inv@exp0 (control) | +0.74 | 0/7 | 1/7 | -0.88 | +0.98 |
+
+The controls match the 2026-12-08 head-to-head (+4.51 and +0.74 on pgx93 at `188f4ef7`).
+
+Per condition, both+d8 minus notch+d0 (2-sd margin in brackets):
+
+- **fry-inv2500:** wx-cloud-cv +0.56 (+0.42), ovl-ctl +0.05, ovl-sun +0.09 (wins); sun 70/250/500 W -0.02 to +0.02;
+  wx-cloud -0.15 (-0.25), the one loss, 0.15 pp. With exp 0, sun 70 W +1.17 (+0.49) and cloud-cv +0.54.
+- **flat-inv2500:** wx-cloud-cv +12.8 (+11.6) with both scalings; everything else -0.10 to +0.08. The gain is the
+  comb again: both+d0 gives the same, notch+d8 0.
+- **Seed spread:** small. notch+d0 sd is 0.00-0.06 pp on fry-inv2500 and flat-inv2500 except flat cloud-cv (0.58)
+  and fry exp-0 sun 70 W (0.32). fry-inv's is 0.2-15 pp (sun 500 W: 77.9 % +- 15.1).
+
+Trips, limiters, CV hold:
+
+- No trip in any exp-1 run of either new profile, either config. The exp-0 runs trip 1-2 times per run with both
+  configs alike (the calibration-noise trips with the converter off, see the limits below).
+- No Iout-OC trip anywhere on the new profiles. wx-ovl-ctl and wx-ovl-sun pass 3/3 with both configs; med3 peaks
+  1.03-1.10 x Iout_max for both+d8 against 1.04-1.08 for notch+d0. In June's fry-inv control, both configs trip
+  in ovl-sun (OVL 1/3 both+d8, 0/3 notch+d0) at 1.15-1.23 x.
+- Iout over the limit: both+d8 doubles the integral at the limiter (fry-inv2500 ovl-sun 4.6 -> 10.0 As, ovl-ctl
+  4.0 -> 8.3; flat-inv2500 2.3 -> 8.6 and 1.9 -> 7.3 As) at 0.1-0.2 s above the deadband, the same DC offset of
+  tens of mA as on the fleet profiles. The ovl-sun max on fry-inv2500 is 3.15 A against 1.77 A.
+- Vout over the cap, flat-inv2500 wx-cloud-cv: both+d8 8.2 s above cap + 20 mV, max 103 mV, against 0.7 s and
+  37 mV. That is the same pattern as flat in the earlier head-to-head and goes with the +12.8 pp.
+- CV hold: every config passes 3/3 on both new profiles, except notch+d0 on fry-inv2500 cv-hold-ripple (2/3; the
+  failing seed is ofs 3.1). Cell peaks 3.506-3.514 V; none over cv_eoc + 15 mV for any time.
+
+Against fry-inv (June, 2 kW):
+
+- The December ripple is about the same in volts (Vout 150 against 147 mV), but its Iout residual relative to the
+  converter's current is 4.1 % against 22 %. With exp 1 the June profile puts ~5x more Iout noise on the loop at
+  the same current. That makes June's large gains (+5.3 pp, sun 500 W +20 pp at 15 pp seed sd) and its ovl-sun
+  trips a much harsher case than the current installation.
+- On the December profiles both+d8 is neutral on fry (+0.08 pp) and wins only where a CV cap is active, as on the
+  fleet profiles.
+
+Conclusion for this installation: both+d8 as the default holds. It is never materially worse (worst condition
+-0.15 pp), gains in CV-capped cloud (+0.56 on fry, +12.8 on flat), and passes every trip, OVL and CV-hold check. The
+Iout-OC trip caveat (pv8a-inv in overload) does not appear: no Iout-OC trip on either new profile with either config or
+scaling. What remains is the doubled Iout-over-limit integral at the limiter (a DC offset of tens of mA) and the
+higher Vout over the cap on flat in cloud-cv.
