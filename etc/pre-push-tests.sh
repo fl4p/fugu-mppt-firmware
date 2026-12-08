@@ -1,0 +1,110 @@
+#!/bin/bash
+# pre-push hook: before a push to main, run on an offload host (pgx93) against the pushed commit
+#  - the host tests (test/host-stub) whose sources or headers include a changed file,
+#  - the Python tests (test/host_py, etc/test_*.py) when CI would run them.
+# Not run: mppt-sim scenarios, firmware build, docs. The host keeps a bare mirror (~/.cache/prepush-mirror.git) and
+# a venv (~/.cache/prepush-venv), both created on first use.
+#   etc/pre-push-tests.sh --install    hook into this clone (all its worktrees)
+#   SKIP_PREPUSH_TESTS=1 git push ...  skip once;  PREPUSH_HOST=vup.fabi.me  other offload host
+# A push is refused when a test fails or cannot be run. Logs stay in /tmp/prepush-<sha8>.
+[ "$1" = --install ] && {
+  h="$(git rev-parse --git-common-dir)/hooks/pre-push"
+  printf '%s\n' '#!/bin/bash' \
+    's="$(git rev-parse --show-toplevel)/etc/pre-push-tests.sh"' \
+    '[ -x "$s" ] || s="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)/etc/pre-push-tests.sh"' \
+    'exec "$s" "$@"' > "$h" && chmod +x "$h" && echo "installed $h"
+  exit
+}
+case "$2" in *fugu-mppt-firmware*) ;; *) cat > /dev/null; exit 0 ;; esac
+[ -n "$SKIP_PREPUSH_TESTS" ] && { echo "pre-push tests skipped (SKIP_PREPUSH_TESTS)" >&2; cat > /dev/null; exit 0; }
+
+OFFLOAD=${OFFLOAD:-$HOME/bin/offload}
+H=${PREPUSH_HOST:-pgx93}
+M=.cache/prepush-mirror.git V=.cache/prepush-venv
+Z=0000000000000000000000000000000000000000
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+check() { # $1 pushed sha, $2 remote sha
+  local sha=$1 base=$2 T rc=0 files host py sel
+  if [ "$base" = $Z ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    base=$(git merge-base "$sha" origin/main 2>/dev/null) || base=$(git rev-list --max-parents=0 "$sha" | tail -1)
+  fi
+  files=$(git -c core.quotePath=false diff --no-renames --name-only "$base" "$sha") || return 1
+  host=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|components/virtual-fat12/)')
+  py=$(printf '%s\n' "$files" | grep -E '^(etc/|test/host_py/|config/|src/)')
+  [ -z "$host$py" ] && return 0
+
+  T=$(mktemp -d "/tmp/prepush-${sha:0:8}-XXXX") || return 1
+  git worktree prune
+  echo "pre-push: tests for ${sha:0:8} on $H${host:+ (host)}${py:+ (python)}" >&2
+  # the submodules' pinned trees come from a local worktree, the commit with its history through the mirror
+  git worktree add -q --detach "$T/wt" "$sha" &&
+    { [ -z "$py" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init etc/fugu etc/idf-devtools; } ||
+    { echo "pre-push: local checkout of ${sha:0:8} failed" >&2; rc=1; }
+  if [ $rc = 0 ]; then
+    # older commits have no --affected: all tests
+    sel='$(test/host-stub/host-tests.sh --list)'
+    # runtime data (test/host-stub/data, scripts) is not in -MM output: all tests too
+    grep -q -- '--affected' "$T/wt/test/host-stub/host-tests.sh" &&
+      ! printf '%s\n' "$host" | grep -E '^test/host-stub/' | grep -qvE '\.(h|hpp|c|cpp)$' &&
+      sel="\$(test/host-stub/host-tests.sh --affected -j \$OFFLOAD_SLOTS $(printf '%s ' $host))"
+    cat > "$T/run.sh" <<EOF
+cd '$T/wt' || exit 2
+rc=0
+if [ -n '${py:+1}' ]; then
+  # esp-ota-ble host modules at the pinned version, as CI
+  v=\$(awk '/^  esp-ota-ble:/{f=1} f&&/version:/{print \$2; exit}' main/idf_component.yml | tr -d "\\"'")
+  e=~/.cache/esp-ota-ble
+  exec 9> ~/.cache/prepush.lock; flock 9
+  { [ -d \$e ] || git clone -q https://github.com/fl4p/esp-ota-ble.git \$e; } &&
+    { git -C \$e cat-file -e "\$v^{commit}" 2>/dev/null || git -C \$e fetch -q --tags origin; } &&
+    mkdir -p managed_components/esp-ota-ble && git -C \$e archive "\$v" | tar -x -C managed_components/esp-ota-ble ||
+    { echo "esp-ota-ble \$v checkout failed"; exit 2; }
+  flock -u 9
+  (MPLBACKEND=Agg ~/$V/bin/python -m pytest -q -p no:cacheprovider test/host_py etc/test_*.py > ../pytest.log 2>&1
+   echo \$? > ../pytest.rc) &
+fi
+if [ -n '${host:+1}' ]; then
+  s=$sel || { echo "test selection failed"; exit 2; }
+  echo "selected:" \$s
+  j=\$((OFFLOAD_SLOTS > 1 ? OFFLOAD_SLOTS - 1 : 1))
+  [ -z "\$s" ] || OUT=../host test/host-stub/host-tests.sh -j \$j \$s || rc=1
+  if [ -x test/host-stub/pmini-tests.sh ]; then
+    test/host-stub/pmini-tests.sh > ../pmini.log 2>&1 && echo "PASS pmini-tests" || { echo "FAIL pmini-tests"; rc=1; }
+  fi
+fi
+wait
+if [ -n '${py:+1}' ]; then
+  grep -E '^(FAILED|ERROR)' ../pytest.log; tail -1 ../pytest.log
+  [ "\$(cat ../pytest.rc 2>/dev/null)" = 0 ] || { echo "Python tests failed or left no result"; rc=1; }
+fi
+exit \$rc
+EOF
+    if ! ssh -o BatchMode=yes "$H" "set -e; mkdir -p .cache; exec 9> .cache/prepush.lock; flock 9
+        [ -d $M ] || git init -q --bare $M
+        [ -f $V/.ok ] || { rm -rf $V; python3 -m venv $V && $V/bin/pip install -q pytest rich pyserial numpy && touch $V/.ok; }
+        git -C $M worktree prune; mkdir -p '$T'" ||
+      ! git push -q --no-verify "$H:$M" "+$sha:refs/heads/prepush-${sha:0:8}" ||
+      ! ssh -o BatchMode=yes "$H" "git -C $M worktree add -q --detach '$T/wt' $sha" ||
+      ! rsync -a "$T/run.sh" "$H:$T/" ||
+      { [ -n "$py" ] && ! rsync -a --exclude .git "$T/wt/etc/fugu" "$T/wt/etc/idf-devtools" "$H:$T/wt/etc/"; }; then
+      echo "pre-push: cannot set up the tree on $H" >&2; rc=1
+    else
+      "$OFFLOAD" hold --tag "prepush-${sha:0:8}" -n 8 --host "$H" -- "$OFFLOAD" rsh -- "bash '$T/run.sh'" \
+        > "$T/remote.log" 2>&1 || rc=1
+      grep -vE '^(PASS|XFAIL) ' "$T/remote.log" >&2
+      [ $rc = 0 ] || rsync -a "$H:$T/host" "$H:$T/pytest.log" "$H:$T/pmini.log" "$T/" 2>/dev/null
+    fi
+    ssh -o BatchMode=yes "$H" "git -C $M worktree remove --force '$T/wt'; rm -rf '$T'; git -C $M branch -qD prepush-${sha:0:8}" 2>/dev/null
+  fi
+  git worktree remove --force "$T/wt" 2>/dev/null
+  if [ $rc = 0 ]; then rm -rf "$T"; else echo "pre-push: ${sha:0:8} failed, logs in $T (skip once: SKIP_PREPUSH_TESTS=1)" >&2; fi
+  return $rc
+}
+
+rc=0
+while read -r lref lsha rref rsha; do
+  [ "$rref" = refs/heads/main ] && [ "$lsha" != $Z ] || continue
+  check "$lsha" "$rsha" || rc=1
+done
+exit $rc

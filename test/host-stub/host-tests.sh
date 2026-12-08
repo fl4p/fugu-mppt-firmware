@@ -82,6 +82,32 @@ if [ "$1" = --list ]; then
   for t in "${TESTS[@]}"; do echo "${t%%|*}"; done
   exit 0
 fi
+
+# --affected [-j N] FILE...: print the tests whose sources or included headers contain a FILE (repo-relative). A
+# test whose dependencies cannot be listed counts as affected, a change to this script affects all.
+if [ "$1" = --affected ]; then
+  shift
+  J=4; [ "$1" = -j ] && { J=$2; shift 2; }
+  all=0; [[ " $* " == *" $H/host-tests.sh "* ]] && all=1
+  affected() {
+    IFS='|' read -r name flags srcs args primary <<< "$1"; shift
+    [ -n "$primary" ] || primary="$H/$name.cpp"
+    local deps
+    # shellcheck disable=SC2086
+    if [ $all = 1 ] || ! deps=$(eval "$CXX $flags -MM $primary $srcs" 2>/dev/null); then echo "$name"; return; fi
+    deps=$(printf '%s\n' "$deps" | tr ' \\' '\n\n' | grep -v ':$' | sed -E -e 's#^\./##' -e ':a' -e 's#(^|/)[^/.][^/]*/\.\./#\1#' -e 'ta')
+    for f in "$@"; do
+      if printf '%s\n' "$deps" | grep -qxF "$f"; then echo "$name"; return; fi
+    done
+  }
+  for t in "${TESTS[@]}"; do
+    while [ "$(jobs -rp | wc -l)" -ge "$J" ]; do sleep 0.1; done
+    affected "$t" "$@" &
+  done
+  wait
+  exit 0
+fi
+
 J=4
 [ "$1" = -j ] && { J=$2; shift 2; }
 mkdir -p "$OUT"
