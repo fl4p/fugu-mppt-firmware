@@ -47,6 +47,8 @@ You can read and change the configuration in these ways:
   at the next boot.
 - A change to `ble.conf` security, passkey, or the device name needs a reboot.
 
+The [Files](#files) table lists this per file.
+
 ## Number format
 
 Integer keys (pins, channels, counts, modes) accept `0x` (hex) and `0b` (binary) prefixes, and a
@@ -68,28 +70,28 @@ The tables on the file pages use these conventions:
 
 Each file has its own reference page:
 
-| File | Contents |
-|---|---|
-| [`board.conf`](board.md) | MCU, I2C bus, ADC wiring, gate driver and dead time, backflow switch, LED and fan, idle power profile |
-| [`sensor.conf`](sensor.md) | channel map, ADC backends, voltage dividers, INA226, noise filters, boot calibration |
-| [`limits.conf`](limits.md) | voltage, current and power cutouts, temperature derate, reverse current, output wire-fault protection |
-| [`coil.conf`](coil.md) | inductance, low-side (synchronous rectifier) timing calibration |
-| [`converter.conf`](converter.md) | topology and mode (PSU, PV emulator), input capacitance, control-loop gains, forced PWM |
-| [`charger.conf`](charger.md) | charge voltages, pack detection, current limits, termination, CV hold and top balancing, partial and holiday charge, pack temperature, BMS source |
-| [`tracker.conf`](tracker.md) | MPPT sweep and scan timing |
-| [`mqtt.conf`](mqtt.md) | broker, TLS, BMS topics, output-current limit topic, console |
-| [`ha.conf`](ha.md) | Home Assistant BMS source service (build option) |
-| [`tele.conf`](tele.md) | InfluxDB UDP telemetry, BLE telemetry stream and advertising, idle interval |
-| [`wifi.conf`](wifi.md) | Wi-Fi credentials, roaming, Improv Wi-Fi |
-| [`ftp.conf`](ftp.md) | FTP service |
-| [`http.conf`](http.md) | HTTP config-file service (build option) |
-| [`telnet.conf`](telnet.md) | telnet console service |
-| [`tlscon.conf`](tlscon.md) | TLS-PSK console service (build option) |
-| [`scope.conf`](scope.md) | raw ADC streaming service |
-| [`lcd.conf`](lcd.md) | status display service |
-| [`ble.conf`](ble.md) | BLE/NUS console service, pairing window, bond policy, passkey |
-| [`extport.conf`](extport.md) | external comms port service, VE.Direct output (build option) |
-| [`sync.conf`](sync.md) | wired and beacon PWM-clock sync |
-| [`pprof.conf`](pprof.md) | sampling profiler rate |
-| [`vconv.conf`](vconv.md) | virtual converter plant (simulation builds) |
-| [Examples](examples.md) | Complete configurations |
+| File | Contents | Takes effect |
+|---|---|---|
+| [`board.conf`](board.md) | MCU, I2C bus, ADC wiring, gate driver and dead time, backflow switch, LED and fan, idle power profile | reboot |
+| [`sensor.conf`](sensor.md) | channel map, ADC backends, voltage dividers, INA226, noise filters, boot calibration | reboot |
+| [`limits.conf`](limits.md) | voltage, current and power cutouts, temperature derate, reverse current, output wire-fault protection | reboot |
+| [`coil.conf`](coil.md) | inductance, low-side (synchronous rectifier) timing calibration | reboot |
+| [`converter.conf`](converter.md) | topology and mode (PSU, PV emulator), input capacitance, control-loop gains, forced PWM | reboot |
+| [`charger.conf`](charger.md) | charge voltages, pack detection, current limits, termination, CV hold and top balancing, partial and holiday charge, pack temperature, BMS source | reboot |
+| [`tracker.conf`](tracker.md) | MPPT sweep and scan timing | reboot |
+| [`mqtt.conf`](mqtt.md) | broker, TLS, BMS topics, output-current limit topic, console | `svc rs mqtt` |
+| [`ha.conf`](ha.md) | Home Assistant BMS source service (build option) | `svc rs ha` |
+| [`tele.conf`](tele.md) | InfluxDB UDP telemetry, BLE telemetry stream and advertising, idle interval | `svc rs tele`; `idle_interval_ms` reboot, `adv_ms` `svc rs ble` |
+| [`wifi.conf`](wifi.md) | Wi-Fi credentials, roaming, Improv Wi-Fi | reboot; `wifi add` at once |
+| [`ftp.conf`](ftp.md) | FTP service | `svc rs ftp` |
+| [`http.conf`](http.md) | HTTP config-file service (build option) | `svc rs http` |
+| [`telnet.conf`](telnet.md) | telnet console service | `svc rs telnet` |
+| [`tlscon.conf`](tlscon.md) | TLS-PSK console service (build option) | `svc rs tlscon` |
+| [`scope.conf`](scope.md) | raw ADC streaming service | `svc on\|off` |
+| [`lcd.conf`](lcd.md) | status display service | `svc rs lcd` |
+| [`ble.conf`](ble.md) | BLE/NUS console service, pairing window, bond policy, passkey | reboot |
+| [`extport.conf`](extport.md) | external comms port service, VE.Direct output (build option) | `svc rs extport` |
+| [`sync.conf`](sync.md) | wired and beacon PWM-clock sync | `svc rs bsync`; wired-sync keys reboot |
+| [`pprof.conf`](pprof.md) | sampling profiler rate | reboot |
+| [`vconv.conf`](vconv.md) | virtual converter plant (simulation builds) | reboot |
+| [Examples](examples.md) | Complete configurations | — |
