@@ -379,7 +379,9 @@ same string protocol). Notable commands: `+N`/`-N` (PWM step), `dc N` (manual du
 `iset <A>`/`vset <V>` (output current/voltage limit, RAM only, effective at once; a reboot restores the conf
 value; with `mqtt.conf::iout_lim_topic` (old name `ibat_lim_topic`) set, the next message on it replaces `iset`: fry
 ran 39 A from it vs `charger.conf::iout_max` (old name `ibat_max`) 100, so read `status` `Iout_lim` (`Ibat_lim` on
-older firmware) before and restore that). See `website/docs/reference/console.md`.
+older firmware) before and restore that). See `website/docs/reference/console.md`. `etc/check_console_docs.py` (run by the
+Python tests in CI) fails when a registered command or alias has no row there, a documented command is not
+registered, or its read-only table differs from `kRoCmds`.
 Before reporting that the firmware cannot do something at runtime, search `src/console/cli.cpp` (`cli.add*` registrations) and
 `console.md` for it; report "not found after searching X", not "no way".
 

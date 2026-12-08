@@ -83,9 +83,9 @@ on the list, so they are refused until added. The `+N`/`-N` PWM steps are refuse
 | `svc` | None or `list` |
 | `coredump` | None or `info` |
 | `ble` | None or `bonds` |
-| `wifi` | None |
+| `wifi` | None or `ap` |
 | `rect-cal` | `status` |
-| `ha` | `find`, with or without a time |
+| `ha` | None, or `find` with or without a time |
 
 ## System Commands
 
@@ -464,7 +464,8 @@ The following commands print help and inspect or drive hardware on the bench.
 | `pwm-dump` | Print the realized PWM frequency, period ticks and comparator positions. |
 | `anaw <pin> <0..255>` *(LEDC builds)* | Arduino `analogWrite` on a pin (drives the pin directly). |
 | `ota-ble …` *(needs `CONFIG_FUGU_WITH_BLE`)* | Device side of the OTA push over BLE; driven by the host tool, see [OTA over BLE](../guide/updating/ota-ble.md). |
-| `rtprof [clear\|all]` *(needs `CONFIG_FUGU_WITH_RTPROF`)* | Dump the core-1 call-stack sampler's counts of flash-resident return addresses (map them host-side with `etc/rtprof_map.py`); `clear` resets the table, `all` resets it and also counts IRAM/ROM addresses. The same build adds `rtlog-test`, which emits test log lines from the control loop. |
+| `rtprof [clear\|all\|flash]` *(needs `CONFIG_FUGU_WITH_RTPROF`)* | Dump the core-1 call-stack sampler's counts of flash-resident return addresses (map them host-side with `etc/rtprof_map.py`); `clear` resets the table, `all` resets it and also counts IRAM/ROM addresses, `flash` does the same as `all` but samples only while a flash operation is running. |
+| `rtlog-test` *(needs `CONFIG_FUGU_WITH_RTPROF`)* | Emit test log lines from the control loop, formatted and raw-captured. |
 | `pwr …` *(needs `CONFIG_FUGU_WITH_PWR_KNOBS`)* | Runtime power levers for experiments: CPU frequency, power management / light sleep, Wi-Fi power save, listen interval and TX power, BLE advertising interval, telemetry interval; also reports die temperature. Not persisted; a reboot restores the defaults. |
 | `vconv [pv\|bat\|sun\|set …]` *(needs `CONFIG_FUGU_WITH_VCONV`)* | Inspect or change the virtual converter simulation; `vconv sun` prints the simulated irradiance (see [vconv.conf](config/vconv.md#sun-and-clouds)). |
 

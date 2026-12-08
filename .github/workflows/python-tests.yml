@@ -3,9 +3,9 @@ name: Python tests
 on:
   push:
     branches: [main]
-    paths: ['etc/**', 'test/host_py/**', 'config/**', 'src/**', 'website/docs/reference/config/**', '.github/workflows/python-tests.yml']
+    paths: ['etc/**', 'test/host_py/**', 'config/**', 'src/**', 'website/docs/reference/config/**', 'website/docs/reference/console.md', '.github/workflows/python-tests.yml']
   pull_request:
-    paths: ['etc/**', 'test/host_py/**', 'config/**', 'src/**', 'website/docs/reference/config/**', '.github/workflows/python-tests.yml']
+    paths: ['etc/**', 'test/host_py/**', 'config/**', 'src/**', 'website/docs/reference/config/**', 'website/docs/reference/console.md', '.github/workflows/python-tests.yml']
   workflow_dispatch:
 
 concurrency:
