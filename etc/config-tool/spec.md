@@ -819,7 +819,9 @@ amber.
   +-noise/offsets: lo-hiA <L>uH+-<se>/<sys>% | …` as a point at the bin
   centre, a horizontal line over lo..hi and two error bars (thin ±se, wide
   ±(se+sys)); the slope of `measure-coil: L(Ipk) slope <k> … over lo-hi A …`
-  as a dashed line L = Lc·(1 + k·(I − Ic)) through the bins' mean (Ic, Lc);
+  as a dashed line (bins and slope lines may carry a tag after `L(Ipk)`; with the
+  on-time correction two fits are printed and the last, `uncorrected`, is used:
+  it keeps the L(Ipk) slope that the corrected fit folds into the offset) L = Lc·(1 + k·(I − Ic)) through the bins' mean (Ic, Lc);
   horizontal lines for the result (green, bold, "L = … (ring fit)" or
   "L = … (median, ring not resolved)"; before it "ring-corrected L at the
   end" while the run goes on), coil.conf L0 (muted, the
@@ -906,8 +908,11 @@ amber.
 * **Results**: `selftest` → latches and the backflow state line, plus this
   boot's last verdicts (Status row: the short form above); backflow run → PASS when every phase passed, FAIL with
   the phase (starts blocked until cleared), else "No verdict: <why>";
-  `measure-coil l0` → "L = x µH" with ring fit/median and noise/systematic
-  error, amber when the zero moved (DISTURBED); the value to save is the
+  `measure-coil l0` → "L = x µH" with ring fit/median, noise/systematic
+  error and the firmware's `on-time corrected`/`uncorrected` tag, amber when the
+  zero moved (DISTURBED) or with `measure-coil: not for coil.conf: <why>` (shown);
+  the boost precharge failures (`shutdown during the precharge`, `Vout … did not
+  follow …`) are failure reasons; the value to save is the
   `-> coil.conf L0=<%.6e>` line (absent when DISTURBED). The L0 card has no
   apply option: next to Run sit **Save L0 to coil.conf** and a muted
   "Current L0: <x> µH · Measured <y> µH (±d %)". Current is `get-config

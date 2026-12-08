@@ -1492,3 +1492,38 @@ test('sweep chart: none since boot, in progress, flagged, few points, degenerate
   assert.match(inc.sum.details.join(' '), /curve incomplete \(75 of 87 points, short\): not drawn/);
   assert.match(inc.sum.text, new RegExp(`MPP ${SWEEP.P} W`));
 });
+
+test('coil L0 output since the on-time fit: tagged result, bins and slope parsed, the uncorrected fit charted, no-save and precharge reasons', async () => {
+  const { window } = await loadEditor();
+  const out = ['measure-coil L0: fsw=39000 pwmMax=4103 band 1200..2600 step 30  Vin=36.10 Vout=26.80 M=0.742',
+    'measure-coil: L = 50.10 uH on-time corrected (ring fit, 31 DCM pts, Iout>=0.30A, +-0.4% noise +-1.1% syst; ring 310 kHz = 5.2 nF node C, ripple +-3%, 2.1 periods; median of points 50.40 uH; uncorrected 50.34 uH)',
+    'measure-coil: on-time offset +35 ns +-10 noise +-20 syst (L(Ipk) slope 0 +-0.5 %/A assumed), duty span 2.4x: applied',
+    'measure-coil: Iout zero +0.003/+0.004 A (off, before/after), subtracted',
+    'measure-coil: L(Ipk) at the fitted on-time offset (slope 0 assumed), +-noise/offsets: 1.4-1.6A 50.32uH+-0.3/0.9% | 1.6-1.9A 50.10uH+-0.3/0.9%',
+    'measure-coil: L(Ipk) at the fitted on-time offset (slope 0 assumed) slope -0.90 +-0.30 %/A over 1.4-1.9 A, Iout/on-time offsets add up to +-0.50: coil -2.00..+0.20 %/A, no drop resolved',
+    'measure-coil: L(Ipk) uncorrected, +-noise/offsets: 1.4-1.6A 50.62uH+-0.3/0.9% | 1.6-1.9A 50.40uH+-0.3/0.9%',
+    'measure-coil: L(Ipk) uncorrected slope -1.10 +-0.30 %/A over 1.4-1.9 A, Iout/on-time offsets add up to +-0.50: coil -2.20..+0.00 %/A, drop <= 2.2 %/A',
+    '  -> coil.conf L0=5.034000e-05 uncorrected (one run does not validate the on-time offset)   note: scales with Iout cal & period'];
+  const c = window.parseCoil(out);
+  assert.equal(c.L, '50.10'); assert.match(c.kind, /ring fit/); assert.match(c.kind, /on-time corrected/); assert.equal(c.l0, '5.034000e-05');
+  const p = window.parseCoilPlot(out);
+  assert.equal(p.L, 50.1); assert.equal(p.fit, 'ring'); assert.equal(p.floor, 0.3); assert.equal(p.ring, 310);
+  assert.deepEqual([...p.bins].map(b => b.L), [50.62, 50.4], 'bins of the uncorrected fit, which keeps the L(Ipk) slope');
+  assert.equal(+p.slope.k.toFixed(4), -0.011); assert.equal(p.slope.drop, 2.2);
+  const med = window.parseCoil(['measure-coil: L = 77.25 uH uncorrected (median of 9 DCM pts, Iin>=0.46A; ring not resolved: too few points, expect up to +-5%; uncorrected 77.25 uH)']);
+  assert.equal(med.L, '77.25'); assert.match(med.kind, /median/);
+  const no = window.parseCoil(['measure-coil: L = 50.10 uH on-time corrected (ring fit, 31 DCM pts, Iout>=0.30A, +-2.4% noise +-2.1% syst)',
+    'measure-coil: not for coil.conf: L error over 3 %', 'measure-coil: done']);
+  assert.equal(no.notConf, 'L error over 3 %');
+  for (const l of ['measure-coil: shutdown during the precharge',
+    'measure-coil: Vout -0.02 did not follow Vin 25.10 with the backflow switch on, 3 steps to duty 512; switch not conducting?',
+    'measure-coil: Vout 3.10 did not follow Vin 30.20 with the backflow switch opened, 12 steps to duty 740; switch not conducting?'])
+    assert.equal(window.parseCoil([l]).bad, l.replace('measure-coil: ', ''), l);
+});
+
+test('coil result card: a fit the firmware keeps out of coil.conf is a warning with its reason', async () => {
+  const { window } = await loadEditor();
+  const r = window.tstSummary('coil', ['measure-coil: L = 50.10 uH on-time corrected (ring fit, 31 DCM pts, Iout>=0.30A, +-2.4% noise +-2.1% syst)',
+    'measure-coil: not for coil.conf: L error over 3 %', 'measure-coil: done']);
+  assert.equal(r.cls, 'warn'); assert.equal(r.text, 'L = 50.10 µH'); assert.ok([...r.details].includes('Not for coil.conf: L error over 3 %'));
+});

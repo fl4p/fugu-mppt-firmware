@@ -4012,14 +4012,16 @@ function parseBflow(lines){
 
 // `measure-coil` output → summary.
 function parseCoil(lines){
-  let L=null, kind="", bad=null, l0=null, disturbed=false, peak=null, ofs=null, lc=null, lsApplied=null, skip=null, done=false, restore=null;
+  let L=null, kind="", bad=null, notConf=null, l0=null, disturbed=false, peak=null, ofs=null, lc=null, lsApplied=null, skip=null, done=false, restore=null;
   for (const raw of lines){
     const l=tstMsgOf(tstLine(raw)); let m;
-    if ((m=l.match(/\bmeasure-coil: L = ([\d.]+) uH\s+\((ring fit|median of)/))){
-      L=m[1]; kind=m[2];
+    if ((m=l.match(/\bmeasure-coil: L = ([\d.]+) uH\s+(?:(on-time corrected|uncorrected)\s+)?\((ring fit|median of)/))){
+      L=m[1]; kind=m[3];
       const n=l.match(/\+-([\d.]+)% noise \+-([\d.]+)% syst/);
-      kind = kind==="ring fit" ? "ring fit"+(n ? `, ±${n[1]} % noise, ±${n[2]} % syst` : "") : "median of the points, ring not resolved";
+      kind = (kind==="ring fit" ? "ring fit"+(n ? `, ±${n[1]} % noise, ±${n[2]} % syst` : "") : "median of the points, ring not resolved")
+        +(m[2] ? `, ${m[2]}` : "");
     }
+    else if ((m=l.match(/\bmeasure-coil: not for coil\.conf: (.*)$/))) notConf=m[1];
     else if (/\bDISTURBED\b/.test(l)) disturbed=true;
     else if ((m=l.match(/-> coil\.conf L0=(\S+)/))) l0=m[1];
     else if ((m=l.match(/\bmeasure-coil: peak LS ([\d.]+)/))) peak=m[1];
@@ -4028,12 +4030,12 @@ function parseCoil(lines){
     else if ((m=l.match(/\bapplied rect_offset (-?[\d.]+) ns \((-?\d+) ct, ([^)]+)\)/))) lsApplied=`${m[1]} ns (${m[2]} ct, ${m[3]})`;
     else if ((m=l.match(/\bapply skipped: (.*)$/))) skip=m[1];
     else if (/\bmeasure-coil: done\b/.test(l)) done=true;
-    else if ((m=l.match(/\bmeasure-coil: ((?:need |only |empty |converter |RT transition|missing |too few |FAILED |L0 not applied|fsw \d+ Hz: |.*restore failed).*)$/)) || (m=l.match(/^\s*(converter disabled \(protection\?\); aborting)/))){
+    else if ((m=l.match(/\bmeasure-coil: ((?:need |only |empty |converter |RT transition|missing |too few |FAILED |L0 not applied|fsw \d+ Hz: |shutdown during |Vout -?[\d.]+ did not follow |.*restore failed).*)$/)) || (m=l.match(/^\s*(converter disabled \(protection\?\); aborting)/))){
       bad = bad || m[1];
       if (/restore failed/.test(m[1])) restore=m[1];
     }
   }
-  return { L, kind, bad, l0, disturbed, peak, ofs, lc, lsApplied, skip, done, restore };
+  return { L, kind, bad, notConf, l0, disturbed, peak, ofs, lc, lsApplied, skip, done, restore };
 }
 
 // measure-coil progress from the sweep header (`band lo..hi step s` / `sweep lo..hi`) and the rows (H or LS count
@@ -4143,13 +4145,14 @@ function parseCoilPlot(lines){
       if (m[6]==="DCM" && L>0) p.pts.push({ x:(p.boost ? vi : vi-vo)*D/(p.fsw*L*1e-6), y:L, io, h:+m[1] });
     }
     else if (p.ls && (m=l.match(/^\s+(\d+)\s+(-?[\d.]+)\s+([\d.]+)\s+([\d.]+)\s+(DCM|CCM)$/))) p.pts.push({ x:+m[1], y:+m[2], g:m[5]==="CCM" });
-    else if ((m=l.match(/\bmeasure-coil: L = ([\d.]+) uH\s+\((ring fit|median)?.*?I(?:out|in)>=([\d.]+)A(?:.*?\bring (\d+) kHz)?/))){
+    else if ((m=l.match(/\bmeasure-coil: L = ([\d.]+) uH\s+(?:(?:on-time corrected|uncorrected)\s+)?\((ring fit|median)?.*?I(?:out|in)>=([\d.]+)A(?:.*?\bring (\d+) kHz)?/))){
       Object.assign(p, { L:+m[1], fit:(m[2]||"").split(" ")[0], floor:+m[3], ring: m[4] ? +m[4] : null, end:true }); }
     else if (/\bmeasure-coil: (?:done\b|only \d)/.test(l)) p.end=true;
-    else if ((m=l.match(/\bL\(Ipk\), \+-noise\/offsets:(.*)$/)))
+    // with the on-time fit two tagged fits follow; the last is the uncorrected one, which keeps the L(Ipk) slope (coil_fit.h persistL)
+    else if ((m=l.match(/\bL\(Ipk\)(?: [^,]*)?, \+-noise\/offsets:(.*)$/)))
       p.bins=m[1].split("|").map(b=>b.match(/([\d.]+)-([\d.]+)A ([\d.]+)uH\+-([\d.]+)\/([\d.]+)%/)).filter(Boolean)
         .map(b=>({ lo:+b[1], hi:+b[2], L:+b[3], se:b[4]/100, sys:b[5]/100 }));
-    else if ((m=l.match(/\bL\(Ipk\) slope ([+-]?[\d.]+) \+-[\d.]+ %\/A over ([\d.]+)-([\d.]+) A.*(?:drop <= ([\d.]+) %\/A|no drop resolved)/)))
+    else if ((m=l.match(/\bL\(Ipk\)(?: .*?)? slope ([+-]?[\d.]+) \+-[\d.]+ %\/A over ([\d.]+)-([\d.]+) A.*(?:drop <= ([\d.]+) %\/A|no drop resolved)/)))
       p.slope={ k:m[1]/100, lo:+m[2], hi:+m[3], drop: m[4]!=null ? +m[4] : null };
     else if ((m=l.match(/\bmeasure-coil: peak LS ([\d.]+) \(Iout_peak ([\d.]+) A/))) p.peak={ x:+m[1], y:+m[2] };
   }
@@ -4515,8 +4518,8 @@ function tstSummary(id, lines, extra){
     }
     case "coil": case "coills": {
       const c=parseCoil(lines);
-      if (id==="coil" && c.L) return { cls: c.disturbed ? "warn" : "pass", text:`L = ${c.L} µH`, details:[ c.kind,
-        c.disturbed ? "Iout zero moved by more than 0.02 A during the sweep: not for coil.conf" : "",
+      if (id==="coil" && c.L) return { cls: c.disturbed || c.notConf ? "warn" : "pass", text:`L = ${c.L} µH`, details:[ c.kind,
+        c.disturbed ? "Iout zero moved by more than 0.02 A during the sweep: not for coil.conf" : c.notConf ? "Not for coil.conf: "+c.notConf : "",
         c.bad ? c.bad : "" ].filter(Boolean) };
       if (id==="coills" && c.peak) return { cls:"pass", text:`Low-side peak at ${c.peak} ct`+(c.ofs ? `, ${c.ofs} ct from ideal` : ""), details:[
         c.lc ? `L ≈ ${c.lc} µH (peak curvature, cross-check)` : "",

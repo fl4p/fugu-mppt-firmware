@@ -73,8 +73,8 @@ function ringRun({ fit = 'ring' } = {}) {
     '      H      D    Vin   Vout   Iout mode    L_uH', ...rows, last,
     `measure-coil: L(Ipk), +-noise/offsets: ${bins}`,
     `measure-coil: L(Ipk) slope -0.80 +-0.40 %/A over ${lo.toFixed(1)}-${hi.toFixed(1)} A, Iout/on-time offsets add up to +-0.60: coil -1.80..+0.00 %/A, drop <= 1.8 %/A`,
-    fit === 'ring' ? `measure-coil: L = ${L} uH  (ring fit, ${use.length} DCM pts, Iout>=${floor.toFixed(2)}A, +-0.6% noise +-1.2% syst; ring 310 kHz = ${(1e9 / (39.478418 * 310e3 ** 2 * L * 1e-6)).toFixed(1)} nF node C, ripple +-14%, 3.4 periods; median of points ${med} uH)`
-      : `measure-coil: L = ${med} uH  (median of ${use.length} DCM pts, Iout>=${floor.toFixed(2)}A; ring not resolved: no periodic term, expect up to +-5%)`,
+    fit === 'ring' ? `measure-coil: L = ${L} uH on-time corrected (ring fit, ${use.length} DCM pts, Iout>=${floor.toFixed(2)}A, +-0.6% noise +-1.2% syst; ring 310 kHz = ${(1e9 / (39.478418 * 310e3 ** 2 * L * 1e-6)).toFixed(1)} nF node C, ripple +-14%, 3.4 periods; median of points ${med} uH)`
+      : `measure-coil: L = ${med} uH uncorrected (median of ${use.length} DCM pts, Iout>=${floor.toFixed(2)}A; ring not resolved: no periodic term, expect up to +-5%)`,
     'measure-coil: Iout zero +0.003/+0.004 A (off, before/after), subtracted', `  -> coil.conf L0=${l0}`];
 }
 
@@ -105,7 +105,7 @@ function biasRun(fsw = 39000, { restore = null } = {}) {
   const k = sl / (ym - sl * xm) * 100, L = (use.length / use.reduce((t, q) => t + 1 / q.L, 0)).toFixed(2);
   return [`measure-coil L0: fsw=${fsw} pwmMax=${pwmMax} band ${lo}..${hi} step ${step}  Vin=${vi.toFixed(2)} Vout=${vo.toFixed(2)} M=${M.toFixed(3)}`,
     '      H      D    Vin   Vout   Iout mode    L_uH', ...rows, ...(last ? [last] : []),
-    `measure-coil: L = ${L} uH  (ring fit, ${use.length} DCM pts, Iout>=${floor.toFixed(2)}A, +-0.4% noise +-1.1% syst; ring 310 kHz = 5.2 nF node C, ripple +-3%, 2.1 periods; median of points ${L} uH)`,
+    `measure-coil: L = ${L} uH on-time corrected (ring fit, ${use.length} DCM pts, Iout>=${floor.toFixed(2)}A, +-0.4% noise +-1.1% syst; ring 310 kHz = 5.2 nF node C, ripple +-3%, 2.1 periods; median of points ${L} uH)`,
     'measure-coil: Iout zero +0.003/+0.004 A (off, before/after), subtracted',
     `measure-coil: L(Ipk), +-noise/offsets: ${bins.map(b => `${b.lo.toFixed(1)}-${b.hi.toFixed(1)}A ${b.L.toFixed(2)}uH+-0.3/0.9%`).join(' | ')}`,
     `measure-coil: L(Ipk) slope ${k.toFixed(2)} +-0.30 %/A over ${bins[0].lo.toFixed(1)}-${bins[nb - 1].hi.toFixed(1)} A, Iout/on-time offsets add up to +-0.50: coil ${(k - 1.1).toFixed(2)}..${(k + 1.1).toFixed(2)} %/A, drop <= ${(1.1 - k).toFixed(1)} %/A`,
@@ -272,7 +272,7 @@ function firmware(host, opts = {}) {
           '      H      D    Vin   Vout   Iout mode    L_uH', ...l0Rows(),
           'measure-coil: L(Ipk), +-noise/offsets: 1.4-1.6A 50.62uH+-0.3/0.9% | 1.6-1.9A 50.40uH+-0.3/0.9% | 1.9-2.2A 50.15uH+-0.4/1.0%',
           'measure-coil: L(Ipk) slope -1.10 +-0.30 %/A over 1.4-2.2 A, Iout/on-time offsets add up to +-0.50: coil -2.20..+0.00 %/A, drop <= 2.2 %/A',
-          'measure-coil: L = 50.34 uH  (ring fit, 31 DCM pts, Iout>=0.15A, +-0.4% noise +-1.1% syst; ring 310 kHz = 5.2 nF node C, ripple +-3%, 2.1 periods; median of points 50.40 uH)',
+          'measure-coil: L = 50.34 uH on-time corrected (ring fit, 31 DCM pts, Iout>=0.15A, +-0.4% noise +-1.1% syst; ring 310 kHz = 5.2 nF node C, ripple +-3%, 2.1 periods; median of points 50.40 uH)',
           'measure-coil: Iout zero +0.003/+0.004 A (off, before/after), subtracted', '  -> coil.conf L0=5.034000e-05   note: scales with Iout cal & pwmMax; dead-time/DCR ~few % low',
           ...(apply ? ['  applied coil.conf L0=5.034000e-05 (effective next boot)'] : [])]
         : ['measure-coil LS: HS=400 D=0.097 Vin=36.10 Vout=26.80 ideal_LS=139 auto_LS=130 sweep 70..195', '     LS    Iout    Vin   Vout mode', ...lsRows(),
