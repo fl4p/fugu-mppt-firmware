@@ -11,7 +11,8 @@ The gate is met on one profile only, and the fingerprint rule does not carry to 
 
 - Fleet-like noise (fry, fry-wander, flat, flat-wander, fry + 0.26 V bus ripple steady or drifting): no knob change
   inside the time bounds gains more than +0.01 pp total energy. The fleet config (ripple both, -15 dB, Q 20,
-  despike 8, filt_len 20) is the optimum to within the seed spread (0.02-0.03 pp). Longer spans only lose
+  despike 8, filt_len 20) is the optimum among its one-knob neighbours to within the seed spread (0.02-0.03 pp).
+  The firmware default notch + despike 0 was not among them; see Default head-to-head. Longer spans only lose
   (fry: 1.5x -0.11, 2x -0.17, 4x -0.46 pp).
 - fry-inv (fry's June capture with a 2 kW inverter on the bus): Vout/Iout span 1.5x (30, 99 % settling 201 ms at
   512 sps) gains +0.91 pp at 250 W (sd of the paired gains 0.13, of the fleet seeds 0.11), +1.19 pp at 500 W
