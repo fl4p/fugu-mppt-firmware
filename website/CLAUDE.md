@@ -16,9 +16,16 @@ Rules in the root CLAUDE.md ("Documentation site") apply; this file adds the tra
 - **Internals pages open with a config line** under the H1, linking the `.conf` reference
   pages for that topic: ``*Configuration: [`x.conf`](../reference/config/x.md), …*``.
   Add one to a new internals page.
-- **Guide vs internals:** a guide page says what to set and what the user sees (keys, console
-  commands, status lines) and links the mechanism; the mechanism (loops, timings, edge cases)
-  goes on an internals page. Split a guide page when it grows past a few hundred lines.
+- **Guide vs internals vs reference:** a guide page says what to set and what the user sees (keys,
+  console commands, status lines) and links the mechanism; the mechanism (loops, timings, edge
+  cases, formulas) goes on an internals page, every key with its default on its
+  `reference/config/` page. A guide page stays under about 1000 prose words and ends with a
+  "Further reading" list; explain a key once, on its owner page, and link it elsewhere. Audit with
+  the doc-polish overlap script before restructuring (it also flags defaults that drift between pages):
+  `python3 ~/.claude/skills/doc-polish/scripts/doc_overlap.py docs --role guide=guide/
+  --role reference=reference/ --role internals=internals/ --budget guide=1000
+  --require 'guide=further reading|next steps'`. A merged page keeps the removed page's anchors
+  (`{#old-id}`); publish the deletion with `etc/docs-publish.sh --rm PATH`.
 - **Config reference pages follow `docs/reference/config/converter.md`:** keys grouped by function
   under short headings, each table next to its explanation, enum values in the unit column, and
   examples whose values come from the code or a profile under `config/`. A table cell that grows
