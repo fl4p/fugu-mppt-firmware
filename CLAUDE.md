@@ -281,7 +281,7 @@ There's a tiny `test/host-stub/` for host-side compile checks, but the canonical
 
 **Pre-push hook:** `etc/pre-push-tests.sh --install` (once per clone; worktrees share it). A push to main then runs,
 against the pushed commit on pgx93 (`PREPUSH_HOST`) through `offload`, the host tests whose sources include a changed
-file (`host-tests.sh --affected`) and, when CI's Python workflow would run, the Python suite; a failure refuses the push
+file (`host-tests.sh --affected`) and, when CI's Python workflow would run, the Python suite (with node for the JS checks, as CI); a failure refuses the push
 (logs in `/tmp/prepush-<sha8>`, `SKIP_PREPUSH_TESTS=1` skips once). mppt-sim and the firmware build stay with CI.
 
 ## Architecture

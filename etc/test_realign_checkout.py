@@ -406,9 +406,14 @@ class Realign(unittest.TestCase):
     def test_sigterm_during_ref_move_keeps_head_and_index_together(self):
         import signal, time
         self.upstream({'b.txt': 'b2\n'})
-        env = self.shim('update-ref', '{git} "$@"; sleep 2; exit 0')
+        mk = os.path.join(self.tmp, 'ref-moved')
+        env = self.shim('update-ref', f"{{git}} \"$@\"; touch '{mk}'; sleep 2; exit 0")
         pr = subprocess.Popen([sys.executable, TOOL], cwd=self.co, stdout=subprocess.PIPE, text=True, env=env)
-        time.sleep(1.5)
+        t0 = time.monotonic()
+        while not os.path.exists(mk):
+            self.assertIsNone(pr.poll(), 'tool exited before the ref move')
+            self.assertLess(time.monotonic() - t0, 30, 'no ref move within 30 s')
+            time.sleep(0.05)
         pr.send_signal(signal.SIGTERM)
         so, _ = pr.communicate(timeout=30)
         self.assertEqual(self.head(), g(self.bare, 'rev-parse', 'main'), so)

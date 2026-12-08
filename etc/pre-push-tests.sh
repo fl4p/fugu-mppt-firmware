@@ -20,9 +20,22 @@ case "$2" in *fugu-mppt-firmware*) ;; *) cat > /dev/null; exit 0 ;; esac
 
 OFFLOAD=${OFFLOAD:-$HOME/bin/offload}
 H=${PREPUSH_HOST:-pgx93}
-M=.cache/prepush-mirror.git V=.cache/prepush-venv
+M=.cache/prepush-mirror.git V=.cache/prepush-venv N=.cache/prepush-node
 Z=0000000000000000000000000000000000000000
+# a dead link must fail the push, not hang it
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+export GIT_SSH_COMMAND=$SSH RSYNC_RSH=$SSH
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# a killed run (Ctrl-C, session restart) still removes its trees; one killed hard is reaped after 2 h
+REAP="find /tmp -maxdepth 1 -name 'prepush-*' -type d -mmin +120 -exec rm -rf {} +"
+CUR=
+cleanup() {
+  [ -n "$CUR" ] || return
+  $SSH "$H" "git -C $M worktree remove --force '$CUR/wt'; rm -rf '$CUR'; git -C $M branch -qD ${CUR#/tmp/}" > /dev/null 2>&1
+  git worktree remove --force "$CUR/wt" 2>/dev/null
+  CUR=
+}
+trap 'cleanup; exit 130' INT TERM HUP
 
 check() { # $1 pushed sha, $2 remote sha
   local sha=$1 base=$2 T rc=0 files host py sel
@@ -34,8 +47,9 @@ check() { # $1 pushed sha, $2 remote sha
   py=$(printf '%s\n' "$files" | grep -E '^(etc/|test/host_py/|config/|src/)')
   [ -z "$host$py" ] && return 0
 
+  eval "$REAP"; git worktree prune
   T=$(mktemp -d "/tmp/prepush-${sha:0:8}-XXXX") || return 1
-  git worktree prune
+  CUR=$T
   echo "pre-push: tests for ${sha:0:8} on $H${host:+ (host)}${py:+ (python)}" >&2
   # the submodules' pinned trees come from a local worktree, the commit with its history through the mirror
   git worktree add -q --detach "$T/wt" "$sha" &&
@@ -61,7 +75,7 @@ if [ -n '${py:+1}' ]; then
     mkdir -p managed_components/esp-ota-ble && git -C \$e archive "\$v" | tar -x -C managed_components/esp-ota-ble ||
     { echo "esp-ota-ble \$v checkout failed"; exit 2; }
   flock -u 9
-  (MPLBACKEND=Agg ~/$V/bin/python -m pytest -q -p no:cacheprovider test/host_py etc/test_*.py > ../pytest.log 2>&1
+  (PATH=~/$N/bin:\$PATH MPLBACKEND=Agg ~/$V/bin/python -m pytest -q -p no:cacheprovider test/host_py etc/test_*.py > ../pytest.log 2>&1
    echo \$? > ../pytest.rc) &
 fi
 if [ -n '${host:+1}' ]; then
@@ -80,12 +94,21 @@ if [ -n '${py:+1}' ]; then
 fi
 exit \$rc
 EOF
-    if ! ssh -o BatchMode=yes "$H" "set -e; mkdir -p .cache; exec 9> .cache/prepush.lock; flock 9
+    if ! $SSH "$H" "set -e; mkdir -p .cache; exec 9> .cache/prepush.lock; flock 9
         [ -d $M ] || git init -q --bare $M
         [ -f $V/.ok ] || { rm -rf $V; python3 -m venv $V && $V/bin/pip install -q pytest rich pyserial numpy && touch $V/.ok; }
-        git -C $M worktree prune; mkdir -p '$T'" ||
-      ! git push -q --no-verify "$H:$M" "+$sha:refs/heads/prepush-${sha:0:8}" ||
-      ! ssh -o BatchMode=yes "$H" "git -C $M worktree add -q --detach '$T/wt' $sha" ||
+        # node for the JS tests CI runs (ubuntu-latest has it)
+        [ -x $N/bin/node ] || { d=https://nodejs.org/dist/latest-v22.x; a=\$(uname -m | sed 's/aarch64/arm64/;s/x86_64/x64/')
+          f=\$(curl -fsSL \$d/SHASUMS256.txt | grep -o \"node-v[0-9.]*-linux-\$a.tar.xz\" | head -1)
+          curl -fsSL \$d/\$f -o .cache/\$f && (cd .cache && curl -fsSL \$d/SHASUMS256.txt | grep \" \$f\\\$\" | sha256sum -c -) &&
+          rm -rf $N && mkdir -p $N && tar -xJf .cache/\$f -C $N --strip-components=1; rm -f .cache/\$f; }
+        [ -x $N/bin/node ]
+        $REAP; git -C $M worktree prune
+        for b in \$(git -C $M for-each-ref --format='%(refname:short)' refs/heads/prepush-); do
+          [ -d /tmp/\$b ] || git -C $M branch -qD \$b; done
+        mkdir -p '$T'" ||
+      ! git push -q --no-verify "$H:$M" "+$sha:refs/heads/${T#/tmp/}" ||
+      ! $SSH "$H" "git -C $M worktree add -q --detach '$T/wt' $sha" ||
       ! rsync -a "$T/run.sh" "$H:$T/" ||
       { [ -n "$py" ] && ! rsync -a --exclude .git "$T/wt/etc/fugu" "$T/wt/etc/idf-devtools" "$H:$T/wt/etc/"; }; then
       echo "pre-push: cannot set up the tree on $H" >&2; rc=1
@@ -95,9 +118,8 @@ EOF
       grep -vE '^(PASS|XFAIL) ' "$T/remote.log" >&2
       [ $rc = 0 ] || rsync -a "$H:$T/host" "$H:$T/pytest.log" "$H:$T/pmini.log" "$T/" 2>/dev/null
     fi
-    ssh -o BatchMode=yes "$H" "git -C $M worktree remove --force '$T/wt'; rm -rf '$T'; git -C $M branch -qD prepush-${sha:0:8}" 2>/dev/null
   fi
-  git worktree remove --force "$T/wt" 2>/dev/null
+  cleanup
   if [ $rc = 0 ]; then rm -rf "$T"; else echo "pre-push: ${sha:0:8} failed, logs in $T (skip once: SKIP_PREPUSH_TESTS=1)" >&2; fi
   return $rc
 }
