@@ -188,8 +188,8 @@ config FUGU_WITH_TELE_MQTT
     select FUGU_WITH_TELE_BINARY
     help
         MQTT telemetry sink: `tele-mqtt <s>` leases a binary telemetry stream on pv/tele/<host>
-        (uncompressed sym_line_protocol frames). Off by default; a relay republishing the UDP wire
-        covers the fleet.
+        (pmini, tamp or raw packets with tele.conf pmini=1, else uncompressed sym_line_protocol
+        frames). Off by default; a relay republishing the UDP wire covers the fleet.
 
 endif # FUGU_WITH_NETW
 

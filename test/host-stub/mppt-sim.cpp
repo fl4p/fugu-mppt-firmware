@@ -821,7 +821,7 @@ static void boot(const std::vector<std::pair<std::string, std::string>> &vconvOv
     fs::create_directories(confDir);
     std::string src = std::string(SIM_REPO_ROOT) + "/config/lab/vconv_mock/conf";
     for (auto &e: fs::directory_iterator(src)) fs::copy_file(e.path(), confDir + "/" + e.path().filename().string());
-    // vconv_mock ships mode=psu; BMS-cutoff detection is off in PSU mode, so run it as an MPPT charger
+    // force mppt (vconv_mock may set mode=psu); BMS-cutoff detection is off in PSU mode
     {
         std::string p = confDir + "/converter.conf";
         std::string s;
