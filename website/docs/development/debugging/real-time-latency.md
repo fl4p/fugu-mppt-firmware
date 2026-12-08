@@ -59,7 +59,7 @@ void loopRT() {
 }
 
 void setup() {
-    xTaskCreatePinnedToCore(loopRT, "loopRt", 8192, nullptr, RT_PRIO, nullptr, RT_CORE); // RT_PRIO = 20
+    xTaskCreatePinnedToCore(loopRT, "loopRt", 6144, nullptr, RT_PRIO, nullptr, RT_CORE); // RT_PRIO = 20
     // Arduino loop() = network loop, core 0
 }
 ```

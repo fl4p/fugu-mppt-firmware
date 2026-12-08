@@ -540,7 +540,7 @@ __attribute__((cold)) void setup() {
 
     if (!g_app.setupErr) {
         // ~2 KB used (log formatting runs on core 0). Heap is the scarcer resource on the S3.
-        xTaskCreatePinnedToCore(loopRT, kRtTaskName, 8192, NULL, RT_PRIO, NULL, RT_CORE);
+        xTaskCreatePinnedToCore(loopRT, kRtTaskName, 6144, NULL, RT_PRIO, NULL, RT_CORE);
 #if CONFIG_FUGU_WITH_RTPROF
         rtprofStart(2000);
 #endif
