@@ -26,6 +26,11 @@ Rules in the root CLAUDE.md ("Documentation site") apply; this file adds the tra
   --role reference=reference/ --role internals=internals/ --budget guide=1000
   --require 'guide=further reading|next steps'`. A merged page keeps the removed page's anchors
   (`{#old-id}`); publish the deletion with `etc/docs-publish.sh --rm PATH`.
+- **Removing or renaming a page:** besides `docs/`, links to it sit in `src/` comments
+  (`charger.h` cited the termination page), `README.md`, `plans/`, `CLAUDE.md` files and the
+  `TOPICS`/`ALSO` tables of `src/remark/docs-xlink.mjs`: `git grep -n <page-stem>` from the repo root.
+- **Publish from a checkout at origin/main.** The pre-push hook runs `etc/pre-push-tests.sh` from
+  the pushing checkout; an older worktree lacks it and the push fails without saying why.
 - **Config reference pages follow `docs/reference/config/converter.md`:** keys grouped by function
   under short headings, each table next to its explanation, enum values in the unit column, and
   examples whose values come from the code or a profile under `config/`. A table cell that grows
