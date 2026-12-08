@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -655,8 +656,67 @@ def boot_faults(lines, boot_t=None):
     return [l for _, l in nb if RE_FAULT.search(l)]
 
 
-def verify(args, con, tap, image, t_ota):
-    """Wait for rollback=VALID on the image's version, then watch the log. Returns (ok, text)."""
+def connect(args, name, tap):
+    return Console(ExactMqtt(args.host, port=args.mport, username=os.environ.get('MQTT_USER'),
+                             password=os.environ.get('MQTT_PASS'), device=name,
+                             discover_timeout=args.wait), on_line=tap)
+
+
+def relink(args, name, before, image, t_ota):
+    """After the link was lost with `ota` sent: reconnect (a new tunnel when the broker needs one) until the
+    device answers bootinfo or --relink-timeout s pass. A device still downloading cannot answer, so a reply
+    means the OTA is over. Returns (con, tap, result, text, bootinfo) or None."""
+    deadline = time.monotonic() + args.relink_timeout
+    while time.monotonic() < deadline:
+        tap, con, tun = Tap(), None, None
+        try:
+            args.host, args.mport, tun = broker_endpoint(args.broker, args.port)
+            con = connect(args, name, tap)
+            info = ask(con, 'bootinfo', parse_bootinfo, 30)
+        except Exception as e:
+            print(f'relink: {type(e).__name__}: {e}')
+            info = None
+        if info:
+            verdict, text = judge(before, info, image['version'], time.monotonic() - t_ota)
+            print(f'relink: {name} answered {time.monotonic() - t_ota:.0f} s after `ota`')
+            return con, tap, ('ok' if verdict == 'ok' else 'failed'), text, info
+        for c in (con, tun):
+            if c:
+                c.close()
+        time.sleep(15)
+    return None
+
+
+def relay_log(args, name, url):
+    """(t, line)s of `name` in the relay host's console log (--relay-log) from the last `ota <url>` command on,
+    or None when that command is not in it (rotated, other host)."""
+    r = subprocess.run(['ssh', '-o', 'ConnectTimeout=15', '-o', 'BatchMode=yes', relay_ssh_dest(),
+                        f"test -r {shlex.quote(args.relay_log)} || {{ echo 'no such file' >&2; exit 3; }}; "
+                        f"grep -a ' {name}: ' {shlex.quote(args.relay_log)} | tail -n 20000"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        raise RuntimeError(f'ssh exit {r.returncode}: {r.stderr.strip()[-200:]}')
+    out = []
+    for raw in r.stdout.splitlines():
+        if m := re.match(r'(\S+ \d+:\d+:\d+),(\d+)\s+' + re.escape(name) + r': (.*)$', raw):
+            t = datetime.datetime.strptime(m[1], '%Y-%m-%d %H:%M:%S').timestamp() + int(m[2]) / 1000
+            out.append((t, m[3]))
+    i = max((k for k, (_, l) in enumerate(out) if f"'ota {url}'" in l), default=None)
+    return None if i is None else out[i:]
+
+
+def log_reach(lines):
+    """Device uptime [s] the last of `lines` was logged at, from the first new-boot line with an ESP log time
+    plus the log's own clock since then; None without a new boot."""
+    nb = new_boot(lines)
+    t, ms = next(((t, int(m[1])) for t, l in nb or [] if (m := RE_LOGTS.match(l))), (None, None))
+    return None if t is None else ms / 1000 + lines[-1][0] - t
+
+
+def verify(args, con, tap, image, t_ota, log=None):
+    """Wait for rollback=VALID on the image's version, then watch the log. Returns (ok, text). `log`: a
+    callable returning the (t, line)s since `ota` from another source, for a link lost during the OTA (the
+    tap then misses the boot)."""
     deadline, info, boot_t = time.monotonic() + args.valid_timeout, None, None
     while time.monotonic() < deadline:
         info = parse_bootinfo(con.command('bootinfo', timeout=6)) or info
@@ -676,7 +736,23 @@ def verify(args, con, tap, image, t_ota):
     if args.watch > 0:
         print(f'watching the log for {args.watch:.0f} s ...')
         time.sleep(args.watch)
-    faults = boot_faults([x for x in tap if x[0] > t_ota], boot_t)
+    if log:
+        try:
+            lines = log()
+        except Exception as e:
+            lines, why = None, f'{type(e).__name__}: {e}'
+        else:
+            why = 'no `ota` command in it'
+        if lines is None:
+            return False, f'UNVERIFIED: boot log missed while the link was down, relay log unreadable ({why})'
+        faults = boot_faults(lines)
+        print(f'boot log from {args.relay_log} on the relay host ({len(lines)} lines since `ota`)')
+        cov = log_reach(lines)
+        if cov is not None and cov < up0 + args.watch - 30:
+            return False, (f'UNVERIFIED: the relay log reaches uptime {cov:.0f} s, the watch ended at '
+                           f'{up0 + args.watch:.0f} s (log writer stalled?)')
+    else:
+        faults = boot_faults([x for x in tap if x[0] > t_ota], boot_t)
     end = parse_bootinfo(ask(con, 'bootinfo', lambda r: r if parse_bootinfo(r) else None, 30) or [])
     if not end or end['uptime'] + 5 < up0 + (time.monotonic() - t0):
         faults.append(f'device restarted during the watch (uptime {end and end["uptime"]} s)')
@@ -692,9 +768,7 @@ def ota_device(args, name, image, server, gw, locks):
     print(f'\n━━ {name} ━━')
     tap = Tap()
     try:
-        con = Console(ExactMqtt(args.host, port=args.mport, username=os.environ.get('MQTT_USER'),
-                                password=os.environ.get('MQTT_PASS'), device=name,
-                                discover_timeout=args.wait), on_line=tap)
+        con = connect(args, name, tap)
     except Exception as e:
         print(f'MQTT connect failed: {type(e).__name__}: {e}')
         return 2
@@ -750,7 +824,7 @@ def ota_device(args, name, image, server, gw, locks):
                      device=name, who=args.who, method='ota-mqtt', from_version=before['version'],
                      version=image['version'], bin_sha256=args.bin_sha, git=image_git_sha(image['version']),
                      dirty=args.dirt, result=None)
-        result, text, after, t_ota = 'failed', '', None, 0.0
+        result, text, after, t_ota, log = 'failed', '', None, 0.0, None
         tries = 1 + max(0, args.retries)
         for n in range(tries):
             try:
@@ -764,9 +838,18 @@ def ota_device(args, name, image, server, gw, locks):
             try:
                 if gw:
                     gw.boost()
+                t_ota, log = time.monotonic(), None
                 result, text, after, t_ota = attempt(args, con, tap, url, image, before)
-            except ConnectionError as e:  # `ota` may have gone out: no retry, the device state is unknown
-                result, text, after = 'lost', f'MQTT link lost after `ota` was sent ({e}): check bootinfo', None
+            except ConnectionError as e:  # `ota` may have gone out: no retry, ask again once the link is back
+                print(f'MQTT link lost after `ota` was sent ({e}); reconnecting for up to {args.relink_timeout:.0f} s')
+                con.close()
+                r = relink(args, name, before, image, t_ota)
+                if r:
+                    con, tap, result, text, after = r
+                    log = lambda u=url: relay_log(args, name, u)  # noqa: E731
+                else:
+                    result, text = 'lost', f'MQTT link lost after `ota` was sent ({e}), no bootinfo after ' \
+                                           f'{args.relink_timeout:.0f} s: check bootinfo'
             finally:
                 if gw:
                     gw.restore()
@@ -793,7 +876,7 @@ def ota_device(args, name, image, server, gw, locks):
         archive_elf(name, 'ota-mqtt', image['version'], snap=args.snap)
         if args.verify:
             try:
-                vok, vtext = verify(args, con, tap, image, t_ota)
+                vok, vtext = verify(args, con, tap, image, t_ota, log)
             except ConnectionError as e:
                 vok, vtext = False, f'MQTT link lost during verify ({e}): check bootinfo'
             print(f"{name}: power before {fmt_status(st_before)}")
@@ -873,6 +956,10 @@ def main():
                     help='s without any device line before a download counts as silent (60)')
     ap.add_argument('--reboot-timeout', type=float, default=120.0,
                     help='s to wait for bootinfo after the download ended (120)')
+    ap.add_argument('--relink-timeout', type=float, default=900.0,
+                    help='s (about: a last try may run over) to reconnect and wait for bootinfo when the link is lost after `ota` (900)')
+    ap.add_argument('--relay-log', default='pv/fugu_console.log',
+                    help='console log on the relay host, read for the boot when the link was lost (pv/fugu_console.log)')
     ap.add_argument('--no-driver-check', action='store_true',
                     help='skip the gate-driver probe (a no-arg `pwm-freq`)')
     ap.add_argument('--yes', action='store_true',

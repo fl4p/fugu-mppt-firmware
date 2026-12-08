@@ -200,7 +200,9 @@ refused, and 2 on a setup error.
 | `-f`, `--force`             | Update even when the device already runs the image version                 |
 | `--check CMD`               | Read-only command run before and after, shown as a diff; repeatable        |
 | `--no-verify`               | Skip the `rollback=VALID` wait (`--valid-timeout`, 90 s) and log watch (`--watch`, 120 s) |
-| `--retries N`               | Retries after a failed download, default 2 (`--retry-backoff`, default `30,90` s). A broker link lost after `ota` was sent is not retried: it is recorded as `lost`, check `bootinfo` |
+| `--retries N`               | Retries after a failed download, default 2 (`--retry-backoff`, default `30,90` s). A broker link lost after `ota` was sent is not retried (see `--relink-timeout`) |
+| `--relink-timeout S`        | A link lost after `ota` was sent: reconnect for about S s (default 900) and judge the result from `bootinfo`; no reply in time is recorded as `lost` |
+| `--relay-log PATH`          | Console log on the relay host that the boot-log watch reads after such a loss, from the `ota` command on. Unreadable or without that command: the result is UNVERIFIED |
 | `--yes`                     | Accept the guard prompts                                                   |
 | `--allow-driver-change`     | Push across a gate-driver change or an unverified driver                   |
 | `--allow-stale-tools`       | Run although this checkout's OTA tooling is older than `origin/main`        |

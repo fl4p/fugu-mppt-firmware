@@ -92,7 +92,7 @@ is missing or is another build), the device's previous OTA record, and
 `ota-<device>` and `ota-relay` (refuses when held, `--lock-wait S` queues), stages the image on the relay with
 `etc/ota-via-relay.sh` when this host cannot serve it (own staging dir, `<name>-<sha8>.bin`, first free port
 9000-9099; `status|stop <token>`), sends `ota <url>` and checks `bootinfo` for the image's version on the other slot
-with a reset uptime. Failed downloads are retried (`--retries 2`, backoff 30/90 s; a broker link lost after `ota` was sent is recorded as `lost`, not retried) with throughput, relay status and
+with a reset uptime. Failed downloads are retried (`--retries 2`, backoff 30/90 s; a broker link lost after `ota` was sent is not retried: it reconnects for up to `--relink-timeout` 900 s and judges `bootinfo`, and the boot-log watch then reads the relay host's `--relay-log` from the `ota` command on (unreadable, or not reaching the end of the watch: UNVERIFIED); no reply: `lost`) with throughput, relay status and
 whether the device rebooted (the firmware's 300 s OTA watchdog restarts it). `--verify` (default; `--no-verify`) then
 waits for `rollback=VALID` (`--valid-timeout 90`), watches the new boot's log (from the first line after the reboot) for ADC stall, INA timeout,
 loop latency, protection backoff (not the boot's `sweep-no-mpp`, a restored termination's `term-restored` or a stale-BMS-near-full `stale-full`), panic, non-SW reset and reboot lines (`--watch 120`) and prints power before/after. Each OTA is recorded in `elf-archive/ota-owners.jsonl` (who, version,

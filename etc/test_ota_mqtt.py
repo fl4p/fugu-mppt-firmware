@@ -387,6 +387,105 @@ class RunDeviceTest(unittest.TestCase):
             M.ota_device = orig
 
 
+class FakeBootCon:
+    """Answers bootinfo with `infos` in turn (the last one repeats)."""
+
+    def __init__(self, *infos):
+        self.infos, self.closed = list(infos), False
+
+    def command(self, cmd, timeout=None):
+        return self.infos.pop(0) if len(self.infos) > 1 else self.infos[0]
+
+    def close(self):
+        self.closed = True
+
+
+NEW_IMAGE = dict(version='fry-brk1-120-geecc43a', date='Nov 12 2026', time='10:00:00')
+OLD_BOOT = [l.replace('ota_1 @0x1f0000', 'ota_0 @0x10000').replace('uptime: 7 s', 'uptime: 9000 s')
+            .replace('120-geecc43a', '110-gaaaaaaa') for l in BOOTINFO]
+
+
+class LostLink(unittest.TestCase):
+    """Link lost after `ota` was sent (flat 2026-12-08: the OTA worked, the run reported it failed)."""
+    URL = 'http://192.168.1.200:9000/fugu-firmware-811d37e8.bin'
+
+    def args(self, **kw):
+        return NS(**dict(dict(relink_timeout=60, broker='b', port=1, wait=1, cur='fry', valid_timeout=5, watch=0,
+                              relay_log='pv/fugu_console.log'), **kw))
+
+    def test_relink_reads_the_new_boot(self):
+        tries = []
+
+        def endpoint(host, port):
+            tries.append(1)
+            if len(tries) == 1:
+                raise RuntimeError('ssh tunnel did not come up')
+            return '127.0.0.1', 5, None
+        con = FakeBootCon(BOOTINFO)
+        before = M.parse_bootinfo(OLD_BOOT)
+        with patch.object(M, 'broker_endpoint', endpoint), patch.object(M, 'connect', lambda *a: con), \
+                patch.object(M.time, 'sleep', lambda s: None), contextlib.redirect_stdout(io.StringIO()):
+            r = M.relink(self.args(), 'fry', before, NEW_IMAGE, time.monotonic() - 200)
+        self.assertIsNotNone(r)
+        self.assertIs(r[0], con)
+        self.assertEqual('ok', r[2], r[3])
+        self.assertEqual(2, len(tries))
+
+    def test_relink_gives_up_as_lost(self):
+        clock = iter(range(0, 10000, 20))
+        with patch.object(M, 'broker_endpoint', side_effect=RuntimeError('down')), \
+                patch.object(M.time, 'monotonic', lambda: next(clock)), patch.object(M.time, 'sleep', lambda s: None), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(M.relink(self.args(), 'fry', M.parse_bootinfo(OLD_BOOT), NEW_IMAGE, 0))
+
+    def relay_text(self, with_cmd=True):
+        lines = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'testdata',
+                                  'ota_boot_fry_20261123.txt'), encoding='utf-8').read().splitlines()
+        head = [f"2026-11-23 10:44:00,000      fry: I (2000000) main: received serial command: 'ota {u}'"
+                for u in ('http://old/x.bin', self.URL)] if with_cmd else []
+        other = ['2026-11-23 10:44:00,500     flat: W (1) mppt: backoff 5s [Vout-OV]']
+        return '\n'.join(head + other + lines) + '\n'
+
+    def run_log(self, text):
+        with patch.object(M.subprocess, 'run', return_value=NS(returncode=0, stdout=text, stderr='')):
+            return M.relay_log(self.args(), 'fry', self.URL)
+
+    def test_relay_log_missing_file_is_an_error(self):
+        with patch.object(M.subprocess, 'run', return_value=NS(returncode=3, stdout='', stderr='no such file')) as run:
+            self.assertRaises(RuntimeError, M.relay_log, self.args(relay_log='a b'), 'fry', self.URL)
+        self.assertIn("test -r 'a b'", run.call_args[0][0][-1])
+
+    def test_relay_log_starts_at_this_ota_command(self):
+        lines = self.run_log(self.relay_text())
+        self.assertIn(self.URL, lines[0][1])
+        self.assertFalse(any('Vout-OV' in l for _, l in lines))  # flat's line is not fry's
+        self.assertEqual([], M.boot_faults(lines))
+        self.assertIsNone(self.run_log(self.relay_text(with_cmd=False)))
+
+    def test_verify_with_relay_log(self):
+        con = FakeBootCon(BOOTINFO)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ok, text = M.verify(self.args(), con, M.Tap(), NEW_IMAGE, 0.0,
+                                lambda: self.run_log(self.relay_text()))
+            self.assertTrue(ok, text)
+            ok, text = M.verify(self.args(), con, M.Tap(), NEW_IMAGE, 0.0, lambda: None)
+            self.assertFalse(ok)
+            self.assertIn('UNVERIFIED', text)
+
+            boot = self.run_log(self.relay_text())
+            k = boot.index(M.new_boot(boot)[3])  # the writer stalled 4 lines into the new boot
+            with patch.object(M.time, 'sleep', lambda s: None):
+                ok, text = M.verify(self.args(watch=120), con, M.Tap(), NEW_IMAGE, 0.0, lambda: boot[:k + 1])
+            self.assertFalse(ok)
+            self.assertIn('UNVERIFIED', text)
+
+            def unreachable():
+                raise RuntimeError('ssh exit 255')
+            ok, text = M.verify(self.args(), con, M.Tap(), NEW_IMAGE, 0.0, unreachable)
+            self.assertFalse(ok)
+            self.assertIn('UNVERIFIED', text)
+
+
 class RtcLayout(unittest.TestCase):
     """rtc_layout_check must say UNVERIFIED, not 'unchanged', when it cannot compare."""
     SYMS = {'g_rtc_state': ('.rtc.data', 0x50000000, 56)}
