@@ -10,6 +10,7 @@
 # and content that lacks changes origin made since this checkout's merge-base with it (a stale base);
 # --force overrides that when the content changes the same lines on purpose. --rm deletes PATH (it must exist on
 # origin), e.g. a page merged into another. -n builds but does not push.
+# The deploy wait polls `gh run list` DOCS_PUBLISH_WAIT_TRIES times (default 60) every DOCS_PUBLISH_WAIT_SLEEP s (20).
 set -u
 top=$(git rev-parse --show-toplevel) || exit 2
 
@@ -157,23 +158,25 @@ done
 [ $wait = 1 ] || exit 0
 git diff --quiet "$base" "$new" -- website etc/config-tool/conf-editor.html etc/config-tool/dashboard.html \
   etc/config-tool/teledec.js etc/config-tool/pmini.js etc/config-tool/fugu-link.js etc/config-tool/setup.html .github/workflows/docs.yml && { echo "no docs paths changed, no deploy to wait for"; exit 0; }
-for i in $(seq 1 60); do
+tries=${DOCS_PUBLISH_WAIT_TRIES:-60} nap=${DOCS_PUBLISH_WAIT_SLEEP:-20}
+for i in $(seq 1 "$tries"); do
   git fetch -q origin 2>/dev/null
   # newest run that contains the commit; a cancelled run means a newer one superseded it
   runs=$(gh run list --workflow Docs -L 10 --json headSha,status,conclusion 2>"$tmp/gh.err") || {
-    ghfail=$((${ghfail:-0} + 1)); st="gh run list failed ($ghfail x): $(head -c 200 "$tmp/gh.err" | tr "\n" " ")"; sleep 20; continue; }
-  st=$(printf '%s' "$runs" |
-    python3 -c '
+    ghfail=$((${ghfail:-0} + 1)); st="gh run list failed ($ghfail x): $(head -c 200 "$tmp/gh.err" | tr "\n" " ")"; sleep "$nap"; continue; }
+  st=$(python3 -c '
 import json, subprocess, sys
-for r in json.load(sys.stdin):
-    if subprocess.run(["git", "merge-base", "--is-ancestor", sys.argv[1], r["headSha"]]).returncode == 0:
-        print(r["status"], r["conclusion"], r["headSha"][:8]); break
-' "$new")
+try: runs = [(r["headSha"], r["status"], r["conclusion"]) for r in json.loads(sys.argv[2])]
+except Exception: sys.exit(1)
+for sha, status, concl in runs:
+    if subprocess.run(["git", "merge-base", "--is-ancestor", sys.argv[1], sha], stderr=subprocess.DEVNULL).returncode == 0:
+        print(status, concl, sha[:8]); break
+' "$new" "$runs") || st="unreadable gh output: $(printf '%s' "$runs" | head -c 200)"
   case "$st" in
     "completed success"*) echo "deployed: $st"; exit 0 ;;
     "completed cancelled"*) ;;
     completed*) echo "deploy failed: $st" >&2; exit 1 ;;
   esac
-  sleep 20
+  sleep "$nap"
 done
-echo "deploy not finished after 20 min: ${st:-no run yet}" >&2; exit 1
+echo "deploy not confirmed after $((tries * nap)) s: ${st:-no run yet}" >&2; exit 1

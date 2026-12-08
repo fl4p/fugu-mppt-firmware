@@ -43,5 +43,17 @@ git show origin/main:c.txt | sed 's/^4$/four/' > c.txt; chmod +x c.txt; out=$("$
 # push failure must not report success
 git remote set-url --push origin /nonexistent; out=$("$S" -m t --no-build --no-wait c.txt 2>&1); rc=$?
 [ $rc != 0 ] && echo "$out" | grep -q 'push failed' && echo "PASS push failure -> rc=$rc" || { fails=$((fails+1)); echo "FAIL push failure rc=$rc"; echo "$out"; }
+# deploy wait: a failing gh is reported with its error, not as "no run yet" or a JSON traceback
+git remote set-url --push origin ../origin.git; mkdir -p website "$T/bin"
+printf '#!/bin/sh\necho "HTTP 401: Bad credentials (fake)" >&2; exit 1\n' > "$T/bin/gh"; chmod +x "$T/bin/gh"
+git fetch -q origin; echo w > website/w.txt
+out=$(PATH="$T/bin:$PATH" DOCS_PUBLISH_WAIT_TRIES=2 DOCS_PUBLISH_WAIT_SLEEP=0 "$S" -m t --no-build website/w.txt 2>&1); rc=$?
+[ $rc != 0 ] && echo "$out" | grep -q 'gh run list failed.*HTTP 401' && ! echo "$out" | grep -q Traceback && echo "PASS gh failure reported" ||
+  { fails=$((fails+1)); echo "FAIL gh failure rc=$rc"; echo "$out" | sed 's/^/    /'; }
+# gh exits 0 with output that is not JSON: no traceback, reported as unreadable
+printf '#!/bin/sh\necho "<html>garbage"\n' > "$T/bin/gh"; echo w2 > website/w.txt; git fetch -q origin
+out=$(PATH="$T/bin:$PATH" DOCS_PUBLISH_WAIT_TRIES=2 DOCS_PUBLISH_WAIT_SLEEP=0 "$S" -m t --no-build website/w.txt 2>&1); rc=$?
+[ $rc != 0 ] && echo "$out" | grep -q 'unreadable gh output: <html>garbage' && ! echo "$out" | grep -q Traceback && echo "PASS gh garbage reported" ||
+  { fails=$((fails+1)); echo "FAIL gh garbage rc=$rc"; echo "$out" | sed 's/^/    /'; }
 rm -rf "$T"
 exit $fails
