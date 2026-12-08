@@ -154,6 +154,22 @@ Commits `330efb04`, `e8316dec` (test/host-stub/mppt-sim.cpp; existing `==` lines
 - `test/host-stub/filter-grid.py`: offload driver (one result file per job, resumable, family-to-host pinning via
   `FA_FAMS`) and the parser.
 
+Review fixes, commit `188f4ef7` (used by the head-to-head only; the OAT, full and DPN grids predate it):
+
+- `== ENERGY` also prints the safety stats from t = 0 (`from 0: trips, Vout over cap, Iout over limit`), the same
+  interval as the whole-run energy. The older fields start at `statsFrom` while the whole-run energy starts at 0,
+  so the OAT regressions did not see trips or overshoot during the boot sweep. Approximation, unchanged: the sim
+  steps in 20 ms chunks, and Vout over cap counts the chunk's per-cycle maximum for the whole chunk, so time and
+  integral are upper bounds. Iout over limit uses the chunk mean.
+- cv-hold fixture: the pack current was reconstructed as (Vbus - emf) / R from the plant's Vout. The plant models
+  the bus ripple (`vbat_ac_*`) as an EMF in series with that R, so the ripple turned into a pack current of
+  ripple / R (0.26 V / 37 mOhm, about 7 A peak) and into the cell reading (x r0, about 15 mV). The fixture now
+  subtracts the plant's ripple EMF (`VirtualConverter::getVbatNow()`, a sim-only getter). Runs without bus ripple
+  are unchanged.
+- `filter-grid.py`: the resume key includes the sim binary's sha256, and each row records it. `analyze.py`: a run
+  missing a metric its scenario needs is a regression ("unevaluable"), a missing settling line raises, an empty
+  baseline raises, and one seed has an undefined sd, which fails the gate. Before, missing fields counted as 0 or OK.
+
 ## Method (Part B)
 
 Baseline: no fry/flat config dirs exist in `config/`; the fleet config is the plan's documented sensor.conf
@@ -240,8 +256,19 @@ desensitising the Iout-OC 1.15x term; that is the hazard the plan's bounds exist
 Limiter and trips: no in-bound config of the fleet-like families regresses. The cv-hold Iout-over integral is
 trajectory noise (fry fleet: 22-84 As across five seeds), so single-seed cv-hold deltas are judged against the
 five-seed fleet envelope. Under 0.26 V spiky bus ripple (fry+bus-*) every config, the fleet config included,
-fails CVHOLD (cell 3.53 V, 60-90 s over cv_eoc + 15 mV); no filter knob changes it. That is outside this step and
-worth its own look (the bus ripple model in the cv-hold fixture, or the hold's reaction to ripple).
+fails CVHOLD (cell 3.53 V, 60-90 s over cv_eoc + 15 mV); no filter knob changes it.
+
+Part of that came from the fixture, which turned the bus ripple into pack current (fixed in `188f4ef7`, see Sim
+changes). The failure survives the fix:
+
+- fry+bus-steady, cv-hold-pair, fleet config, ofs 0, on the Mac: before the fix, cell peak 3.536 V and 98 s over
+  cv_eoc + 15 mV. After the fix, 3.524 V and 64 s, still FAIL (entry peak > cv_eoc + 15 mV).
+- A probe build that also removes the ripple from the toy unit 2's Vout reading still peaks at 3.518 V and fails.
+  The rest of the overshoot therefore comes from unit 1, the real firmware, reacting to the ripple.
+- Head-to-head, 3 seeds on vup: fry+bus-steady/drift/lowc fail 0/3 with every config. Peaks are 3.519-3.525 V and
+  25-60 s over cv_eoc + 15 mV. Plain fry passes 3/3 with every config at 3.508-3.511 V.
+
+The CV-hold entry under bus ripple still needs its own look. It is a charger question, not a filter-knob one.
 
 ## Decision noise (the fingerprint)
 
@@ -279,6 +306,11 @@ sigma_dP0 and crossing rate at the fleet config, 500 W (flat 600 W), 3 seeds:
 - Iout-OC, reverse-current and calibration-noise protections are the real code, but they react to replayed noise;
   trip counts in the inverter families are as much a noise-model artefact as a filter result.
 - Results differ between Mac, pgx93 and vup; every comparison here is within one host.
+- "Uncapped" for wx-cloud in the earlier review means no active Vout cap; the plant always has its output
+  capacitor (470 uF). A reduced output capacitor was run once, fry+bus-lowc (47 uF), and changes nothing material:
+  the plant cycle-averages the converter, so C_out only sets the bus-ripple corner (R_bat x C_out = 36 mOhm x 470 uF = 17 us, 1.7 us at 47 uF).
+  An absent C_out and a spiky DC load as a current source are not modelled. The spiky bus ripple (shape 2) is the
+  closest case: a Thevenin voltage disturbance on the bus.
 
 ## Plan items found wrong or not done
 
@@ -297,5 +329,6 @@ sigma_dP0 and crossing rate at the fleet config, 500 W (flat 600 W), 3 seeds:
   `plan_dpn.py`, `plan_dpn2.py`, `plan_full.py`: the job sets.
 - `analyze.py` (OAT gains, gate, regressions), `analyze_full.py` (full-grid ranking).
 - `oat.jsonl.gz`, `dpn.jsonl.gz`, `full.jsonl.gz`: one row per run (case, config, host, parsed metrics).
+- `plan_h2h.py`, `analyze_h2h.py`, `h2h.jsonl.gz`: the default head-to-head (rows carry the binary sha).
 - Re-run: `offload build-sim <tree> BIN`, then `FA_FAMS=… test/host-stub/filter-grid.py run <plan> BIN RESDIR
   --host H`, `filter-grid.py table RESDIR OUT.jsonl`, `analyze.py OUT.jsonl`.
