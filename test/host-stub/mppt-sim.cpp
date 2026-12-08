@@ -141,7 +141,8 @@
 //     SIM_NOISE's 20, so they win); the "# filters" line prints the knobs in effect and each EWM's 99 % settling time
 //   == ENERGY (wx runs): PV harvest over the whole run (from 0: boot sweep, off, sweeps, scans, limiter, wrong peak)
 //     and from statsFrom, seconds per mode, trips, plant Vout over the Vout cap / Iout over the Iout limit (time above
-//     a deadband, max, integral). == CVFILT (cv-hold runs): unit 1's output energy and charge, cell time over cv_eoc (+15 mV), unit 1's
+//     a deadband, max, integral; Vout per 20 ms chunk at its per-cycle max, an upper bound), then the same safety
+//     stats from t = 0 ("from 0", the energy's interval). == CVFILT (cv-hold runs): unit 1's output energy and charge, cell time over cv_eoc (+15 mV), unit 1's
 //     plant Iout over its limit, trips
 //   SIM_DPN=t  wx runs: the tracker's output held from t [s], fast mode for the first half of the rest, slow mode for the
 //     second: == DPNOISE has per mode the std of dP between consecutive period averages at a fixed duty (sigma_dP0),
@@ -1444,8 +1445,8 @@ static int runWx(const std::string &name, Wx &wx) {
 
     enum { OFF, SWEEP, LIMIT, WRONG, TRACK, SCAN, NCAT };
     struct { // == ENERGY: whole-run energies, limiter overshoot (time, max, integral) of plant Vout / Iout
-        double t, eG, ePv, eUse, tVo, vos, tIo, ios;
-        float vo, io;
+        double t, eG, ePv, eUse, tVo, vos, tIo, ios, tVoA, vosA, tIoA, iosA; // ...A: from t = 0, as the energy
+        float vo, io, voA, ioA;
     } fa{};
     double eG = 0, eUse = 0, ePv = 0, eOut = 0, eCtl = 0, tCat[NCAT] = {}, loss[NCAT] = {}, tStat = 0;
     struct Span { // vOp..pG: at the largest gap
@@ -1722,10 +1723,17 @@ static int runWx(const std::string &name, Wx &wx) {
             const float iLim = std::fmin(mppt.limits.Iout_max, mppt.charger.Iout_max()), io = g_vconv.getIoutAvg();
             fa.t += dt, fa.eG += pG * dt, fa.ePv += pPv * dt;
             fa.eUse += std::min(pG, std::max(0.f, vCap * (vCap - g_vconv.getVbat()) / g_vconv.getRbat())) * dt;
-            if (tb >= wx.statsFrom && on) {
-                // time counted above a deadband (20 mV; 0.1 A + 2 %): the setpoint itself is held with noise
-                if (vPk > vCap) fa.tVo += vPk > vCap + 0.02f ? dt : 0, fa.vo = std::max(fa.vo, vPk - vCap), fa.vos += (vPk - vCap) * dt;
-                if (io > iLim) fa.tIo += io > iLim * 1.02f + 0.1f ? dt : 0, fa.io = std::max(fa.io, io - iLim), fa.ios += (io - iLim) * dt;
+            // time counted above a deadband (20 mV; 0.1 A + 2 %): the setpoint itself is held with noise. Vout: the chunk's
+            // per-cycle max for the whole chunk (an upper bound of time and integral); Iout: the chunk mean
+            if (on && vPk > vCap) {
+                const double tv = vPk > vCap + 0.02f ? dt : 0, a = (vPk - vCap) * dt;
+                fa.tVoA += tv, fa.voA = std::max(fa.voA, vPk - vCap), fa.vosA += a;
+                if (tb >= wx.statsFrom) fa.tVo += tv, fa.vo = std::max(fa.vo, vPk - vCap), fa.vos += a;
+            }
+            if (on && io > iLim) {
+                const double ti = io > iLim * 1.02f + 0.1f ? dt : 0, a = (io - iLim) * dt;
+                fa.tIoA += ti, fa.ioA = std::max(fa.ioA, io - iLim), fa.iosA += a;
+                if (tb >= wx.statsFrom) fa.tIo += ti, fa.io = std::max(fa.io, io - iLim), fa.ios += a;
             }
         }
         if (tb < wx.statsFrom) continue;
@@ -1858,10 +1866,11 @@ static int runWx(const std::string &name, Wx &wx) {
         printf("== ENERGY %-18s whole %.0f s: harvest %.3f %% of GMPP (%.3f of %.3f Wh), %.3f %% of cap-limited | from %.0f s:"
                " harvest %.3f %% of GMPP, %.3f %% of cap-limited, out %.3f Wh | mode s: off %.1f sweep %.1f scan %.1f limit %.1f"
                " wrong %.1f track %.1f slow %.1f | trips %zu | Vout over cap (> 20 mV) %.2f s max %.3f V %.4f Vs | Iout over limit (> 0.1 A + 2 %%) %.2f s"
+               " max %.3f A %.4f As | from 0: trips %zu | Vout over cap %.2f s max %.3f V %.4f Vs | Iout over limit %.2f s"
                " max %.3f A %.4f As\n", name.c_str(), fa.t, fa.ePv * c0, fa.ePv / 3600, fa.eG / 3600,
                fa.eUse > 0 ? 100 * fa.ePv / fa.eUse : 0, wx.statsFrom, ePv * pc, eUse > 0 ? 100 * ePv / eUse : 0, eOut / 3600,
                tCat[OFF], tCat[SWEEP], tCat[SCAN], tCat[LIMIT], tCat[WRONG], tCat[TRACK], tSlow, nTrips, fa.tVo, fa.vo,
-               fa.vos, fa.tIo, fa.io, fa.ios);
+               fa.vos, fa.tIo, fa.io, fa.ios, g_trips.size(), fa.tVoA, fa.voA, fa.vosA, fa.tIoA, fa.ioA, fa.iosA);
     }
     if (dpn.at >= 0) {
         auto sd = [&](int m) { return dpn.n[m] > 1 ? std::sqrt(std::max(0.0, dpn.s2[m] / dpn.n[m] - std::pow(dpn.s[m] / dpn.n[m], 2))) : NAN; };
@@ -4470,7 +4479,8 @@ static void topTick() {
     if (dt <= 0) return;
     T.last = t;
     const float R = T.rBus + LfpPack::N * T.pack.r0, vbus = g_vconv.getVout(), i1 = g_vconv.getIoutAvg();
-    T.ibat = (vbus - T.pack.emf()) / R;
+    // the plant's bus ripple (vbat_ac_*) is an EMF in series with R: it is not pack current
+    T.ibat = (vbus - (g_vconv.getVbatNow() - g_vconv.getVbat()) - T.pack.emf()) / R;
     T.ah += T.ibat * dt / 3600.f, T.wh += T.ibat * (T.pack.emf() + T.ibat * LfpPack::N * T.pack.r0) * dt / 3600.f;
     T.pack.step(T.ibat, dt);
     T.vcell = T.pack.vcellHigh(T.ibat);

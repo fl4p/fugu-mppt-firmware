@@ -277,6 +277,7 @@ public:
     [[nodiscard]] float getVoc()  const { return pv_.voc; }
     [[nodiscard]] float getPvK()  const { return pv_.k; }
     [[nodiscard]] float getVbat() const { return vbat_; }
+    [[nodiscard]] float getVbatNow() const { return vbNow_; } // v_bat plus the bus ripple at the last cycle
     [[nodiscard]] float getRbat() const { return rbat_; }
     [[nodiscard]] float getCin()  const { return cIn_; }
     [[nodiscard]] float getCout() const { return cOut_; }
