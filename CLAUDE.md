@@ -481,8 +481,9 @@ telnet `<ip>:23`, FTP `<ip>:21`. The NAT router .231 (nimble-ble-proxy) still ru
 off (`GET /nat` `enabled:false`); it stays in their `wifi.conf` as the fallback network, and a converter that loses
 its AP roams to another configured one after `switch_delay` (needs firmware from f6afd26d on; older builds stay off
 the network until the lost AP returns). Turn the SoftAP back on with `POST http://192.168.1.231/nat?enabled=1`
-(header `X-Nat-Confirm: yes`, from havan), or over BLE when .231 has no Wi-Fi (it advertises only then):
-`scripts/ble_dashboard_probe.py --address 94:A9:90:08:BA:3E "POST /nat?enabled=1"` in nimble-ble-proxy. While it is on,
+(header `X-Nat-Confirm: yes`, from havan). There is no BLE path: .231's image is built without the BLE dashboard
+(`CONFIG_NBP_BLE_HTTPD` off), so never stop its Wi-Fi (`/txpower?wifi=0`) remotely; that left it dark on 2026-12-08
+until a power cycle. While it is on,
 fry (.4.2) and flat (.4.4) have static leases there and port maps `192.168.1.231:232`/`234` (telnet), `2142`/`2144`
 (FTP; clients must ignore the 192.168.4.x PASV address).
 
