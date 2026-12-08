@@ -26,7 +26,8 @@ v_term(ibat) = cv_float + ibat * r       (clamped at cv_eoc)
 ```
 
 With the defaults (`cv_eoc` 3.5 V, `cv_float` 3.325 V, `tail_c_rate` 0.05) and a 280 Ah pack,
-r = 0.175 V / 14 A = 12.5 mΩ.
+r = 0.175 V / 14 A = 12.5 mΩ. [Charge cycle](../guide/charging/lfp-charging.md#charge-cycle) plots the line for these
+defaults.
 
 The charger declares termination when the highest reported cell voltage
 is above `v_term` on two consecutive BMS cell frames (`termCond.update()` runs
