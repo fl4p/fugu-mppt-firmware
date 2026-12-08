@@ -36,6 +36,7 @@ def make_env(case, cfg):
     if 'exp' in case: env['SIM_NOISE_EXP'] = str(case['exp'])
     if 'dpn' in case: env['SIM_DPN'] = str(case['dpn'])
     if 'T' in case: env['SIM_T'] = str(case['T'])
+    if c.get('split'): env['SIM_RIPPLE_SPLIT'] = '1'
     return env
 
 
@@ -111,12 +112,16 @@ def parse(lines):
             if m:  # binaries from 188f4ef7 on
                 r.update(dict(zip(('trips0', 'vo_t0', 'vo_max0', 'vo_int0', 'io_t0', 'io_max0', 'io_int0'),
                                   map(float, m.groups()))))
+            m = re.search(r'cap-compliant ' + NUM + r' % of cap-limited, from \d+ s ' + NUM + r' % \| trip causes \[(.*)\]', l)
+            if m: r['cc_whole'], r['cc_stat'], r['trip_why'] = float(m.group(1)), float(m.group(2)), m.group(3)
         elif l.startswith('== CVFILT'):
             m = re.search(r'unit 1 out ' + NUM + ' Wh ' + NUM + ' Ah, pack ' + NUM + r' Ah \| cell over cv_eoc ' + NUM +
                           r' s, over cv_eoc \+ 15 mV ' + NUM + ' s, peak ' + NUM + r' \| unit 1 Iout over its limit'
                           r' \(> 0.1 A \+ 2 %\) ' + NUM + ' s max ' + NUM + ' A ' + NUM + r' As \| trips (\d+)', l)
             r.update(dict(zip(('wh_out', 'ah1', 'ah_pack', 'c_t', 'c15_t', 'c_peak', 'io_t', 'io_max', 'io_int',
                                'trips'), map(float, m.groups()))))
+            m = re.search(r'\| trips \d+ \[(.*)\]', l)
+            if m: r['trip_why'] = m.group(1)
         elif l.startswith('== TRACKER'):
             m = re.search(NUM + r' reversals/min', l)
             r['rev'] = float(m.group(1))
@@ -137,6 +142,8 @@ def parse(lines):
         elif l.startswith('# filters'):
             m = re.search(r'settle99 vin ' + NUM + ' vout ' + NUM + ' iout ' + NUM + ' iin ' + NUM + r' ms at (\d+) Hz', l)
             r.update(dict(zip(('st_vin', 'st_vout', 'st_iout', 'st_iin', 'hz'), map(float, m.groups()))))
+            m = re.search(r'\| split (\d+)', l)
+            if m: r['split'] = int(m.group(1))
     return r
 
 

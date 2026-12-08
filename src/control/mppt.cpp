@@ -160,18 +160,18 @@ void MpptController::update() {
         },
         CVP{
             CV, VoutController, {
-                _sweeping ? sensors.Vout->ewm.avg.get() : sensors.Vout->med3.get(),
+                _sweeping ? sensors.Vout->limEwm().avg.get() : sensors.Vout->limMed3().get(),
                 g_app.psuMode() ? psuVsetpoint : charger.Vout_max()
             }
         }, // todo last or med3
         CVP{
             CC, IinController,
-            {_sweeping ? sensors.Iin->ewm.avg.get() : sensors.Iin->med3.get(), limits.Iin_max}
+            {_sweeping ? sensors.Iin->limEwm().avg.get() : sensors.Iin->limMed3().get(), limits.Iin_max}
         },
         CVP{
             CC, IoutCurrentController,
             // Scale both currents by a fixed reference so the ampere-error gain stays constant.
-            {(_sweeping ? sensors.Iout->ewm.avg.get() : sensors.Iout->med3.get()) / IoutCtrlRefA,
+            {(_sweeping ? sensors.Iout->limEwm().avg.get() : sensors.Iout->limMed3().get()) / IoutCtrlRefA,
              Iout_max / IoutCtrlRefA}
         },
         CVP{CP, powerController, {power_smooth, powerLimit}},
@@ -1690,8 +1690,8 @@ bool MpptController::protect(bool ignoreUV) {
 
     // output over current
     if ((sensors.Iout->last > limits.Iout_max * 1.5f
-         or sensors.Iout->med3.get() > limits.Iout_max * 1.25f
-         or sensors.Iout->ewm.avg.get() > limits.Iout_max * 1.15f
+         or sensors.Iout->limMed3().get() > limits.Iout_max * 1.25f
+         or sensors.Iout->limEwm().avg.get() > limits.Iout_max * 1.15f
         ) and not converter.disabled()) {
         RT_COLD(
         shutdownDcdc("Iout-OC", 30);

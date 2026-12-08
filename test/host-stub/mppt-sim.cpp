@@ -138,13 +138,17 @@
 //     depth every build before the gainAmp fix had); bus ripple on any scenario with
 //     SIM_CONF=vconv.conf:vbat_ac_amp=0.26,vconv.conf:vbat_ac_freq=100,vconv.conf:vbat_ac_shape=0|1|2 (sine, |sin|,
 //     spiky); SIM_RIPPLE_DRIFT=dHz,period swings its frequency +-dHz with that period [s] (off-grid inverter)
+//   SIM_RIPPLE_SPLIT=1: the limiters (VoutCTRL, IinCTRL, IoutCTRL, the Iout-OC med3/EWM terms, == OVL's maxima) read a
+//     median/despike/EWM tap before the comb; MPPT and power keep the comb output ("# filters ... split": 1 Vout, 2 Iout)
 //   despike: SIM_CONF=sensor.conf:despike=8 (fry/flat run 8; the sim default is the conf default 0)
 //   filter knobs: SIM_CONF=sensor.conf:notch_q=20,sensor.conf:notch_depth=-15,sensor.conf:<side>_filt_len=N (after
 //     SIM_NOISE's 20, so they win); the "# filters" line prints the knobs in effect and each EWM's 99 % settling time
 //   == ENERGY (wx runs): PV harvest over the whole run (from 0: boot sweep, off, sweeps, scans, limiter, wrong peak)
 //     and from statsFrom, seconds per mode, trips, plant Vout over the Vout cap / Iout over the Iout limit (time above
 //     a deadband, max, integral; Vout per 20 ms chunk at its per-cycle max, an upper bound), then the same safety
-//     stats from t = 0 ("from 0", the energy's interval). == CVFILT (cv-hold runs): unit 1's output energy and charge, cell time over cv_eoc (+15 mV), unit 1's
+//     stats from t = 0 ("from 0", the energy's interval), the cap-compliant harvest (PV power x the share of the
+//     chunk's mean Iout within min((Vout cap - vbat) / rbat, Iout limit); % of cap-limited, whole run and from
+//     statsFrom) and the trip causes from t = 0. == CVFILT (cv-hold runs): unit 1's output energy and charge, cell time over cv_eoc (+15 mV), unit 1's
 //     plant Iout over its limit, trips
 //   SIM_DPN=t  wx runs: the tracker's output held from t [s], fast mode for the first half of the rest, slow mode for the
 //     second: == DPNOISE has per mode the std of dP between consecutive period averages at a fixed duty (sigma_dP0),
@@ -330,6 +334,18 @@ struct Trip {
     unsigned sec;
 };
 static std::vector<Trip> g_trips;
+// "who xN, ..." of g_trips from index i0
+static std::string tripCauses(size_t i0) {
+    std::vector<std::pair<std::string, int>> n;
+    for (size_t i = i0; i < g_trips.size(); ++i) {
+        auto it = std::find_if(n.begin(), n.end(), [&](auto &p) { return p.first == g_trips[i].who; });
+        if (it == n.end()) n.emplace_back(g_trips[i].who, 1);
+        else ++it->second;
+    }
+    std::string r;
+    for (auto &[w, c]: n) r += (r.empty() ? "" : ", ") + w + " x" + std::to_string(c);
+    return r;
+}
 static std::vector<double> g_sweepT; // "Start sweep" log times
 static std::vector<double> g_calFailT, g_onT; // "Calibration failed" log times, converter off -> on edges
 static unsigned g_calStarts = 0;
@@ -898,6 +914,7 @@ static void boot(const std::vector<std::pair<std::string, std::string>> &vconvOv
     Limits lim{limitsConf};
     setupSensors(boardConf, lim);
     if (const char *e = getenv("SIM_NOTCH_DB")) adcSampler.notchAmp = NotchFilter::gainAmp((float) atof(e));
+    if (const char *e = getenv("SIM_RIPPLE_SPLIT"); e && atoi(e)) adcSampler.configureSplit();
     mppt.initSensors(boardConf);
     ConfFile coilConf{"/littlefs/conf/coil.conf"};
     ConfFile chargerConf{"/littlefs/conf/charger.conf"};
@@ -922,9 +939,10 @@ static void boot(const std::vector<std::pair<std::string, std::string>> &vconvOv
         auto span = [](const Sensor *s) { return s ? s->ewm.avg.span() : 0u; };
         auto ms = [&](const Sensor *s) { return 6.64f * (float) (span(s) + 1) / 2 / (float) hz * 1e3f; };
         printf("# filters ripple %u notch_q %.1f depth %.1f dB despike %.1f | span vin %u vout %u iout %u iin %u | settle99"
-               " vin %.0f vout %.0f iout %.0f iin %.0f ms at %d Hz\n", (unsigned) adcSampler.rippleMode, adcSampler.notchQ,
+               " vin %.0f vout %.0f iout %.0f iin %.0f ms at %d Hz | split %d\n", (unsigned) adcSampler.rippleMode, adcSampler.notchQ,
                20 * std::log10(adcSampler.notchAmp), Sensor::despikeK, span(sensors.Vin), span(sensors.Vout),
-               span(sensors.Iout), span(sensors.Iin), ms(sensors.Vin), ms(sensors.Vout), ms(sensors.Iout), ms(sensors.Iin), hz);
+               span(sensors.Iout), span(sensors.Iin), ms(sensors.Vin), ms(sensors.Vout), ms(sensors.Iout), ms(sensors.Iin), hz,
+               (sensors.Vout && sensors.Vout->preComb ? 1 : 0) + (sensors.Iout && sensors.Iout->preComb ? 2 : 0));
     }
 }
 
@@ -1435,8 +1453,8 @@ static double g_ovlFrom = 0;
 static void ovlTick() {
     if (g_ring) ringTick();
     if (tNow() < g_ovlFrom) return;
-    g_ovlEwm = std::max(g_ovlEwm, sensors.Iout->ewm.avg.get() / mppt.limits.Iout_max);
-    g_ovlMed = std::max(g_ovlMed, sensors.Iout->med3.get() / mppt.limits.Iout_max);
+    g_ovlEwm = std::max(g_ovlEwm, sensors.Iout->limEwm().avg.get() / mppt.limits.Iout_max);
+    g_ovlMed = std::max(g_ovlMed, sensors.Iout->limMed3().get() / mppt.limits.Iout_max);
 }
 
 static int runWx(const std::string &name, Wx &wx) {
@@ -1457,10 +1475,11 @@ static int runWx(const std::string &name, Wx &wx) {
 
     enum { OFF, SWEEP, LIMIT, WRONG, TRACK, SCAN, NCAT };
     struct { // == ENERGY: whole-run energies, limiter overshoot (time, max, integral) of plant Vout / Iout
-        double t, eG, ePv, eUse, tVo, vos, tIo, ios, tVoA, vosA, tIoA, iosA; // ...A: from t = 0, as the energy
+        double t, eG, ePv, eUse, eCc, tVo, vos, tIo, ios, tVoA, vosA, tIoA, iosA; // ...A: from t = 0, as the energy
         float vo, io, voA, ioA;
     } fa{};
-    double eG = 0, eUse = 0, ePv = 0, eOut = 0, eCtl = 0, tCat[NCAT] = {}, loss[NCAT] = {}, tStat = 0;
+    double eG = 0, eUse = 0, ePv = 0, eCc = 0, eOut = 0, eCtl = 0, tCat[NCAT] = {}, loss[NCAT] = {}, tStat = 0;
+    float ccK = 1; // this chunk's cap-compliant share of pPv
     struct Span { // vOp..pG: at the largest gap
         double t0, t1, lost;
         float vOp, pOp, vG, pG;
@@ -1735,6 +1754,12 @@ static int runWx(const std::string &name, Wx &wx) {
             const float iLim = std::fmin(mppt.limits.Iout_max, mppt.charger.Iout_max()), io = g_vconv.getIoutAvg();
             fa.t += dt, fa.eG += pG * dt, fa.ePv += pPv * dt;
             fa.eUse += std::min(pG, std::max(0.f, vCap * (vCap - g_vconv.getVbat()) / g_vconv.getRbat())) * dt;
+            // cap-compliant harvest: pPv scaled by the share of the chunk's mean output current the battery takes at the
+            // Vout cap ((vCap - vbat) / rbat) and within the Iout limit; current above either earns nothing
+            const double im = dt > 0 ? (g_qOut - q0) / dt : 0;
+            const float iOk = std::fmin(iLim, g_vconv.getRbat() > 0 ? (vCap - g_vconv.getVbat()) / g_vconv.getRbat() : INFINITY);
+            ccK = im > iOk && im > 0 ? (float) (std::max(0.f, iOk) / im) : 1.f;
+            fa.eCc += pPv * ccK * dt;
             // time counted above a deadband (20 mV; 0.1 A + 2 %): the setpoint itself is held with noise. Vout: the chunk's
             // per-cycle max for the whole chunk (an upper bound of time and integral); Iout: the chunk mean
             if (on && vPk > vCap) {
@@ -1766,7 +1791,7 @@ static int runWx(const std::string &name, Wx &wx) {
         const float vCap = mppt.charger.Vout_max();
         eUse += std::min(pG, std::max(0.f, vCap * (vCap - g_vconv.getVbat()) / g_vconv.getRbat())) * dt;
         eOut += g_vconv.getVout() * g_vconv.getIoutAvg() * dt;
-        ePv += pPv * dt;
+        ePv += pPv * dt, eCc += pPv * ccK * dt;
         const float pCtl = sensors.Vout->ewm.avg.get() * sensors.Iout->ewm.avg.get();
         if (std::isfinite(pCtl)) eCtl += pCtl * dt;
         const int cat = !on ? OFF : sweeping ? SWEEP : SCAN_ACTIVE() ? SCAN
@@ -1880,10 +1905,11 @@ static int runWx(const std::string &name, Wx &wx) {
                " harvest %.3f %% of GMPP, %.3f %% of cap-limited, out %.3f Wh | mode s: off %.1f sweep %.1f scan %.1f limit %.1f"
                " wrong %.1f track %.1f slow %.1f | trips %zu | Vout over cap (> 20 mV) %.2f s max %.3f V %.4f Vs | Iout over limit (> 0.1 A + 2 %%) %.2f s"
                " max %.3f A %.4f As | from 0: trips %zu | Vout over cap %.2f s max %.3f V %.4f Vs | Iout over limit %.2f s"
-               " max %.3f A %.4f As\n", name.c_str(), fa.t, fa.ePv * c0, fa.ePv / 3600, fa.eG / 3600,
+               " max %.3f A %.4f As | cap-compliant %.3f %% of cap-limited, from %.0f s %.3f %% | trip causes [%s]\n", name.c_str(), fa.t, fa.ePv * c0, fa.ePv / 3600, fa.eG / 3600,
                fa.eUse > 0 ? 100 * fa.ePv / fa.eUse : 0, wx.statsFrom, ePv * pc, eUse > 0 ? 100 * ePv / eUse : 0, eOut / 3600,
                tCat[OFF], tCat[SWEEP], tCat[SCAN], tCat[LIMIT], tCat[WRONG], tCat[TRACK], tSlow, nTrips, fa.tVo, fa.vo,
-               fa.vos, fa.tIo, fa.io, fa.ios, g_trips.size(), fa.tVoA, fa.voA, fa.vosA, fa.tIoA, fa.ioA, fa.iosA);
+               fa.vos, fa.tIo, fa.io, fa.ios, g_trips.size(), fa.tVoA, fa.voA, fa.vosA, fa.tIoA, fa.ioA, fa.iosA,
+               fa.eUse > 0 ? 100 * fa.eCc / fa.eUse : 0, wx.statsFrom, eUse > 0 ? 100 * eCc / eUse : 0, tripCauses(0).c_str());
     }
     if (dpn.at >= 0) {
         auto sd = [&](int m) { return dpn.n[m] > 1 ? std::sqrt(std::max(0.0, dpn.s2[m] / dpn.n[m] - std::pow(dpn.s[m] / dpn.n[m], 2))) : NAN; };
@@ -4962,8 +4988,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     printf("== CVHOLD %s: run peak at %.2f s, %.2f s at or above the ceiling, peak held 1 s %.4f, %.2f Ah in\n",
            name.c_str(), peakAt, overS, peak1, T.ah);
     printf("== CVFILT %s: unit 1 out %.3f Wh %.3f Ah, pack %.3f Ah | cell over cv_eoc %.1f s, over cv_eoc + 15 mV %.1f s,"
-           " peak %.4f | unit 1 Iout over its limit (> 0.1 A + 2 %%) %.2f s max %.3f A %.4f As | trips %zu\n", name.c_str(), cf.e / 3600,
-           cf.q / 3600, T.ah, cf.tC, cf.tC15, peak, cf.tIo, cf.io, cf.ios, g_trips.size() - trips0);
+           " peak %.4f | unit 1 Iout over its limit (> 0.1 A + 2 %%) %.2f s max %.3f A %.4f As | trips %zu [%s]\n", name.c_str(), cf.e / 3600,
+           cf.q / 3600, T.ah, cf.tC, cf.tC15, peak, cf.tIo, cf.io, cf.ios, g_trips.size() - trips0, tripCauses(trips0).c_str());
     printf("== CVHOLD %s: %u sweeps, %.2f s with the cell below cv_eoc - 5 mV after the hold + 300 s\n", name.c_str(),
            nSweep, lowS);
     bool ok = true;

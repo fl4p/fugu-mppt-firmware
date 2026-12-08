@@ -83,6 +83,29 @@ struct Sensor {
     float despikeStep = 0;                          // smallest nonzero sample step (quantization), 0 = unknown
     uint32_t despikeTrips = 0, despikeWarnBase = 0; // clips since boot, at the WARN window start
     EWM<false, float> ewm; // filter residual noise
+
+    // median, despike and EWM of the signal before the comb, read by the limiters (experiment, ADC_Sampler::configureSplit)
+    struct PreCombTap {
+        RunningMedian5<float> med3{};
+        EWM<false, float> ewm;
+        float scale = 0;
+        explicit PreCombTap(const EWM<false, float> &e) : ewm{e} { ewm.reset(); }
+        void reset() { med3.reset(), scale = 0, ewm.reset(); }
+        void add(float v, float step, uint32_t n) {
+            const float m = med3.next(v), dev = fabsf(v - m);
+            if (despikeK <= 0.f) v = m;
+            else if ((scale > 0.f || n >= 5) && dev > despikeK * scale && dev > 4.f * step) {
+                v = m;
+                if (scale == 0.f) scale = 1e-30f;
+            }
+            scale = scale > 0.f ? scale + 0.095f * (dev - scale) : dev;
+            ewm.add(v);
+        }
+    };
+    PreCombTap *preComb = nullptr;
+    [[nodiscard]] const RunningMedian5<float> &limMed3() const { return preComb ? preComb->med3 : med3; }
+    [[nodiscard]] const EWM<false, float> &limEwm() const { return preComb ? preComb->ewm : ewm; }
+
     MeanAccumulator calibBuffer{}; // for offset calibration
     float calibSq = 0, calibPrevMean = 0, calibPrevSd = 0, calibQ = 0; // zero settle check, offset sensors
     float calibD2 = 0; // sum of squared successive differences over the calibration samples
@@ -111,6 +134,7 @@ struct Sensor {
         med3.reset();
         despikeScale = 0;
         ewm.reset();
+        if (preComb) preComb->reset();
         if (resetCalibration) {
             // an offset sensor keeps its zero (not applied until calibrated) as the fallback
             if (calibrationAvg != 0 && !params.calibrationConstraints.calibrateOffset) {
@@ -148,6 +172,7 @@ struct Sensor {
             if (!numSamples) notchFilter->seed(last);
             notchFilter->filter(&last, &v, 1);
         }
+        if (preComb) preComb->add(v, despikeStep, numSamples);
         if (comb) {
             if (!numSamples) comb->seed(v);
             v = comb->filter(v);
@@ -415,6 +440,12 @@ public:
     }
 
     void setRippleSource(const Sensor *s) { rippleSrc = s; }
+
+    // limiters read the signal before the comb (Sensor::limMed3/limEwm); call after configureNotch
+    void configureSplit() {
+        for (auto s: realSensors)
+            if (s->comb && !s->preComb && s->params.unit != 'C') s->preComb = new Sensor::PreCombTap{s->ewm};
+    }
 
     // Glitch-safe (decision-based) median. k<=0 keeps the legacy unconditional median-of-5; k>0
     // enables it with that outlier threshold (in running-mean-deviation units, ~8 is sensible).
