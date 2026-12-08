@@ -2,19 +2,21 @@
 # Commit files onto origin/main without touching the shared checkout's index or HEAD, build the docs from
 # that commit in a clean worktree, push by sha and wait for the Docs deploy.
 #
-#   etc/docs-publish.sh -m MSG [-n] [--no-build] [--no-wait] [--force] PATH... [--from SRC=PATH]...
+#   etc/docs-publish.sh -m MSG [-n] [--no-build] [--no-wait] [--force] PATH... [--from SRC=PATH]... [--rm PATH]...
 #
 # PATH is repo-relative; its content comes from the working file, or from SRC with --from. Name a path
 # once, as PATH or as a --from target. Use --from when the working file also holds someone else's
 # uncommitted edits: copy origin's version, edit it, publish the copy. Refuses content equal to origin,
 # and content that lacks changes origin made since this checkout's merge-base with it (a stale base);
-# --force overrides that when the content changes the same lines on purpose. -n builds but does not push.
+# --force overrides that when the content changes the same lines on purpose. --rm deletes PATH (it must exist on
+# origin), e.g. a page merged into another. -n builds but does not push.
 set -u
 top=$(git rev-parse --show-toplevel) || exit 2
 
 msg="" dry=0 build=1 wait=1 force=0
-paths=() srcs=()
+paths=() srcs=() rms=()
 abs() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
+norm() { local p=$1; while [ "${p#./}" != "$p" ]; do p=${p#./}; done; echo "$p" | tr -s /; }
 while [ $# -gt 0 ]; do
   case "$1" in
     -m) msg="$2"; shift 2 ;;
@@ -22,15 +24,16 @@ while [ $# -gt 0 ]; do
     --no-build) build=0; shift ;;
     --no-wait) wait=0; shift ;;
     --force) force=1; shift ;;
-    --from) paths+=("${2#*=}"); srcs+=("$(abs "${2%%=*}")"); shift 2 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    --from) paths+=("$(norm "${2#*=}")"); srcs+=("$(abs "${2%%=*}")"); shift 2 ;;
+    --rm) rms+=("$(norm "$2")"); shift 2 ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
-    *) paths+=("$1"); srcs+=("$top/$1"); shift ;;
+    *) paths+=("$(norm "$1")"); srcs+=("$top/$1"); shift ;;
   esac
 done
-[ -n "$msg" ] && [ ${#paths[@]} -gt 0 ] || { sed -n '2,11p' "$0"; exit 2; }
-dup=$(printf '%s\n' "${paths[@]}" | sort | uniq -d | paste -sd ' ' -)
-[ -z "$dup" ] || { echo "path given more than once (as PATH or --from target): $dup" >&2; exit 2; }
+[ -n "$msg" ] && [ $((${#paths[@]} + ${#rms[@]})) -gt 0 ] || { sed -n '2,12p' "$0"; exit 2; }
+dup=$(printf '%s\n' ${paths[@]+"${paths[@]}"} ${rms[@]+"${rms[@]}"} | sort | uniq -d | paste -sd ' ' -)
+[ -z "$dup" ] || { echo "path given more than once (as PATH, --from target or --rm): $dup" >&2; exit 2; }
 cd "$top" || exit 2
 
 tmp=$(mktemp -d /tmp/docs-publish.XXXX)
@@ -41,7 +44,11 @@ mb=$(git merge-base HEAD origin/main) || { echo "no merge-base of HEAD and origi
 
 # per-file checks against origin and the merge-base
 bad=0
-for i in "${!paths[@]}"; do
+for p in ${rms[@]+"${rms[@]}"}; do
+  [ "$(git cat-file -t "origin/main:${p}" 2>/dev/null)" = blob ] || { echo "$p: --rm needs a file on origin/main" >&2; bad=1; continue; }
+  echo "$p: delete"
+done
+for i in ${paths[@]+"${!paths[@]}"}; do
   p=${paths[$i]} s=${srcs[$i]}
   [ -f "$s" ] || { echo "$p: no such file $s" >&2; bad=1; continue; }
   git show "origin/main:${p}" > "$tmp/o" 2>/dev/null || : > "$tmp/o"
@@ -91,11 +98,16 @@ mkcommit() { # $1 = parent
   export GIT_INDEX_FILE="$tmp/index"
   rm -f "$GIT_INDEX_FILE"
   git read-tree "$1" || return 1
-  for i in "${!paths[@]}"; do
+  for p in ${rms[@]+"${rms[@]}"}; do
+    git update-index --force-remove -- "$p" || return 1
+  done
+  for i in ${paths[@]+"${!paths[@]}"}; do
     git update-index --add --cacheinfo "$(mode_of "${paths[$i]}" "${srcs[$i]}"),$(git hash-object -w "${srcs[$i]}"),${paths[$i]}" ||
       return 1
   done
-  git commit-tree "$(git write-tree)" -p "$1" -m "$msg"
+  local tree; tree=$(git write-tree) || return 1
+  [ "$tree" != "$(git rev-parse "$1^{tree}")" ] || { echo "commit would change nothing" >&2; unset GIT_INDEX_FILE; return 1; }
+  git commit-tree "$tree" -p "$1" -m "$msg"
   local rc=$?; unset GIT_INDEX_FILE; return $rc
 }
 
@@ -134,7 +146,7 @@ for try in 1 2 3 4 5; do
     continue
   fi
   [ $try = 5 ] && break
-  over=$(git diff --name-only "$base" origin/main -- "${paths[@]}")
+  over=$(git diff --name-only "$base" origin/main -- ${paths[@]+"${paths[@]}"} ${rms[@]+"${rms[@]}"})
   [ -z "$over" ] || { echo "origin/main changed these files meanwhile, re-check them: $over" >&2; exit 1; }
   base=$(git rev-parse origin/main)
   new=$(mkcommit "$base") || exit 1

@@ -27,6 +27,16 @@ seq 500 540 > new.txt; run ok new.txt
 git checkout -q -- a.txt b.txt; mkdir -p sub; git show origin/main:b.txt | sed 's/^3$/three/' > sub/x; cd sub; run ok --from x=b.txt; cd ..
 # a path both as PATH and as --from target (the working file would be checked and published too)
 git show origin/main:b.txt | sed 's/^5$/five/' > b.txt; git show origin/main:b.txt | sed 's/^3$/three/' > /tmp/dpt-x.$$; run refuse b.txt --from /tmp/dpt-x.$$=b.txt; echo "$out" | grep -q 'more than once' || { fails=$((fails+1)); echo "FAIL dup: wrong refusal"; }; rm -f /tmp/dpt-x.$$; git checkout -q -- b.txt
+# --rm deletes a file that is on origin; refuses one that is not, or one also given as PATH
+out=$("$S" -m t -n --no-build --rm c.txt 2>&1); n=$(echo "$out" | grep -o 'committed [0-9a-f]*' | cut -d' ' -f2)
+[ -n "$n" ] && ! git cat-file -e "${n}:c.txt" 2>/dev/null && git cat-file -e "${n}:b.txt" && echo "PASS --rm removes c.txt" || { fails=$((fails+1)); echo "FAIL --rm"; echo "$out"; }
+run refuse --rm nosuch.txt
+mkdir -p d; seq 1 3 > d/x.txt; git add d; git commit -qm d; git push -q origin HEAD:main; git fetch -q origin
+run refuse --rm d; run refuse --rm d/; run refuse --rm ''
+git show origin/main:b.txt | sed 's/^5$/five/' > b.txt; run refuse b.txt --rm ./b.txt; git checkout -q -- b.txt
+git show origin/main:b.txt | sed 's/^5$/five/' > b.txt; run refuse b.txt --rm b.txt; git checkout -q -- b.txt
+git show origin/main:b.txt | sed 's/^5$/five/' > b.txt; out=$("$S" -m t -n --no-build b.txt --rm c.txt 2>&1); n=$(echo "$out" | grep -o 'committed [0-9a-f]*' | cut -d' ' -f2)
+[ -n "$n" ] && ! git cat-file -e "${n}:c.txt" 2>/dev/null && git show "${n}:b.txt" | grep -q five && echo "PASS PATH + --rm" || { fails=$((fails+1)); echo "FAIL PATH + --rm"; echo "$out"; }; git checkout -q -- b.txt
 # mode
 git show origin/main:c.txt | sed 's/^4$/four/' > c.txt; chmod +x c.txt; out=$("$S" -m t -n --no-build c.txt 2>&1); n=$(echo "$out" | grep -o 'committed [0-9a-f]*' | cut -d' ' -f2)
 [ "$(git ls-tree "$n" c.txt | cut -c1-6)" = 100755 ] && echo "PASS mode 100755" || { fails=$((fails+1)); echo "FAIL mode"; echo "$out"; }
