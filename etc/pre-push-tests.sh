@@ -3,7 +3,7 @@
 #  - the host tests (test/host-stub) whose sources or headers include a changed file,
 #  - the Python tests (test/host_py, etc/test_*.py) when CI would run them.
 # Not run: mppt-sim scenarios, firmware build, docs. The host keeps a bare mirror (~/.cache/prepush-mirror.git) and
-# a venv (~/.cache/prepush-venv), both created on first use.
+# a venv (~/.cache/prepush-venv), both created on first use (pip from get-pip.py where python3 lacks ensurepip).
 #   etc/pre-push-tests.sh --install    hook into this clone (all its worktrees)
 #   SKIP_PREPUSH_TESTS=1 git push ...  skip once;  PREPUSH_HOST=vup.fabi.me  other offload host
 # A push is refused when a test fails or cannot be run. Logs stay in /tmp/prepush-<sha8>.
@@ -96,7 +96,11 @@ exit \$rc
 EOF
     if ! $SSH "$H" "set -e; mkdir -p .cache; exec 9> .cache/prepush.lock; flock 9
         [ -d $M ] || git init -q --bare $M
-        [ -f $V/.ok ] || { rm -rf $V; python3 -m venv $V && $V/bin/pip install -q pytest rich pyserial numpy && touch $V/.ok; }
+        # no ensurepip (Debian/Ubuntu without python3-venv): bootstrap pip from get-pip.py
+        [ -f $V/.ok ] || { rm -rf $V; { python3 -m venv $V >/dev/null 2>&1 || { rm -rf $V && python3 -m venv --without-pip $V &&
+          curl -fsSL https://bootstrap.pypa.io/get-pip.py | $V/bin/python - -q; }; } &&
+          $V/bin/python -m pip install -q pytest rich pyserial numpy && $V/bin/python -c 'import pytest' && touch $V/.ok ||
+          { echo \"pre-push: cannot set up the Python venv $V on $H\" >&2; exit 3; }; }
         # node for the JS tests CI runs (ubuntu-latest has it)
         [ -x $N/bin/node ] || { d=https://nodejs.org/dist/latest-v22.x; a=\$(uname -m | sed 's/aarch64/arm64/;s/x86_64/x64/')
           f=\$(curl -fsSL \$d/SHASUMS256.txt | grep -o \"node-v[0-9.]*-linux-\$a.tar.xz\" | head -1)
