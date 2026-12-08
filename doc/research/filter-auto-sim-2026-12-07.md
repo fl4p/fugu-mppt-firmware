@@ -35,6 +35,106 @@ inverter capture whose sign flips on other inverter captures and with the noise 
 matter, the next step is a physical model of inverter ripple on the converter's shunt (the exp 0/1 question below)
 and more inverter captures, not an auto mode. Step 1 stays as diagnostics.
 
+## Default head-to-head (2026-12-08)
+
+The grids above compare against the fleet config only: the OAT varied one knob away from both + despike 8, and the
+full grid left notch out. Neither ran the firmware's built-in default, `ripple_filter=notch`, `despike=0`
+(`src/adc/sensor_setup.cpp`). This run compares the two directly, with the mixed points as controls.
+
+Setup:
+
+- Configs: notch+d0 (firmware default), both+d8 (fleet), both+d0, notch+d8. All at depth -15 dB, Q 20, filt_len 20.
+- Families: all 11 profiles, the 5 inverter profiles again with exp 0, and fry+bus-lowc (fry+bus-steady with the
+  plant's C_out cut to 47 uF, a tenth).
+- Scenarios: wx-sun at 3 powers, wx-cloud, wx-cloud-cv, wx-ovl-ctl, wx-ovl-sun, cv-hold-pair and cv-hold-ripple.
+  Every scenario ran 3 seeds (ofs 0 / 3.1 / 6.7).
+- Size: 1836 runs, sim `188f4ef7` (binary sha256 `9d32dd5db4fa…`, recorded in every row). Inverter exp-1 families,
+  fry, fry-wander, var-inv@exp0 and heater-inv@exp0 ran on pgx93 (972 runs). flat, flat-wander, fry+bus-*,
+  fry-inv@exp0, china-inv@exp0 and pv8a-inv@exp0 ran on vup (864 runs). Each family stays on one host.
+- Plan, analysis and data: `plan_h2h.py`, `analyze_h2h.py`, `h2h.jsonl.gz`.
+
+The reviewer's single run reproduces: china-inv@exp0, wx-cloud, ofs 0, both+d8 gives 94.502 % here too.
+notch+d0 gives 95.35 % (the review had 95.13 %, which is within the expected cross-host difference).
+
+Mean of the paired gain, both+d8 minus notch+d0, over each family's energy conditions. "Wins" and "losses" count
+the conditions whose mean minus (plus) 2 x max(sd of the paired gains, sd of the notch+d0 seeds) stays above
+(below) 0:
+
+| family | both+d8 - notch+d0, pp | wins | losses | both+d0 | notch+d8 |
+|---|---|---|---|---|---|
+| fry | +0.03 | 2/7 | 1/7 | +0.02 | +0.00 |
+| fry-wander | +0.02 | 3/7 | 1/7 | +0.03 | -0.00 |
+| flat | +1.39 | 3/7 | 0/7 | +1.40 | +0.00 |
+| flat-wander | +1.42 | 3/7 | 0/7 | +1.42 | +0.03 |
+| fry+bus-steady | +0.06 | 2/7 | 1/7 | +0.06 | +0.07 |
+| fry+bus-drift | +0.31 | 3/7 | 0/7 | +0.30 | +0.27 |
+| fry+bus-lowc | +0.11 | 4/7 | 1/7 | +0.11 | +0.11 |
+| fry-inv | +4.51 | 2/7 | 0/7 | +3.52 | +4.01 |
+| fry-inv@exp0 | +0.74 | 0/7 | 1/7 | -0.88 | +0.98 |
+| china-inv | +4.00 | 4/7 | 0/7 | +4.04 | +0.79 |
+| china-inv@exp0 | +1.33 | 2/7 | 1/7 | -1.01 | -1.25 |
+| pv8a-inv | +4.40 | 2/7 | 1/7 | +4.25 | +0.90 |
+| pv8a-inv@exp0 | +9.47 | 4/7 | 0/7 | +9.29 | +2.62 |
+| heater-inv | +0.17 | 2/7 | 0/7 | +0.53 | +0.43 |
+| heater-inv@exp0 | +9.09 | 5/7 | 0/7 | +9.14 | +2.70 |
+| var-inv | -1.64 | 2/7 | 1/7 | -2.23 | -0.03 |
+| var-inv@exp0 | +7.89 | 3/7 | 0/7 | +7.19 | -0.22 |
+
+Per condition, both+d8 minus notch+d0, in pp (mean, with the 2-sd margin in brackets):
+
+- **fry, fry-wander:** -0.05 to +0.05 in sun, cloud and overload. The only win is wx-cloud-cv, +0.21 (+0.14) and
+  +0.20 (+0.07). The fry losses are 0.02 pp at sun 500 W, where the seed sd is 0.00.
+- **flat, flat-wander:** wx-cloud-cv +9.5 (+9.2), overload +0.1, otherwise +-0.05. The gain comes from the ripple
+  mode, not from despike: both+d0 is also +9.5 and notch+d8 is +0.02.
+  - Under the Vout cap, both+d8 holds plant Vout higher: 5.2 s above cap + 20 mV (max 60 mV) against 0.16 s
+    (max 22 mV) for notch+d0. The cap-limited harvest is very sensitive to that, because the sim battery is stiff:
+    a few tens of mV of Vout change the CV current by amperes.
+  - The likely mechanism is a DC bias of the notch-only Vout reading (the harmonics the comb removes pass the
+    median), but the sim does not log the reading's mean error, so this is not shown. On a real pack the size of
+    the CV gain scales with the battery's resistance.
+- **fry+bus-\*:** overload +0.2 to +0.45 (win), sun 500 W +0.04 to +0.72, wx-cloud-cv -0.46 on steady and lowc
+  (margin -0.78, not a loss beyond the spread), +0.47 on drift. C_out 47 uF changes nothing material.
+- **Inverter families:** mostly large gains, carried by the comb (both+d0 is close to both+d8, notch+d8 much
+  smaller). Examples: china-inv wx-cloud-cv +16.1; pv8a-inv wx-cloud-cv +57; fry-inv sun 500 W +12.0 (sd 7.7, no
+  win). Where it loses:
+  - pv8a-inv (exp 1) overload: ovl-ctl -16.7, ovl-sun -32.5. Both+d8 trips Iout-OC 11-18 times per run (med3 up
+    to 1.09 x Iout_max, OVL FAIL), where notch+d0 trips 0-11 times. It is the comb again: both+d0 is -32.4 and
+    notch+d8 is -5.1. With exp 0 the same family gains +1.5 and +2.4 in overload.
+  - var-inv (exp 1) sun 70 W: -16.6. Both+d8 trips less (4-5 against 16-17 times) and is off less (22 s against
+    82 s), but tracks far from the MPP: 734 s tracking with 0 s in slow mode, 11.8 of 17.5 Wh (notch+d0: 14.7 Wh).
+  - china-inv@exp0: sun 70 W -7.3 (sd 4.2, one seed 54 against 91 %), wx-cloud -1.7 (margin -3.5).
+  - heater-inv (exp 1): sun 70 W -2.8, ovl-sun -1.35. These runs are trip-dominated (see above).
+- **Limiters, all families:** both+d8 raises the plant Iout-over integral in wx-ovl-* on every fleet-like family
+  (flat ovl-ctl 0.31 -> 7.5 As, fry ovl-sun 6.3 -> 8.6 As). The time above the deadband stays 0-0.15 s and the
+  max 0.16 A on flat, so it is a DC offset of a few tens of mA at the limit, not an overshoot. On fry+bus-* it is
+  larger: ovl-sun 12.5 s above the deadband against 5.5 s, with a lower max (2.8 A against 3.6 A). Every fleet-like
+  OVL verdict passes with both configs.
+- **cv-hold:** CVHOLD passes 3/3 for both configs on fry, fry-wander, flat and flat-wander. On the inverter
+  families the pass counts move both ways (pv8a-inv 3/3 against 1/3 and 0/3, china-inv pair 1/3 against 3/3,
+  var-inv pair 2/3 against 3/3). fry+bus-* fails 0/3 with every config (next section).
+
+Answer: yes, with one exception. Both+d8 is the better general-purpose default than notch+d0.
+
+- It is never materially worse on the fleet-like profiles (fry +-0.05 pp).
+- It is clearly better where a CV limit is active on flat (+9.5 pp in wx-cloud-cv), under bus ripple in overload
+  (+0.2 to +0.45 pp), and on 4 of the 5 inverter captures with either noise scaling.
+- The gain comes from the comb (ripple both). Despike 8 adds nothing measurable on the fleet-like profiles: both+d0
+  is within 0.03 pp of both+d8 there. On the inverter families despike 8 is the better choice with exp 1
+  (fry-inv +1.0, var-inv +0.6 pp over both+d0).
+
+Where notch+d0 wins:
+
+- pv8a-inv with the exp-1 noise scaling in overload, where the comb lets Iout-OC trip on noise.
+- var-inv exp 1 at 70 W.
+- china-inv exp 0 at low power and in clouds (inside a 4 pp seed spread).
+
+All three are inverter replays whose trip behaviour the review already marks as a noise-model artefact. The
+pv8a-inv overload result is the one to keep in mind: on an installation with a large inverter, both + the
+Iout-OC term trips more than notch alone in this model.
+
+The extra Iout-over-limit integral of both+d8 at the limiter is a small DC offset (tens of mA) on the fleet
+profiles. It is larger in time under bus ripple. Neither breaks an OVL verdict.
+
 ## Sim changes (Part A)
 
 Commits `330efb04`, `e8316dec` (test/host-stub/mppt-sim.cpp; existing `==` lines unchanged):
