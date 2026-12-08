@@ -60,6 +60,7 @@ Rules in the root CLAUDE.md ("Documentation site") apply; this file adds the tra
   `.conf`; `` `x.conf::key` `` always. Write keys in backticks and don't hand-link them; write
   `x.conf::key` for a short or shared key (`enabled`, `mode`, `topo`).
 - **Local search is empty under `npm start`.** Test it with `npm run build && npx docusaurus serve`.
-- **A copied `node_modules` brings a stale build cache.** After changing a remark/rehype plugin, delete
-  `node_modules/.cache` and `.docusaurus`: the MDX cache is not keyed on plugin code, so pages build
-  with the old plugin and nothing fails.
+- **Plugin edits need a cold build cache.** After changing a remark/rehype plugin, `rm -rf
+  node_modules/.cache` before building: the cache is not keyed on plugin code, so pages build with the
+  old plugin and nothing fails (also in a worktree with a copied `node_modules`).
+  `~/dev/kb/tooling/docusaurus-build-cache-ignores-plugin-edits.md`
