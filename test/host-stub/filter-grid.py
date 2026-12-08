@@ -5,7 +5,8 @@
   filter-grid.py table RESDIR OUT.jsonl
 
 PLAN is a Python file defining JOBS (FA_FAMS=a,b keeps the jobs of those case families): a list of dicts {case: {...}, cfg: {...}} (see make_env). Each job's output
-(the parsed == lines) goes to RESDIR/<sha1 of the env + scenario>.txt; existing files are skipped, so a run resumes.
+(the parsed == lines) goes to RESDIR/<sha1 of the env + scenario + BIN's sha256>.txt; existing files are skipped, so a
+run of the same binary resumes and a rebuilt binary reruns.
 BIN must have been built with `offload build-sim TREE BIN`. Every job of one RESDIR runs on one host.
 """
 import concurrent.futures as cf, hashlib, json, os, re, subprocess, sys
@@ -16,7 +17,7 @@ BUS = 'vconv.conf:vbat_ac_amp=0.26,vconv.conf:vbat_ac_freq=100,vconv.conf:vbat_a
 
 
 def make_env(case, cfg):
-    """case: scen, noise, ofs, [p], [hz], [bus 'drift'|'steady'], [exp]; cfg: FLEET keys."""
+    """case: scen, noise, ofs, [p], [hz], [bus 'drift'|'steady'], [exp], [cout F]; cfg: FLEET keys."""
     c = dict(FLEET, **cfg)
     span = int(round(BASE_SPAN * c['span']))
     pw = int(round(span * c['span_pw']))
@@ -28,6 +29,7 @@ def make_env(case, cfg):
     if case.get('bus'):
         conf.append(BUS)
         if case['bus'] == 'drift': env['SIM_RIPPLE_DRIFT'] = '3,60'
+    if case.get('cout'): conf.append(f"vconv.conf:plant_c_out={case['cout']}")
     env['SIM_CONF'] = ','.join(conf)
     if 'p' in case: env['SIM_P'] = str(case['p'])
     if 'hz' in case: env['SIM_ADC_HZ'] = str(case['hz'])
@@ -37,8 +39,12 @@ def make_env(case, cfg):
     return env
 
 
-def key(scen, env):
-    return hashlib.sha1(json.dumps([scen, sorted(env.items())]).encode()).hexdigest()[:16]
+def key(scen, env, bsha):
+    return hashlib.sha1(json.dumps([scen, sorted(env.items()), bsha]).encode()).hexdigest()[:16]
+
+
+def sha256(path):
+    with open(path, 'rb') as f: return hashlib.sha256(f.read()).hexdigest()
 
 
 def run(plan, binary, resdir, host, tag, j):
@@ -49,10 +55,11 @@ def run(plan, binary, resdir, host, tag, j):
         fams = os.environ['FA_FAMS'].split(',')
         jobs = [jb for jb in jobs if jb['case'].get('fam') in fams]
     os.makedirs(resdir, exist_ok=True)
+    bsha = sha256(binary)
     todo = []
     for jb in jobs:
         env = make_env(jb['case'], jb['cfg'])
-        f = os.path.join(resdir, key(jb['case']['scen'], env) + '.txt')
+        f = os.path.join(resdir, key(jb['case']['scen'], env, bsha) + '.txt')
         if not os.path.exists(f): todo.append((jb, env, f))
     print(f"{len(jobs)} jobs, {len(todo)} to run on {host}", flush=True)
 
@@ -66,7 +73,7 @@ def run(plan, binary, resdir, host, tag, j):
             print(f"rc {p.returncode} {jb['case']} {jb['cfg']}: {(p.stderr or p.stdout)[-200:]!r}", flush=True)
             return p.returncode or 99
         with open(f + '.tmp', 'w') as o:
-            o.write(json.dumps({'case': jb['case'], 'cfg': jb['cfg'], 'rc': p.returncode, 'host': host}) + '\n')
+            o.write(json.dumps({'case': jb['case'], 'cfg': jb['cfg'], 'rc': p.returncode, 'host': host, 'bin': bsha[:12]}) + '\n')
             o.write('\n'.join(keep) + '\n')
         os.replace(f + '.tmp', f)
         return p.returncode
@@ -99,6 +106,11 @@ def parse(lines):
             m = re.search(r'Vout over cap \(> 20 mV\) ' + NUM + ' s max ' + NUM + ' V ' + NUM + r' Vs \| Iout over limit'
                           r' \(> 0.1 A \+ 2 %\) ' + NUM + ' s max ' + NUM + ' A ' + NUM, l)
             r.update(dict(zip(('vo_t', 'vo_max', 'vo_int', 'io_t', 'io_max', 'io_int'), map(float, m.groups()))))
+            m = re.search(r'from 0: trips (\d+) \| Vout over cap ' + NUM + ' s max ' + NUM + ' V ' + NUM +
+                          r' Vs \| Iout over limit ' + NUM + ' s max ' + NUM + ' A ' + NUM, l)
+            if m:  # binaries from 188f4ef7 on
+                r.update(dict(zip(('trips0', 'vo_t0', 'vo_max0', 'vo_int0', 'io_t0', 'io_max0', 'io_int0'),
+                                  map(float, m.groups()))))
         elif l.startswith('== CVFILT'):
             m = re.search(r'unit 1 out ' + NUM + ' Wh ' + NUM + ' Ah, pack ' + NUM + r' Ah \| cell over cv_eoc ' + NUM +
                           r' s, over cv_eoc \+ 15 mV ' + NUM + ' s, peak ' + NUM + r' \| unit 1 Iout over its limit'

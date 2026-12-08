@@ -18,7 +18,7 @@ def cond(c):
 
 
 def sd(x):
-    if len(x) < 2: return 0.0
+    if len(x) < 2: return float('nan')  # one seed has no spread: the gate cannot pass on it
     m = sum(x) / len(x)
     return math.sqrt(sum((v - m) ** 2 for v in x) / (len(x) - 1))
 
@@ -32,22 +32,44 @@ def load(path):
     return by
 
 
+# metrics a run must carry per scenario kind; a missing one is a regression ("unevaluable"), never a pass
+NEED_WX = ('trips', 'vo_int', 'io_int', 'hc_whole')
+NEED_CV = ('trips', 'io_int', 'c15_t', 'c_peak', 'cv_pass')
+
+
+def need(r):
+    s = r['case']['scen']
+    k = NEED_CV if s.startswith('cv-hold') else NEED_WX
+    if s.startswith('wx-ovl'): k += ('ovl_pass',)
+    return [x for x in k if x not in r]
+
+
 def regress(r, bs):
     """limiter / protection regressions of run r beyond the worst fleet-config seed of its condition (bs)"""
-    w = []
-    mx = lambda k: max(b.get(k, 0) for b in bs)
-    if r.get('trips', 0) > mx('trips'): w.append(f"trips {mx('trips'):.0f}->{r['trips']:.0f}")
-    if r.get('vo_int', 0) > 1.25 * mx('vo_int') + 0.05: w.append(f"Vout-over {mx('vo_int'):.3f}->{r['vo_int']:.3f} Vs")
-    if r.get('io_int', 0) > 1.25 * mx('io_int') + 0.5: w.append(f"Iout-over {mx('io_int'):.2f}->{r['io_int']:.2f} As")
-    if all(b.get('ovl_pass') for b in bs) and r.get('ovl_pass') is False: w.append('OVL FAIL')
-    if all(b.get('cv_pass') for b in bs) and r.get('cv_pass') is False: w.append('CVHOLD FAIL')
-    if r.get('c15_t', 0) > mx('c15_t') + 1: w.append(f"cell>eoc+15mV {mx('c15_t'):.0f}->{r['c15_t']:.0f} s")
-    if r.get('c_peak', 0) > mx('c_peak') + 0.002: w.append(f"cell peak {mx('c_peak'):.4f}->{r['c_peak']:.4f}")
+    if not bs: raise ValueError(f"no baseline runs for {r['case']}")
+    w = [f"unevaluable: {r['case']['scen']} lacks {','.join(m)}" for m in [need(r)] if m]
+    w += [f"unevaluable: baseline lacks {','.join(m)}" for m in {tuple(need(b)) for b in bs} if m]
+    if w: return w
+    mx = lambda k: max(b[k] for b in bs)
+    has = lambda k: k in r and all(k in b for b in bs)
+    # sfx '0': the same stats from t = 0 (binaries from 188f4ef7), else from statsFrom
+    for sfx in ('', '0'):
+        if has('trips' + sfx) and r['trips' + sfx] > mx('trips' + sfx):
+            w.append(f"trips{sfx} {mx('trips' + sfx):.0f}->{r['trips' + sfx]:.0f}")
+        if has('vo_int' + sfx) and r['vo_int' + sfx] > 1.25 * mx('vo_int' + sfx) + 0.05:
+            w.append(f"Vout-over{sfx} {mx('vo_int' + sfx):.3f}->{r['vo_int' + sfx]:.3f} Vs")
+        if has('io_int' + sfx) and r['io_int' + sfx] > 1.25 * mx('io_int' + sfx) + 0.5:
+            w.append(f"Iout-over{sfx} {mx('io_int' + sfx):.2f}->{r['io_int' + sfx]:.2f} As")
+    if has('ovl_pass') and all(b['ovl_pass'] for b in bs) and not r['ovl_pass']: w.append('OVL FAIL')
+    if has('cv_pass') and all(b['cv_pass'] for b in bs) and not r['cv_pass']: w.append('CVHOLD FAIL')
+    if has('c15_t') and r['c15_t'] > mx('c15_t') + 1: w.append(f"cell>eoc+15mV {mx('c15_t'):.0f}->{r['c15_t']:.0f} s")
+    if has('c_peak') and r['c_peak'] > mx('c_peak') + 0.002: w.append(f"cell peak {mx('c_peak'):.4f}->{r['c_peak']:.4f}")
     return w
 
 
 def settle_ok(r):
-    return r.get('st_iout', 0) <= 250 and max(r.get(k, 0) for k in ('st_vin', 'st_vout', 'st_iout', 'st_iin')) <= 600
+    """EWM settling inside the plan's bounds; raises when the run has no '# filters' line"""
+    return r['st_iout'] <= 250 and max(r[k] for k in ('st_vin', 'st_vout', 'st_iout', 'st_iin')) <= 600
 
 
 def gains(by):
