@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadSetup } = require('./_setup');
-const { bleDevice, setupFirmware } = require('./_fakes');
+const { bleDevice, httpDevice, setupFirmware } = require('./_fakes');
 
 const CONF = {
   'converter.conf': { topo: 'buck' },
@@ -17,7 +17,7 @@ const ANS = { n: 8, cap: 280, ibat: 30, temp: 'mqtt', tempTopic: 'bms/t1,bms/t2'
 
 async function start(fwOpts = {}, conf = CONF, portal = false) {
   const fw = setupFirmware('fugu-bench', conf, { wifi: true, ...fwOpts });
-  const dom = await loadSetup({ portal, beforeParse: w => { w.WIZ_T = FAST; } });
+  const dom = await loadSetup({ portal, beforeParse: w => { w.WIZ_T = FAST; w.WIZ_NOAUTO = 1; } });
   const w = dom.window, dev = bleDevice(w, { fw });
   await w.wizConnect('ble', { device: dev });
   return { w, fw, dev, $: id => w.document.getElementById(id) };
@@ -465,6 +465,27 @@ test('portal bundle: minified, older-firmware paths dropped, the happy path stil
   const c = t.fw.live['charger.conf'];
   assert.equal(c.vout_max, '28.56'); assert.equal(c.iout_max, '30'); assert.equal(c.ibat_max, undefined);
   assert.equal(t.fw.live['mqtt.conf'].cell_voltages_max_topic, 'bms/cell_max');
+});
+
+test('portal over HTTP: connects on load, survives a dropped log stream, reconnects after the restart', async () => {
+  const fw = setupFirmware('fugu-bench', CONF, { wifi: true });
+  let dev;
+  const dom = await loadSetup({ portal: ['mqttGo'], beforeParse: w => { w.WIZ_T = { ...FAST, retry: 10 }; dev = httpDevice(w, { fw }); } });
+  const w = dom.window;
+  for (let i = 0; i < 400 && !w.wizState.dev; i++) await new Promise(r => setTimeout(r, 5));
+  assert.ok(w.wizState.dev, w.document.getElementById('msg').textContent);
+  assert.equal(w.wizState.conn.kind, 'http');
+  assert.match(w.document.getElementById('chip').textContent, /Wi-Fi/);
+  assert.equal(w.document.getElementById('c-usb'), null);
+  const t = { w, fw, $: id => w.document.getElementById(id) };
+  dev.drop(); // the stream reopens at its offset: no reply is lost
+  await fill(t);
+  assert.equal(step(w), 6, t.$('msg').textContent);
+  await w.wizNext();
+  assert.equal(w.wizState.result, 'ok', t.$('msg').textContent);
+  assert.equal(fw.live['charger.conf'].vout_max, '28.56');
+  assert.ok(dev.logs.some(o => o > 0), 'a stream resumed at an offset: ' + dev.logs);
+  assert.ok(dev.logs.filter(o => o === null).length >= 2, 'a new stream after the restart');
 });
 
 test('old firmware without mqtt scan: manual topics, broker staged, no capacity from the BMS', async () => {

@@ -167,6 +167,15 @@ config FUGU_WITH_HTTP_CONF
         GET/PUT/DELETE /conf/<name> with HTTP Basic auth (FTP credentials), polled from the
         network loop without its own task. Port and enable flag in http.conf.
 
+config FUGU_WITH_PORTAL
+    bool "Setup portal: Wi-Fi AP serving the setup wizard (portal service)"
+    default n
+    help
+        Opens a WPA2 access point (password "fugu" + setup code) with a captive DNS and serves the
+        setup wizard (etc/config-tool/portal/setup.html.gz, ~25 KB) on 192.168.4.1, when no network
+        is stored, after portal.conf ap_after seconds without a station link, or on `wifi ap on`.
+        Turns SoftAP support back on (sdkconfig.d/portal).
+
 config FUGU_WITH_HA
     bool "Home Assistant MQTT discovery"
     default y

@@ -61,7 +61,7 @@ typedef void (*LogCallback)(const char *str, uint16_t len);
 // interactive/scripted consoles: the replay is sized for MQTT (attaches late, wants the boot
 // sequence), but on a console it dumps up to 8 KB into the transport at connect -- which on BLE
 // pushes the log mirror over its half-FIFO cap and silently eats the NEXT command's result line.
-void addLogCallback(LogCallback callback, bool replayBootLog = true);
+bool addLogCallback(LogCallback callback, bool replayBootLog = true); // false: table full
 
 void removeLogCallback(LogCallback callback);
 

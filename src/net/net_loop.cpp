@@ -18,6 +18,9 @@
 #if CONFIG_FUGU_WITH_HA_BMS
 #include "net/ha_bms.h"
 #endif
+#if CONFIG_FUGU_WITH_PORTAL
+#include "net/portal.h"
+#endif
 #endif
 #include <ota_ble.h>
 
@@ -149,7 +152,11 @@ void networkLoopTick() {
          * watchdog, so connect regardless of conversion; still gate on uC temp.
          */
         bool converting = !converter.disabled() && mppt.tracker._curPower >= 10;
+#if CONFIG_FUGU_WITH_PORTAL
+        wifiLoop(mppt.ucTemp.lastFresh() < 80 && portalAllowsConnect());
+#else
         wifiLoop(mppt.ucTemp.lastFresh() < 80);
+#endif
 
         // self-heal: bring up enabled network services on the WiFi-up edge (they fail to start
         // at boot when WiFi isn't connected yet). _wifiConnected() has set up MDNS by now.

@@ -103,10 +103,10 @@ std::atomic<bool> g_idleZero{false};
 volatile uint8_t g_rtLogTest = 0;
 #endif
 
-#ifdef CONFIG_FUGU_WITH_NETW
+#if defined(CONFIG_FUGU_WITH_NETW) && !CONFIG_ESP_WIFI_SOFTAP_SUPPORT
 // arduino-esp32's WiFiGeneric.cpp:298 calls esp_netif_create_default_wifi_ap() unconditionally,
 // but esp_wifi defines it only when CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y. We turn SOFTAP off in
-// sdkconfig.defaults (saves a few KB) and never act as an AP, so stub it inline here so the
+// sdkconfig.defaults (saves a few KB; CONFIG_FUGU_WITH_PORTAL turns it on), so stub it inline here so the
 // link succeeds. Inline because a separate TU was getting --gc-sections'd out of libmain.a
 // before the linker had a chance to satisfy arduino's undefined ref. Signature must match
 // esp_netif.h (included via bsync.h -> esp_wifi.h in MCPWM builds).

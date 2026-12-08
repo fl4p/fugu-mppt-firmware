@@ -1,6 +1,8 @@
 // Builds the AP portal page: setup.html with fugu-link.js inlined into one script, the older-firmware paths dropped
 // (COMPAT=false), JS minified by terser, CSS by esbuild, gzipped by zopfli.
-// Usage: node bundle-portal.mjs [out dir] [version]
+// Usage: node bundle-portal.mjs [out dir] [version]. The default writes portal/setup.html.gz, which the firmware
+// embeds (CONFIG_FUGU_WITH_PORTAL), with the hash of its sources in setup.html.gz.src (main/CMakeLists.txt checks it).
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +24,7 @@ export async function bundlePortal({ version = 'dev', expose = ['wizConnect', 'w
   const css = html.match(/<style>([\s\S]*?)<\/style>/);
   const main = html.match(/<script>\n([\s\S]*?)<\/script>/);
   if (!css || !main) throw new Error('bundle-portal: no <style> or main <script> in setup.html');
-  const app = one(main[1], 'const COMPAT = true;', 'const COMPAT = false;');
+  const app = one(one(main[1], 'const COMPAT = true;', 'const COMPAT = false;'), 'const PORTAL = false;', 'const PORTAL = true;');
   const link = readFileSync(join(src, 'fugu-link.js'), 'utf8');
   const js = (await minify(`(()=>{${link}\n${app}\n;Object.assign(window,{${expose.join(',')}})})()`,
     { ecma: 2020, compress: { passes: 3 }, mangle: true })).code;
@@ -33,14 +35,19 @@ export async function bundlePortal({ version = 'dev', expose = ['wizConnect', 'w
   return one(html, '__WIZ_VERSION__', version);
 }
 
+const sha = b => createHash('sha256').update(b).digest('hex');
+export const SOURCES = ['setup.html', 'fugu-link.js', 'bundle-portal.mjs'];
+export const srcHash = () => sha(SOURCES.map(f => sha(readFileSync(join(src, f)))).join(''));
+
 export const gzip = async html => Buffer.from(await zopfli.gzipAsync(Buffer.from(html), { numiterations: 30 }));
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const out = process.argv[2] || join(src, 'build');
-  const html = await bundlePortal({ version: process.argv[3] });
+  const out = process.argv[2] || join(src, 'portal'), h = srcHash();
+  const html = await bundlePortal({ version: process.argv[3] || 'portal-' + h.slice(0, 8) });
   const gz = await gzip(html);
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'setup.html'), html);
+  if (process.argv[2]) writeFileSync(join(out, 'setup.html'), html);
   writeFileSync(join(out, 'setup.html.gz'), gz);
+  writeFileSync(join(out, 'setup.html.gz.src'), h + '\n');
   console.log(`bundle-portal: ${join(out, 'setup.html.gz')} ${(html.length / 1024).toFixed(1)} KB, ${(gz.length / 1024).toFixed(1)} KB gz`);
 }

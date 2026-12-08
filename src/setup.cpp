@@ -35,6 +35,9 @@
 #if CONFIG_FUGU_WITH_HTTP_CONF
 #include "net/http_conf_service.h"
 #endif
+#if CONFIG_FUGU_WITH_PORTAL
+#include "net/portal.h"
+#endif
 #if CONFIG_FUGU_WITH_TELNET
 #include "net/telnet_service.h"
 #endif
@@ -357,6 +360,9 @@ static void registerServices() {
 #endif
 #if CONFIG_FUGU_WITH_HTTP_CONF
     g_services.registerService(&httpConfService);
+#endif
+#if CONFIG_FUGU_WITH_PORTAL
+    g_services.registerService(&portalService);
 #endif
 #if CONFIG_FUGU_WITH_TELNET
     g_services.registerService(&telnetService);

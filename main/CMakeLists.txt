@@ -80,6 +80,12 @@ endif ()
 if (CONFIG_FUGU_WITH_HTTP_CONF)
     list(APPEND NETW_SRC "../src/net/http_conf.cpp" "../src/net/http_conf_service.cpp")
 endif ()
+if (CONFIG_FUGU_WITH_PORTAL)
+    list(APPEND NETW_SRC "../src/net/portal.cpp")
+    if (NOT CONFIG_FUGU_WITH_HTTP_CONF)
+        list(APPEND NETW_SRC "../src/net/http_conf.cpp")
+    endif ()
+endif ()
 if (CONFIG_FUGU_WITH_HA)
     list(APPEND NETW_SRC "../src/mqtt/HAMqttDevice.cpp" "../src/mqtt/home_assistant.cpp")
 endif ()
@@ -181,6 +187,24 @@ idf_component_register(SRCS
 )
 
 target_linker_script(${COMPONENT_LIB} INTERFACE "rtc_pin.ld")
+
+# Setup portal page: etc/config-tool/bundle-portal.mjs writes it with the sha256 of its sources
+if (CONFIG_FUGU_WITH_PORTAL)
+    set(_portal "${CMAKE_CURRENT_LIST_DIR}/../etc/config-tool")
+    target_add_binary_data(${COMPONENT_LIB} "${_portal}/portal/setup.html.gz" BINARY)
+    set(_src "")
+    foreach (_f setup.html fugu-link.js bundle-portal.mjs)
+        file(SHA256 "${_portal}/${_f}" _h)
+        string(APPEND _src "${_h}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_portal}/${_f}")
+    endforeach ()
+    string(SHA256 _src "${_src}")
+    file(STRINGS "${_portal}/portal/setup.html.gz.src" _built LIMIT_COUNT 1)
+    if (NOT _built STREQUAL _src)
+        message(WARNING "portal/setup.html.gz is older than setup.html, fugu-link.js or bundle-portal.mjs: "
+                "run `node etc/config-tool/bundle-portal.mjs` (needs `npm install` there)")
+    endif ()
+endif ()
 
 if ($ENV{FUGU_BAT_V})
     # 14.25, 28.5, 57

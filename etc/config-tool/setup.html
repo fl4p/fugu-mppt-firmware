@@ -314,7 +314,8 @@ nav:has(#msg:empty):has(#back[hidden]):has(#next[hidden]){display:none}
 "use strict";
 // false in the AP portal bundle (bundle-portal.mjs): it only talks to the firmware it ships with
 const COMPAT = true;
-const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:45000, verify:90000, poll:3000, mq:20000, scan:12, wscan:15000, hscan:20000}, window.WIZ_T || {});
+const PORTAL = false; // bundle-portal.mjs: served by the controller's setup AP
+const T = Object.assign({cmd:4000, cfg:3000, settle:1000, restart:3000, reconnect:PORTAL ? 120000 : 45000, retry:1000, verify:90000, poll:3000, mq:20000, scan:12, wscan:15000, hscan:20000}, window.WIZ_T || {});
 const CHEMS = {
   lfp: {name:"LiFePO4 (LFP)", short:"LFP", vcell:[2.5, 3.65], typ:[3.0, 3.6], rest:3.3, nom:3.2, crate:0.5,
         preset:{cv_eoc:"3.57", cv_float:"3.37", tail_c_rate:"0.05", recharge_dod:"0.2"}},   // config/fmetal/conf/charger.conf
@@ -435,7 +436,7 @@ async function wizConnect(kind, opts = {}){
   try {
     if (kind === "serial" && !opts.port && !("serial" in navigator)) throw new Error("This browser cannot open USB connections. Open this page in Chrome or Edge.");
     if (kind === "ble" && !opts.device && !("bluetooth" in navigator)) throw new Error("This browser cannot open Bluetooth connections. Open this page in Chrome or Edge, with Bluetooth switched on.");
-    const h = await link.connect(kind, Object.assign({onRetry:(i, n) => say(`Bluetooth attempt ${i}/${n} failed, retrying …`)}, opts));
+    const h = await link.connect(kind, Object.assign({retryMs:T.retry, onRetry:(i, n) => say(`Bluetooth attempt ${i}/${n} failed, retrying …`)}, opts));
     W.conn = {kind, handle:h};
     W.dev = W.nets = W.wcur = W.ents = W.hauto = W.hbrk = null; W.devs = []; W.hwrote = new Set(); renderNets(); $("n-sst").hidden = $("n-scan").hidden = $("n-cur").hidden = true;
     $("dev-info").innerHTML = $("d-v").innerHTML = $("d-vl").textContent = "";
@@ -487,7 +488,7 @@ function showDevice(d){
     (d.status.setupFailed ? row("Setup", "FAILED: "+d.status.setupFailed, 1) : "");
   $("d-v").innerHTML = isFinite(d.vout) ? d.vout.toFixed(2) + "<small>V</small>" : "–";
   $("d-vl").textContent = isFinite(d.vout) ? "Battery voltage measured now" : "No battery voltage measured. Connect the battery before you continue.";
-  $("chip").innerHTML = `<i aria-hidden="true"></i><span class="sr">Connected to </span><b>${esc(d.host)}</b><span>${W.conn && W.conn.kind === "ble" ? "Bluetooth" : "USB"}</span>`;
+  $("chip").innerHTML = `<i aria-hidden="true"></i><span class="sr">Connected to </span><b>${esc(d.host)}</b><span>${{ble:"Bluetooth", http:"Wi-Fi"}[W.conn && W.conn.kind] || "USB"}</span>`;
   $("chip").hidden = false;
   if (d.topo !== "buck"){ W.dev = null; say(`This converter is set up as ${d.topo}. The wizard sets up battery charging on a buck converter only; use the configuration editor.`, true); }
   else say("");
@@ -1176,7 +1177,7 @@ async function reconnect(){
       }
       for (const h of hs){
         try {
-          await link.connect(W.conn.kind, W.conn.kind === "ble" ? {device:h, attempts:1} : {port:h});
+          await link.connect(W.conn.kind, W.conn.kind === "ble" ? {device:h, attempts:1} : W.conn.kind === "http" ? {base:h, retryMs:T.retry} : {port:h});
           const n = await link.hostname({timeout:T.cmd});
           if (n === W.dev.host){ W.conn.handle = h; return; }
           if (n) last = new Error("found " + n + ", not " + W.dev.host);
@@ -1278,6 +1279,13 @@ $("m-capu").onclick = () => { $("b-c").value = W.capBms; bHints(); capWarn(); sa
 $("m-net-go").onclick = () => { if (!W.busy) go(STEPS.indexOf("net")); };
 $("c-usb").onclick = () => wizConnect("serial");
 $("c-ble").onclick = () => wizConnect("ble");
+if (PORTAL){
+  const c = document.querySelector("section[data-step=connect]");
+  c.querySelector(".lead").textContent = "This phone or computer is on the controller's setup Wi-Fi. The controller stays as it is until you confirm the summary at the end.";
+  c.querySelector(".conn").innerHTML = '<button id="c-http"><span><b>Connect</b><small>Over the setup Wi-Fi</small></span></button>';
+  c.querySelectorAll(".note").forEach(n => n.remove());
+  $("c-http").onclick = () => wizConnect("http");
+}
 $("next").onclick = wizNext;
 $("steps").onclick = e => { const li = e.target.closest("li[data-i]"); if (li && !W.busy) go(+li.dataset.i); };
 $("back").onclick = () => { if (!W.busy && W.step > 0) go(W.step - 1); };
@@ -1299,6 +1307,7 @@ function syncChem(){
 $("b-chem").onchange = syncChem;
 syncChem();
 renderSteps();
+if (PORTAL && !window.WIZ_NOAUTO) wizConnect("http");
 </script>
 </body>
 </html>

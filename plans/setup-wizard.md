@@ -164,6 +164,31 @@ Steps:
 - Define the AP→STA handoff.
 - Budget flash and heap for the existing polled-socket server (it is not `httpd`).
 
+Status 2026-12-08: implemented behind `CONFIG_FUGU_WITH_PORTAL` (default off), not yet run on hardware.
+- `portal` service (`src/net/portal.cpp`): WPA2 AP `fugu-<host>`, PSK `fugu`+setup code, captive DNS, HTTP routes
+  on the AP address (`GET /` page, `POST /cmd`, `GET /log?from=N` streamed from a 4 KB ring). The PSK is the only
+  credential. The server and DNS drop peers outside the AP subnet (lwIP accepts a packet for any local address on any
+  interface, so binding alone does not keep LAN hosts out); `/cmd` needs `Host: 192.168.4.1` and an `X-Fugu` header
+  (no cross-site form post, no DNS rebinding); no CORS headers.
+- Opens with no network stored, after `portal.conf` `ap_after` (600 s) without a station link, on `wifi ap on`, or
+  after a restart that ended a wizard session (NVS `portal_ses`, kept across `restart`). Closes when the station is
+  connected and the page had no connection or command for 120 s, on `wifi ap off`, or with Wi-Fi off. Station
+  reconnects pause while the page is in use (connection, or command in the last 30 s), except the one attempt after
+  `wifi add`; a phone merely associated does not block them.
+- Wizard: `fugu-link.js` `http` transport (resumes `/log` at its byte offset), `setup.html` portal mode (auto-connect,
+  120 s reconnect). The page is committed as `etc/config-tool/portal/setup.html.gz` (25.0 KB) with a source hash that
+  configure checks.
+- Flash (fleet config): +79.7 KB, of which SoftAP in the Wi-Fi blobs ~41 KB, page 25 KB, code ~9 KB; 37.9 KB left in
+  the OTA slot, IROM moves to 0x60018. Heap during a session still to measure on bench139c.
+- Review (subagent, 12-08): fixed a DNS stack overflow (512-byte query), a NULL read in the shared HTTP header parser
+  (pre-existing, also on the conf server; `GET /\r\n\r\nX Y` crashed it), the session flag cleared by every restart,
+  `/log` sending uninitialised heap in a second AP session, LAN reach through the weak host model, cross-site
+  `/cmd`, setup code created with RF off, `wifi add` powering the radio under `wifi off`, a full log-callback table
+  (now 6, and the AP fails visibly). Host tests 100/100 cover the parser and DNS cases (both fail on the old code).
+- Open: bench run (phone joins, wizard completes, restart reconnect, channel move after `wifi add`), heap min-ever,
+  Android/iOS captive-portal sheet behaviour. Known limit: a 6-digit PSK can be brute-forced offline from a captured
+  handshake (WPA3-SAE would cost ~10 KB more).
+
 ## Critical files
 
 - `etc/config-tool/conf-editor.html` (transport functions around lines 2338–2700, `APPLY` ~1058)

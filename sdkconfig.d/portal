@@ -1,0 +1,3 @@
+# CONFIG_FUGU_WITH_PORTAL: the setup portal needs SoftAP (sdkconfig.defaults drops it). WPA2 only:
+# WPA3-SAE would add ~10 KB.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y

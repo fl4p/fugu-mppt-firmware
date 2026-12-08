@@ -8,6 +8,7 @@
 #include <poll.h>
 
 #include <atomic>
+#include <mutex>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -18,8 +19,9 @@
 #include <thread>
 
 #include "http_conf.h"
+#include "dns_captive.h"
 
-static constexpr uint16_t PORT = 18087;
+static constexpr uint16_t PORT = 18087, PPORT = 18088;
 static std::string root, auth;
 static int pass = 0, failed = 0;
 
@@ -27,11 +29,11 @@ static int pass = 0, failed = 0;
 
 static void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
-static int dial() {
+static int dial(uint16_t port = PORT) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in a = {};
     a.sin_family = AF_INET;
-    a.sin_port = htons(PORT);
+    a.sin_port = htons(port);
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (connect(fd, (sockaddr *) &a, sizeof a)) { perror("connect"); return -1; }
     return fd;
@@ -85,6 +87,172 @@ static std::string rq(const char *method, const std::string &target, const std::
     return req(s + extra + "\r\n" + b);
 }
 
+static std::string preq(const std::string &raw, int ms = 1000) {
+    int fd = dial(PPORT);
+    sendAll(fd, raw);
+    auto r = readAll(fd, ms);
+    close(fd);
+    return r;
+}
+
+static std::string header(const std::string &r, const std::string &k) {
+    auto p = r.find("\r\n" + k + ": ");
+    if (p == std::string::npos) return "<none>";
+    p += k.size() + 4;
+    return r.substr(p, r.find("\r\n", p) - p);
+}
+
+// portal hooks: a 64-byte "ring" over a growing string, offsets absolute
+static std::mutex logMx;
+static std::string logAll, lastCmd;
+static size_t fakeRead(uint32_t &off, char *dst, size_t max) {
+    std::lock_guard<std::mutex> g(logMx);
+    uint32_t h = logAll.size();
+    if (off == UINT32_MAX || (int32_t) (off - h) > 0) off = h;
+    if (h - off > 64) off = h - 64;
+    size_t n = h - off < max ? h - off : max;
+    if (dst) memcpy(dst, logAll.data() + off, n);
+    else n = 0;
+    off += n;
+    return n;
+}
+static void logAdd(const std::string &s) {
+    std::lock_guard<std::mutex> g(logMx);
+    logAll += s;
+}
+
+// query for name (dotted) of qtype into b at 12, returns its length
+static int dnsQuery(uint8_t *b, const std::string &name, uint16_t qtype) {
+    static const uint8_t h[] = {0x12, 0x34, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0};
+    memcpy(b, h, 12);
+    int p = 12;
+    for (size_t i = 0, j; i <= name.size(); i = j + 1) {
+        j = name.find('.', i);
+        if (j == std::string::npos) j = name.size();
+        b[p++] = (uint8_t) (j - i);
+        memcpy(b + p, name.data() + i, j - i);
+        p += j - i;
+    }
+    b[p++] = 0;
+    b[p++] = qtype >> 8, b[p++] = qtype & 255, b[p++] = 0, b[p++] = 1;
+    return p;
+}
+
+static void testDns() {
+    uint8_t b[600];
+    const uint32_t ip = htonl(0xc0a80401);
+    int n = dnsQuery(b, "connectivitycheck.gstatic.com", 1);
+    int r = dnsCaptiveReply(b, n, 512, ip);
+    CHECK(r == n + 16 && b[0] == 0x12 && b[2] == 0x85 && b[7] == 1 && !memcmp(b + n + 12, &ip, 4));
+    n = dnsQuery(b, "example.com", 28); // AAAA: no answer
+    r = dnsCaptiveReply(b, n, 512, ip);
+    CHECK(r == n && b[7] == 0);
+    // a 512-byte query whose name ends at 507: the answer would not fit (was a stack overflow)
+    std::string big;
+    while (big.size() < 490) big += std::string(60, 'a') + ".";
+    big.resize(494); // + 18 = 512 bytes, the zero byte at 507
+    n = dnsQuery(b, big, 1);
+    CHECK(n == 512);
+    memset(b + 512, 0xee, 88);
+    CHECK(dnsCaptiveReply(b, n, 512, ip) == 0 && b[512] == 0xee);
+    n = dnsQuery(b, "a.b", 1);
+    b[12] = 0xc0; // a compression pointer in a query
+    CHECK(dnsCaptiveReply(b, n, 512, ip) == 0);
+    n = dnsQuery(b, "abc", 1);
+    CHECK(dnsCaptiveReply(b, 14, 512, ip) == 0); // name cut off
+    b[2] |= 0x80; // a response
+    CHECK(dnsCaptiveReply(b, n, 512, ip) == 0);
+}
+
+static void testPortal() {
+    std::string page(3000, 0);
+    for (size_t i = 0; i < page.size(); ++i) page[i] = (char) (i * 7);
+    static HttpPortal hp;
+    hp = {(const uint8_t *) page.data(), (uint32_t) page.size(), "http://192.168.4.1/",
+          [](const char *l, size_t n) { lastCmd.assign(l, n); }, fakeRead};
+    HttpConfServer ps;
+    ps.timeoutMs = 1000;
+    ps.maxConn = 3;
+    ps.portal(&hp);
+    CHECK(ps.begin(PPORT, nullptr, nullptr, htonl(INADDR_LOOPBACK)));
+    std::atomic<bool> run{true};
+    std::thread t([&] { while (run) { ps.tick(); sleepMs(1); } });
+
+    auto r = preq("GET / HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n");
+    CHECK(status(r) == 200);
+    CHECK(header(r, "Content-Encoding") == "gzip");
+    CHECK(body(r) == page);
+    r = preq("GET /generate_204 HTTP/1.1\r\nHost: connectivitycheck.gstatic.com\r\n\r\n");
+    CHECK(status(r) == 302 && header(r, "Location") == "http://192.168.4.1/");
+    CHECK(header(r, "Access-Control-Allow-Origin") == "<none>"); // no CORS on the portal
+    r = preq("GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n"); // DNS rebinding: other names never get the page
+    CHECK(status(r) == 302 && header(r, "Location") == "http://192.168.4.1/");
+    CHECK(status(preq("GET /log HTTP/1.1\r\nHost: evil.example\r\n\r\n")) == 302);
+    r = preq("POST /cmd HTTP/1.1\r\nHost: 192.168.4.1\r\nX-Fugu: 1\r\nContent-Length: 8\r\n\r\nstatus\r\n");
+    CHECK(status(r) == 204 && lastCmd == "status");
+    lastCmd.clear(); // a cross-site form post has no X-Fugu; a rebound name has another Host
+    CHECK(status(preq("POST /cmd HTTP/1.1\r\nHost: 192.168.4.1\r\nContent-Length: 6\r\n\r\nstatus")) == 403);
+    CHECK(status(preq("POST /cmd HTTP/1.1\r\nHost: evil.example\r\nX-Fugu: 1\r\nContent-Length: 6\r\n\r\nstatus")) == 403);
+    CHECK(status(preq("POST /cmd HTTP/1.1\r\nHost: 192.168.4.1:80\r\nX-Fugu: 1\r\nContent-Length: 2\r\n\r\nip")) == 204);
+    CHECK(lastCmd == "ip");
+    CHECK(status(preq("GET /\r\n\r\nX Y")) == 400); // request line without a version, a space in the body
+    { // body in a second segment
+        int fd = dial(PPORT);
+        sendAll(fd, "POST /cmd HTTP/1.1\r\nHost: 192.168.4.1\r\nX-Fugu: 1\r\nContent-Length: 12\r\n\r\nwifi ");
+        sleepMs(50);
+        sendAll(fd, "add a:b");
+        r = readAll(fd);
+        close(fd);
+        CHECK(status(r) == 204 && lastCmd == "wifi add a:b");
+    }
+    CHECK(status(preq("POST /cmd HTTP/1.1\r\nHost: 192.168.4.1\r\nX-Fugu: 1\r\n\r\n")) == 411);
+    CHECK(status(preq("POST /cmd HTTP/1.1\r\nHost: 192.168.4.1\r\nX-Fugu: 1\r\nContent-Length: 0\r\n\r\n")) == 400);
+    CHECK(status(preq("POST /cmd HTTP/1.1\r\nHost: 192.168.4.1\r\nX-Fugu: 1\r\nContent-Length: 4000\r\n\r\n")) == 413);
+    CHECK(status(preq("PUT /cmd HTTP/1.1\r\nContent-Length: 1\r\n\r\nx")) == 405);
+    CHECK(status(preq("GET /conf/a.conf HTTP/1.1\r\n\r\n")) == 302); // no conf routes on the portal
+
+    logAdd("old line\n");
+    { // stream from now: only new lines, kept open past timeoutMs
+        int fd = dial(PPORT);
+        sendAll(fd, "GET /log HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n");
+        r = readAll(fd, 200);
+        CHECK(status(r) == 200 && header(r, "X-Log-Offset") == "9" && body(r).empty());
+        sleepMs(1300);
+        logAdd("OK: status\n");
+        bool eof = false;
+        r += readAll(fd, 300, &eof);
+        CHECK(!eof && body(r) == "OK: status\n");
+        // a second reader replaces the first; resume from an offset
+        int fd2 = dial(PPORT);
+        sendAll(fd2, "GET /log?from=9 HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n");
+        auto r2 = readAll(fd2, 300);
+        CHECK(header(r2, "X-Log-Offset") == "9" && body(r2) == "OK: status\n");
+        readAll(fd, 300, &eof);
+        CHECK(eof);
+        close(fd);
+        close(fd2);
+    }
+    logAdd(std::string(100, 'x'));
+    r = preq("GET /log?from=0 HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n", 300); // older than kept: clamped
+    CHECK(header(r, "X-Log-Offset") == std::to_string(logAll.size() - 64) && body(r) == std::string(64, 'x'));
+    sleepMs(50);
+    CHECK(ps.clients() == 0);
+
+    run = false;
+    t.join();
+    ps.end();
+
+    // peerMask: a peer outside the bound address's subnet is closed at once (here: bound to any = 0.0.0.0/32)
+    ps.peerMask = 0xffffffff;
+    CHECK(ps.begin(PPORT, nullptr, nullptr, 0));
+    run = true;
+    std::thread t2([&] { while (run) { ps.tick(); sleepMs(1); } });
+    CHECK(preq("GET / HTTP/1.1\r\nHost: 192.168.4.1\r\n\r\n", 300).empty());
+    run = false;
+    t2.join();
+    ps.end();
+}
+
 static std::string slurp(const std::string &name) {
     std::ifstream f(root + "/" + name, std::ios::binary);
     if (!f) return "<missing>";
@@ -130,6 +298,7 @@ int main() {
     CHECK(status(r) == 401);
     r = rq("GET", "/conf/", "", true, auth + "x");
     CHECK(status(r) == 401);
+    CHECK(status(req("GET /\r\n\r\nX Y")) == 400); // no version: a space in the body must not be taken for it
     r = req("GET /conf/a.conf HTTP/1.1\r\nauthorization: basic " + auth + "  \r\n\r\n");
     CHECK(status(r) == 200);
 
@@ -275,6 +444,8 @@ int main() {
     run = false;
     t.join();
     srv.end();
+    testDns();
+    testPortal();
     std::string cmd = "rm -rf " + root;
     system(cmd.c_str());
     printf("%d passed, %d failed\n", pass, failed);

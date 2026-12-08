@@ -314,7 +314,7 @@ void connect_wifi_async() {
     if (noSsid) wifi_load_conf();
     if (!noSsid) {
         NetworkManager::setHostname(getHostname().c_str());
-        WiFi.mode(WIFI_STA);
+        WiFi.mode(WiFi.getMode() & WIFI_MODE_AP ? WIFI_AP_STA : WIFI_STA); // keep a setup AP
         WiFi.setSleep(WIFI_PS_MIN_MODEM); // modem-sleep between DTIM beacons; cuts RF idle power/heat, keeps console+MQTT latency low
     }
 }

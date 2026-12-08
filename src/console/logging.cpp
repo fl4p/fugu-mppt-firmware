@@ -140,7 +140,7 @@ static constexpr bool log_telnet = false;
 // Up to kMaxLogCallbacks sinks. Registered from the MQTT/BLE tasks, iterated from any core-0
 // logging context (vprintf_mux) + the network loop (flush). logCbMux guards the array; readers
 // snapshot it under the lock and invoke the callbacks outside (a callback may log -> re-enter).
-static constexpr int kMaxLogCallbacks = 4;
+static constexpr int kMaxLogCallbacks = 6;
 static LogCallback logCallbacks[kMaxLogCallbacks] = {};
 static int logCallbackCount = 0;
 static portMUX_TYPE logCbMux = portMUX_INITIALIZER_UNLOCKED;
@@ -216,8 +216,8 @@ void loggingEnableDefer() {
     deferLogs = true;
 }
 
-void addLogCallback(LogCallback callback, bool replayBootLog) {
-    if (!callback) return;
+bool addLogCallback(LogCallback callback, bool replayBootLog) {
+    if (!callback) return false;
     bool full = false;
     size_t replayLen = 0;
     portENTER_CRITICAL(&logCbMux);
@@ -243,6 +243,7 @@ void addLogCallback(LogCallback callback, bool replayBootLog) {
         char r[sizeof(s_retain)];
         if (size_t n = copyRetained(r)) callback(r, (uint16_t) n);
     }
+    return !full;
 }
 
 void logRetained(const char *fmt, ...) {

@@ -80,6 +80,46 @@ function bleDevice(window, { id = 'id-1', name = 'fugu-devB', fw, busy = false, 
   if (advert !== undefined) dev.watchAdvertisements = async () => { if (advert) setTimeout(() => advLs.slice().forEach(fn => fn({ device: dev })), 5); };
   return dev;
 }
+// The setup portal's routes (src/net/http_conf.h HttpPortal) as window.fetch: POST /cmd runs fw.handler, GET /log
+// streams the log from ?from= (one reader; a new one ends the others). A restart drops every stream, refuses
+// requests for downMs and starts a new log at offset 0. dev.drop() ends the open streams (a Wi-Fi hiccup).
+function httpDevice(window, { fw, downMs = 30 } = {}) {
+  const enc = new TextEncoder();
+  let log = new Uint8Array(0), readers = new Set(), downUntil = 0;
+  const dev = { cmds: 0, logs: [], drop() { for (const c of readers) try { c.close(); } catch (_) {} readers.clear(); } };
+  const add = b => {
+    const n = new Uint8Array(log.length + b.length); n.set(log); n.set(b, log.length); log = n;
+    for (const c of readers) try { c.enqueue(b); } catch (_) {}
+  };
+  const say = s => {
+    add(enc.encode(s + '\n'));
+    if (s === 'Rebooting...') setTimeout(() => { dev.drop(); log = new Uint8Array(0); downUntil = Date.now() + downMs; }, 1);
+  };
+  window.fetch = async (url, init = {}) => {
+    if (Date.now() < downUntil) throw new TypeError('Failed to fetch');
+    const u = new URL(url, 'http://192.168.4.1/');
+    if (u.pathname === '/cmd' && init.method === 'POST') {
+      if (!(init.headers && init.headers['X-Fugu'])) return new Response(null, { status: 403 });
+      dev.cmds++;
+      const cmd = String(init.body);
+      setTimeout(() => fw.handler(cmd, say), 1);
+      return new Response(null, { status: 204 });
+    }
+    if (u.pathname === '/log') {
+      dev.drop();
+      const f = u.searchParams.get('from');
+      let off = f === null ? log.length : +f;
+      if (off > log.length) off = log.length;
+      dev.logs.push(f === null ? null : +f);
+      let ctl;
+      const body = new ReadableStream({ start(c) { ctl = c; if (off < log.length) c.enqueue(log.slice(off)); readers.add(c); } });
+      if (init.signal) init.signal.addEventListener('abort', () => { readers.delete(ctl); try { ctl.close(); } catch (_) {} });
+      return new Response(body, { headers: { 'X-Log-Offset': String(off) } });
+    }
+    return new Response('', { status: 302, headers: { Location: 'http://192.168.4.1/' } });
+  };
+  return dev;
+}
 function fakeBluetooth(devices, { getDevices = true } = {}) {
   const bt = { requests: 0, async requestDevice() { bt.requests++; throw new Error('NotFoundError: User cancelled'); } };
   if (getDevices) bt.getDevices = async () => devices.slice();
@@ -273,4 +313,4 @@ function setupFirmware(host, conf, opts = {}) {
   return { handler, sent, scans, live, get stage() { return stage; } };
 }
 
-module.exports = { STATUS, CONF, SCAN, HA_ENTS, NETS, firmware, mqttHook, bleDevice, fakeBluetooth, setupFirmware };
+module.exports = { STATUS, CONF, SCAN, HA_ENTS, NETS, firmware, mqttHook, bleDevice, httpDevice, fakeBluetooth, setupFirmware };

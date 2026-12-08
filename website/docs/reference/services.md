@@ -200,6 +200,7 @@ defined in `mqtt.cpp`):
 | `TelemetryService` | `src/tele/telemetry_service.h` | `mppt` (extern) | `CONFIG_FUGU_WITH_NETW` |
 | `FtpService` | `src/net/ftp_service.h` | no | `CONFIG_FUGU_WITH_FTP` (default on) |
 | `HttpConfService` | `src/net/http_conf_service.h` | no | `CONFIG_FUGU_WITH_HTTP_CONF` (default off) |
+| `PortalService` | `src/net/portal.h` / `portal.cpp` | no | `CONFIG_FUGU_WITH_PORTAL` (default off) |
 | `TelnetService` | `src/net/telnet_service.h` | no | `CONFIG_FUGU_WITH_TELNET` (default on) |
 | `TlsConsoleService` | `src/net/tls_console.h` | no | `CONFIG_FUGU_WITH_TLS_CONSOLE` (default off) |
 | `HaBmsService` | `src/net/ha_bms.h` / `ha_bms.cpp` | `mppt` (extern), feeds the charger from its own task | `CONFIG_FUGU_WITH_HA_BMS` (default off) |
@@ -235,6 +236,7 @@ The following table lists each service's conf file, network dependency, and hook
 | `tele` | `tele.conf` | yes (disabled by default) | require Wi-Fi (UDP is connectionless), re-read `tele.conf` and the wire format, spawn the flush task (fails if it cannot be created) | delete the flush task | produce InfluxDB points (the flush task sends them) |
 | `ftp` | `ftp.conf` | yes | require Wi-Fi, resolve credentials, listen on port 21 with passive data ports from `pasv_port` (default 50009) | close the listener and sessions | poll sockets with a zero-timeout `select()`, one command and one chunk per session |
 | `http` | `http.conf` | yes | require Wi-Fi, resolve credentials, listen on `port` (default 80) | close the listener and clients | poll sockets with a zero-timeout `select()`, one chunk per connection |
+| `portal` | `portal.conf` | no | read `ap_after` | close the access point, its servers and the log buffer | open or close the [setup access point](config/portal.md#access-point), serve the wizard and answer DNS |
 | `telnet` | `telnet.conf` | yes (disabled by default) | require Wi-Fi, read `trusted`, then `setupTelnet()` on port 23 (fails if the server does not start) | `telnetStop()` (drops the log sink) | `telnetLoop()` |
 | `tlscon` | `tlscon.conf` | yes (disabled by default) | require Wi-Fi, parse `psk_id`/`psk` (fails without a key), listen on `port` (default 992) | close the session and the listener | accept one client, step the TLS handshake, read command lines, send the buffered log |
 | `lcd` | `lcd.conf` | no (disabled by default) | `lcd.init(addr)` if not already initialised; fails when no display answers | — | refresh the display |
@@ -266,7 +268,7 @@ log_level = info     # error | warn | info
 ```
 
 Defaults when the file or a key is absent: `enabled` follows the constructor's `enabledDefault`
-(true for `mqtt`, `ftp`, `http`, and `scope`; false for `telnet`, `tlscon`, `tele`, `lcd`, `ble`, `bsync`, and `extport`), and `log_level` is `info`.
+(true for `mqtt`, `ftp`, `http`, `portal`, and `scope`; false for `telnet`, `tlscon`, `tele`, `lcd`, `ble`, `bsync`, and `extport`), and `log_level` is `info`.
 
 `ConfFile::add` updates these keys in place and rewrites the whole file, preserving inline and
 full-line comments and never growing the file with duplicate lines, which suits keys that are
@@ -283,7 +285,7 @@ firmware's littlefs partition.
 - `svc` or `svc list`: table of name, state, log level, enabled flag and a live detail from
   `statusDetail()`: `connected` for `mqtt`, `scope` and `ble` (`ble` adds `tele stream`), `connected` or
   `handshake` for `tlscon`, the client address for `telnet`, the client addresses of `ftp`, the client
-  count of `http`, the UDP target for `tele`, `ok` for a found `lcd`, and the lock state for `bsync`.
+  count of `http`, `<n> on AP` for an open `portal`, the UDP target for `tele`, `ok` for a found `lcd`, and the lock state for `bsync`.
 - `svc on <name>`: persist `enabled = 1` and start.
 - `svc off <name>`: persist `enabled = 0` and stop.
 - `svc restart <name>` (alias `svc rs <name>`): stop then start. Refused while the service is disabled; `svc on`

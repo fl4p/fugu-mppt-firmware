@@ -94,7 +94,7 @@ void flush_async_uart_log() {}
 void process_queued_tasks() {}
 void enqueue_task(std::function<void(void)> &&) {} // LCD messages, meter commits, deferred calibration
 bool rt_defer(RtDeferredFn, void *, float, float) { return true; } // same: core-0 work is not simulated
-void addLogCallback(LogCallback, bool) {}
+bool addLogCallback(LogCallback, bool) { return true; }
 void removeLogCallback(LogCallback) {}
 esp_err_t esp_intr_dump(FILE *) { return 0; }
 

@@ -1,4 +1,5 @@
-// FuguLink: UI-independent console link to a Fugu converter over Web Serial, Web Bluetooth (NUS) or MQTT.
+// FuguLink: UI-independent console link to a Fugu converter over Web Serial, Web Bluetooth (NUS), MQTT or the
+// setup portal's HTTP routes.
 // Commands complete on the firmware's "OK: <cmd>" / "ERR: <cmd>" line (secrets masked, see maskSecrets).
 // The helpers take an io {write(str) → Promise, listeners: Set<fn(line)>}; FuguLink.create() builds one per link.
 (function (g) {
@@ -192,7 +193,8 @@ function mqttLib(lib){
 }
 
 // A link: connect(kind, opts) with kind "serial" (opts.port, else the chooser), "ble" (opts.device, else
-// the chooser) or "mqtt" (opts {url, user, pass, device, mqtt}). onLine / onDisconnect return an unsubscribe.
+// the chooser), "mqtt" (opts {url, user, pass, device, mqtt}) or "http" (opts {base, retryMs}: the setup
+// portal, POST /cmd and GET /log). onLine / onDisconnect return an unsubscribe.
 function create(){
   const listeners = new Set(), downs = new Set();
   let write = null, close = null, kind = null;
@@ -246,6 +248,35 @@ function create(){
     close = async () => { try { c.end(true); } catch(_){} };
     return c;
   }
+  // /log streams from a byte offset; a dropped stream reopens there, so no line is lost or repeated
+  async function openHttp(opts){
+    const base = opts.base || "", sp = lineSplitter(emit);
+    let off = null, alive = true, ctl = null;
+    const open = async () => {
+      ctl = new AbortController();
+      const r = await fetch(base + "/log" + (off === null ? "" : "?from=" + off), {signal:ctl.signal, cache:"no-store"});
+      if (!r.ok || !r.body) throw new Error("log stream: HTTP " + r.status);
+      const o = +r.headers.get("X-Log-Offset") >>> 0;
+      if (off !== null && o !== off) sp.reset();   // lost bytes, or a new boot
+      off = o;
+      return r.body.getReader();
+    };
+    let rd = await open();
+    (async () => {
+      while (alive){
+        try { for (let v; !(v = await rd.read()).done;){ off = (off + v.value.length) >>> 0; sp.feed(v.value); } } catch(_){}
+        while (alive){ await sleep(opts.retryMs || 1000); try { if (alive) rd = await open(); break; } catch(_){} }
+      }
+    })();
+    write = async str => {
+      const cmd = str.replace(/[\r\n]+$/, "").trim();
+      if (!cmd) return;
+      const r = await fetch(base + "/cmd", {method:"POST", headers:{"X-Fugu":"1"}, body:cmd});   // the device refuses /cmd without it
+      if (!r.ok) throw new Error("HTTP " + r.status);
+    };
+    close = async () => { alive = false; try { ctl.abort(); } catch(_){} };
+    return base;
+  }
 
   return {
     io,
@@ -255,7 +286,7 @@ function create(){
     onDisconnect(fn){ downs.add(fn); return () => downs.delete(fn); },
     async connect(k, opts = {}){
       await this.close();
-      const open = {serial: openSerial, ble: openBle, mqtt: openMqtt}[k];
+      const open = {serial: openSerial, ble: openBle, mqtt: openMqtt, http: openHttp}[k];
       if (!open) throw new Error("unknown transport "+k);
       kind = k;
       return open(opts);

@@ -74,6 +74,9 @@ extern volatile uint8_t g_rtLogTest;
 #include "sys/ota.h"            // doOta, otaPendingVerify
 #ifdef CONFIG_FUGU_WITH_NETW
 #include "tele/telemetry.h"     // connect_wifi_async, add_ap
+#if CONFIG_FUGU_WITH_PORTAL
+#include "net/portal.h"
+#endif
 #include "sys/network_shim.h"
 #include "net/ha_find.h"
 #if CONFIG_FUGU_WITH_HA_BMS
@@ -652,9 +655,12 @@ static void wifiAdd(const String &ssidAndPw) {
     ESP_LOGI("main", "adding wifi network %s", ssid.c_str());
     if (!add_ap(ssid, psk.c_str()))
         CMD_FAIL_RETURN("wifi add: not stored (bad chars or write error)");
+#if CONFIG_FUGU_WITH_PORTAL
+    portalJoinRequested();
+#endif
 }
 
-// wifi [on | off [minutes] | scan | add <ssid>:<password>]  (single-arg: `add` keeps the line's spaces)
+// wifi [on | off [minutes] | scan | add <ssid>:<password> | ap [on|off]]  (single-arg: `add` keeps the line's spaces)
 static void cmdWifi(cmd *c) {
     String arg = Command(c).getArg(0).getValue();
     arg.trim();
@@ -665,6 +671,13 @@ static void cmdWifi(cmd *c) {
         while (rest.length() && rest[0] == ' ') rest.remove(0, 1);
         return wifiAdd(rest);
     }
+#if CONFIG_FUGU_WITH_PORTAL
+    if (verb == "ap") {
+        rest.trim();
+        if (const char *e = portalApCmd(rest.c_str())) CMD_FAIL_RETURN("wifi ap: %s", e);
+        return;
+    }
+#endif
     if (!arg.length()) {
         if (g_app.disableWifi) UART_LOG("wifi: off");
         else wifiPrintStatus();
@@ -707,7 +720,7 @@ static void cmdWifi(cmd *c) {
             UART_LOG("WiFi off (persisted, `wifi on` to re-enable)");
         }
     } else {
-        CMD_FAIL_RETURN("wifi: expected on|off [minutes]|scan|add <ssid>:<password>");
+        CMD_FAIL_RETURN("wifi: expected on|off [minutes]|scan|add <ssid>:<password>|ap [on|off]");
     }
 }
 #endif

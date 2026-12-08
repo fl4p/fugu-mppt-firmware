@@ -85,6 +85,7 @@ Each file has its own reference page:
 | [`wifi.conf`](wifi.md) | Wi-Fi credentials, roaming, Improv Wi-Fi | reboot; `wifi add` at once |
 | [`ftp.conf`](ftp.md) | FTP service | `svc rs ftp` |
 | [`http.conf`](http.md) | HTTP config-file service (build option) | `svc rs http` |
+| [`portal.conf`](portal.md) | setup access point with the wizard (build option) | `svc rs portal` |
 | [`telnet.conf`](telnet.md) | telnet console service | `svc rs telnet` |
 | [`tlscon.conf`](tlscon.md) | TLS-PSK console service (build option) | `svc rs tlscon` |
 | [`scope.conf`](scope.md) | raw ADC streaming service | `svc on\|off` |

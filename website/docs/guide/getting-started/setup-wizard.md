@@ -12,7 +12,7 @@ result on the device. For the other settings use the [config editor](../../refer
 ## Requirements
 
 - Chrome or Edge on a computer or an Android phone. Web Serial and Web Bluetooth are not available in Firefox,
-  Safari or on iOS.
+  Safari or on iOS. The [setup access point](#setup-access-point) needs neither.
 - A converter with its board configuration [provisioned](provisioning.md) and the `topo` key in
   [`converter.conf`](../../reference/config/converter.md) set to `buck`. The wizard stops on a boost converter.
 - The battery connected, so the wizard can check the measured voltage against the cell count.
@@ -26,11 +26,25 @@ and a long-lived access token.
 
 ## Connection
 
-Connect over USB or Bluetooth.
+Connect over USB or Bluetooth, or join the controller's setup access point.
 
 The first Bluetooth pairing with a device needs no code. Once a computer or phone is bonded, a new pairing asks
 for the device's 6-digit setup code. Read the code with the `setup-code` command on the USB console. The command
 is refused on Bluetooth, telnet and MQTT. See [BLE](../connecting.md#ble) for the console itself.
+
+### Setup access point
+
+Builds with `CONFIG_FUGU_WITH_PORTAL` serve the wizard from the controller itself. The page talks to the controller
+over plain HTTP, so it needs neither Web Serial nor Web Bluetooth. The controller opens a Wi-Fi network named after it (`fugu-…`) when it has no network stored, after 10
+minutes without a connection, or on `wifi ap on`. Its password is `fugu` followed by the setup code.
+
+1. Join the network. Most phones then open the wizard as a sign-in page; otherwise open `http://192.168.4.1/`.
+2. The wizard connects on its own and continues with the device step.
+
+The network stays up across the wizard's restart, and the wizard reconnects to it. Phones may leave a network without
+internet access: keep the phone on it until the wizard has finished. When the Wi-Fi step adds a network on another
+channel, the access point moves to that channel and the phone reconnects. See [`portal.conf`](../../reference/config/portal.md)
+for when the access point closes and its security limits.
 
 ## Steps
 
