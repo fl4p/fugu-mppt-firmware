@@ -3,7 +3,7 @@
 
   analyze.py OAT.jsonl [--dpn DPN.jsonl] [--md]
 """
-import json, math, sys
+import gzip, json, math, sys
 from collections import defaultdict
 
 ENERGY_SCEN = ('wx-sun-fry', 'wx-sun-flat', 'wx-cloud', 'wx-cloud-cv', 'wx-ovl-ctl', 'wx-ovl-sun')
@@ -24,7 +24,7 @@ def sd(x):
 
 
 def load(path):
-    rows = [json.loads(l) for l in open(path)]
+    rows = [json.loads(l) for l in (gzip.open(path, 'rt') if path.endswith('.gz') else open(path))]
     by = {}
     for r in rows:
         if 'parse_err' in r: print('parse error', r['case'], r['parse_err'], file=sys.stderr); continue
