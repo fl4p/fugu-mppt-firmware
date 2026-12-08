@@ -291,3 +291,54 @@ def test_write_roundtrip_on_copy(repo_scan, tmp_path):
     assert fk == repo_scan.file_keys
     assert tk == {t: repo_scan.type_keys.get(t, set()) for t in ("byte", "long", "float", "string")}
     assert set(df) == set(repo_scan.defaults) | {f"{c}|{k}" for c, k in repo_scan.file_defaults}
+
+
+# ---- reference docs vs firmware keys
+
+def _docs(tmp_path, pages):
+    for name, rows in pages.items():
+        (tmp_path / name).write_text("| key | unit | type | default | description |\n|--|--|--|--|--|\n"
+                                     + "".join(f"| {r} | | int | 0 | x |\n" for r in rows))
+    return tmp_path
+
+
+def test_docs_drift_in_sync(tmp_path, monkeypatch):
+    monkeypatch.setattr(sck, "DOC_RUNTIME_KEYS", {})
+    d = _docs(tmp_path, {"a.md": ["`x_y`", "`ctrl_<n>_kp`"]})
+    (d / "a.md").write_text((d / "a.md").read_text() + "\n| suffix | x |\n|--|--|\n| `_ch` | y |\n")
+    keys = {"a.conf": {"x_y", "ctrl_vin_kp", "ctrl_vout_kp", "ntc_ch"}}
+    assert sck.docs_drift(keys, d, chan_conf="a.conf", suffixes={"ch"}) == []
+
+
+def test_docs_drift_known_bad(tmp_path, monkeypatch):
+    monkeypatch.setattr(sck, "DOC_RUNTIME_KEYS", {("a.conf", "gone_<n>"): "x"})
+    d = _docs(tmp_path, {"a.md": ["`old_key`", "`kept`"], "unread.md": ["`q`"]})
+    out = sck.docs_drift({"a.conf": {"kept", "new_key"}, "b.conf": {"z"}}, d, suffixes=set())
+    assert any("new_key is read by the firmware but missing" in o for o in out)
+    assert any("documents old_key, which the firmware does not read" in o for o in out)
+    assert any("b.conf: no reference page b.md" in o for o in out)
+    assert any("unread.md documents unread.conf, which the firmware does not read" in o for o in out)
+    assert any("DOC_RUNTIME_KEYS entry gone_<n> matches no documented row" in o for o in out)
+
+
+def test_docs_drift_suffix_rows_only_cover_channel_keys(tmp_path, monkeypatch):
+    monkeypatch.setattr(sck, "DOC_RUNTIME_KEYS", {})
+    d = _docs(tmp_path, {"s.md": ["`adc`"]})
+    (d / "s.md").write_text((d / "s.md").read_text()
+                            + "\n| suffix | x |\n|--|--|\n| `_ch` | y |\n| `_offset` | y |\n| `_old` | y |\n")
+    out = sck.docs_drift({"s.conf": {"adc", "ntc_ch", "ina226_offset", "vin_ch"}}, d,
+                         chan_conf="s.conf", suffixes={"ch", "offset", "gain"})
+    assert any("ina226_offset is read by the firmware but missing" in o for o in out)
+    assert any("vin_ch is read by the firmware but missing" in o for o in out)
+    assert any("channel suffix _gain is appended by the firmware but missing" in o for o in out)
+    assert any("documents channel suffix _old, which the firmware does not append" in o for o in out)
+    assert not any("ntc_ch" in o for o in out)
+
+
+def test_repo_docs_match_firmware(repo_scan):
+    out = sck.docs_drift(repo_scan.file_keys, ROOT / "website" / "docs" / "reference" / "config")
+    assert not out, "\n".join(out)
+
+
+def test_repo_check_passes(capsys):
+    assert sck.main(["--repo", str(ROOT), "--check"]) == 0, capsys.readouterr().err

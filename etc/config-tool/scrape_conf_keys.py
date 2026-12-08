@@ -8,6 +8,9 @@ the auto-managed tables in etc/config-tool/conf-editor.html:
     - DEFAULTS   (hard-coded second-arg default values)
     - FILE_DEFAULTS_SCRAPED  (per-file defaults of keys whose default differs between files)
 
+It also compares the keys with the `| key |` tables of website/docs/reference/config/<file>.md
+(`--check` fails on a key missing there or a documented key nothing reads).
+
 The blocks are bracketed by marker comments:
 
     // SCRAPER:BEGIN <NAME>
@@ -1228,13 +1231,86 @@ def has_meta(key, meta_keys):
 
 
 # ----------------------------------------------------------------------------
+DOC_KEY_RE = re.compile(r'`([A-Za-z0-9_<>]+)`')
+
+# Documented key patterns the firmware reads at runtime, where the scan sees no key. An unused
+# entry is drift too.
+DOC_PAGES_WITHOUT_CONF = {'index.md', 'examples.md'}
+
+DOC_RUNTIME_KEYS = {
+    ('wifi.conf', 'ssid_<name>'): 'wifi.conf ssid_* entries, matched by pattern',
+    ('wifi.conf', 'ssid_<name>_psk'): 'wifi.conf ssid_* entries, matched by pattern',
+}
+
+
+def doc_key_rows(md):
+    """Backticked names in the first cell of `| key | ...` and `| suffix | ...` table rows."""
+    keys, in_table = [], False
+    for line in md.splitlines():
+        if not line.startswith('|'):
+            in_table = False
+            continue
+        first = line.split('|')[1].strip()
+        if first in ('key', 'suffix'):
+            in_table = True
+        elif in_table:
+            keys += DOC_KEY_RE.findall(first)
+    return keys
+
+
+def chan_suffixes():
+    """Channel-key suffixes sensor_setup.cpp appends at runtime (from DYNAMIC_KEY_SITES)."""
+    return {re.search(r'"(\w+)"$', expr).group(1) for (_, expr), why in DYNAMIC_KEY_SITES.items() if why == _CHAN}
+
+
+def docs_drift(file_keys, docs_dir, chan_conf='sensor.conf', suffixes=None):
+    """Keys read by the firmware that their reference page lacks, documented keys nothing reads, and
+    pages of a conf nothing reads. `<x>` in a documented name matches one word; a name starting with
+    `_` is a channel-key suffix (`<prefix>_<suffix>`, prefixes from CHAN_KEY_RE), compared with the
+    suffixes the firmware appends on the page of `chan_conf`."""
+    suffixes = chan_suffixes() if suffixes is None else suffixes
+    prefixes = re.match(r'\^\(([^)]*)\)_', CHAN_KEY_RE.pattern).group(1)
+    out, used = [], set()
+    runtime_confs = {c for c, _ in DOC_RUNTIME_KEYS}
+    for page in sorted(docs_dir.glob('*.md')):
+        conf = page.stem + '.conf'
+        if page.name not in DOC_PAGES_WITHOUT_CONF and conf not in file_keys and conf not in runtime_confs:
+            out.append(f'{page.name} documents {conf}, which the firmware does not read')
+    for conf in sorted(set(file_keys) | runtime_confs):
+        page = docs_dir / (conf[:-len('.conf')] + '.md')
+        if not page.exists():
+            out.append(f'{conf}: no reference page {page.name}')
+            continue
+        rows = doc_key_rows(page.read_text(encoding='utf-8'))
+        pats = {r: re.compile((f'({prefixes})' if r.startswith('_') else '')
+                              + re.sub(r'<[^>]+>', '[a-z0-9]+', r) + '$') for r in rows}
+        code = file_keys.get(conf, set())
+        for k in sorted(code):
+            if not any(p.match(k) for p in pats.values()):
+                out.append(f'{conf}: {k} is read by the firmware but missing from {page.name}')
+        for r, p in pats.items():
+            if (conf, r) in DOC_RUNTIME_KEYS:
+                used.add((conf, r))
+            elif not r.startswith('_') and not any(p.match(k) for k in code):
+                out.append(f'{conf}: {page.name} documents {r}, which the firmware does not read')
+        if conf == chan_conf:
+            doc_sfx = {r[1:] for r in rows if r.startswith('_')}
+            out += [f'{conf}: channel suffix _{x} is appended by the firmware but missing from {page.name}'
+                    for x in sorted(suffixes - doc_sfx)]
+            out += [f'{conf}: {page.name} documents channel suffix _{x}, which the firmware does not append'
+                    for x in sorted(doc_sfx - suffixes)]
+    out += [f'{c}: DOC_RUNTIME_KEYS entry {r} matches no documented row' for c, r in DOC_RUNTIME_KEYS
+            if (c, r) not in used]
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--repo', type=Path, default=None, help='repo root (default: walk up from this script)')
     ap.add_argument('--html', type=Path, default=None,
                     help='editor html to check/rewrite (default: <repo>/etc/config-tool/conf-editor.html)')
     ap.add_argument('--write', action='store_true', help='rewrite the SCRAPER-managed blocks in the html')
-    ap.add_argument('--check', action='store_true', help='exit non-zero if the html tables drift from firmware')
+    ap.add_argument('--check', action='store_true', help='exit non-zero if the html tables or reference docs drift from firmware')
     ap.add_argument('--resolved', action='store_true', help='list which conf file each getter receiver resolved to')
     args = ap.parse_args(argv)
 
@@ -1282,6 +1358,11 @@ def main(argv=None):
     no_meta = sorted(k for k in all_keys if not has_meta(k, meta_keys) and k not in {'enabled', 'log_level'})
     stale_meta = sorted(k for k in meta_keys - all_keys if not has_meta(k, set()) and k not in META_ONLY_OK)
 
+    doc_drift = docs_drift(scan.file_keys, repo / 'website' / 'docs' / 'reference' / 'config')
+    if doc_drift:
+        print(f'\nreference docs drift ({len(doc_drift)}):')
+        for d in doc_drift:
+            print(' ', d)
     if missing:
         print(f'\nmissing markers in {html_path.name}: ' + ', '.join(missing))
     if drift:
@@ -1308,7 +1389,7 @@ def main(argv=None):
         print(f'\nwrote {html_path}')
         return 0
     if args.check:
-        if missing or drift or stale_meta:
+        if missing or drift or stale_meta or doc_drift:
             print('\nout of sync', file=sys.stderr)
             return 1
         print('\nin sync' + (' (--write would only reformat the blocks).' if new_html != html else '.'))

@@ -224,7 +224,10 @@ useful when iterating. FTP is also enabled when Wi-Fi is up (Filezilla; 2 sessio
 
 **When you add, rename, or remove a `.conf` key**, update all three places together so they don't drift:
 the code that reads it, the per-file reference table in `website/docs/reference/config/<file>.md`, and the editor
-metadata in `etc/config-tool/conf-editor.html` (`META` + `FILE_KEYS`).
+metadata in `etc/config-tool/conf-editor.html` (`META` + `FILE_KEYS`). `etc/config-tool/scrape_conf_keys.py --check`
+(run by the Python tests in CI) fails when the reference table or the editor's key tables miss a key the firmware reads, or
+list one it does not; patterns it reads at runtime (`ssid_<name>`) are listed in its `DOC_RUNTIME_KEYS` (`--write`
+regenerates the editor tables; `META` descriptions stay by hand).
 
 **Keep docs current.** When a change alters behaviour, a console command, a conf key, a build flag or a workflow that a
 page in `website/docs/` or this file describes, update that text in the same commit. Stale docs count as a bug.
