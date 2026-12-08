@@ -106,6 +106,11 @@ until the converter has put out `recharge_dod` × `bat_c` (its output current,
 an upper bound of the pack charge since loads draw part of it). Then it
 switches off again and the release rules start over. Without `bat_c` the
 restart has no such limit. Manual duty (`dc N`) and PSU mode are not held off.
+
+A software reset keeps the hold-off, including one already released by
+discharge or idle voltage: after the reset the converter stays off until fresh
+cell data or the release rules above restart it. A power-on boot has no
+retained state and starts with the stale limits above.
 The stop logs `backoff 4s [stale-full]`, and `status` adds
 `OFF (BMS stale near full)` to the charger state.
 

@@ -227,10 +227,10 @@ struct ChargerRtc {
     uint32_t balCeilSum;
     float bmsOff; // CoulombCounter offset bmsRef was saved with
     uint32_t offSum;
-    uint32_t termSum; // termChecksum() while terminated
+    uint32_t termSum; // termChecksum() while terminated, else ~; ^ STALE_KEY while BMS cells stale near full
     uint32_t rtcLo, rtcHi; // rtcSlowTicks() at the save
 
-    static constexpr uint32_t MAGIC = 0x48444c32, BAL_MAGIC = 0x42414c32;
+    static constexpr uint32_t MAGIC = 0x48444c32, BAL_MAGIC = 0x42414c32, STALE_KEY = 0x53544c46;
     [[nodiscard]] __attribute__((noinline)) static uint32_t fnv(const void *p, size_t words) {
         uint32_t h = 0x811c9dc5, w;
         for (size_t i = 0; i < words; ++i) {
@@ -250,7 +250,12 @@ struct ChargerRtc {
     [[nodiscard]] uint32_t offChecksum() const { return (fnv(&bmsOff, 1) ^ sum) * 16777619u; }
     [[nodiscard]] bool offValid() const { return valid() && offSum == offChecksum() && std::isfinite(bmsOff); }
     [[nodiscard]] uint32_t termChecksum() const { return (fnv(&rtcLo, 2) ^ sum ^ 0x5445524d) * 16777619u; }
-    [[nodiscard]] bool terminated() const { return valid() && termSum == termChecksum(); }
+    [[nodiscard]] bool terminated() const {
+        return valid() && (termSum == termChecksum() || termSum == (termChecksum() ^ STALE_KEY));
+    }
+    [[nodiscard]] bool staleHeld() const {
+        return valid() && (termSum == (termChecksum() ^ STALE_KEY) || termSum == (~termChecksum() ^ STALE_KEY));
+    }
 };
 static_assert(offsetof(ChargerRtc, sum) == 16 && offsetof(ChargerRtc, balMagic) == 20
               && offsetof(ChargerRtc, balCeilS) == 40 && offsetof(ChargerRtc, bmsOff) == 48
@@ -807,7 +812,7 @@ public:
         }
         const char *why = nullptr;
         // the discharge counts only while ibat stays fresh: a gap rebases it
-        if (!ibatFresh()) _staleFullAh = batSt.coulombCounter.ahSinceFull();
+        if (!ibatFresh() || std::isnan(_staleFullAh)) _staleFullAh = batSt.coulombCounter.ahSinceFull();
         else if (batSt.coulombCounter.ahSinceFull() - _staleFullAh > budget) why = "DoD";
         if (params.n_cells && std::isfinite(iout) && iout < 0.05f && std::isfinite(vout) && vout > 0.f &&
             vout < params.n_cells * (params.cv_min - REL_CELL_DROP)) {
@@ -1078,12 +1083,14 @@ public:
                 _termRestore = fullAgeS() < params.full_charge_interval_s;
             }
         }
+        if (r->staleHeld()) _staleFull.store(1, RLX); // ahSinceFull baseline NAN: set on the first update
         _holiday = r->holiday;
         _hStreak = r->streak;
         _hGaps = r->gaps;
         _hOverride = r->override_;
-        ESP_LOGI("charger", "retained: full %lus ago%s%s, holiday %u (streak %u, override %u)",
+        ESP_LOGI("charger", "retained: full %lus ago%s%s%s, holiday %u (streak %u, override %u)",
                  (unsigned long) _fullAgeBootS, _refFull ? " (BMS ref)" : "", _termRestore ? ", terminated" : "",
+                 staleFull() ? ", stale-full hold-off" : "",
                  (unsigned) _holiday,
                  (unsigned) _hStreak, (unsigned) _hOverride);
         if (r->balValid()) {
@@ -1119,7 +1126,8 @@ public:
         float tickUs;
         const uint64_t rtc = rtcSlowTicks(tickUs);
         r.rtcLo = (uint32_t) rtc, r.rtcHi = (uint32_t) (rtc >> 32);
-        r.termSum = bool(termCond) || _termRestore == 1 ? r.termChecksum() : ~r.termChecksum(); // pending: kept
+        r.termSum = (bool(termCond) || _termRestore == 1 ? r.termChecksum() : ~r.termChecksum()) // pending: kept
+                    ^ (_staleFull.load(RLX) ? ChargerRtc::STALE_KEY : 0u); // a release holds off again after a reset
         *_rtc = r;
     }
 

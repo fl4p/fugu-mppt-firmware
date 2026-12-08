@@ -238,6 +238,8 @@
 //     cv-hold-stale-full  both terminated, no BMS frames for 2400 s from latch + 60 s, 8 A load, unit 2's Vout -0.9 V
 //                      alone, vout_offset_max 1.0: the cell stays <= cv_float + 10 mV from gap + 300 s (fry/flat 2026-12-06)
 //                      -offset: vout_offset_max 0.6 (default), below the error (fails without the stale-full hold-off)
+//                      -reboot: -offset, the gap from both in the CV hold + 60 s, unit 2 soft-resets at gap + 600 s and
+//                      must stay off (no verified full: only the retained hold-off covers it)
 //                      -drain: -offset, a 4 h gap with a 60 A load: the idle Vout releases the hold-off, the units
 //                      charge until their output reaches recharge_dod x bat_c and hold off again (cell check as above)
 //     cv-hold-stale-bulk  pack 130 Ah below the top, no BMS frames for 900 s from 300 s: it keeps charging (mean ibat
@@ -4513,7 +4515,7 @@ static void topTick() {
         c2->attachRtc(&T.rtc2, &T.q2);
         c2->beginMqtt(ConfFile{{"cell_voltages_max_topic", "bms"}});
         if (!T.boots2++ && T.bal) c2->balanceNow();
-        T.st2 = restorePending(*c2) ? TopBus::WAIT : TopBus::SWEEP, T.lf2 = t, T.sweep2 = t;
+        T.st2 = restorePending(*c2) || staleFull(*c2) ? TopBus::WAIT : TopBus::SWEEP, T.lf2 = t, T.sweep2 = t;
     }
     if (c2 && t >= T.boot2 + MQTT_S) {
         if (T.bms.dueI) // the BMS remaining charge with each ibat frame
@@ -4560,7 +4562,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         sc != "cv-hold-reboot-late" && sc != "cv-hold-restore-late" && sc != "cv-hold-restore-race" &&
         sc != "cv-hold-ripple" && sc != "cv-hold-ripple-solo" && sc != "cv-hold-dawn-full" &&
         sc != "cv-hold-dawn-full-idle" && sc != "cv-hold-dawn-full-offset" && sc != "cv-hold-stale-full" &&
-        sc != "cv-hold-stale-full-offset" && sc != "cv-hold-stale-bulk" && sc != "cv-hold-stale-drain") {
+        sc != "cv-hold-stale-full-offset" && sc != "cv-hold-stale-bulk" && sc != "cv-hold-stale-drain" &&
+        sc != "cv-hold-stale-reboot") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4592,7 +4595,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     // cv-hold-stale-full: fry/flat 2026-12-06, both terminated, then no BMS frames for 2400 s from 60 s after the latch,
     // house load 8 A, unit 2's Vout reads 0.9 V low alone (flat) and vout_offset_max covers it: the pack must not charge
     const bool staleDrain = sc == "cv-hold-stale-drain";
-    const bool staleTop = sc == "cv-hold-stale-full" || sc == "cv-hold-stale-full-offset" || staleDrain;
+    const bool staleReboot = sc == "cv-hold-stale-reboot";
+    const bool staleTop = sc == "cv-hold-stale-full" || sc == "cv-hold-stale-full-offset" || staleDrain || staleReboot;
     int staleRel = 0, staleRehold = 0;
     uint8_t staleSt = 0;
     if (staleTop) T.bal = false, T.err[1] = {0, -0.3f, -0.9f}, tEnd = 1e6,
@@ -4807,8 +4811,12 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         }
         if (full2 && fullBoot < 0 && rebootAt < 0 && T.u2 && (bool) mppt.charger.termCond && (bool) T.u2->termCond)
             rebootAt = tb + 120, fullBoot = rebootAt, tEnd = std::min(tEnd, rebootAt + 900);
-        if (staleTop && T.gap[0] < 0 && T.u2 && (bool) mppt.charger.termCond && (bool) T.u2->termCond)
+        if (staleTop && T.gap[0] < 0 && T.u2 &&
+            (staleReboot ? mppt.charger.termCond.cvHold() && T.u2->termCond.cvHold()
+                         : (bool) mppt.charger.termCond && (bool) T.u2->termCond)) {
             T.gap[0] = tb + 60, T.gap[1] = staleDrain ? 14400 : 2400, tEnd = T.gap[0] + T.gap[1];
+            if (staleReboot) rebootAt = T.gap[0] + 600;
+        }
         if (staleDrain && T.gap[0] >= 0 && tb >= T.gap[0] && T.base < 60.f) T.base = 60.f; // the load from the gap on
         if (staleTop && T.gap[0] >= 0 && tb >= T.gap[0] + 300) staleMax = std::max(staleMax, (double) T.vcell);
         if ((staleTop || staleBulk) && T.gap[0] >= 0 && tb >= T.gap[0] + (staleBulk ? 200 : 300) && tb < T.gap[0] + T.gap[1])
