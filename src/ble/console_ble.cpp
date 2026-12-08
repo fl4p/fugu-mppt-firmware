@@ -36,6 +36,7 @@
 #include "tele/tele_ble.h"    // BLE telemetry stream (TELE characteristic, CONFIG_FUGU_WITH_BLE_TELE)
 #include "tele/tele_adv.h"    // advertising telemetry broadcast (CONFIG_FUGU_WITH_BLE_ADV)
 #include "improv_ble.h"
+#include "bms_adv.h"
 #include "conf/setup_code.h"
 
 // The wrapper logs the passkey (the setup code) with log_i on every passkey pairing; through ESP_LOG
@@ -695,6 +696,7 @@ void bleConsoleBegin(const std::string &deviceName, const std::string &security,
         BLEDevice::startAdvertising();
         bleStarted = true;
         teleAdvInit(); // `svc rs ble` re-reads tele.conf::adv_ms
+        bmsAdvInit();
         ESP_LOGI(TAG, "re-advertising as '%s' (NUS console)", deviceName.c_str());
         return;
     }
@@ -812,6 +814,7 @@ void bleConsoleBegin(const std::string &deviceName, const std::string &security,
     bleInited = true;
     bleStarted = true;
     teleAdvInit();
+    bmsAdvInit();
     ESP_LOGI(TAG, "advertising as '%s' (NUS console)", deviceName.c_str());
 }
 
@@ -821,6 +824,7 @@ void bleConsoleEnd() {
     // Stop advertising only — do NOT BLEDevice::deinit(): the Arduino BLE wrapper can't be
     // re-initialized cleanly (see bleInited note), so the stack stays up across stop/start.
     removeLogCallback(bleLogWrite);
+    bmsAdvStop();
     BLEDevice::stopAdvertising();
     if (deviceConnected && bleServer) bleServer->disconnect(bleServer->getConnId());
     deviceConnected = false;
@@ -861,6 +865,7 @@ void bleConsoleLoop(time_ms nowMs) {
     otaBleTick(nowMs); // drain any staged OTA firmware bytes to flash (no-op when not updating)
     teleBleTick(nowMs); // batch + notify the telemetry stream (no-op unless streaming)
     teleAdvTick(nowMs); // broadcast payload refresh + adv-mode reconciler (no-op unless enabled)
+    bmsAdvTick(nowMs);
 #if defined(CONFIG_BT_NIMBLE_ENABLED)
     static uint32_t pkRetryMs = 0;
     if (pkStoreFail && millis() - pkRetryMs > 60000) pkRetryMs = millis(), pkFailSet(pkFails);
@@ -1028,6 +1033,7 @@ const char *bleCommand(const char *sub, const char *arg) {
     for (int i = 0; i < n; ++i)
         UART_LOG("  %s %s%s", fmtAddr(a[i], s), a[i].type ? "random" : "public",
                  conn && !ble_addr_cmp(&a[i], &d.peer_id_addr) ? " (connected)" : "");
+    bmsAdvStatus();
     return nullptr;
 }
 const char *bleSetupCodeNew() {

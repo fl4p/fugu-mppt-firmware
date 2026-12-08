@@ -15,6 +15,7 @@ VC=src/sim/vconv.cpp
 TESTS=(
   "adc-stall-test|-std=gnu++20 -I src||"
   "adc-stall-parent|-std=gnu++20 -I src -DADC_STALL_HEADER='<adc-stall-parent.h>' -I $H|||$H/adc-stall-test.cpp"
+  "bms-adv-test|-std=gnu++20 -I src -I $H||"
   "bms-cutoff-test|-std=gnu++17 -fexceptions -I $H -I src|$VC|"
   "ha-bms-test|-std=gnu++20 -I src||"
   "ha-find-test|-std=gnu++20 -I src||"

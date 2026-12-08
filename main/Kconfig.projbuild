@@ -252,6 +252,16 @@ config FUGU_WITH_BLE_ADV
         client is connected (non-connectable adv). tele.conf::adv_ms sets the refresh
         interval (0 = off). Host side: etc/influx_binary_proxy.py --adv.
 
+config FUGU_WITH_BMS_ADV
+    bool "BMS data from BLE advertisements (MQTT fallback)"
+    default n
+    depends on FUGU_WITH_BLE
+    help
+        Passive BLE scan for authenticated BMS frames that batmon-ha broadcasts (fugu_adv sink).
+        The charger uses them only while its MQTT / Home Assistant BMS feed is silent.
+        ble.conf::bms_adv_key holds the shared key; without it the scan stays off.
+        Adds the NimBLE observer role and controller scanning (sdkconfig.d/bms_adv).
+
 config FUGU_WITH_IMPROV
     bool "Improv Wi-Fi provisioning over BLE"
     default y

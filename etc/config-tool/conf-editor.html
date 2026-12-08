@@ -971,6 +971,7 @@ const META = {
   ble_passkey:{unit:"",desc:"Static passkey for ble_security=passkey",type:"int"},
   pair_window_s:{unit:"s",desc:"New BLE devices can pair only this long after boot or after `ble pair`; 0 = only after `ble pair`; bonded devices always connect",type:"int"},
   idle_adv_ms:{unit:"ms",desc:"Connectable advertising interval while the idle power profile is on, 20..10240, 0 = unchanged (stack default 30-60 ms)",type:"int"},
+  bms_adv_key:{desc:"Shared key (32..64 hex digits) for BMS frames from BLE adverts (batmon-ha fugu_adv), used while the MQTT/HA BMS feed is silent; empty = off. CONFIG_FUGU_WITH_BMS_ADV builds",type:"string"},
 
   // wifi.conf
   switch_delay:{unit:"s",desc:"Keep retrying the lost AP (router reboot) before roaming to another network; 0=immediate",type:"int"},
@@ -1249,7 +1250,7 @@ const FILE_KEYS = {
   "sync.conf":["bssid","bw","channel","enabled","hw_only","ki","kp","log_level","phase_us",
     "wired_phase_deg","wired_phase_ns","wired_role"],
   "lcd.conf":["addr","enabled","log_level"],
-  "ble.conf":["ble_passkey","ble_security","enabled","idle_adv_ms","log_level","pair_window_s"],
+  "ble.conf":["ble_passkey","ble_security","bms_adv_key","enabled","idle_adv_ms","log_level","pair_window_s"],
   "pprof.conf":["sprofiler_hz"],
   "wifi.conf":["improv_offline_s","switch_delay"],
   "extport.conf":["enabled","log_level","mode","pid","rx_pin","tx_pin"],
@@ -1306,7 +1307,7 @@ const TYPE_KEYS = {
     "wire_p_warn","wire_r_max","wired_phase_deg","wired_phase_ns"]),
   string: new Set(["adc","bat_c","bat_capacity_entity","bat_capacity_topic","bat_charge_entity",
     "bat_charge_topic","bat_temp_entity","bat_temp_topic","bat_voltage_entity",
-    "bat_voltage_topic","ble_security","bms_source","broker_uri","bssid","ca_file",
+    "bat_voltage_topic","ble_security","bms_adv_key","bms_source","broker_uri","bssid","ca_file",
     "cell_voltages_delta_entity","cell_voltages_delta_topic","cell_voltages_max_entity",
     "cell_voltages_max_topic","ftp_pass","ftp_user","ibat_entity","ibat_topic","influxdb_host",
     "iout_lim_topic","log_level","mcu","mode","password","psk","psk_id","pvemu_shade",
@@ -1375,7 +1376,7 @@ const DEFAULTS = {
   // lcd.conf
   "addr":"0",
   // ble.conf
-  "ble_passkey":"0","ble_security":"\"justworks\"","idle_adv_ms":"1000","pair_window_s":"300",
+  "ble_passkey":"0","ble_security":"\"justworks\"","bms_adv_key":"\"\"","idle_adv_ms":"1000","pair_window_s":"300",
   // pprof.conf
   "sprofiler_hz":"0",
   // wifi.conf

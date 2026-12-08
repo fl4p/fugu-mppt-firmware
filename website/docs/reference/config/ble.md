@@ -11,7 +11,7 @@ sidebar_position: 15
 
 The BLE stack applies `ble_security`, `ble_passkey` and `pair_window_s` when it first starts after boot. `svc rs ble`
 only resumes advertising, so a change needs `restart`. `idle_adv_ms` is read at boot. The console masks
-`ble_passkey` as `***` (see [Secrets](../console.md#secrets)).
+`ble_passkey` and `bms_adv_key` as `***` (see [Secrets](../console.md#secrets)).
 
 | key             | unit | type   | default   | description |
 |-----------------|------|--------|-----------|-------------|
@@ -19,6 +19,7 @@ only resumes advertising, so a change needs `restart`. `idle_adv_ms` is read at 
 | `ble_passkey`   |      | int    | setup code | Static passkey for `passkey` mode, 0..999999. Absent or out of range: the [setup code](#setup-code) |
 | `pair_window_s` | s    | int    | 300       | How long new devices can pair after boot, see [Pairing window](#pairing-window). 0 = only after `ble pair`; max 86400 |
 | `idle_adv_ms`   | ms   | int    | 1000      | Connectable advertising interval while the idle power profile is on (see [`board.conf::idle_cpu_mhz`](board.md#idle-power-profile)), 20..10240; the stack default (30–60 ms) returns when the profile ends. In connectable mode the `tele.conf::adv_ms` payload rides this interval. 0 = unchanged |
+| `bms_adv_key`   | hex  | string | empty     | Key for [BMS frames from BLE adverts](../../guide/charging/bms-integration.md#ble-advert-fallback), 32 to 64 hex digits, the same as batmon-ha's `fugu_adv_key`. Empty: no scan. Only in `CONFIG_FUGU_WITH_BMS_ADV` builds; read when the service starts |
 | `enabled`       |      | bool   | 0         | Start this service at boot |
 | `log_level`     | `error`, `warn`, `info` | enum   | info      | Verbosity |
 

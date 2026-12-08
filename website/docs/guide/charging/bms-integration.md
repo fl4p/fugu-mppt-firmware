@@ -92,6 +92,38 @@ A steady value goes to the charger again every 10 s while any of the entities re
 [Updates](../../reference/config/ha.md#updates).
 The converter's own values reach Home Assistant over MQTT, see [Telemetry & Home Assistant](../telemetry/index.md).
 
+## BLE advert fallback
+
+In builds with `CONFIG_FUGU_WITH_BMS_ADV`, the charger can take the BMS values from BLE advertisements while the
+MQTT or Home Assistant feed is down, for example during a broker or Wi-Fi outage. batmon-ha broadcasts each sample
+of one BMS as a short frame from a Bluetooth adapter in radio range of the converters (its `fugu_adv` options).
+The frame carries the highest cell voltage, battery current, pack voltage, remaining charge, capacity, cell
+spread and two temperatures.
+
+Both ends need the same key of 32 hex digits, for example from `openssl rand -hex 16`: batmon-ha's `fugu_adv_key`
+and the converter's `ble.conf::bms_adv_key`:
+
+```
+set-config ble.conf bms_adv_key <hex key>
+svc rs ble
+```
+
+While `bms_adv_key` is set, the converter scans passively for 50 ms every second. It uses the frames only when:
+
+- a BMS cell source is configured in [`mqtt.conf`](../../reference/config/mqtt.md) or
+  [`ha.conf`](../../reference/config/ha.md), so the frames stand in for an existing feed;
+- that feed has delivered no cell voltage and no current for 30 s.
+
+The charger returns to the feed with the feed's first new value. `ble` shows the scan counters and whether the
+frames are in use.
+
+Each frame carries a truncated HMAC-SHA256 tag made with the shared key and a sample time newer than the last
+frame's, and a highest cell voltage between 1 and 5 V. Once the converter's clock is set, it also drops a frame more
+than 5 minutes off. Before that, the first frame after a reboot may be a recorded older one; the next real frame
+replaces it. batmon-ha withdraws the
+advertisement after 60 s without a sample, so a lost BMS link still ends in
+[stale data](#stale-data-and-fallback).
+
 ## Data flow
 
 The following diagram shows how the two BMS feeds reach the Vout controller:
