@@ -14,11 +14,13 @@ The gate is met on one profile only, and the fingerprint rule does not carry to 
   despike 8, filt_len 20) is the optimum to within the seed spread (0.02-0.03 pp). Longer spans only lose
   (fry: 1.5x -0.11, 2x -0.17, 4x -0.46 pp).
 - fry-inv (fry's June capture with a 2 kW inverter on the bus): Vout/Iout span 1.5x (30, 99 % settling 201 ms at
-  512 sps) gains +0.91 pp at 250 W (seed sd 0.11), +1.19 pp at 500 W (sd 0.33) and +17 pp in the cloud series
-  (sd 4.1), with no trip or limiter regression (wx-ovl-sun/ctl PASS, cv-hold inside the fleet's 5-seed envelope).
-  0.91 - 2 x 0.11 = 0.69 and 1.19 - 2 x 0.33 = 0.53 pp, both >= 0.3 pp: **the gate condition holds for fry-inv**.
+  512 sps) gains +0.91 pp at 250 W (sd of the paired gains 0.13, of the fleet seeds 0.11), +1.19 pp at 500 W
+  (sd 0.28 / 0.33) and +17 pp in the cloud series (sd 4.3 / 4.1), with no trip or limiter regression (wx-ovl-sun/ctl
+  PASS, cv-hold inside the fleet's 5-seed envelope). With the larger sd: 0.91 - 2 x 0.13 = 0.64 and
+  1.19 - 2 x 0.33 = 0.53 pp, both >= 0.3 pp: **the gate condition holds for fry-inv** (OAT, 3 seeds).
   It holds only with the sim's default noise scaling (Iout residual x Iout/Iout_capture). With the residual not
-  scaled (exp 0) the same knob gives +0.07/+0.10 pp at 250/500 W and +1.3 pp in clouds, inside 2x the spread.
+  scaled (exp 0) the same knob gives -0.16/+0.07 pp at 250/500 W and +0.96 pp in clouds in the OAT (3 seeds), and
+  +0.07/+0.10/+1.27 pp in the full grid (its 2 seeds); all inside 2x the spread.
   Depth and Q do not matter there (top 8 of 29 full-grid configs within 0.07 pp; all of them are span 1.5x).
 - The rule "span 1.5x when the fast-mode crossing rate at the fleet config is above 20 %" picks span 1.5x for
   every inverter profile (their crossing rates are 40-88 %, the fleet-like ones 0-7 %). On the held-out family
