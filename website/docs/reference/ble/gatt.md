@@ -14,13 +14,13 @@ The following table lists the service and its characteristics:
 | Service (NUS) | `6E400001-B5A3-F393-E0A9-E50E24DCCA9E` | — | — |
 | RX (host→device) | `6E400002-B5A3-F393-E0A9-E50E24DCCA9E` | write, write-no-response | [Console](../console.md) input |
 | TX (device→host) | `6E400003-B5A3-F393-E0A9-E50E24DCCA9E` | notify | Console output; the device's logs are mirrored here |
-| FW (host→device) | `6E400004-B5A3-F393-E0A9-E50E24DCCA9E` | write-no-response | Raw firmware bytes of an [OTA push](../../guide/updating/ota-ble.md#wire-protocol) |
+| FW (host→device) | `6E400004-B5A3-F393-E0A9-E50E24DCCA9E` | write-no-response | Raw firmware bytes of an [OTA push](ota.md#wire-protocol) |
 | TELE (device→host) | `6E400005-B5A3-F393-E0A9-E50E24DCCA9E` | notify | Binary telemetry stream, only in `CONFIG_FUGU_WITH_BLE_TELE` builds |
 
 `CONFIG_FUGU_WITH_IMPROV` builds add the [Improv Wi-Fi](https://www.improv-wifi.com/ble/) service
 (`00467768-6228-2272-4663-277478268000`) with its five standard characteristics. Its RPC command characteristic takes
 write with response only, under the same security as RX. Capabilities are device info and network scan (`0x06`). See
-[Wi-Fi setup](../../guide/connecting.md#improv-over-ble) for when it accepts credentials; a negative `wifi.conf::improv_offline_s` omits the service.
+[Improv](../config/ble.md#improv) for when it accepts credentials; a negative `wifi.conf::improv_offline_s` omits the service.
 
 ## Connection
 

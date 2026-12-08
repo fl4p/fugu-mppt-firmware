@@ -15,7 +15,7 @@ only resumes advertising, so a change needs `restart`. `idle_adv_ms` is read at 
 
 | key             | unit | type   | default   | description |
 |-----------------|------|--------|-----------|-------------|
-| `ble_security`  | `justworks`, `passkey`, `none` | string | justworks | `justworks` (encrypted; the first bond needs no passkey, later ones the [setup code](#setup-code)) or `passkey` (bond + MITM); any other value, e.g. `none`, means no pairing and a read-only console (see [Trusted consoles](../console.md#trusted-consoles)). Also applies to the [Improv](../../guide/connecting.md#improv-over-ble) command characteristic |
+| `ble_security`  | `justworks`, `passkey`, `none` | string | justworks | `justworks` (encrypted; the first bond needs no passkey, later ones the [setup code](#setup-code)) or `passkey` (bond + MITM); any other value, e.g. `none`, means no pairing and a read-only console (see [Trusted consoles](../console.md#trusted-consoles)). Also applies to the [Improv](#improv) command characteristic |
 | `ble_passkey`   |      | int    | setup code | Static passkey for `passkey` mode, 0..999999. Absent or out of range: the [setup code](#setup-code) |
 | `pair_window_s` | s    | int    | 300       | How long new devices can pair after boot, see [Pairing window](#pairing-window). 0 = only after `ble pair`; max 86400 |
 | `idle_adv_ms`   | ms   | int    | 1000      | Connectable advertising interval while the idle power profile is on (see [`board.conf::idle_cpu_mhz`](board.md#idle-power-profile)), 20..10240; the stack default (30–60 ms) returns when the profile ends. In connectable mode the `tele.conf::adv_ms` payload rides this interval. 0 = unchanged |
@@ -47,8 +47,14 @@ Stored notification subscriptions have their own table; when it is full, the dev
 List and remove bonds with `ble bonds` and `ble unpair <address|all>`, see
 [Console commands](../console.md#ble-commands).
 
+The window applies to every client: `fugu_console.py`, a browser using Web Bluetooth (the dashboard and the config
+editor pair through the operating system) and a BLE proxy. A proxy cannot enter a passkey, so it can only be the
+first bond; whether it keeps that bond across its own restarts depends on the proxy firmware, and one that does not
+needs a new window after each restart. A host that still holds a bond the device has deleted (after `ble unpair` or an
+NVS erase) must remove the device in its Bluetooth settings and pair again inside a window.
+
 With `ble_security=none` the window does not apply: any device can connect and run read-only commands, and
-[Improv](../../guide/connecting.md#improv-over-ble) accepts credentials whenever it is offered.
+[Improv](#improv) accepts credentials whenever it is offered.
 
 ## Bond policy
 
@@ -115,6 +121,49 @@ only good until the first wrong passkey.
 
 A peer that re-pairs with the address of a bonded peer makes the BLE stack delete that bond before the new pairing
 runs, even if the new pairing then fails. This costs the bonded client its bond, never access: it pairs again.
+
+## Improv
+
+Builds with `CONFIG_FUGU_WITH_IMPROV` (on by default) offer [Improv Wi-Fi](https://www.improv-wifi.com/) next to the
+BLE console, so a phone can send the credentials. It needs the `ble` service running (`svc on ble`, see
+[Connecting](../../guide/connecting.md#ble)). A negative `wifi.conf::improv_offline_s` (for example `-1`) turns Improv off: the device then creates no
+Improv service and saves its heap. The setting is read when BLE starts, so restart after changing it.
+
+Two clients support it:
+
+- [improv-wifi.com](https://www.improv-wifi.com/) in Chrome on Android or desktop.
+- Home Assistant's Improv via BLE integration, which discovers the device on its own.
+
+The device stores the network with `wifi add` semantics and joins it. If the join fails within about 25 s, the
+client shows an error and you can retry.
+
+Improv has no authentication of its own. The device offers it only while it is offline, and accepts credentials only
+while the BLE [pairing window](#pairing-window) is open. The window takes the place of
+the authorization button that Improv expects:
+
+| Condition | Improv state |
+|---|---|
+| No network configured, or Wi-Fi down for `wifi.conf::improv_offline_s` (default 600 s), and the pairing window open | Authorized; accepts credentials |
+| The same, with the pairing window closed | Authorization required; credentials refused |
+| Wi-Fi down for a shorter time, or turned off with `wifi off` | Authorization required; credentials refused |
+| Wi-Fi connected | Provisioned; credentials refused |
+
+To authorize, restart or power-cycle the device. The window opens when the `ble` service first starts after a boot,
+for `ble.conf::pair_window_s` (default 300 s); on a device that boots with BLE off, `svc on ble` opens it then.
+`svc restart ble` does not reopen it. While it is open:
+
+- the device offers Improv once Wi-Fi has been down for 20 s, so it does not wait out `improv_offline_s`;
+- a device with no network configured is ready for setup right after power-up.
+
+`ble pair` from another console opens the window as well, which is the only way with `pair_window_s=0`. With
+`improv_offline_s=0`, Improv stays limited to devices with no network configured, also during the window. With
+`ble_security=none` the window is not needed.
+
+The device advertises Improv while it is offered, and for one minute after a successful setup. The
+Improv command characteristic uses the same pairing mode as the console
+(`ble_security`), so with `justworks` or `passkey` the phone pairs first.
+If the device already has a bond, the phone needs the [setup code](#setup-code) for that.
+The optional network scan is supported. Identify and hostname commands are not.
 
 ## Example
 

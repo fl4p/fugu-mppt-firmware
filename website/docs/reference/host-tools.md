@@ -66,16 +66,46 @@ python3 etc/fugu_console.py -p $ESPPORT --coredump get       # pull + decode a c
 | `--ble [NAME]`                        | BLE NUS; filter by advertised name with `NAME` or `--name`                     |
 | `--name`, `--address`                 | Name substring filter (BLE name or MQTT hostname, default `fugu`), BLE address |
 | `--adapter hciN`                      | BlueZ adapter (Linux)                                                          |
-| `--ble-proxy HOST[:PORT]`             | BLE via an ESPHome `bluetooth_proxy` (plaintext API); `--proxy-password`       |
+| `--ble-proxy HOST[:PORT]`             | BLE via an ESPHome `bluetooth_proxy` (plaintext API, default port 6053); `--proxy-password` (default `$ESPHOME_API_PASSWORD`) |
 | `--mqtt [BROKER]`                     | MQTT (bare: `$MQTT_HOST`), with `--mqtt-port`, `--mqtt-user`, `--mqtt-pass` (defaults `$MQTT_PORT`/`$MQTT_USER`/`$MQTT_PASS`, filled from `etc/mqtt.env`); see [MQTT topics](mqtt.md) |
 | `--mqtt-readonly`                     | Stream the log, never publish commands (refused with `-c`, `--stdin`, `--coredump`) |
 | `-c`, `--command CMD`                 | Run a command and exit; repeatable                                             |
 | `--stdin`                             | Run newline-separated commands from stdin (auto when stdin is piped)           |
-| `--elf PATH`                          | ELF for `peek <symbol>` / `sym` resolution (default `$FUGU_ELF` or newest build) |
+| `--elf PATH`                          | ELF for [`peek <symbol>`](../development/debugging/peek.md) / `sym` resolution (default `$FUGU_ELF` or newest build) |
 | `--tele`                              | With `--ble`: subscribe the telemetry stream and print decoded lines           |
 | `--coredump [info\|get\|erase]`       | Inspect, fetch and decode, or erase the stored coredump                        |
 
+With more than one command (`-c` repeated, `--stdin`, or piped stdin), the client heads each reply with
+`=== <cmd> ===`; `--stdin` skips blank lines and `#` comments. On every transport the device ends each command's
+output with `OK: <cmd>` or `ERR: <cmd>`, secrets masked as `***` ([Secrets](console.md#secrets)). The MQTT log
+topic and the telnet log also carry the markers of serial and BLE commands.
+
 Transports and line handling live in the `etc/fugu` package ([fl4p/fugu-py](https://github.com/fl4p/fugu-py)).
+
+### Protected devices
+
+Hostnames listed in `etc/protected-devices` (one per line; `$FUGU_PROTECTED`, comma-separated, overrides the file)
+are guarded against unattributed changes. The client sends read-only commands to them as usual. Before a
+state-changing command, it confirms the hostname from the device (`hn`). Then it checks that the caller holds the
+device's lock, named after the hostname, in the lock script `~/bin/lock.sh`, which is not part of this repository.
+Without the lock, or without that script, the client refuses before sending anything, and names the lock and its
+current holder.
+
+Read-only commands are the firmware's read-only console list (`kRoCmds` in `src/console/con_guard.h`) plus the host-side
+`peek`, `sym`, `peek-struct`, `coredump info|get` and the `pwr` reads. Everything else is state-changing, including
+`+N`, `-N` and unknown commands. A line is read-only only if each of its `;;`-separated commands is.
+
+| Option | Effect |
+|---|---|
+| `--take-lock` | Acquire the free device lock for this run; it is released on exit, Ctrl-C or error |
+| `--lock-note "<why>"` | Note stored with the lock that `--take-lock` takes |
+| `--no-lock-guard` | Send without the lock; the command is still recorded |
+
+The lock `ota-<hostname>` also counts, but only for `ota` and `ota-ble`. While another caller holds it, every
+other state-changing command is refused: the device is mid-update. In the REPL the check runs on every
+line. Each state-changing command sent to a protected device is appended to `elf-archive/console-commands.jsonl`
+with the time, device, command (secrets masked as in the firmware log), transport, caller and whether the lock was
+held. Unlisted hostnames, for example bench boards, are not guarded.
 
 ## fugu_health.py
 
@@ -204,8 +234,37 @@ python -m etc.ota_ble build/fugu-firmware.bin <name>
 | `--xform auto\|raw\|tamp\|delta` | Payload: delta against the running image, compressed, or raw. `auto` picks the smallest supported |
 | `--base-dir DIR`                | Extra directory to search for the running image (delta base); repeatable |
 
-Additional transport flags come from the `esp-ota-ble` module. See [OTA over BLE](../guide/updating/ota-ble.md)
-and [BLE OTA transports](../guide/updating/ble-ota-transports.md).
+See [OTA over BLE](../guide/updating/ota-ble.md) and the [BLE OTA protocol](ble/ota.md).
+
+### Transport selection
+
+`ota_ble.py` accepts the shared esp-ota-ble transport controls. It loads the
+host module from the esp-ota-ble component: a local `../esp-ota-ble` checkout beside
+the repository, else `managed_components/esp-ota-ble/host` after the first build.
+`ESP_OTA_BLE_HOST` overrides both.
+
+`--ble-backend auto` picks the native CoreBluetooth sender on macOS when the Xcode
+command line tools are installed, and Bleak everywhere else. It is the default in host
+modules that offer it; the component revision pinned in `main/idf_component.yml`
+predates it and defaults to Bleak. To force Bleak, pass `--ble-backend bleak`.
+
+The native sender waits for CoreBluetooth's readiness callback. Bleak can only poll
+`canSendWriteWithoutResponse`; when that flag stays false on a live link, the push
+fails with `CoreBluetooth remained unwritable`.
+
+On Linux, `--ble-backend bumble` takes `--adapter`, `--chunk`, `--ble-interval-ms`,
+and `--ble-phy`. `--experimental-hci-packet-size 251` requires Bumble and `--adapter`,
+and uses a nonstandard HCI packet size that only some controllers accept.
+
+For prerequisites, restrictions, measurement limitations, and examples, see
+[host transports](https://github.com/fl4p/esp-ota-ble/blob/main/doc/host-transports.md)
+in the esp-ota-ble repository.
+
+Direct OTA verifies the target digest on the new slot after reboot. The ESPHome
+proxy path rejects direct-only flags.
+
+`etc/test_ota_transport.py` tests the transport selection against fake peers; set
+`ESP_OTA_BLE_HOST` to the component's `host` directory.
 
 ## provision.py
 
