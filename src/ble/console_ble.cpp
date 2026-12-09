@@ -861,6 +861,7 @@ void bleConsoleLoop(time_ms nowMs) {
     consoleFlushHook = []() { bleTxDrain(wallClockMs()); };
     loopConsole(line, bleRead, bleWrite, nowMs, linkEncRequired ? nullptr : "ble.conf ble_security=none", bleLogWrite);
     consoleFlushHook = nullptr;
+    if (!bleStarted) return; // `svc off ble` from this console
     bleTxDrain(nowMs); // flush queued console/log output, paced by NimBLE buffer availability
     otaBleTick(nowMs); // drain any staged OTA firmware bytes to flash (no-op when not updating)
     teleBleTick(nowMs); // batch + notify the telemetry stream (no-op unless streaming)

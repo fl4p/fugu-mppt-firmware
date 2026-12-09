@@ -115,8 +115,17 @@ public:
         _bmsOffset.store(r && r->valid() ? r->off : std::isfinite(refOff) ? refOff : 0.f, std::memory_order_relaxed);
     }
 
-    // producer thread. rtc: RTC slow-clock ticks (reset only with the RTC domain) of tickUs each, 0 = none
-    void setBmsCharge(float ah, uint32_t ticks, uint64_t rtc = 0, float tickUs = 0.f) {
+    struct Reseed {
+        float prev, ah, dtS, est = NAN; // est NAN: none
+        void log() const {
+            if (std::isfinite(est))
+                ESP_LOGW("charger", "BMS charge re-seed %.2f -> %.2f Ah in %.0f s, taken as %+.2f Ah", prev, ah, dtS, est);
+        }
+    };
+
+    // producer thread. rtc: RTC slow-clock ticks (reset only with the RTC domain) of tickUs each, 0 = none.
+    // out: the re-seed for the caller to log, else logged here
+    void setBmsCharge(float ah, uint32_t ticks, uint64_t rtc = 0, float tickUs = 0.f, Reseed *out = nullptr) {
         float in = (float) _integrator.get(), off = _bmsOffset.load(std::memory_order_relaxed);
         float prev = _bmsCharge.load(std::memory_order_relaxed) - off;
         float dtS = (float) (int32_t) (ticks - _bmsChargeTicks.load(std::memory_order_relaxed)) * COARSE_TICK_S;
@@ -145,8 +154,9 @@ public:
         _bmsChargeTicks.store(ticks, std::memory_order_relaxed);
         _intAtCharge = in;
         _covS = 0.f;
-        if (std::isfinite(est))
-            ESP_LOGW("charger", "BMS charge re-seed %.2f -> %.2f Ah in %.0f s, taken as %+.2f Ah", prev, ah, dtS, est);
+        const Reseed r{prev, ah, dtS, est};
+        if (out) *out = r;
+        else r.log();
     }
 
     // producer thread, on each BMS cell frame

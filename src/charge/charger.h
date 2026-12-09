@@ -258,6 +258,35 @@ static_assert(offsetof(ChargerRtc, sum) == 16 && offsetof(ChargerRtc, balMagic) 
               && offsetof(ChargerRtc, balCeilS) == 40 && offsetof(ChargerRtc, bmsOff) == 48
               && offsetof(ChargerRtc, termSum) == 56 && sizeof(ChargerRtc) == 68, "ChargerRtc layout");
 
+// BMS setters: one writer at a time (MQTT task vs the network task's BLE advert fallback, bms_adv.cpp). Nothing may
+// log while holding it: logs publish over MQTT, whose task holds its API lock while it runs the setters.
+#if defined(ESP_PLATFORM) && CONFIG_FUGU_WITH_BMS_ADV
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+struct BmsFeed {
+    StaticSemaphore_t buf;
+    SemaphoreHandle_t mux = xSemaphoreCreateRecursiveMutexStatic(&buf);
+    std::atomic<uint32_t> gen{0}; // setter calls from the feed (not the advert path)
+    bool adv = false; // the advert path holds the lock
+};
+inline BmsFeed &bmsFeed() {
+    static BmsFeed f;
+    return f;
+}
+struct BmsFeedLock {
+    explicit BmsFeedLock(bool feedWrite = true) {
+        auto &f = bmsFeed();
+        xSemaphoreTakeRecursive(f.mux, portMAX_DELAY);
+        if (feedWrite && !f.adv) f.gen.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~BmsFeedLock() { xSemaphoreGiveRecursive(bmsFeed().mux); }
+};
+#else
+struct BmsFeedLock {
+    explicit BmsFeedLock(bool = true) {}
+};
+#endif
+
 struct BatteryState {
     static constexpr auto VCELL_EXPIRATION_TIME_SEC = 180;
     static constexpr uint16_t IBAT_MIN_SAMPLES = 8; // smoothing warm-up before ibat is published
@@ -1628,39 +1657,51 @@ public:
 
     // BMS values from MQTT or Home Assistant. False: value ignored.
     bool bmsVcellHigh(float v) {
+        BmsFeedLock l;
         if (!std::isfinite(v) || v <= 0) return false;
         batSt.setVcellHigh(v);
         return true;
     }
 
     bool bmsIbat(float i) {
+        BmsFeedLock l;
         if (!std::isfinite(i)) return false;
         batSt.updateBatCurrent(i);
         return true;
     }
 
     bool bmsTemp(uint8_t i, float t) {
+        BmsFeedLock l;
         if (!std::isfinite(t)) return false;
         batSt.setTemp(i, t);
         return true;
     }
 
     // remaining charge [Ah]: a deficit shared by all chargers on this BMS
-    bool bmsCharge(float ah) {
+    // out: the re-seed for the caller to log (the caller holds BmsFeedLock), else logged here
+    bool bmsCharge(float ah, CoulombCounter::Reseed *out = nullptr) {
         if (!std::isfinite(ah) || ah < 0) return false;
-        float tickUs;
-        uint64_t rtc = rtcSlowTicks(tickUs);
-        batSt.coulombCounter.setBmsCharge(ah, wallClockTicks(), rtc, tickUs);
+        CoulombCounter::Reseed r{};
+        {
+            BmsFeedLock l;
+            float tickUs;
+            uint64_t rtc = rtcSlowTicks(tickUs);
+            batSt.coulombCounter.setBmsCharge(ah, wallClockTicks(), rtc, tickUs, &r);
+        }
+        if (out) *out = r;
+        else r.log();
         return true;
     }
 
     bool bmsCellDelta(float d) {
+        BmsFeedLock l;
         if (!std::isfinite(d) || d < 0) return false;
         batSt.setCellDelta(d);
         return true;
     }
 
     bool bmsVpack(float v) {
+        BmsFeedLock l;
         if (!std::isfinite(v) || v <= 0) return false;
         batSt.vpack = v;
         batSt.vpack_t = static_cast<uint32_t>(wallClockUs());
@@ -1669,6 +1710,7 @@ public:
 
     // bat_c=auto: taken by the next update()
     void bmsCapacity(float ah) {
+        BmsFeedLock l;
         if (params.cbatAuto()) _cbatIn.store(std::isfinite(ah) ? ah : -1.f);
     }
 

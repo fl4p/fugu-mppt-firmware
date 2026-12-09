@@ -112,15 +112,20 @@ While `bms_adv_key` is set, the converter scans passively for 50 ms every second
 
 - a BMS cell source is configured in [`mqtt.conf`](../../reference/config/mqtt.md) or
   [`ha.conf`](../../reference/config/ha.md), so the frames stand in for an existing feed;
-- that feed has delivered no cell voltage and no current for 30 s.
+- that feed has delivered no value for 30 s.
 
-The charger returns to the feed with the feed's first new value. `ble` shows the scan counters and whether the
+The charger returns to the feed with the feed's first new value of any kind. `ble` shows the scan counters and whether the
 frames are in use.
 
-Each frame carries a truncated HMAC-SHA256 tag made with the shared key and a sample time newer than the last
-frame's, and a highest cell voltage between 1 and 5 V. Once the converter's clock is set, it also drops a frame more
-than 5 minutes off. Before that, the first frame after a reboot may be a recorded older one; the next real frame
-replaces it. batmon-ha withdraws the
+The converter accepts a frame only when:
+
+- its truncated HMAC-SHA256 tag matches the shared key;
+- its highest cell voltage is between 1 and 5 V;
+- its sample time is newer than the last frame's and within 30 s of the converter's clock.
+
+Without a set clock (after a power-on reset with no network), the converter drops all frames, because their age
+cannot be checked. A software restart keeps the clock. The charger counts a frame's age from its sample time, so
+the 180 s [stale-data](#stale-data-and-fallback) timeout runs from the BMS sample. batmon-ha withdraws the
 advertisement after 60 s without a sample, so a lost BMS link still ends in
 [stale data](#stale-data-and-fallback).
 
