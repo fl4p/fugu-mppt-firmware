@@ -37,7 +37,7 @@ class CoulombCounter {
     TrapezoidalIntegrator<> _integrator{1.f / 3600e6f, 30'000'000ULL}; // producer-only
     std::atomic<float> _ahSinceFull{0.f}; // single writer: producer
     std::atomic<bool> _resetRequested{false}; // consumer -> producer
-    std::atomic<uint16_t> _breaks{0}; // ibat intervals dropped or >= BREAK_US, published before _ahSinceFull
+    std::atomic<uint16_t> _breaks{0}; // 2 x ibat intervals dropped or >= BREAK_US, odd while publishing
     std::atomic<float> _bmsCharge{NAN}; // [Ah] remaining, producer
     std::atomic<uint32_t> _bmsChargeTicks{0}; // wallClockTicks() of _bmsCharge
     std::atomic<float> _bmsAtCell{NAN}; // _bmsCharge sampled on the last cell frame, NAN if stale
@@ -81,9 +81,11 @@ public:
             _integrator.reset();
         }
         const auto dt = _integrator.add(-ibat, nowUs);
-        if (!dt || dt >= BREAK_US) _breaks.fetch_add(1, std::memory_order_relaxed);
+        const bool brk = !dt || dt >= BREAK_US;
+        if (brk) _breaks.fetch_add(1, std::memory_order_relaxed); // odd: publishing
         _covS += (float) dt * 1e-6f;
         _ahSinceFull.store((float) _integrator.get(), std::memory_order_release);
+        if (brk) _breaks.fetch_add(1, std::memory_order_release);
     }
 
     // consumer thread. A pending markFull() reads as 0 until the producer
@@ -93,8 +95,9 @@ public:
         return _ahSinceFull.load(std::memory_order_acquire);
     }
 
-    // count of coverage breaks; read after ahSinceFull(): an Ah value that holds a break's interval comes with it
-    [[nodiscard]] uint16_t breaks() const { return _breaks.load(std::memory_order_relaxed); }
+    // seqlock over coverage breaks (+2 each, odd while one is published): read it before and after ahSinceFull(),
+    // the snapshot is coherent when both reads are equal and even
+    [[nodiscard]] uint16_t breaks() const { return _breaks.load(std::memory_order_acquire); }
 
     // consumer thread: zero now (via the pending flag) and reset the integrator
     // on the next producer update (~1 BMS cycle later).

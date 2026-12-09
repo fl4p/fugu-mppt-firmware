@@ -586,7 +586,19 @@ static void test_reboot_review_cases() {
     CHECK(std::fabs(e - 6.79f) < 0.15f, "50 days old sample: taken raw");
 }
 
+static void test_breaks_seqlock() {
+    CoulombCounter c;
+    uint16_t b0 = c.breaks();
+    c.updateBatCurrent(-200, 1000000ULL); // first sample: break
+    CHECK(c.breaks() == b0 + 2 && !(c.breaks() & 1), "a break adds 2 and leaves the count even");
+    c.updateBatCurrent(-200, 13000000ULL);
+    CHECK(c.breaks() == b0 + 2, "a 12 s interval is covered");
+    c.updateBatCurrent(-200, 41000000ULL);
+    CHECK(c.breaks() == b0 + 4, "a 28 s interval is a break");
+}
+
 int main() {
+    test_breaks_seqlock();
     test_integrators_deadlock();
     test_bms_releases_together();
     test_signed_not_clamped();

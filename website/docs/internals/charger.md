@@ -98,17 +98,22 @@ repeats for as long as the cell data stays stale:
 | Release | Condition | Runs until |
 |---|---|---|
 | Fresh cells | cell data arrives again | normal charging |
-| Discharge | the BMS pack current shows `recharge_dod` × `bat_c` discharged, integrated without a gap of 25 s or more between frames | half of it is back, or such a gap occurs |
+| Discharge | the BMS pack current shows `recharge_dod` × `bat_c` discharged, integrated without a gap of 25 s or more between frames | half of it is back, or the last pack-current frame is 25 s old |
 | Idle voltage | output below 0.05 A and Vout below `N_cells` × (`cv_float` − 0.1 V) for 30 min | this unit has put out `recharge_dod` × `bat_c`, or 10 min |
 
 The discharge count covers every unit on the pack. The idle-voltage release
 uses only the unit's own readings, so it also works when the whole BMS feed is
 gone. A heavy load can pull the bus below its threshold while the pack is still
 near full. The run limit then bounds the charge, and the next idle check, once
-the load is gone, keeps the converter off. A load that keeps returning has to
-hold the bus low for 30 min for each 10 min run, so it discharges the pack
-more than a run puts back. Without `bat_c` only the 10 min limit applies. While a release runs, the stale limits above apply. Manual duty
-(`dc N`) and PSU mode are not held off.
+the load is gone, keeps the converter off.
+
+A load that keeps returning gets one run per 30 min it holds the bus low. Each
+run adds at most `recharge_dod` × `bat_c`, or the unit's current limit for
+10 min, per unit, and there is no limit across runs. Whether the load removes
+more than that depends on the current it takes to pull the bus below the
+threshold, which the unit cannot measure without the BMS. Without `bat_c` only
+the 10 min limit applies. While a release runs, the stale limits above apply.
+Manual duty (`dc N`) and PSU mode are not held off.
 
 A software reset keeps the hold-off, including one already released by
 discharge or idle voltage: after the reset the converter stays off until fresh

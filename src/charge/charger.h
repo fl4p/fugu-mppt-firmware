@@ -788,10 +788,11 @@ public:
         }
         const float dod = std::isfinite(params.Cbat) && params.recharge_dod > 0.f ? params.recharge_dod * params.Cbat
                                                                                    : NAN;
+        const uint16_t br = batSt.coulombCounter.breaks();
         const float ah = batSt.coulombCounter.ahSinceFull();
-        const uint16_t br = batSt.coulombCounter.breaks(); // after ah
-        // the pack current of all units, integrated without a break since the baseline
-        const bool covered = ibatFresh() && br == _staleBreaks;
+        if ((br & 1) || batSt.coulombCounter.breaks() != br) return; // a break being published: next update
+        // the pack current of all units, integrated without a break since the baseline, the last frame < 25 s old
+        const bool covered = ibatFresh() && ibatAgeS() < CoulombCounter::BREAK_US / 1000000ULL && br == _staleBreaks;
         _staleBreaks = br;
         const uint32_t now = wallClockTicks();
         const char *again = nullptr;

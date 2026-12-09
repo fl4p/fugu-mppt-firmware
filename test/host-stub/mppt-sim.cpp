@@ -5006,7 +5006,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         else need(staleMax <= P.cv_min + 0.010f, "cell above cv_float + 10 mV without BMS data");
         printf("== CVHOLD %s: mean ibat %.2f A from gap + 300 s, releases %d, held off again %d\n", name.c_str(),
                staleN ? staleIb / staleN : NAN, staleRel, staleRehold);
-        if (staleDrain) need(staleRel >= 1 && staleRehold >= 1, "no idle-Vout release and renewed hold-off");
+        if (staleDrain || staleSag) need(staleRel >= 1 && staleRehold >= 1, "no idle-Vout release and renewed hold-off");
         if (staleDod) need(staleRel >= 1 && staleRehold >= 1, "no DoD release and renewed hold-off");
     }
     if (staleBulk) {

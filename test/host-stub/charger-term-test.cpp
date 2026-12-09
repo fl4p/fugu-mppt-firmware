@@ -2588,7 +2588,22 @@ static void test_reboot_unevaluable_releases() {
     CHECK(!(bool) s.c->termCond && f <= 50, "stale ibat: restored latch released (%d frames)", f);
 }
 
+// a DoD release re-holds once the last pack-current frame is 25 s old, not at the 180 s ibat expiry
+static void test_stale_full_live_gap() {
+    BatteryCharger c;
+    c.params = params(), c.params.Cbat = 245, c.params.recharge_dod = .001f;
+    c.beginBms(true, false);
+    c.batSt.vcell_high = 3.49f;
+    setWallClockUs(1000000000ULL);
+    for (int k = 0; k < 40; k++) setWallClockUs(loopWallClockUs_ + 4000000ULL), c.bmsIbat(-20), c._updateStaleFull(28, 0, false);
+    CHECK(!c.staleFull(), "DoD release after 0.25 Ah discharged");
+    setWallClockUs(loopWallClockUs_ + 26000000ULL);
+    c._updateStaleFull(28, 40, false);
+    CHECK(c.staleFull(), "held off again 26 s after the last ibat frame");
+}
+
 int main() {
+    test_stale_full_live_gap();
     test_auto_windows();
     test_auto_settle_and_guards();
     test_auto_bms();
