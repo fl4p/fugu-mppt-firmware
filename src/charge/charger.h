@@ -266,7 +266,7 @@ static_assert(offsetof(ChargerRtc, sum) == 16 && offsetof(ChargerRtc, balMagic) 
 struct BmsFeed {
     StaticSemaphore_t buf;
     SemaphoreHandle_t mux = xSemaphoreCreateRecursiveMutexStatic(&buf);
-    std::atomic<uint32_t> gen{0}; // setter calls from the feed (not the advert path)
+    std::atomic<uint32_t> gen{0}; // values accepted from the feed (not the advert path)
     bool adv = false; // the advert path holds the lock
 };
 inline BmsFeed &bmsFeed() {
@@ -274,16 +274,17 @@ inline BmsFeed &bmsFeed() {
     return f;
 }
 struct BmsFeedLock {
-    explicit BmsFeedLock(bool feedWrite = true) {
-        auto &f = bmsFeed();
-        xSemaphoreTakeRecursive(f.mux, portMAX_DELAY);
-        if (feedWrite && !f.adv) f.gen.fetch_add(1, std::memory_order_relaxed);
-    }
+    BmsFeedLock() { xSemaphoreTakeRecursive(bmsFeed().mux, portMAX_DELAY); }
     ~BmsFeedLock() { xSemaphoreGiveRecursive(bmsFeed().mux); }
+    void wrote() { // an accepted value
+        auto &f = bmsFeed();
+        if (!f.adv) f.gen.fetch_add(1, std::memory_order_relaxed);
+    }
 };
 #else
 struct BmsFeedLock {
-    explicit BmsFeedLock(bool = true) {}
+    BmsFeedLock() {}
+    void wrote() {}
 };
 #endif
 
@@ -1657,23 +1658,26 @@ public:
 
     // BMS values from MQTT or Home Assistant. False: value ignored.
     bool bmsVcellHigh(float v) {
-        BmsFeedLock l;
         if (!std::isfinite(v) || v <= 0) return false;
+        BmsFeedLock l;
         batSt.setVcellHigh(v);
+        l.wrote();
         return true;
     }
 
     bool bmsIbat(float i) {
-        BmsFeedLock l;
         if (!std::isfinite(i)) return false;
+        BmsFeedLock l;
         batSt.updateBatCurrent(i);
+        l.wrote();
         return true;
     }
 
     bool bmsTemp(uint8_t i, float t) {
-        BmsFeedLock l;
         if (!std::isfinite(t)) return false;
+        BmsFeedLock l;
         batSt.setTemp(i, t);
+        l.wrote();
         return true;
     }
 
@@ -1687,6 +1691,7 @@ public:
             float tickUs;
             uint64_t rtc = rtcSlowTicks(tickUs);
             batSt.coulombCounter.setBmsCharge(ah, wallClockTicks(), rtc, tickUs, &r);
+            l.wrote();
         }
         if (out) *out = r;
         else r.log();
@@ -1694,23 +1699,24 @@ public:
     }
 
     bool bmsCellDelta(float d) {
-        BmsFeedLock l;
         if (!std::isfinite(d) || d < 0) return false;
+        BmsFeedLock l;
         batSt.setCellDelta(d);
+        l.wrote();
         return true;
     }
 
     bool bmsVpack(float v) {
-        BmsFeedLock l;
         if (!std::isfinite(v) || v <= 0) return false;
+        BmsFeedLock l;
         batSt.vpack = v;
         batSt.vpack_t = static_cast<uint32_t>(wallClockUs());
+        l.wrote();
         return true;
     }
 
     // bat_c=auto: taken by the next update()
     void bmsCapacity(float ah) {
-        BmsFeedLock l;
         if (params.cbatAuto()) _cbatIn.store(std::isfinite(ah) ? ah : -1.f);
     }
 

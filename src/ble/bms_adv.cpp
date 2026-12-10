@@ -91,7 +91,7 @@ static void apply(const bms_adv::Frame &f, uint32_t ageS, CoulombCounter::Reseed
 
 // 0 taken, 1 handed back, 2 not taken
 static uint8_t takeFrame(const bms_adv::Frame &f, uint32_t ageS, CoulombCounter::Reseed &rs) {
-    BmsFeedLock l{false};
+    BmsFeedLock l;
     const uint32_t g0 = genSeen, t = feedWriteTicks();
     if (owning && genSeen != g0) {
         owning = false;
