@@ -13,6 +13,7 @@ exec(open(__file__.replace('analyze_rev3.py', 'analyze.py')).read().split("if __
 BASE = 'despike=0,mode=notch'
 CFG = [('notch+d0', BASE), ('both+d8', 'despike=8,mode=both'), ('both+d0', 'despike=0,mode=both'),
        ('notch+d8', 'despike=8,mode=notch'), ('split', 'despike=8,mode=both,split=1')]
+OFS = [0, 3.1, 6.7]
 LIM = ('wx-cloud-cv', 'wx-ovl-ctl', 'wx-ovl-sun')
 mean = lambda x: sum(x) / len(x)
 

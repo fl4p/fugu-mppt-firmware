@@ -90,9 +90,9 @@ Per condition, both+d8 minus notch+d0, in pp (mean, with the 2-sd margin in brac
   - Under the Vout cap, both+d8 holds plant Vout higher: 5.2 s above cap + 20 mV (max 60 mV) against 0.16 s
     (max 22 mV) for notch+d0. The cap-limited harvest is very sensitive to that, because the sim battery is stiff:
     a few tens of mV of Vout change the CV current by amperes.
-  - The likely mechanism is a DC bias of the notch-only Vout reading (the harmonics the comb removes pass the
-    median), but the sim does not log the reading's mean error, so this is not shown. On a real pack the size of
-    the CV gain scales with the battery's resistance.
+  - The gain is not harvest above the cap: the cap-compliant figure keeps +9.48 of the +9.54 pp. It disappears
+    when only the limiters read the signal before the comb (split config: +0.08 pp). See Review 3. On a real pack
+    the size of the CV gain scales with the battery's resistance.
 - **fry+bus-\*:** overload +0.2 to +0.45 (win), sun 500 W +0.04 to +0.72, wx-cloud-cv -0.46 on steady and lowc
   (margin -0.78, not a loss beyond the spread), +0.47 on drift. C_out 47 uF changes nothing material.
 - **Inverter families:** mostly large gains, carried by the comb (both+d0 is close to both+d8, notch+d8 much
@@ -107,7 +107,8 @@ Per condition, both+d8 minus notch+d0, in pp (mean, with the 2-sd margin in brac
   - heater-inv (exp 1): sun 70 W -2.8, ovl-sun -1.35. These runs are trip-dominated (see above).
 - **Limiters, all families:** both+d8 raises the plant Iout-over integral in wx-ovl-* on every fleet-like family
   (flat ovl-ctl 0.31 -> 7.5 As, fry ovl-sun 6.3 -> 8.6 As). The time above the deadband stays 0-0.15 s and the
-  max 0.16 A on flat, so it is a DC offset of a few tens of mA at the limit, not an overshoot. On fry+bus-* it is
+  max 0.16 A on flat, so the plant is held at the limit (8 As over 600 s is ~14 mA mean), not overshooting.
+  Notch+d0 holds it lower; the split config shows both come from what the limiter reads (Review 3). On fry+bus-* it is
   larger: ovl-sun 12.5 s above the deadband against 5.5 s, with a lower max (2.8 A against 3.6 A). Every fleet-like
   OVL verdict passes with both configs.
 - **cv-hold:** CVHOLD passes 3/3 for both configs on fry, fry-wander, flat and flat-wander. On the inverter
@@ -133,8 +134,10 @@ All three are inverter replays whose trip behaviour the review already marks as 
 pv8a-inv overload result is the one to keep in mind: on an installation with a large inverter, both + the
 Iout-OC term trips more than notch alone in this model.
 
-The extra Iout-over-limit integral of both+d8 at the limiter is a small DC offset (tens of mA) on the fleet
-profiles. It is larger in time under bus ripple. Neither breaks an OVL verdict.
+The extra Iout-over-limit integral of both+d8 at the limiter is a hold at the limit (mean ~14 mA above it) on the
+fleet profiles, where notch+d0 holds the plant below it. It is larger in time under bus ripple. Neither breaks an
+OVL verdict. The cause is what the limiters read (Review 3), not a DC offset of the comb: the comb has DC gain 1
+(`src/math/ripple_comb.h`) and a delay of half a ripple period (5 ms at 100 Hz).
 
 ## Sim changes (Part A)
 
@@ -358,10 +361,10 @@ Profiles (`inverter_profiles.py`, commit `01f33b20`):
   flat 25.65 A. The battery's 50-75 A discharge is not the converter's current and does not enter.
 - The Iout scale comes from telemetry too (`noise_profile.py --iout`, A per scope unit). The scope sends the INA226
   current register / 3, whose LSB follows each board's shunt and range: 15.4 mA per scope unit on fry, 7.5 mA on
-  flat here, against the 3.2 mA (`I_LSB`, 35 A range) the older profiles assume. fry's 2026-11-18 dusk capture gives
-  15.2 mA too, so the fry-based profiles were probably built with an Iout residual ~4.8x too small in amperes. That
-  cancels at exp 1 (residual x Iout / Iout_capture, both from the same LSB) but not at exp 0. Not re-verified for the
-  June capture (no telemetry kept from June).
+  flat here, against the 3.2 mA (`I_LSB`, 35 A range) the older profiles assume. That is the firmware change of
+  2026-11-23 (`13023313`, CAL 2048: current LSB 2.5 uV / R, x 3 for the scope = 15.0 mA at 0.5 mOhm, 7.5 mA at
+  1 mOhm), not an error in the older profiles: captures before it ran the 35 A range. Corrected in Review 3; an
+  earlier version of this paragraph said the fry profiles were built ~4.8x too small, which was wrong.
 
 | profile | Vin rms | Vout rms | Iout rms | Iout rms / Iout_capture | 100 Hz share (Vin / Vout / Iout) |
 |---|---|---|---|---|---|
@@ -403,14 +406,18 @@ Per condition, both+d8 minus notch+d0 (2-sd margin in brackets):
 
 Trips, limiters, CV hold:
 
-- No trip in any exp-1 run of either new profile, either config. The exp-0 runs trip 1-2 times per run with both
-  configs alike (the calibration-noise trips with the converter off, see the limits below).
+- No trip in any exp-1 wx run (sun, cloud, cloud-cv, overload) of either new profile, either config. Corrected in
+  Review 3, which reran the cv-hold runs with the causes logged: every cv-hold-ripple run trips once on both
+  profiles (all configs, all seeds, both scalings), and flat-inv2500 cv-hold-pair trips once in 2 of 12 exp-1 runs
+  (seed 6.7, notch+d0 and both+d0); each of these is `sweep-no-mpp`, the backoff after a sweep that finds no MPP
+  (the boot sweep with the pack at the cap), not a protection trip. The exp-0 runs on fry-inv2500 add 1-2
+  `calib-fail` per run with every config (the calibration-noise trips with the converter off, see the limits below).
 - No Iout-OC trip anywhere on the new profiles. wx-ovl-ctl and wx-ovl-sun pass 3/3 with both configs; med3 peaks
   1.03-1.10 x Iout_max for both+d8 against 1.04-1.08 for notch+d0. In June's fry-inv control, both configs trip
   in ovl-sun (OVL 1/3 both+d8, 0/3 notch+d0) at 1.15-1.23 x.
 - Iout over the limit: both+d8 doubles the integral at the limiter (fry-inv2500 ovl-sun 4.6 -> 10.0 As, ovl-ctl
-  4.0 -> 8.3; flat-inv2500 2.3 -> 8.6 and 1.9 -> 7.3 As) at 0.1-0.2 s above the deadband, the same DC offset of
-  tens of mA as on the fleet profiles. The ovl-sun max on fry-inv2500 is 3.15 A against 1.77 A.
+  4.0 -> 8.3; flat-inv2500 2.3 -> 8.6 and 1.9 -> 7.3 As) at 0.1-0.2 s above the deadband: the plant held at the
+  limit, as on the fleet profiles, where notch+d0 holds it below (Review 3). The ovl-sun max on fry-inv2500 is 3.15 A against 1.77 A.
 - Vout over the cap, flat-inv2500 wx-cloud-cv: both+d8 8.2 s above cap + 20 mV, max 103 mV, against 0.7 s and
   37 mV. That is the same pattern as flat in the earlier head-to-head and goes with the +12.8 pp.
 - CV hold: every config passes 3/3 on both new profiles, except notch+d0 on fry-inv2500 cv-hold-ripple (2/3; the
@@ -426,7 +433,9 @@ Against fry-inv (June, 2 kW):
   fleet profiles.
 
 Conclusion for this installation: both+d8 as the default holds. It is never materially worse (worst condition
--0.15 pp), gains in CV-capped cloud (+0.56 on fry, +12.8 on flat), and passes every trip, OVL and CV-hold check. The
+-0.15 pp), gains in CV-capped cloud (+0.56 on fry, +12.8 on flat), and passes every OVL and CV-hold check; its only
+trips are the `sweep-no-mpp` backoffs every config has in cv-hold. The
 Iout-OC trip caveat (pv8a-inv in overload) does not appear: no Iout-OC trip on either new profile with either config or
-scaling. What remains is the doubled Iout-over-limit integral at the limiter (a DC offset of tens of mA) and the
-higher Vout over the cap on flat in cloud-cv.
+scaling. What remains is the doubled Iout-over-limit integral at the limiter (the plant held at the limit rather
+than below it) and the higher Vout over the cap on flat in cloud-cv; Review 3 shows the CV gain survives a
+cap-compliant energy figure.
