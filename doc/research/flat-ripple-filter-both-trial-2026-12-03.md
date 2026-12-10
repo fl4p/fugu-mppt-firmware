@@ -154,19 +154,22 @@ Read-only check, done 2026-12-10 ~10:30 UTC. No device writes.
   `both` print the same `ripple notch ->` lines and neither prints a comb line. The conf read-back is the evidence.
 - fry: `both`, on the same image 1589 (booted 12-08 21:26, no reboot on 12-09). It is the light and firmware
   control.
-- Light and holds, 10:00–15:00 UTC: sweeps of 520, 566 and 598 W (flat) and 450–514 W (fry) up to 11:17, then
-  both converters went to float (`chg` = 5 for ~57 % of the window's charger points) and ran at 55–170 W. There
-  was no sweep after 11:17, so with the 45-min sweep-gap rule only 10:00–11:15 counts for tracking: 1.3 h (flat),
+- Light and holds, 10:00–15:00 UTC: sweeps of 520, 566 and 598 W (flat) and 450–514 W (fry) up to 11:17, all
+  with `chg` = 0. Both converters entered a CV hold (`chg` = 1) at 11:37 and float (`chg` = 5) at 12:09, ~57 % of
+  the window's charger points; flat averaged 533 W in 11:00–12:00 and 55–170 W per hour after 12:00. There was
+  no sweep after 11:17, so with the 45-min sweep-gap rule only 10:00–11:15 counts for tracking: 1.3 h (flat),
   1.0 h (fry). flat also spent 0.5 h of the window in CC. The day is usable for tracking, but only for one morning
   block, about as long as 12-04 (1.3 h) and 12-06 (1.7 h).
 - Firmware confound: 12-09 runs 1589. That image adds two tracker changes over the "both" days (3afc334a slow
   mode exits on a 2 % Vin move, 2789fc27 reseeds the slow-mode Vin average). The "both" days ran 1487
-  (12-05), 1487/1489 (12-06 to 12:30), 1500 (12-07) and 1541 (12-08). Every "both" day and 12-09 have the near-probe
+  (12-05), 1487 (12-06 to 12:30; 1489 came with the 12:35 restart), 1500 (12-07) and 1541 (12-08). Every "both" day and 12-09 have the near-probe
   move. The old notch days have neither.
 - Method: as in the clean-day re-check, re-implemented in `/tmp/notch-eval/` on `etc/sweep_surface.py`. It
   reproduces that section's pooled roughness (flat 1.95 % n=43 and 1.67 % n=14, fry 0.32/0.31 %) and its
   tracking for 12-02, 12-05, 12-06 and 12-07 exactly. 11-28 comes out 97.9 % here vs 96.2 % in the table above;
-  the cause was not found, and it does not change the old-notch range much.
+  the cause was not found, and it does not change the old-notch range much. The old-notch Ro values (11-28 to
+  11-30) could not be rechecked: the uncompressed logs start 11-30 23:17. The 12-06 window holds 4 Ro fits (the
+  12:36 fit is after the OTA), so the "both" pool in the table above is 0/14, not 0/15.
 
 ### Results
 
@@ -175,35 +178,37 @@ Read-only check, done 2026-12-10 ~10:30 UTC. No device writes.
 | 11-28 to 12-02, pooled | notch, old tracker | 96.6–97.9 % per day, −2.2 to +1.7 V | 1.95 % (43) | 11.3 (n=12), 0/43 | 97.9–99.9 % | 0.32 % (39) |
 | 12-05 | both, 1487 | 99.3 % (2.8 h), +0.1 V | 1.90 % (6) | 11.2 (1), 0/6 | 99.7 % | 0.33 % (6) |
 | 12-07 | both, 1500 | 97.5 % (0.3 h), −0.4 V | 1.50 % (1) | 11.5 (1), 0/1 | 98.9 % | 0.23 % (1) |
-| 12-06 to 12:30 | both, 1489 | 99.4 % (1.7 h), +0.2 V | 1.70 % (4) | 10.9, 10.6, 0/5 | 99.9 % | 0.29 % (3) |
+| 12-06 to 12:30 | both, 1487 | 99.4 % (1.7 h), +0.2 V | 1.70 % (4) | 10.9, 10.6, 0/4 | 99.9 % | 0.29 % (3) |
 | 12-08 | both, 1541 | 99.0 % (2.3 h), 0.0 V | 1.63 % (5) | 11.8, 11.0, 0/5 | 99.9 % | 0.26 % (4) |
 | **12-09** | **notch, 1589** | **99.6 % (1.3 h), −0.2 V** | **1.96 % (3)** | **11.5, 11.0, 0/3** | 100.0 % | 0.26 % (2) |
 
 - Tracking in 15-min bins: 12-09 gives 99.4–99.8 % (5 bins, median 99.5 %). The old notch days give a median
-  98.1 % (53 bins, 85–99.8 %; Mann–Whitney p < 0.001). The "both" days 12-05/06/08 give 99.5 % (27 bins; p = 0.39).
-  Bins are autocorrelated, so the p-values overstate the evidence.
+  97.97 % (49 bins in the clean-day windows, 11-29 from 11:00; 85–99.8 %; Mann–Whitney p = 1e-4). The "both" days 12-05/06/08 give 99.5 % (27 bins; p = 0.39).
+  Bins are autocorrelated and the five 12-09 bins come from one morning, so the p-values overstate the
+  evidence; p = 0.39 does not show equal performance.
 - dV on 12-09 was −2.0 and −2.1 V in the 10:15 and 10:30 bins, the size of the old notch-day offset, but the
   ratio stayed at 99.4–99.5 %. The P(V) curve is flat there, so those offsets cost little.
 - Roughness 12-09 vs the four "both" days: p = 0.36 (vs both days + 12-08: p = 0.26). fry did not move (0.26 %
   on both 12-08 and 12-09).
 - No ADC stall, `Never got a sample`, INA timeout, loop-latency or panic line on flat on 12-09. Its
-  `sweep-no-mpp` backoffs are at dawn (07:19–07:27).
+  `sweep-no-mpp` backoffs are at dawn (07:19–07:27) and dusk (17:28–17:32), outside the window.
 
 ### Verdict
 
-- **Tracking: the gain stays on notch.** On notch with the current tracker, flat tracked at 99.6 % (bins
-  99.4–99.8 %), the same as on its "both" days (99.0–99.4 %) and above every old notch day (96.6–97.9 %). The gain
-  from 96–98 % to ~99.5 % therefore comes from the tracker changes (near-probe move and later images), not from
-  the comb. Confidence: moderate. There is one notch day with 1.3 h of morning MPPT at 450–600 W, and the 12-09
-  image has two more tracker changes than any "both" day, so a small filter benefit masked by them cannot be
-  ruled out. On the current tracker, notch alone already reaches ~99.5 %, which leaves the comb at most ~0.5
-  points to add.
+- **Tracking: the gain stays on notch, on this morning.** On notch with image 1589, flat tracked at 99.6 % (bins
+  99.4–99.8 %), level with its "both" days (99.0–99.4 %) and above every old notch day (96.6–97.9 %). So on the
+  current tracker the comb is not needed for ~99.5 % tracking. The likeliest reading is that the gain came from
+  the tracker changes (near-probe move and later images), not from the comb, but this run does not prove it: the
+  12-09 image has two more tracker changes (Vin drift, slow mode) than any "both" day, and they could have taken
+  over a benefit the comb gave on older images. Light, curve shape and time of day also differ. What the comb
+  contributed on the older images stays unidentified. Confidence in the attribution: low to moderate. The
+  ~0.5-point headroom above 99.5 % is arithmetic for this metric and morning, not a bound on the comb's effect.
 - **Roughness: the comb may help a little, unproven.** flat's 12-09 roughness (1.96 %, n=3) matches its old notch
   median (1.95 %) and sits above the "both" days (1.5–1.9 %, pooled 1.67 %), while fry stayed flat. That fits the
   earlier −14 % drop with `both`, but n=3 and p = 0.36 do not support it on their own. The Ro residual (11.0–11.5
   mV/A, 0/3 accepted) is unchanged in every mode.
 - **Keep `both` on flat** (restored 12-09 18:31). It costs nothing measurable and may slightly reduce sweep noise.
   A tracking benefit is no longer an argument for it.
-- **Limits:** one partial day; float from ~11:20, so no midday or afternoon data; sweeps n=3; the light is a
-  December morning (sweep maxima 520–598 W vs 510–640 W on the "both" days). Another notch day would firm up the
-  roughness question only. The tracking question is answered at the precision these days allow.
+- **Limits:** one partial day; no sweep after 11:17 (CV hold 11:37, float 12:09), so no midday or afternoon
+  data; sweeps n=3; the light is a December morning (sweep maxima 520–598 W vs 510–640 W on the "both" days).
+  A full notch day on image 1589 or later, ideally alternated with a `both` day, would firm up both questions.
