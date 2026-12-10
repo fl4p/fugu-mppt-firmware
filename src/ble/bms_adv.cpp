@@ -25,7 +25,7 @@ extern MpptController mppt;
 static const char *TAG = "bmsadv";
 
 static constexpr uint32_t TAKEOVER_S = 30;      // MQTT/HA silence before advert frames are used
-static constexpr uint32_t AGE_MAX_S = 30;       // frame age (counter vs system time), both ways
+static constexpr uint32_t AGE_MAX_S = 10;       // frame age (counter vs system time), both ways
 static constexpr uint16_t SCAN_ITVL = 1600;     // 1 s (0.625 ms units)
 static constexpr uint16_t SCAN_WINDOW = 80;     // 50 ms
 
@@ -75,11 +75,10 @@ static uint32_t feedWriteTicks() {
 }
 
 // under BmsFeedLock, no logging (see BmsFeedLock)
-static void apply(const bms_adv::Frame &f, uint32_t ageS, CoulombCounter::Reseed &rs) {
+static void apply(const bms_adv::Frame &f, CoulombCounter::Reseed &rs) {
     auto &ch = mppt.charger;
     bmsFeed().adv = true;
     ch.bmsVcellHigh(f.vcell);
-    ch.batSt.vcell_high_ticks = ch.batSt.vcell_high_ticks - secToCoarseTicks(ageS); // age from the sample
     if (std::isfinite(f.ibat)) ch.bmsIbat(f.ibat);
     if (std::isfinite(f.vpack)) ch.bmsVpack(f.vpack);
     if (std::isfinite(f.charge)) ch.bmsCharge(f.charge, &rs);
@@ -90,7 +89,7 @@ static void apply(const bms_adv::Frame &f, uint32_t ageS, CoulombCounter::Reseed
 }
 
 // 0 taken, 1 handed back, 2 not taken
-static uint8_t takeFrame(const bms_adv::Frame &f, uint32_t ageS, CoulombCounter::Reseed &rs) {
+static uint8_t takeFrame(const bms_adv::Frame &f, CoulombCounter::Reseed &rs) {
     BmsFeedLock l;
     const uint32_t g0 = genSeen, t = feedWriteTicks();
     if (owning && genSeen != g0) {
@@ -100,7 +99,7 @@ static uint8_t takeFrame(const bms_adv::Frame &f, uint32_t ageS, CoulombCounter:
     // any feed write within TAKEOVER_S keeps the feed: two producers into the ibat integrator race
     if (!owning && wallClockTicks() - t <= secToCoarseTicks(TAKEOVER_S)) return 2;
     owning = true;
-    apply(f, ageS, rs);
+    apply(f, rs);
     return 0;
 }
 
@@ -126,7 +125,7 @@ static void handle(const uint8_t *raw) {
     if (!mppt.charger.hasBmsCellSource()) return;
     const bool was = owning;
     CoulombCounter::Reseed rs{};
-    const uint8_t r = takeFrame(f, age > 0 ? (uint32_t) age : 0, rs);
+    const uint8_t r = takeFrame(f, rs);
     const uint32_t silentS = coarseTicksToSec(wallClockTicks() - genTicks);
     rs.log();
     if (r == 1) ESP_LOGI(TAG, "BMS feed delivers again, advert frames unused");

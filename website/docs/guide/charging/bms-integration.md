@@ -121,11 +121,11 @@ The converter accepts a frame only when:
 
 - its truncated HMAC-SHA256 tag matches the shared key;
 - its highest cell voltage is between 1 and 5 V;
-- its sample time is newer than the last frame's and within 30 s of the converter's clock.
+- its sample time is newer than the last frame's and within 10 s of the converter's clock.
 
 Without a set clock (after a power-on reset with no network), the converter drops all frames, because their age
-cannot be checked. A software restart keeps the clock. The charger counts a frame's age from its sample time, so
-the 180 s [stale-data](#stale-data-and-fallback) timeout runs from the BMS sample. batmon-ha withdraws the
+cannot be checked. A software restart keeps the clock. As with MQTT, the 180 s
+[stale-data](#stale-data-and-fallback) timeout runs from the frame's arrival. batmon-ha withdraws the
 advertisement after 60 s without a sample, so a lost BMS link still ends in
 [stale data](#stale-data-and-fallback).
 
