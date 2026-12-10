@@ -138,8 +138,7 @@
 //     depth every build before the gainAmp fix had); bus ripple on any scenario with
 //     SIM_CONF=vconv.conf:vbat_ac_amp=0.26,vconv.conf:vbat_ac_freq=100,vconv.conf:vbat_ac_shape=0|1|2 (sine, |sin|,
 //     spiky); SIM_RIPPLE_DRIFT=dHz,period swings its frequency +-dHz with that period [s] (off-grid inverter)
-//   SIM_RIPPLE_SPLIT=1: the limiters (VoutCTRL, IinCTRL, IoutCTRL, the Iout-OC med3/EWM terms, == OVL's maxima) read a
-//     median/despike/EWM tap before the comb; MPPT and power keep the comb output ("# filters ... split": 1 Vout, 2 Iout)
+//   SIM_RIPPLE_SPLIT (limiters on a pre-comb tap): experiment on branch filterauto-review3 only, not on main
 //   despike: SIM_CONF=sensor.conf:despike=8 (fry/flat run 8; the sim default is the conf default 0)
 //   filter knobs: SIM_CONF=sensor.conf:notch_q=20,sensor.conf:notch_depth=-15,sensor.conf:<side>_filt_len=N (after
 //     SIM_NOISE's 20, so they win); the "# filters" line prints the knobs in effect and each EWM's 99 % settling time
@@ -914,7 +913,6 @@ static void boot(const std::vector<std::pair<std::string, std::string>> &vconvOv
     Limits lim{limitsConf};
     setupSensors(boardConf, lim);
     if (const char *e = getenv("SIM_NOTCH_DB")) adcSampler.notchAmp = NotchFilter::gainAmp((float) atof(e));
-    if (const char *e = getenv("SIM_RIPPLE_SPLIT"); e && atoi(e)) adcSampler.configureSplit();
     mppt.initSensors(boardConf);
     ConfFile coilConf{"/littlefs/conf/coil.conf"};
     ConfFile chargerConf{"/littlefs/conf/charger.conf"};
@@ -939,10 +937,9 @@ static void boot(const std::vector<std::pair<std::string, std::string>> &vconvOv
         auto span = [](const Sensor *s) { return s ? s->ewm.avg.span() : 0u; };
         auto ms = [&](const Sensor *s) { return 6.64f * (float) (span(s) + 1) / 2 / (float) hz * 1e3f; };
         printf("# filters ripple %u notch_q %.1f depth %.1f dB despike %.1f | span vin %u vout %u iout %u iin %u | settle99"
-               " vin %.0f vout %.0f iout %.0f iin %.0f ms at %d Hz | split %d\n", (unsigned) adcSampler.rippleMode, adcSampler.notchQ,
+               " vin %.0f vout %.0f iout %.0f iin %.0f ms at %d Hz\n", (unsigned) adcSampler.rippleMode, adcSampler.notchQ,
                20 * std::log10(adcSampler.notchAmp), Sensor::despikeK, span(sensors.Vin), span(sensors.Vout),
-               span(sensors.Iout), span(sensors.Iin), ms(sensors.Vin), ms(sensors.Vout), ms(sensors.Iout), ms(sensors.Iin), hz,
-               (sensors.Vout && sensors.Vout->preComb ? 1 : 0) + (sensors.Iout && sensors.Iout->preComb ? 2 : 0));
+               span(sensors.Iout), span(sensors.Iin), ms(sensors.Vin), ms(sensors.Vout), ms(sensors.Iout), ms(sensors.Iin), hz);
     }
 }
 
@@ -1453,8 +1450,8 @@ static double g_ovlFrom = 0;
 static void ovlTick() {
     if (g_ring) ringTick();
     if (tNow() < g_ovlFrom) return;
-    g_ovlEwm = std::max(g_ovlEwm, sensors.Iout->limEwm().avg.get() / mppt.limits.Iout_max);
-    g_ovlMed = std::max(g_ovlMed, sensors.Iout->limMed3().get() / mppt.limits.Iout_max);
+    g_ovlEwm = std::max(g_ovlEwm, sensors.Iout->ewm.avg.get() / mppt.limits.Iout_max);
+    g_ovlMed = std::max(g_ovlMed, sensors.Iout->med3.get() / mppt.limits.Iout_max);
 }
 
 static int runWx(const std::string &name, Wx &wx) {
