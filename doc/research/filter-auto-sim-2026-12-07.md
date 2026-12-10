@@ -335,6 +335,8 @@ sigma_dP0 and crossing rate at the fleet config, 500 W (flat 600 W), 3 seeds:
 - `oat.jsonl.gz`, `dpn.jsonl.gz`, `full.jsonl.gz`: one row per run (case, config, host, parsed metrics).
 - `plan_h2h.py`, `analyze_h2h.py`, `h2h.jsonl.gz`: the default head-to-head (rows carry the binary sha).
 - `plan_h2h_inv2500.py`, `h2h_inv2500.jsonl.gz`: the head-to-head on the 2.5 kW inverter profiles.
+- `plan_rev3.py`, `analyze_rev3.py`, `rev3.jsonl.gz`, `lsb_fit.py`: Review 3 (cap-compliant energy, trip causes,
+  split config, Iout scope-unit fit).
 - Re-run: `offload build-sim <tree> BIN`, then `FA_FAMS=… test/host-stub/filter-grid.py run <plan> BIN RESDIR
   --host H`, `filter-grid.py table RESDIR OUT.jsonl`, `analyze.py OUT.jsonl`.
 
@@ -439,3 +441,162 @@ Iout-OC trip caveat (pv8a-inv in overload) does not appear: no Iout-OC trip on e
 scaling. What remains is the doubled Iout-over-limit integral at the limiter (the plant held at the limit rather
 than below it) and the higher Vout over the cap on flat in cloud-cv; Review 3 shows the CV gain survives a
 cap-compliant energy figure.
+
+## Review 3 (2026-12-09)
+
+A third review raised four points. Each was checked against the code and data, the sim was extended where needed,
+and the limiter scenarios were rerun.
+
+Run: plan `plan_rev3.py`, analysis `analyze_rev3.py`, data `rev3.jsonl.gz`. 1065 runs on vup (0 crashed), one
+binary (sha256 `a4f8ec0cbce4…`, sim and firmware at `c0e86755` of this branch), tag `fugu-filterauto-review3`:
+
+- wx-cloud-cv, wx-ovl-ctl and wx-ovl-sun, 3 seeds (ofs 0 / 3.1 / 6.7), 21 families: fry, fry-wander, flat,
+  flat-wander, fry+bus-steady/-drift/-lowc, the 5 inverter profiles and fry-inv2500/flat-inv2500, each inverter
+  profile also with exp 0 (945 runs).
+- cv-hold-pair and cv-hold-ripple on fry-inv2500 and flat-inv2500, both scalings, 3 seeds (120 runs).
+- 5 configs: the head-to-head's four plus "split" (below).
+
+All aggregates are the mean over the 3 seeds; gains are paired by seed against notch+d0.
+
+### Energy metric and the Vout cap
+
+Confirmed as a metric flaw, refuted as the source of the gains.
+
+- The flaw: `hc_whole` = PV energy / cap-limited energy, where the denominator per 20 ms chunk is
+  min(GMPP, Vcap (Vcap - vbat) / rbat). The numerator is all PV power, also while the plant delivers more than the
+  battery takes at the cap. Reproduced: flat-inv2500 cloud-cv, both+d8 +12.79 pp, Vout above cap + 20 mV
+  0.46 -> 5.47 s, integral 0.020 -> 0.316 Vs.
+- New figure on the `== ENERGY` line (existing fields unchanged): cap-compliant harvest. Each chunk's PV power is
+  scaled by min(1, I_ok / I_mean), with I_mean the chunk's mean plant output current and
+  I_ok = min((Vcap - vbat) / rbat, Iout limit). Output current above what the battery takes at the cap, or above
+  the CC limit, earns nothing. Same denominator, so it reads as % of cap-limited like `hc_whole`.
+- Why current: the sim battery is an EMF behind rbat, so a mean Vout cap is a battery-current cap, and the
+  current ratio maps the excess back to PV power at the chunk's own efficiency. It is a mean-value criterion:
+  plant Vout ripple above the cap within a chunk is not charged (upper bound below).
+
+| family | scenario | both+d8, pp published / cap-compliant | split, cap-compliant |
+|---|---|---|---|
+| flat | wx-cloud-cv | +9.54 / +9.48 | +0.08 |
+| flat-wander | wx-cloud-cv | +9.51 / +9.45 | +0.05 |
+| flat-inv2500 | wx-cloud-cv | +12.79 / +12.73 | -0.04 |
+| flat-inv2500@exp0 | wx-cloud-cv | +12.88 / +12.81 | -0.10 |
+| fry | wx-cloud-cv | +0.27 / +0.25 | +0.16 |
+| fry-inv2500 | wx-cloud-cv | +0.56 / +0.55 | +0.09 |
+| fry+bus-steady | wx-cloud-cv | -0.46 / +0.03 | +0.28 |
+| fry+bus-lowc | wx-cloud-cv | -0.47 / +0.02 | +0.21 |
+| fry+bus-drift | wx-cloud-cv | +0.47 / +0.64 | +0.63 |
+| flat | wx-ovl-sun | +0.13 / +0.09 | -0.00 |
+| fry-inv2500 | wx-ovl-sun | +0.09 / +0.06 | -0.01 |
+| china-inv | wx-cloud-cv | +17.72 / +17.70 | -3.06 |
+| pv8a-inv | wx-cloud-cv | +57.46 / +57.46 | +14.19 |
+
+- The gains survive. In 60 of the 63 conditions the cap-compliant gain of both+d8 is within 0.07 pp of the
+  published one. The exceptions are fry+bus-steady/-lowc/-drift cloud-cv: the published small loss of both+d8
+  (-0.46/-0.47) was notch+d0 being credited for current above the cap; cap-compliant it is +0.02 to +0.64.
+- Summed over the 21 families: cloud-cv +265.7 -> +266.6, ovl-ctl +4.6 -> +4.5, ovl-sun -0.9 -> -1.2 pp.
+- Upper bound for a peak criterion: if every chunk with the plant's per-cycle Vout peak above cap + 20 mV earned
+  nothing, flat-inv2500 both+d8 would lose at most 5.47 s of 900 s at no more than the cap-limited power, about
+  0.6 pp of its +12.8 pp.
+- So both+d8 did not gain by charging above the cap; notch+d0 held the plant below it (split config below).
+
+Limiter envelope from t = 0, mean over the seeds (Vout: s above cap + 20 mV / Vs above cap; Iout: s above
+limit + 0.1 A + 2 % / As above limit):
+
+| family | scenario | notch+d0 | both+d8 | split |
+|---|---|---|---|---|
+| flat | wx-cloud-cv | V 0.24 / 0.016 | V 5.99 / 0.322 | V 0.23 / 0.018 |
+| flat-inv2500 | wx-cloud-cv | V 0.46 / 0.020 | V 5.47 / 0.316 | V 0.24 / 0.011 |
+| fry | wx-cloud-cv | V 5.73 / 0.470 | V 6.34 / 0.552 | V 5.82 / 0.474 |
+| fry-inv2500 | wx-cloud-cv | V 5.55 / 0.406 | V 5.93 / 0.470 | V 5.59 / 0.399 |
+| flat | wx-ovl-sun | I 0.18 / 0.71 | I 0.15 / 8.44 | I 0.16 / 0.67 |
+| flat-inv2500 | wx-ovl-sun | I 0.15 / 1.85 | I 0.11 / 8.61 | I 0.18 / 1.95 |
+| fry | wx-ovl-sun | I 0.19 / 5.95 | I 0.17 / 8.52 | I 0.18 / 5.81 |
+| fry-inv2500 | wx-ovl-sun | I 0.15 / 4.26 | I 0.18 / 10.00 | I 0.20 / 4.40 |
+| fry+bus-steady | wx-ovl-sun | I 5.87 / 93.0 | I 13.08 / 152.5 | I 5.79 / 93.2 |
+| fry+bus-drift | wx-ovl-sun | I 20.52 / 107.4 | I 13.15 / 153.2 | I 19.79 / 107.2 |
+
+The fry+bus-* cloud-cv runs show ~410 s "above the cap" with every config: the plant Vout carries the 0.26 V bus
+ripple and the per-cycle peak criterion counts it. The full tables (all 5 configs, OVL verdicts, med3 peaks) come
+from `analyze_rev3.py rev3.jsonl.gz`.
+
+### Trips in the 2.5 kW runs
+
+Confirmed. "No trip in any exp-1 run" was false; the sentence is corrected above. The sim now appends the trip
+causes to `== ENERGY` and `== CVFILT`.
+
+- cv-hold-ripple trips once in every run: both profiles, all 5 configs, all seeds, both scalings.
+- flat-inv2500 cv-hold-pair trips once at seed 6.7 with notch+d0 and both+d0 (exp 1), and at seed 0 with every
+  config (exp 0).
+- All of these are `sweep-no-mpp`, the backoff after a sweep without an MPP with the pack at the cap. The
+  fry-inv2500 exp-0 runs add `calib-fail` (x2 in cv-hold, x1-2 in every wx run), the same for every config.
+- No `Iout-OC`, `Vout-OV` or reverse-current trip in any 2.5 kW run. CVHOLD passes 3/3 everywhere except notch+d0
+  on fry-inv2500 cv-hold-ripple (2/3), as before.
+
+### Iout scale of the older profiles
+
+Refuted for the fleet-like profiles; the study's own claim about them was wrong.
+
+- `lsb_fit.py` fits telemetry I against the scope's iout in 1 s bins for the captures that carry
+  `telemetry.json` (the 2026-11-18 dusk captures):
+
+| capture | slope, mA/unit | r | offset, A |
+|---|---|---|---|
+| fry 16:29 (0.45 A) | -3.22 | -0.994 | +0.541 |
+| fry 16:41 (0.14 A) | -4.19 | -0.88 | +0.658 |
+| flat 16:39 (0.28 A) | +3.20 | +0.987 | -0.004 |
+
+- `I_LSB` = 3.20 mA. fry's negative slope is the reversed branch (0.54 A zero offset, see the 11-18 study); the
+  0.14 A capture is dominated by plant motion.
+- The 15.2 mA "from the dusk capture" in the 2.5 kW section was the ratio of the means, 0.447 A / 29.3 units, which
+  the 0.54 A offset dominates at 0.45 A. The slope is the scale.
+- The LSB changed on 2026-11-23 (`13023313`): the 35 A range became CAL 2048, current LSB 2.5 uV / R. With the
+  scope's /3 that is 15.0 mA/unit at 0.5 mOhm (fry) and 7.5 mA at 1 mOhm (flat). The 2.5 kW captures (12-04) gave
+  15.37 and 7.49 mA from the means. flat matches; fry's +2.4 % is the same zero offset at 22 A
+  ((22.14 + 0.54) / 22.14 = 1.024).
+- So the 2.5 kW profiles are scaled consistently: Iref is the telemetry current, the residual uses the measured
+  A/unit (fry's ~2.4 % large).
+- fry, fry-wander, fry3-wander, flat, flat-wander (2026-11-15) and the dusk profiles (11-18) predate the change and
+  ran the 35 A range, so `I_LSB` is their scale. The 11-15 captures are not on disk: this rests on the 11-18 fits
+  and the firmware history (`ina22x_range`, default 35, from 2024-12 to 2026-11-23). Not rebuilt; no exp-0 rows
+  change.
+- fry-inv (June) and the csv inverter captures (var-, china-, pv8a-, heater-inv) have no telemetry and, except
+  fry-inv, no recorded board. Their absolute A scale cannot be determined. At exp 1 it cancels (Iref from the same
+  LSB); their exp-0 rows keep an unverified absolute Iout scale.
+
+### Limiter Iout regression and the split config
+
+The comb DC-offset explanation is removed: the comb has DC gain 1 and a delay of half a ripple period
+(`src/math/ripple_comb.h`, 5 ms at 100 Hz).
+
+Split config (`SIM_RIPPLE_SPLIT=1`, sim-only switch; experiment, not for landing):
+
+- `src/adc/sampling.h`: a `PreCombTap` per V/I sensor that has a comb, with its own median-of-5, despike scale and
+  EWM, fed with the notch output before the comb.
+- `Sensor::limMed3()`/`limEwm()` return the tap when it exists, else the normal med3/EWM. They are read by
+  VoutCTRL, IinCTRL, IoutCTRL, the Iout-OC med3/EWM terms and the sim's OVL maxima. MPPT, power and everything
+  else keep the comb output.
+- RT cost without the switch: one null-pointer test per sample and per limiter read. With it: a second median-5,
+  despike test and 2-pass EWM per V/I sample.
+
+Result: the split recovers neither part.
+
+- Its energy equals notch+d0's: flat cloud-cv +0.08 against +9.54 pp for both+d8, flat-inv2500 -0.04 against
+  +12.79. The inverter cloud-cv gains are mostly gone (china-inv -3.06, var-inv -2.12, heater-inv -10.70; pv8a-inv
+  +14.19 of +57.46).
+- Its limiter envelope also equals notch+d0's (table above): the overload Iout-over integral is back at
+  0.7-4.4 As, Vout over the cap at 0.2-0.3 s on flat.
+- So the CV energy gain and the doubled Iout-over integral are one effect. With the comb in front of the
+  limiters they hold the plant at the limit; with notch only, below it. The time above the deadband stays
+  0.1-0.2 s in both, so neither is an overshoot.
+- Not separated: whether the notch-only reading sits high (residual ripple through the median, and the
+  limiters' min-selection acting on its peaks) or the comb's 5 ms delay lets the plant sit higher. The sim does
+  not log the reading's mean error.
+- Where the split helps: pv8a-inv (exp 1) overload trips drop from 14-17 per run (both+d8) to 6-9 (notch+d0:
+  0.3-4), and ovl-sun passes 2/3 like notch+d0 (both+d8 0/3). heater-inv cloud-cv trips 1 against 32, but at
+  -10.7 pp.
+
+Caveat: the sim adds the measured ripple to the readings only; the plant Vout is ripple-free except in the bus
+cases. On a real installation the inverter's 100 Hz ripple is partly real bus voltage. A limiter that regulates
+the mean (comb) then lets the battery terminal peak above the cap by the ripple amplitude; the notch-only
+limiter, acting on peaks, does not. Whether the cap applies to the mean or the peak decides whether this gain is
+real on hardware.
