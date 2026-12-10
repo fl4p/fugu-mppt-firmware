@@ -137,7 +137,9 @@ Manual duty (`dc N`) and PSU mode are not held off.
 A software reset keeps the hold-off, including one already released by
 discharge or idle voltage: after the reset the converter stays off until fresh
 cell data or the release rules above restart it. A pack terminated at the
-reset also returns held off until its first cell frame. A power-on boot has no
+reset also returns held off until its first cell frame, and when the
+restored latch is later dropped because the BMS data went stale, the
+converter is held off the same way. A power-on boot has no
 retained state and starts with the stale limits above.
 The stop logs `backoff 4s [stale-full]`, and `status` adds
 `OFF (BMS stale near full)` to the charger state.

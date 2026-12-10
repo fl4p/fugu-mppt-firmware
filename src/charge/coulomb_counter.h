@@ -34,6 +34,7 @@
  * the ibat since boot, else 0 A) and the offset scale continues: a ref restored in it stays consistent.
  */
 class CoulombCounter {
+    friend struct CoulombCounterTest;
     TrapezoidalIntegrator<> _integrator{1.f / 3600e6f, 30'000'000ULL}; // producer-only
     std::atomic<float> _ahSinceFull{0.f}; // single writer: producer
     std::atomic<bool> _resetRequested{false}; // consumer -> producer

@@ -91,6 +91,19 @@ def test_since():
         pass
 
 
+def test_stale_full():
+    L = ["2026-12-10 16:34:54,539      fry: W (891224) charger: restored termination released: BMS data n/a",
+         "2026-12-10 16:35:10,000     flat: W (1) charger: BMS cells stale near full (vcell 3.338, terminated): converter held off",
+         "2026-12-10 16:35:10,001     flat: I (2) mppt: backoff 4s [stale-full]",
+         "2026-12-10 17:05:10,000     flat: W (3) charger: stale-full hold-off released (idle Vout, Vout 25.90, 36.8 Ah)",
+         "2026-12-10 17:15:10,000     flat: W (4) charger: stale-full: converter held off again (run time)",
+         "2026-12-10 17:20:00,000     flat: W (5) charger: stale-full hold-off ended: cells fresh"]
+    e = cw.log_errors(L, ["fry", "flat"])
+    assert len(e["fry"]) == 1 and "BMS data n/a" in e["fry"][0][1]
+    assert [m.split(": ", 1)[1][:24] for _, m in e["flat"]] == [
+        "BMS cells stale near ful", "stale-full hold-off rele", "stale-full: converter he"]
+
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):

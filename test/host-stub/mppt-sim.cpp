@@ -245,6 +245,8 @@
 //                      -offset: vout_offset_max 0.6 (default), below the error (fails without the stale-full hold-off)
 //                      -reboot: -offset, the gap from both in the CV hold + 60 s, unit 2 soft-resets at gap + 600 s and
 //                      must stay off (no verified full: only the retained hold-off covers it)
+//                      -restore: -offset, unit 2 soft-resets at latch + 60 s with fresh BMS data and restores its latch,
+//                      the gap starts 400 s later: the stale release of the restored latch must hold it off (fry/flat 2026-12-10)
 //                      -drain: -offset, a 3 h gap, 80 A until the idle Vout releases the hold-off (sag), then 8 A: the
 //                      units run at most 10 min (or recharge_dod x bat_c out), hold off again; cell <= cv_eoc - 50 mV
 //                      -sag: -offset, a 6 h gap, 2 kW (~80 A) on 40 min / off 20 min from the gap on: a sag that recurs
@@ -4598,7 +4600,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         sc != "cv-hold-dawn-full-idle" && sc != "cv-hold-dawn-full-offset" && sc != "cv-hold-stale-full" &&
         sc != "cv-hold-stale-full-offset" && sc != "cv-hold-stale-bulk" && sc != "cv-hold-stale-drain" &&
         sc != "cv-hold-stale-reboot" && sc != "cv-hold-stale-dod" &&
-        sc != "cv-hold-stale-sag" && sc != "cv-hold-stale-knee") {
+        sc != "cv-hold-stale-sag" && sc != "cv-hold-stale-knee" && sc != "cv-hold-stale-restore") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4632,8 +4634,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
     const bool staleDrain = sc == "cv-hold-stale-drain", staleDod = sc == "cv-hold-stale-dod",
                staleSag = sc == "cv-hold-stale-sag";
     if (staleDod) T.gapCellsOnly = true, T.err[0] = {1.5f, 0.f, 0.f}; // unit 1 reads 1.5 V high idle: no Vout release
-    const bool staleReboot = sc == "cv-hold-stale-reboot";
-    const bool staleTop = sc == "cv-hold-stale-full" || sc == "cv-hold-stale-full-offset" || staleDrain || staleReboot ||
+    const bool staleReboot = sc == "cv-hold-stale-reboot", staleRestore = sc == "cv-hold-stale-restore";
+    const bool staleTop = sc == "cv-hold-stale-full" || sc == "cv-hold-stale-full-offset" || staleDrain || staleReboot || staleRestore ||
                           staleDod || staleSag;
     int staleRel = 0, staleRehold = 0;
     uint8_t staleSt = 0;
@@ -4641,7 +4643,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
                   T.base = getenv("SIM_BASE_A") ? T.base : 8.f;
     double staleMax = 0, staleIb = 0, staleN = 0;
     const bool staleBulk = sc == "cv-hold-stale-bulk";
-    bool staleOff = false;
+    bool staleOff = false, staleOff2 = false;
     if (staleBulk) {
         topOfCharge(T.pack, -130.f);
         T.bal = false, T.gap[0] = 300, T.gap[1] = 900, tEnd = 1300;
@@ -4857,6 +4859,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
                          : (bool) mppt.charger.termCond && (bool) T.u2->termCond)) {
             T.gap[0] = tb + 60, T.gap[1] = staleDrain ? 10800 : staleDod || staleSag ? 21600 : 2400, tEnd = T.gap[0] + T.gap[1];
             if (staleReboot) rebootAt = T.gap[0] + 600;
+            if (staleRestore) rebootAt = T.gap[0], T.gap[0] += 400, tEnd = T.gap[0] + T.gap[1];
             if (staleSag) { // SIM_SAG=W,on_s,off_s
                 T.load[0] = 2000.f, T.load[1] = 2400.f, T.load[2] = 1200.f, T.load[3] = (float) T.gap[0];
                 if (const char *e = getenv("SIM_SAG")) sscanf(e, "%f,%f,%f", T.load, T.load + 1, T.load + 2);
@@ -4867,6 +4870,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         if ((staleTop || staleBulk) && T.gap[0] >= 0 && tb >= T.gap[0] + (staleBulk ? 200 : 300) && tb < T.gap[0] + T.gap[1])
             staleIb += T.ibat, ++staleN;
         staleOff |= staleFull(mppt.charger) || (T.u2 && staleFull(*T.u2));
+        staleOff2 |= T.u2 && T.gap[0] >= 0 && tb >= T.gap[0] && tb < T.gap[0] + T.gap[1] && staleFull(*T.u2);
         if (knee && tb >= T.gap[0] + 60 && tb < T.gap[0] + 170) kneeVmax = std::max(kneeVmax, (double) mppt.charger.Vout_max());
         if (knee && tb >= tEnd - 60) kneeIb += T.ibat, ++kneeN;
         if (staleDrain || staleDod || staleSag) {
@@ -5041,6 +5045,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
                staleN ? staleIb / staleN : NAN, staleRel, staleRehold);
         if (staleDrain || staleSag) need(staleRel >= 1 && staleRehold >= 1, "no idle-Vout release and renewed hold-off");
         if (staleDod) need(staleRel >= 1 && staleRehold >= 1, "no DoD release and renewed hold-off");
+        if (staleRestore) need(staleOff2, "unit 2's restored latch released by stale data without a hold-off");
     }
     if (knee) {
         const double ib = kneeN ? kneeIb / kneeN : NAN;

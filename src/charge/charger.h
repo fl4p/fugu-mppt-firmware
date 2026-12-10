@@ -822,7 +822,7 @@ public:
     // the BMS feed the discharge is counted when ibat stays fresh, else read from the idle pack voltage.
     // Releases need no BMS data and repeat: the idle Vout below cv_float - 0.1 V/cell for REL_S lets the unit run for
     // recharge_dod x bat_c of its own output or RUN_S, then it holds off and checks again.
-    void _updateStaleFull(float vout, float iout, bool psu) {
+    void _updateStaleFull(float vout, float iout, bool psu, bool wasTerm = false) {
         constexpr float NEAR_EOC = 0.05f, REL_CELL_DROP = 0.1f; // [V/cell] below cv_eoc, cv_min
         constexpr uint32_t REL_S = 1800, RUN_S = 600;
         const uint8_t st = _staleFull.load(RLX);
@@ -834,11 +834,13 @@ public:
         const float dod = std::isfinite(params.Cbat) && params.recharge_dod > 0.f ? params.recharge_dod * params.Cbat
                                                                                    : NAN;
         const uint16_t br = batSt.coulombCounter.breaks();
-        const float ah = batSt.coulombCounter.ahSinceFull();
-        if ((br & 1) || batSt.coulombCounter.breaks() != br) return; // a break being published: next update
+        float ah = batSt.coulombCounter.ahSinceFull();
+        const bool snap = !(br & 1) && batSt.coulombCounter.breaks() == br; // else a break is being published
+        if (!snap) ah = NAN; // a NAN baseline rebases on the next update
         // the pack current of all units, integrated without a break since the baseline, the last frame < 25 s old
-        const bool covered = ibatFresh() && ibatAgeS() < CoulombCounter::BREAK_US / 1000000ULL && br == _staleBreaks;
-        _staleBreaks = br;
+        const bool covered = snap && ibatFresh() && ibatAgeS() < CoulombCounter::BREAK_US / 1000000ULL &&
+                             br == _staleBreaks;
+        if (snap) _staleBreaks = br;
         const uint32_t now = wallClockTicks();
         const char *again = nullptr;
         if (st == 2) { // idle-Vout release: this unit's output Ah and run time
@@ -852,11 +854,11 @@ public:
             if (covered && ah - _staleFullAh > 0.5f * dod) return;
             again = covered ? "half the DoD back" : "ibat break";
         } else if (st == 0) {
-            if (!(bool(termCond) || termCond.cvHold() || termCond.stalePaused() || _termRestore == 1 ||
+            if (!(wasTerm || bool(termCond) || termCond.cvHold() || termCond.stalePaused() || _termRestore == 1 ||
                   batSt.vcell_high >= params.cv_eoc - NEAR_EOC))
                 return;
             ESP_LOGW("charger", "BMS cells stale near full (vcell %.3f%s): converter held off", batSt.vcell_high,
-                     bool(termCond) ? ", terminated" : _termRestore == 1 ? ", kept latch" : "");
+                     wasTerm || bool(termCond) ? ", terminated" : _termRestore == 1 ? ", kept latch" : "");
         }
         if (st != 1) {
             if (again) ESP_LOGW("charger", "stale-full: converter held off again (%s)", again);
@@ -1852,8 +1854,9 @@ public:
         if (params.cbatAuto())
             if (const float ah = _cbatIn.exchange(NAN); !std::isnan(ah)) setCapacity(ah);
         batSt.update(vout, iout);
+        const bool wasTerm = bool(termCond); // a restored latch released for stale data still holds off
         _updateTermination();
-        _updateStaleFull(vout, iout, psu);
+        _updateStaleFull(vout, iout, psu, wasTerm);
         _updateTempLimit();
         _updateHoliday();
         _updateBalance();

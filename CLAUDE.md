@@ -566,7 +566,8 @@ sweep end + `i` ms. Lossless copy with the raw `sc:` lines: havan `~/pv/sweeps/<
 
 Charging watch without touching the converters: `.venv/bin/python3 etc/charge_watch.py [--since 30m] [--follow S]
 [--hold <balance_hold_s>]` prints the charger fields above per device and flags a cell above `--vmax` (3.55), stale BMS,
-silent telemetry and `ota_mqtt` fault lines in the havan console log; a failed read flags too, exit 1 on any flag.
+silent telemetry, `ota_mqtt` fault lines and the charger's stale-BMS hold-off lines in the havan console log; a failed
+read flags too, exit 1 on any flag.
 
 Find battery data in InfluxDB with `batmon()` in
 `/Users/fab/dev/pv/bat-impedance/datasets.py` (db `open_pe` on influx.fabi.me:8086, creds in its `influxdb_server.json`), use device="bat_caravan"

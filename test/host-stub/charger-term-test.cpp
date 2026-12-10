@@ -2588,6 +2588,25 @@ static void test_reboot_unevaluable_releases() {
     CHECK(!(bool) s.c->termCond && f <= 50, "stale ibat: restored latch released (%d frames)", f);
 }
 
+struct CoulombCounterTest {
+    static void setBreaks(CoulombCounter &c, uint16_t v) { c._breaks.store(v); }
+};
+
+// the restored latch released for stale data while a break is being published (odd count) still holds off
+static void test_stale_full_restore_mid_publish() {
+    BatteryCharger c;
+    c.params = params(), c.params.Cbat = 245, c.params.recharge_dod = .15f;
+    c.beginBms(true, false);
+    c.batSt.vcell_high = 3.34f; // below cv_eoc - 50 mV: only the dropped latch can hold off
+    setWallClockUs(2000000000ULL);
+    CoulombCounterTest::setBreaks(c.batSt.coulombCounter, 3);
+    c._updateStaleFull(26.8f, 2.f, false, true);
+    CoulombCounterTest::setBreaks(c.batSt.coulombCounter, 4);
+    setWallClockUs(loopWallClockUs_ + 1000000ULL);
+    c._updateStaleFull(26.8f, 2.f, false, false);
+    CHECK(c.staleFull(), "a dropped latch during a break publish holds off");
+}
+
 // a DoD release re-holds once the last pack-current frame is 25 s old, not at the 180 s ibat expiry
 static void test_stale_full_live_gap() {
     BatteryCharger c;
@@ -2604,6 +2623,7 @@ static void test_stale_full_live_gap() {
 
 int main() {
     test_stale_full_live_gap();
+    test_stale_full_restore_mid_publish();
     test_auto_windows();
     test_auto_settle_and_guards();
     test_auto_bms();

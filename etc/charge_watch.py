@@ -6,7 +6,8 @@ Never talks to the converters. Per device it prints the last telemetry age, powe
 and Ah since full. Flags: cell above --vmax, BMS data stale (the firmware omits vcell then), no telemetry, silent for 120 s
 (20 min below 5 W, where telemetry thins to ~4 points/h), no charger row while converting,
 and console log lines `ota_mqtt.RE_FAULT` matches (ADC stall, INA timeout, loop latency, protection backoff
-other than sweep-no-mpp/term-restored and an idle (< 0.5 A) minpulse-M stop at dusk, panic, non-SW reset).
+other than sweep-no-mpp/term-restored and an idle (< 0.5 A) minpulse-M stop at dusk, panic, non-SW reset), and
+the charger's stale-BMS lines (stale-full hold-off, its releases, a restored latch dropped for BMS data n/a).
 A failed InfluxDB query or log read is a flag too, never OK. Exit 1 when anything is flagged.
 
   .venv/bin/python3 etc/charge_watch.py                       # fry,flat, last 30 min
@@ -30,6 +31,9 @@ from ota_mqtt import RE_FAULT  # noqa: E402  same fault lines the OTA verify wat
 MINPULSE = re.compile(r"\(I ([-\d.]+)\) at the LS min pulse ratio limit")
 MINPULSE_IDLE_A, MINPULSE_PAIR_S = 0.5, 1.0
 LOG_LINE = re.compile(r"^(\S+ \S+)\s+(\S+): (.*)$")
+# the charger reacting to a stale BMS feed: hold-off, its releases and renewed hold-offs, a restored latch dropped
+STALE = re.compile(r"BMS cells stale near full|stale-full hold-off released|stale-full: converter held off again|"
+                   r"restored termination released: BMS data n/a")
 
 
 def since_s(since):
@@ -91,7 +95,7 @@ def log_errors(lines, devices, t_min=0.0):
             idle_stop[m[2]] = t if idle and t else None
         if m and t_min and t and t < t_min:
             continue
-        f = m and m[2] in out and RE_FAULT.search(m[3])
+        f = m and m[2] in out and (RE_FAULT.search(m[3]) or STALE.search(m[3]))
         if f and f[0].lower() != "rebooting":  # an OTA or `restart` reboot; the reset reason line follows
             ts = idle_stop.pop(m[2], None) if "[minpulse-M]" in m[3] else None
             if ts and t and 0 <= t - ts <= MINPULSE_PAIR_S:
