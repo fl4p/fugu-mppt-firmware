@@ -6,7 +6,7 @@
 # a venv (~/.cache/prepush-venv), both created on first use (pip from get-pip.py where python3 lacks ensurepip).
 #   etc/pre-push-tests.sh --install    hook into this clone (all its worktrees)
 #   SKIP_PREPUSH_TESTS=1 git push ...  skip once;  PREPUSH_HOST=vup.fabi.me  other offload host
-# A push is refused when a test fails or cannot be run. Logs stay in /tmp/prepush-<sha8>.
+# A push is refused when a test fails or cannot be run (e.g. the host has no clang). Logs stay in /tmp/prepush-<sha8>.
 [ "$1" = --install ] && {
   h="$(git rev-parse --git-common-dir)/hooks/pre-push"
   printf '%s\n' '#!/bin/bash' \
@@ -79,6 +79,11 @@ if [ -n '${py:+1}' ]; then
    echo \$? > ../pytest.rc) &
 fi
 if [ -n '${host:+1}' ]; then
+  for c in "\${CXX:-clang++}" "\${CC:-clang}"; do
+    command -v "\$c" > /dev/null || { echo "host $H has no \$c: host tests cannot run here (not a test failure)"; rc=1; }
+  done
+fi
+if [ -n '${host:+1}' ] && [ \$rc = 0 ]; then
   s=$sel || { echo "test selection failed"; exit 2; }
   echo "selected:" \$s
   j=\$((OFFLOAD_SLOTS > 1 ? OFFLOAD_SLOTS - 1 : 1))
