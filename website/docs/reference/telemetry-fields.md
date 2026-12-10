@@ -15,7 +15,7 @@ The firmware sends the same points to every enabled transport. The table lists w
 |--------------------|------------------------------------------------------|----------------------------------------------------------------|
 | UDP to InfluxDB    | `tele` service, [`tele.conf`](config/tele.md) `influxdb_host`, Wi-Fi up and clock synced (SNTP) | Line protocol to UDP port 8086, batched per datagram; `binary=1` sends the compressed binary wire instead (needs `CONFIG_FUGU_WITH_TELE_BINARY`) |
 | BLE stream         | `CONFIG_FUGU_WITH_BLE_TELE`, `ble` service running, a connected client, `set-time`, `tele.conf` `ble=1`, and either `tele` stopped or `binary=1` (+ `svc rs tele`); then `tele-ble 1` | Binary wire over the NUS TELE characteristic                   |
-| MQTT stream        | `CONFIG_FUGU_WITH_TELE_MQTT`, MQTT connected, clock set, and either `tele` stopped or `binary=1`; then `tele-mqtt <s>` (lease of up to 3600 s) | Uncompressed binary frames on `pv/tele/<hostname>`, published every 500 ms or when about 1 KB is buffered |
+| MQTT stream        | `CONFIG_FUGU_WITH_TELE_MQTT`, MQTT connected, clock set, and either `tele` stopped or `binary=1`; then `tele-mqtt <s>` (lease of up to 3600 s) | Binary frames on `pv/tele/<hostname>`: with `tele.conf` `pmini=1` (the default) pmini, tamp or raw packets, whichever is smallest, sent at 1536 B or after 1 s; with `pmini=0` uncompressed frames every 500 ms or when about 1 KB is buffered |
 | BLE advertising    | `CONFIG_FUGU_WITH_BLE_ADV`, `ble` service running, `tele.conf` `adv_ms` (default 500 ms) | 17-byte record with a subset of fields (see below)             |
 
 `etc/influx_binary_proxy.py` decodes the binary wire and BLE records back into line protocol. See

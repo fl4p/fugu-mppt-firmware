@@ -56,7 +56,8 @@ With only the input supply connected and the output open, check the following re
 - [ ] `sensor`: Vin matches a multimeter within a few percent. If not, fix that side's divider (`hv_v_rh`/`hv_v_rl` in a buck) in
   [`sensor.conf`](../../reference/config/sensor.md).
 - [ ] Current readings sit near zero. The sampler calibrates the zero-current offset at start.
-- [ ] `status` shows the limits you configured.
+- [ ] `status` shows the charger limits you configured (`Vbat_max`, `Vout_max`, `Iout_max`); re-read `limits.conf`
+  with `cat conf/limits.conf`.
 - [ ] While idle the log names what blocks a start, for example `START blocked: Vin-Vout (Vin=12.4 Vout=12.9 …)`. A buck
   needs Vin above Vout + 1 V and above about 1.18 × Vout (reason `minpulse-M`, the LS minimum pulse limit, see
   [Diode emulation](../../internals/diode-emulation.md#ls-minimum-pulse-near-unity-ratio)); a boost needs Vin below Vout + 1 V.
@@ -77,8 +78,10 @@ Work through these steps in order:
 - [ ] Connect the battery first, then the panel.
 - [ ] Confirm Vout in `sensor` equals the battery voltage before the first sweep.
 - [ ] Let the converter start on its own: it runs a global sweep, then tracks the MPP.
-- [ ] If a BMS publishes cell voltages over MQTT, set up [BMS integration](../charging/bms-integration.md) and check
-  that `status` shows a fresh `vcell_high`.
+- [ ] If a BMS publishes cell voltages over MQTT or Home Assistant, set up
+  [BMS integration](../charging/bms-integration.md) and check that `status` shows a fresh `vcell_high`. If the cell
+  data goes stale while the pack is near full, the charger stops the converter and `status` shows
+  `Charger: …, OFF (BMS stale near full)`.
 - [ ] Add [telemetry](../telemetry/index.md) to watch the first days of operation.
 
 :::danger Output over-voltage
@@ -94,7 +97,7 @@ The following table lists common symptoms during bring-up and where to look for 
 | Symptom | Where to look |
 |---|---|
 | `setup: FAILED: <reason>` | The reason names the config file or key; see [Setup failure](../../reference/console.md#setup-failure) |
-| `Never got a sample! Please check ADC` | ADC backend, I²C pins, `ina226_alert`/`ads_alert` pins in `board.conf` |
+| `Never got a sample! Please check ADC` | ADC backend, I²C pins, a wrongly wired `ina226_alert` or `ads_alert` pin (a missing one fails setup with `failed to initialize ADC <name>`) |
 | `Calibration failed, <sensor> …` | Sensor not at rest at boot, or wrong `_midpoint`/`_factor` |
 | `START blocked: supply-UV` | The higher of Vin and Vout is below ~9.8 V, too low for the board supply |
 | `START blocked: temp` | NTC or MCU temperature within 3 °C of `limits.conf::temp_max`, or no MCU temperature sensor |

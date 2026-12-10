@@ -13,7 +13,7 @@ target. The classic ESP32 is kept for the original Fugu hardware.
 To build only for the classic ESP32, you can use the default `build/` directory: `idf.py set-target esp32 && idf.py
 build`. If your shell exports `IDF_TARGET` (for example `esp32s3`), unset it first; otherwise `set-target esp32` fails
 with "not consistent with target … in the environment". `. ./idf-export.sh esp32` sources ESP-IDF with
-`IDF_TARGET=esp32` exported; without the argument it exports `esp32s3`.
+`IDF_TARGET=esp32` exported; without the argument it keeps an already exported `IDF_TARGET`, else exports `esp32s3`.
 
 To keep both targets side by side, give the classic target its own build directory and its own `sdkconfig`. By
 default, the generated `sdkconfig` lives in the project root and records the target, so two build directories that
@@ -65,9 +65,9 @@ The following table lists where the two targets differ:
 | Simulator configs | `config/lab/wokwi_mock`, `config/lab/vconv_mock` | `config/lab/wokwi_mock_esp32`, `config/lab/vconv_mock_esp32` |
 
 Both targets share the feature flags in `main/Kconfig.projbuild`: BLE, networking, LEDC, and MCPWM build for both.
-The exceptions are S3 only: the USB config drive (the build stops with an error on a classic ESP32),
-`CONFIG_FUGU_GPIO_ISR_IRAM`, and RT-task heap-allocation counting (`CONFIG_FUGU_RT_ALLOC_COUNT`, on by default only on
-the S3).
+The exceptions are S3 only: the USB config drive (the build stops with an error on a classic ESP32, and also with
+`CONFIG_FUGU_WITH_WSYNC`) and `CONFIG_FUGU_GPIO_ISR_IRAM`. RT-task heap-allocation counting
+(`CONFIG_FUGU_RT_ALLOC_COUNT`) builds for both but is on by default only on the S3.
 
 Both targets also share the rollback-enabled OTA scheme and the partition table for 4 MB flash: two 1.87 MB
 app slots, a 128 KB littlefs configuration partition and a 64 KB coredump partition.
@@ -99,7 +99,8 @@ ESP-IDF applies `sdkconfig.defaults.<target>` on top of `sdkconfig.defaults` for
   auto-suspend only after a boot self-test of the flash chip passes; until then flash writes disable the caches as on
   the classic ESP32.
 
-The top-level `CMakeLists.txt` then layers `sdkconfig.d/ble` for both targets. See
+The top-level `CMakeLists.txt` then layers `sdkconfig.d/ble` (when `CONFIG_FUGU_WITH_BLE=y`, the default) and
+the other flag-gated fragments for both targets. See
 [Build options](../getting-started/build-options.md#sdkconfig-layering).
 
 ### Bootloader (S3 only)
@@ -128,8 +129,9 @@ echoed. If that happens, configure Wi-Fi by adding it to `wifi.conf` in the prov
 
 For the `esp32adc1` backend, `sensor.conf::<chn>_ch` is an ADC1 channel number, not a GPIO. The same channel maps to
 different pins on the two chips. For this reason, the original Fugu has separate `fugu1_esp32` and `fugu1_esp32s3`
-configurations. For example, the NTC is `ntc_ch=7` on classic and `ntc_ch=6` on the S3 module. For the pin tables,
-see [Internal ADC](internal-adc.md).
+configurations. For example, the NTC is `ntc_ch=7` on classic and `ntc_ch=6` on the S3 module. ESP-IDF also rejects an
+`esp32adc1_sr` below 20 kHz on the ESP32 (611 Hz is allowed on the S3), so an S3 internal-ADC profile can fail sensor
+setup on a classic board. For the pin tables, see [Internal ADC](internal-adc.md).
 
 ## Common scenarios
 

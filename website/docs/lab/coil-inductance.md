@@ -288,7 +288,7 @@ tell which of the two it measured. When an offset is present, the written uncorr
 its bias, about −3 % per +100 ns on the converter model; the shift check refuses the larger offsets,
 and also a coil whose own slope reaches about −1 %/A. Agreement of the offset fitted at two
 switching frequencies (`f=`) would identify it; that pair rule is not implemented. A run that
-reaches the fit ends its log with either `-> coil.conf L0=<L> uncorrected` or
+reaches the fit prints, after the fit, either `-> coil.conf L0=<L> uncorrected` or
 `not for coil.conf: <reason>`. A run that stops earlier (too few points, a failed precharge or
 frequency change) names its error and writes nothing. A well-damped switch node, with ring ripple
 under 1 %, leaves the fit without a resolved ring, so such a board cannot `apply`.
@@ -300,14 +300,15 @@ mode or the drive meanwhile. The refusals are listed in the
 [console reference](../reference/console.md).
 
 For a tight result, use many small steps. Otherwise the i-max abort leaves only the low end of the
-band sampled, and the ring fit falls back to the median.
+band sampled, and the ring fit falls back to the median. The command takes at most 64 steps (a larger
+count is cut to 64) and a dwell of at least 200 ms.
 
 After the result line the command prints the on-time offset, the `Iout` zero and the peak-current
 dependence. With the offset applied, the bins and slope come twice, at the fitted offset and from the
 uncorrected fit (tagged `uncorrected`):
 
 ```
-measure-coil: L = <L> uH on-time corrected (ring fit, 33 DCM pts, Iout>=0.44A, +-0.4% noise +-1.6% syst; ring 247 kHz ...; uncorrected <L> uH)
+measure-coil: L = <L> uH uncorrected (ring fit, 33 DCM pts, Iout>=0.44A, +-0.4% noise +-1.6% syst; ring 247 kHz ...; uncorrected <L> uH)
 measure-coil: on-time offset <dl> ns +-<noise> noise +-<syst> syst (L(Ipk) slope 0 +-0.5 %/A assumed), duty span <r>x: <state>
 measure-coil: Iout zero +0.001/-0.003 A (off, before/after), subtracted
 measure-coil: L(Ipk), +-noise/offsets: 2.2-3.1A 75.71uH+-0.7/5.4% | 3.1-4.0A 77.07uH+-0.7/3.4% | 4.0-4.8A 76.45uH+-0.7/2.4%
@@ -325,15 +326,15 @@ reported `L`, not to the value `apply` writes), or why the uncorrected `L` is re
 does not write `L0`.
 
 The `Iout zero` line gives the current read with the converter off before and after the sweep. If
-it moved by more than 0.02 A, the line ends with `DISTURBED`. The
+it moved by more than 0.02 A, the line ends with `DISTURBED: moved > 0.02 A, L not for coil.conf`. The
 first `L(Ipk)` line gives `L` per bin of peak coil current with two relative errors: noise, and the
 shift that the `Iout` and on-time offset bounds can cause in that bin. The second gives the apparent
 slope with its noise error, the slope the offset bounds can produce, and the resulting range for
 the coil's own slope. Read the lower end as an upper bound on how much the coil's `L` drops over
 the band (see [Peak-current dependence](#peak-current-dependence)). Both lines are omitted when
 the band covers fewer than about 1.6 ring periods. With the on-time offset applied, they come from the
-corrected points; the slope line then ends with a note, because the offset fit assumes a zero slope
-(see [On-time offset](#on-time-offset)). The host script prints the same lines, without the on-time
+corrected points, and both lines carry the tag `at the fitted on-time offset (slope 0 assumed)` after
+`L(Ipk)`, because the offset fit assumes a zero slope (see [On-time offset](#on-time-offset)). The host script prints the same lines, without the on-time
 line.
 
 #### Lower switching frequency
@@ -349,7 +350,9 @@ so it grows as `1/sqrt(fsw)` at the sweep's `Iout` limit, and the DCM/CCM bounda
 the frequency gives about 1.4 times the peak current. The firmware changes the frequency with the
 converter off, through the same path as `pwm-freq` (`pwmMax`, the duty band, the CCM/DCM decision
 and the dead-time in counts all follow), and restores the previous frequency once the converter is
-off again, also after an abort or an error. The sweep header prints the frequency it ran at
+off again, also after an abort or an error. The restore is tried 3 times; if it still fails, the log reports
+`fsw <Hz> restore failed, now <Hz>` with the `pwm-freq <Hz>` command that restores it, and the board keeps the
+sweep frequency until you run it. The sweep header prints the frequency it ran at
 (`fsw=`), and every row's duty `D` refers to that frequency's timer period. `f=` needs the MCPWM gate
 driver (the ESP32-S3 default) and is refused for `ls`.
 
@@ -423,11 +426,13 @@ The run:
    unloaded output; a manual `dc` step on an 8-cell LFP pack went past the 30 V over-voltage trip of normal
    operation. The real-time loop therefore stops the converter as soon as `Vout` reaches `Vin` − 3 V and
    keeps it off while `Vout` stays there. A step that does not get there within 2 s is ramped down (up to
-   1 s) and retried, up to 3 times. After that, or when a protection shutdown ends the precharge, the
-   command takes the switch as not conducting and aborts. The log reports the number of steps and the
+   1 s) and stepped again, up to 3 steps within 12 s. After that the command takes the switch as not
+   conducting and aborts; a protection shutdown during the precharge aborts it with
+   `shutdown during the precharge`. The log reports the number of steps and the
    time.
-2. It reads the `Iin` zero, then raises the duty until `Vout` is 2 V above `Vin`. Below that the
-   coil current does not return to zero in each period, so no row is taken.
+2. It reads the `Iin` zero, then sets a low duty (a third of the band's lowest count) and waits up to 5 s
+   for `Vout` to rise 2 V above `Vin`. Below that the coil current does not return to zero in each
+   period. If `Vout` does not get there, the run logs `Vout … not above Vin … + 2` and takes no rows.
 3. It steps through the duty band and ends the sweep at the first row that reaches one of these:
    - `Iin` above 5 A, or above 75 % of the current trip if that is lower; 5 A stays below the 6 A
      protection that applies without synchronous rectification
@@ -623,7 +628,7 @@ relative to its mean. The linear term absorbs a dependence of `L` on the current
 frequency scan without it would otherwise fit as a ring of about one period over the band.
 
 The frequency is scanned from `max(80 kHz, 1/span)` to `min(1.2 MHz, 0.45/Δt)` in steps of
-`0.1/span`, then refined twice around the best value. Here `span` is the range of `t_i` and `Δt`
+`0.1/span`, coarser if the scan would take more than 1024 steps, then refined twice around the best value. Here `span` is the range of `t_i` and `Δt`
 their median spacing. The result is `L = 1/c0`, the mean of `1/L` over whole ring periods at the mean
 peak current. Fitting `1/L` rather than `L` keeps the model linear in `Iout`, so a ripple of `Iout`
 maps to an additive term.

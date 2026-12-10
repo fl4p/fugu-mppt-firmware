@@ -38,7 +38,7 @@ Each folder under `config/` holds the configuration for one kind of hardware:
 | `config/fmetal` | [Fugu2](https://github.com/fl4p/Fugu2), the standard configuration |
 | `config/fugu1/fugu1_esp32` | Original Fugu with ADS1015 ADC, classic ESP32 |
 | `config/fugu1/fugu1_esp32s3` | Original Fugu with ADS1015 ADC, ESP32-S3 |
-| `config/fugu1/fugu_int_adc` | Original Fugu using the [internal ADC](../hardware/internal-adc.md) |
+| `config/fugu1/fugu_int_adc` | Original Fugu using the [internal ADC](../hardware/internal-adc.md), classic ESP32 |
 | `config/psu_12v` | 12 V power supply using forced PWM |
 | `config/solar-boost` | Boost topology |
 | `config/psu/boost80V` | Boost in PSU mode (constant output voltage) |

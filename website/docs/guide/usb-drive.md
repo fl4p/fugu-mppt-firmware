@@ -5,7 +5,7 @@ sidebar_position: 5
 
 # USB config drive
 
-With `CONFIG_FUGU_WITH_USB_MSC` (ESP32-S3 only, off by default), the device appears as a USB drive named
+With `CONFIG_FUGU_WITH_USB_MSC` (ESP32-S3 only, off by default, not with `CONFIG_FUGU_WITH_WSYNC`, which uses the same USB pads), the device appears as a USB drive named
 `FUGU_CONF` when it is plugged into a computer. The drive shows the configuration files from `/littlefs/conf/`,
 so you can edit them with any text editor. The same USB port also provides the serial
 [console](../reference/console.md) as a CDC device.
@@ -35,8 +35,9 @@ The device applies the changes only if all of them pass the following checks. Ot
 - Every line must be blank, a `#` comment, or `key=value` with a key of letters, digits, `_`, `.`, or `-`, in
   printable ASCII, and at most 254 characters long. A changed file may be at most 16 KiB; a larger one fails the
   commit as `too large`. A UTF-8 byte-order mark at the start is removed.
-- `charger.conf` and `limits.conf` must pass the same checks the firmware applies at boot (`conf-check`). Other
-  files are only checked for syntax, so a wrong value there shows up at the next boot. The drive and the console come
+- `charger.conf` and `limits.conf` must pass the same checks the firmware applies at boot (`conf-check`), and
+  `mqtt.conf` must not set both `iout_lim_topic` and its old name `ibat_lim_topic`. Other files are only checked for
+  syntax, so a wrong value there shows up at the next boot. The drive and the console come
   up before the configuration is loaded, so a file that stops the firmware from starting can usually be fixed
   over USB.
 - The files the firmware needs at boot (`board`, `sensor`, `limits`, `coil`, `converter`,

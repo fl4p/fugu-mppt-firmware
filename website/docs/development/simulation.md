@@ -162,7 +162,7 @@ Each ADC tick advances the simulated clock (`esp_timer_get_time()`) and steps th
 450 Hz (`SIM_ADC_HZ`), quantized to 1 µs as the hardware timer is.
 
 The simulator copies `config/lab/vconv_mock/conf` to a temporary directory and reads it through a `/littlefs`
-redirect. It switches `converter.conf` from `mode=psu` to MPPT, and each scenario appends its own keys to `vconv.conf`
+redirect. It forces `converter.conf` to `mode=mppt`, dropping any `mode=` or `psu_vout=` line, and each scenario appends its own keys to `vconv.conf`
 and `limits.conf`. The run prints the directory (`# littlefs /tmp/mppt-sim-…`) and removes it at exit, also on
 SIGINT, SIGTERM or SIGHUP; `SIM_KEEP_FS=1` keeps it.
 
@@ -251,7 +251,7 @@ limiter time and trips:
 == SUMMARY wx-cloud             450 Hz | harvest  98.8 % of GMPP,  98.8 % of cap-limited | wrong-peak    0.0 s | off    1.2 s | sweeps  2 | limiter  0.0 % | trips 0 []
 ```
 
-Every run ends with an `== rt-alloc` line that counts heap allocations inside the RT iteration. It must read 0.
+Every run ends with an `== rt-alloc` line that counts heap allocations inside the RT iteration. It should read 0; only `SIM_NOALLOC=<t>` makes a run fail on it (exit 3), and then only for allocations after `t` seconds.
 
 ### Reproducibility
 

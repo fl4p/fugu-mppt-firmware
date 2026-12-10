@@ -32,8 +32,9 @@ measurement that takes 100µs, taken every 100ms, gives an effective ADC duty cy
 
 To use the ADC fully, the firmware runs continuous measurements and averages the samples down to the
 desired sampling rate. It averages the raw 12-bit codes and converts the average to millivolts.
-`sensor.conf::esp32adc1_sr` sets the continuous rate, and IDF caps it at `SOC_ADC_SAMPLE_FREQ_THRES_HIGH`
-(83.3 kHz on the ESP32-S3). At that maximum, 32-sample averaging works well. With 3 channels this gives a
+`sensor.conf::esp32adc1_sr` sets the continuous rate. ESP-IDF accepts 611–83333 Hz on the ESP32-S3 and
+20–2000 kHz on the ESP32 (`SOC_ADC_SAMPLE_FREQ_THRES_LOW`/`_HIGH`); a rate outside that range fails sensor setup. At
+83.3 kHz, 32-sample averaging works well. With 3 channels this gives a
 per-channel rate of ~ 868 sps (=83333 / 32 / 3). [Sampling rate](#sampling-rate) gives the per-channel rates for
 other channel counts and with an NTC channel.
 
@@ -71,8 +72,8 @@ kHz, but esp-idf allows only 83.3 kHz (`SOC_ADC_SAMPLE_FREQ_THRES_HIGH` in `soc_
 The ESP32 can do up to 2 MHz.
 
 ADC1 runs in continuous mode (`adc_continuous_config`). The sampling rate and averaging are set by
-`sensor.conf::esp32adc1_sr` and `esp32adc1_avg`. The shipped profiles mostly use 22000 Hz and 32, and some lab profiles
-use 83333 Hz. The rate is shared by all channels in the conversion pattern, and averaging divides it further.
+`sensor.conf::esp32adc1_sr` and `esp32adc1_avg`. Both keys are required (no default), and `esp32adc1_avg` must be
+1–1023, or sensor setup fails. The shipped profiles mostly use 22000 Hz and 32, and some lab profiles use 83333 Hz. The rate is shared by all channels in the conversion pattern, and averaging divides it further.
 
 ### Pattern and per-channel rate
 

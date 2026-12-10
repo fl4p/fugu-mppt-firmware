@@ -74,15 +74,17 @@ binary=0
 - Measurement `mppt`, tag `device=<hostname>`, fields such as `Ui`, `Uo`, `I`, `P`, `E`, `E_today`, `pwm_duty`,
   `mppt_state`, `mcu_temp`, `ntc_temp`, and `lag`. The full list is in [Telemetry fields](../../reference/telemetry-fields.md).
 - Points carry wall-clock timestamps, so the service starts sending after SNTP sets the clock.
-- The service batches datagrams up to one TCP MSS. Small batches wait for more points.
+- The service batches datagrams up to one TCP MSS. Small text and tamp batches wait for more points; with pmini (the
+  binary default) a batch also leaves after 1 s at most.
 - The service is off by default. `svc on tele` enables and persists it. See [Services](../../reference/services.md).
 
 The receiver is an InfluxDB 1.x UDP input on port 8086, or any relay that accepts line protocol over UDP.
 
 ### Binary wire
 
-`binary=1` replaces text line protocol with a symbol-table encoding (see [Telemetry fields](../../reference/telemetry-fields.md#transports)), always
-tamp-compressed, several times smaller. It needs a build with `CONFIG_FUGU_WITH_TELE_BINARY` (`CONFIG_FUGU_WITH_BLE_TELE`
+`binary=1` replaces text line protocol with a symbol-table encoding (see [Telemetry fields](../../reference/telemetry-fields.md#transports)),
+several times smaller. Each batch goes out as a pmini columnar packet, a tamp-compressed one or raw, whichever is
+smallest; `tele.conf::pmini=0` keeps plain tamp batches for receivers without pmini support. It needs a build with `CONFIG_FUGU_WITH_TELE_BINARY` (`CONFIG_FUGU_WITH_BLE_TELE`
 turns it on); other builds log a warning and keep the text wire. A plain InfluxDB can't read it, so put
 `etc/influx_binary_proxy.py` in between. The proxy can print the decoded points, forward them to a UDP relay, or write them to InfluxDB over HTTP:
 
@@ -111,7 +113,7 @@ python3 etc/influx_binary_proxy.py --ble-all                    # every Fugu dev
 python3 etc/fugu_console.py --ble --tele                        # console plus decoded points as "tele| …" lines
 ```
 
-`tele-ble 1` is refused when the clock is not set, no client is connected, `tele.conf::ble=0`, or the UDP service is
+`tele-ble 1` is refused when the clock is not set, no paired client is connected, `tele.conf::ble=0`, or the UDP service is
 running the text wire. In the last case, set `binary=1`, then run `svc rs tele`.
 
 The stream stops on disconnect, and the next client must enable it again.
