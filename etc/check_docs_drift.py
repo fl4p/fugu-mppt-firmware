@@ -7,9 +7,11 @@
              with its default (sdkconfig.defaults and sdkconfig.defaults.esp32s3 over the Kconfig default)
 3. services  the services table of reference/services.md names every Service("name") in src/
 4. renamed   a conf key or mode the firmware rejects with "X was renamed to Y" does not appear on a page as if current
+5. moved     a key the firmware rejects in one conf file ("is no longer read", "was moved to": role keys, sync keys,
+             board.conf sensor keys, bsync.conf) does not appear as a key of that file
 
-Not covered: keys rejected as "moved to" or "no longer read" (role keys, sync keys), paths relative to src/ or to
-a subproject, paths in plain text.
+Not covered: paths relative to src/ or to a subproject, paths in plain text, a moved key named without its file
+outside that file's reference page, a rejection message split over several string literals.
 Exit 0 clean, 1 findings, 2 when an input could not be parsed (an empty or partial parse never passes).
 Run: .venv/bin/python3 etc/check_docs_drift.py [--root DIR]
 """
@@ -27,6 +29,7 @@ TOP_LEVEL_RE = re.compile(r"^(?:partitions\.csv|idf-export\.sh|flash\.sh|ota\.sh
 SKIP_CHARS = set("<>*{}$…%[]")
 HISTORY_RE = re.compile(r"\brenam(?:ed|es|ing)\b|old name|older firmware|earlier firmware|formerly|was named"
                         r"|were named|since removed|was removed|previously named", re.I)
+MOVED_HISTORY_RE = re.compile(HISTORY_RE.pattern + r"|no longer read|moved (?:to|from)|\bmigrated\b", re.I)
 EXAMPLE_PATHS = {"config/myboard"}  # placeholders the pages use as examples
 LOCAL_PATHS = {"etc/mqtt.env", "etc/nat.env", "etc/config-tool/dl", "config/dl"}  # gitignored local files the pages document
 GH = "https://github.com/fl4p/fugu-mppt-firmware/"
@@ -36,15 +39,18 @@ class ParseError(Exception):
     pass
 
 
-def code_spans(md):
-    """(line_no, text) of inline code spans and GitHub links into this repo, outside fenced blocks and outside
-    tables whose header names an old value (migration tables). Relative links are the docs build's job."""
+def code_spans(md, fences=False):
+    """(line_no, text) of inline code spans and GitHub links into this repo, outside tables whose header names an
+    old value (migration tables); fenced block lines count as spans only with `fences`. Relative links are the docs
+    build's job."""
     out, fence, old_table, prev_table = [], False, False, False
     for i, line in enumerate(md.splitlines(), 1):
         if line.lstrip().startswith(("```", "~~~")):
             fence = not fence
             continue
         if fence:
+            if fences and line.strip():
+                out.append((i, line.strip()))
             continue
         is_table = line.startswith("|")
         if is_table and not prev_table:  # the header row
@@ -57,16 +63,19 @@ def code_spans(md):
     return out
 
 
-def history_lines(md):
-    """line numbers inside a paragraph or list that tells a name's history (HISTORY_RE)"""
+ITEM_RE = re.compile(r"^\s*(?:\||[-*+] |\d+\. )")
+
+
+def history_lines(md, rx=HISTORY_RE):
+    """line numbers inside a paragraph, list item or table row that tells a name's history (rx)"""
     out, block = set(), []
     for i, line in enumerate(md.splitlines() + [""], 1):
-        if line.strip():
+        if line.strip() and not (block and (ITEM_RE.match(line) or block[-1][1].startswith("|"))):
             block.append((i, line))
             continue
-        if any(HISTORY_RE.search(t) for _, t in block):
+        if rx.search(" ".join(t.strip() for _, t in block)):
             out |= {n for n, _ in block}
-        block = []
+        block = [(i, line)] if line.strip() else []
     return out
 
 
@@ -267,7 +276,7 @@ def renamed_findings(rens, pages):
             hist = history_lines(md)
             for ln, span in code_spans(md):
                 other = {c for c in re.findall(r"\b(\w+\.conf)\b", span) if c != conf}
-                if conf and other:
+                if conf and other or span.startswith("del-config"):
                     continue  # names another conf file
                 for tok in re.split(r"[\s,;()]+", span):
                     tok = re.sub(r"^\w+\.conf::", "", tok)
@@ -275,6 +284,92 @@ def renamed_findings(rens, pages):
                     if stem.fullmatch(name) and ln not in hist:
                         bad.append(f"{rel}:{ln}: `{span}` was renamed to {new}" + (f" ({conf})" if conf else ""))
                         break
+    return bad
+
+
+MOVED_SITE = re.compile(r'"[^"\n]*(?:no longer read|(?:was|were) moved to)')
+
+
+def _strings(txt, name, n=1):
+    """the string literals of the array or initializer list `name`, which must hold some (in groups of n)"""
+    m = re.search(r"\b%s\b[^=;{]*=?\s*\{(.*?)\};" % re.escape(name), txt, re.S)
+    lits = re.findall(r'"(\w+)"', m.group(1)) if m else []
+    if not lits or len(lits) % n or re.sub(r'"\w+"|[\s,{}]', "", m.group(1)):
+        raise ParseError(f"moved keys: {name} not found or not a plain list of names")
+    return lits
+
+
+def _moved_sites(txt):
+    """rejection literals outside a log call or a rename message (one per statement)"""
+    n = 0
+    for m in MOVED_SITE.finditer(txt):
+        stmt = txt[max(txt.rfind(c, 0, m.start()) for c in ";{}") + 1:txt.find(";", m.start())]
+        if not re.search(r"ESP_LOG[WIDV]|UART_LOG|was renamed to", stmt):
+            n += 1
+    return n
+
+
+def moved(sources):
+    """[(conf, key, where to)] for keys the firmware rejects in one conf file; key "*" is the whole file. Every
+    'no longer read' / 'was moved to' literal outside a log call or a rename message, and every call of the
+    sync.conf mover, must be parsed, or this raises. A message split over several literals is not seen."""
+    txt = "\n".join(sources)
+    sites, out, parsed = _moved_sites(txt), [], 0
+    if re.search(r'"sensor\.conf: " \+ k \+ " is no longer read', txt):
+        out += [("sensor.conf", r + sfx, "hv_/lv_ side key") for r in _strings(txt, "SensorRoleChannels")
+                for sfx in _strings(txt, "SensorKeySuffixes")]
+        parsed += 1
+    if re.search(r'"limits\.conf: "\) \+ r \+ " is no longer read', txt):
+        out += [("limits.conf", r, "hv_/lv_ side key") for r in _strings(txt, "LimitRoleKeys")]
+        parsed += 1
+    if re.search(r'\+ o \+ " was moved to sync\.conf " \+ n', txt):
+        lits = _strings(txt, "movedSync", 2)
+        pairs = list(zip(lits[::2], lits[1::2]))
+        calls = re.findall(r'\bmoved\((.*?)\);', txt)
+        for c in calls:
+            m = re.fullmatch(r'\w+, "(\w+\.conf)", (m\[0\], m\[1\]|k, k\.c_str\(\))', c.strip())
+            if not m:
+                raise ParseError(f"moved keys: a sync.conf mover call that could not be parsed: moved({c})")
+            out += [(m.group(1), o, f"sync.conf {n}") for o, n in pairs] if m.group(2).startswith("m") \
+                else [(m.group(1), "*", "sync.conf")]
+        if not calls:
+            raise ParseError("moved keys: the sync.conf mover has no callers")
+        parsed += 1
+    for m in re.finditer(r'"(\w+\.conf) (\w+) is no longer read, (?:set|move) \w+ (?:in|to) (\w+\.conf)', txt):
+        out.append((m.group(1), m.group(2), m.group(3)))
+        parsed += 1
+    for m in re.finditer(r'for \(auto k: \{([^}]*)\}\)[^;]*?(?:\n[^\n]*){0,4}?std::string\("(\w+\.conf) "\) \+ k \+ '
+                         r'" is no longer read, move it to (\w+\.conf)', txt):
+        out += [(m.group(2), k, m.group(3)) for k in re.findall(r'"(\w+)"', m.group(1))]
+        parsed += 1
+    if parsed != sites:
+        raise ParseError(f"{sites} 'no longer read'/'was moved to' rejections in src/, {parsed} parsed")
+    return out
+
+
+def moved_findings(mv, pages):
+    """A moved key is flagged on its file's reference page, and anywhere a span names it with that file
+    (`f.conf::key`, `set-config f.conf key`). A whole moved file is flagged wherever a span names it."""
+    bad = []
+    for rel, md in pages.items():
+        hist, lines = history_lines(md, MOVED_HISTORY_RE), md.splitlines()
+        page = re.sub(r"\.mdx?$", "", rel)
+        for ln, span in code_spans(md, fences=True):
+            if ln in hist or span.startswith("del-config"):  # removing the key is the migration
+                continue
+            confs = set(re.findall(r"\b(\w+\.conf)\b", span))
+            toks = re.split(r"[^\w.]+|\.conf\b", span)
+            line_confs = set(re.findall(r"\b(\w+\.conf)\b", lines[ln - 1]))
+            for conf, key, to in mv:
+                if key == "*":
+                    hit = conf in confs
+                elif page == f"reference/config/{conf[:-5]}":
+                    hit = key in toks and not (confs - {conf}) and not (not confs and line_confs - {conf})
+                else:
+                    hit = conf in confs and key in toks
+                if hit:
+                    bad.append(f"{rel}:{ln}: `{span}`: {conf} {'' if key == '*' else key + ' '}moved to {to}")
+                    break
     return bad
 
 
@@ -296,6 +391,7 @@ def main(argv=None):
                                 pages["guide/getting-started/build-options.md"])
         bad += service_findings(service_names(sources), pages["reference/services.md"])
         bad += renamed_findings(renames(sources), pages)
+        bad += moved_findings(moved(sources), pages)
     except (ParseError, KeyError, OSError) as e:
         print(f"check_docs_drift: cannot evaluate: {e}", file=sys.stderr)
         return 2

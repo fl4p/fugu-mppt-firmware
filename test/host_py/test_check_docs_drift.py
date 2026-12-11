@@ -241,3 +241,106 @@ def test_main_unevaluable_root_exits_2(tmp_path):
     assert cdd.main(["--root", str(tmp_path)]) == 2
     root = _git_repo(tmp_path / "r", {"src/a.cpp": 'Service("mqtt", "x")\n'})
     assert cdd.main(["--root", str(root)]) == 2  # sources but no docs pages
+
+
+# moved
+
+def _real():
+    src = [p.read_text(errors="replace") for p in sorted((ROOT / "src").rglob("*")) if p.suffix in (".h", ".cpp", ".c")]
+    pages = {str(p.relative_to(ROOT / cdd.DOCS)): p.read_text() for p in sorted((ROOT / cdd.DOCS).rglob("*.md*"))}
+    return cdd.moved(src), pages
+
+
+def test_moved_parsed_from_all_forms():
+    mv, _ = _real()
+    keys = {(c, k) for c, k, _ in mv}
+    for want in [("sensor.conf", "vin_ch"), ("sensor.conf", "iout_factor"), ("sensor.conf", "vout_midpoint"),
+                 ("limits.conf", "vout_max"), ("limits.conf", "iin_max"), ("converter.conf", "sync_role"),
+                 ("converter.conf", "sync_phase_ns"), ("bsync.conf", "*"), ("board.conf", "ntc_ch"),
+                 ("board.conf", "ina226_ov")]:
+        assert want in keys, want
+    assert ("sensor.conf", "ntc_ch") not in keys and ("charger.conf", "vout_max") not in keys
+    assert ("converter.conf", "sync_phase_deg") in keys
+    assert len(mv) == 4 * 9 + 4 + 3 + 1 + 1 + 3  # role x suffix, limits, sync, bsync, ntc_ch, ina226_*
+
+
+SYNC = """
+static const char *const movedSync[][2] = {
+    {"a_role", "w_role"}, {"a_x","w_x"},
+    {"a_1", "w_1"}, {"a_2", "w_2"}, {"a_3", "w_3"}, {"a_4", "w_4"}, {"a_5", "w_5"}, {"a_6", "w_6"},
+    {"a_7", "w_7"}, {"a_8", "w_8"}, {"a_9", "w_9"}, {"a_10", "w_10"}, {"a_11", "w_11"}, {"a_12", "w_12"}};
+throw std::runtime_error(std::string(fn) + ": " + o + " was moved to sync.conf " + n);
+for (auto &m: movedSync) moved(converterConf, "converter.conf", m[0], m[1]);
+for (auto &k: bsyncConf.keys()) moved(bsyncConf, "bsync.conf", k, k.c_str());
+"""
+
+
+def test_moved_sync_table_parsed_whole():
+    mv = cdd.moved([SYNC])
+    assert len(mv) == 15 and ("converter.conf", "a_x", "sync.conf w_x") in mv and ("bsync.conf", "*", "sync.conf") in mv
+
+
+def test_moved_unparsed_callers_arrays_and_sites_raise():
+    for bad in [SYNC + 'moved(boardConf, "board.conf", "sync_pin", "wired_pin");\n',
+                SYNC.replace('{"a_x","w_x"},', 'kX,'),
+                'LimitRoleKeys[] = {kVinMax};\nthrow std::runtime_error(std::string("limits.conf: ") + r + " is no longer read; x");',
+                SYNC + 'if (x) throw std::runtime_error("tele.conf: " + k + " is no longer read"); else ESP_LOGW("a", "b");',
+                SYNC + 'throw std::runtime_error("tele.conf: these keys are no longer read");']:
+        with pytest.raises(cdd.ParseError):
+            cdd.moved([bad])
+
+
+def test_moved_keys_flagged_on_real_pages():
+    mv, pages = _real()
+    pages = dict(pages)
+    pages["reference/config/limits.md"] += "\n| `vout_max` | 30 | stale |\n"
+    pages["reference/config/sensor.md"] += "\nSet `vin_ch=2`.\n"
+    pages["guide/new.md"] = ("Run `set-config limits.conf vin_max 60`.\n\n`converter.conf::sync_role`\n\n"
+                             "Edit `bsync.conf`.\n\nIn `board.conf`, `ntc_ch` stays.\n")
+    bad = cdd.moved_findings(mv, pages)
+    assert sorted(bad) == sorted([
+        f"reference/config/limits.md:{pages['reference/config/limits.md'].count(chr(10))}: `vout_max`: limits.conf vout_max moved to hv_/lv_ side key",
+        f"reference/config/sensor.md:{pages['reference/config/sensor.md'].count(chr(10))}: `vin_ch=2`: sensor.conf vin_ch moved to hv_/lv_ side key",
+        "guide/new.md:1: `set-config limits.conf vin_max 60`: limits.conf vin_max moved to hv_/lv_ side key",
+        "guide/new.md:3: `converter.conf::sync_role`: converter.conf sync_role moved to sync.conf wired_role",
+        "guide/new.md:5: `bsync.conf`: bsync.conf moved to sync.conf",
+    ])  # `ntc_ch` alone, outside board.md, names no file: not covered
+
+
+def test_moved_key_current_elsewhere_and_history_pass():
+    mv, _ = _real()
+    pages = {
+        "reference/config/charger.md": "| `vout_max` | 14.4 |\n",
+        "reference/config/sensor.md": "| `ntc_ch` | 3 |\n",
+        "reference/config/limits.md": "Battery: `charger.conf vout_max`.\n",
+        "guide/a.md": "`charger.conf::vout_max` and `sensor.conf::ntc_ch`\n\n"
+                      "The beacon keys moved from\n`bsync.conf` to sync.conf.\n\n"
+                      "A `board.conf::ntc_ch` left over from earlier\nfirmware fails setup.\n",
+    }
+    assert cdd.moved_findings(mv, pages) == []
+
+
+def test_moved_scoped_history_fences_tokens_and_prose():
+    mv, _ = _real()
+    pages = {
+        "reference/config/limits.md": ("| key | value |\n|---|---|\n| `vin_max` | 60 |\n| `hv_max` | migrated from the role keys |\n\n"
+                                       "The battery cap `vout_max` lives in charger.conf.\n\n`del-config limits.conf iin_max`\n"),
+        "reference/config/converter.mdx": "- `sync_role`: leader\n- `topo`: the duty moved to the HS side\n",
+        "reference/config/sensor.md": "```ini\nvin_ch=2\n```\n\n`vin_rh: 47`\n",
+        "guide/a.md": "`limits.conf/iin_max` `sensor.conf:vout_ch`\n\n```bash\nset-config limits.conf vin_max 60\n```\n",
+    }
+    bad = cdd.moved_findings(mv, pages)
+    assert sorted(b.split(": `")[0] for b in bad) == sorted([
+        "reference/config/limits.md:3", "reference/config/converter.mdx:1", "reference/config/sensor.md:2",
+        "reference/config/sensor.md:5", "guide/a.md:1", "guide/a.md:1", "guide/a.md:4"]), bad
+
+
+def test_moved_history_words_do_not_exempt_paths():
+    pages = {"a.md": "The script moved to `etc/gone.py`.\n"}
+    assert cdd.path_findings(pages, lambda p: False) == ["a.md:1: path etc/gone.py does not exist"]
+
+
+def test_moved_partial_parse_raises():
+    with pytest.raises(cdd.ParseError):
+        cdd.moved(['throw std::runtime_error("tele.conf: " + k + " is no longer read, see mqtt.conf");'])
+    assert cdd.moved(['ESP_LOGW("x", "board.conf %s is no longer read, remove it", k);']) == []
