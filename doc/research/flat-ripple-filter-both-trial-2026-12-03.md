@@ -212,3 +212,8 @@ Read-only check, done 2026-12-10 ~10:30 UTC. No device writes.
 - **Limits:** one partial day; no sweep after 11:17 (CV hold 11:37, float 12:09), so no midday or afternoon
   data; sweeps n=3; the light is a December morning (sweep maxima 520–598 W vs 510–640 W on the "both" days).
   A full notch day on image 1589 or later, ideally alternated with a `both` day, would firm up both questions.
+
+## Decision (2026-12-11)
+
+Trial closed. flat and fry stay on `ripple_filter=both`. The notch/both alternation is not run: the comb does no
+harm, and on current images tracking no longer depends on it.
