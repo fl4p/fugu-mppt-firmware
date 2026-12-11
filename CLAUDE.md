@@ -80,7 +80,7 @@ main-checkout build: it carries other sessions' uncommitted edits.
 ../fugu-fleet-wt/build/fleet/fugu-firmware.bin -n`, then without `-n`. Devices go one after the other; a failure stops
 the rest. It reads the broker and credentials from `etc/mqtt.env` (main checkout's as fallback), tunnels through
 `havan-ts` when the broker is not directly reachable, locks onto the exact hostname and runs pre-flight checks (also in
-`-n`): its own checkout behind origin/main in the OTA tooling or with `etc/fugu`/`etc/idf-devtools` checked out
+`-n`): the device's own `lock.sh` lock held by another caller (refused; `--ignore-device-lock`), its own checkout behind origin/main in the OTA tooling or with `etc/fugu`/`etc/idf-devtools` checked out
 behind their pins (refused unless `--allow-stale-tools`; a stale checkout once lost a failed OTA's ELF), image flags (from the image's sha-matched sidecar, else `config/sdkconfig.json` in its build dir; a copied .bin
 without either is gate-driver UNVERIFIED), a `PENDING_VERIFY` running image, a `-dirty` image (refused for fry/flat unless `--allow-dirty` when the tree it was built in has
 uncommitted firmware inputs; non-firmware dirt does not block), conf keys the image fails setup on (renamed, moved or role

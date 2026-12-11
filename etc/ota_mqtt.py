@@ -43,7 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from etc.fugu.console import Console  # noqa: E402
 from etc.fugu.transport import MqttTransport  # noqa: E402
-from etc.fugu_console import (Locks, broker_endpoint, etc_file, free_port, load_env_file,  # noqa: E402
+from etc.fugu_console import (LOCK_SH, Locks, broker_endpoint, etc_file, free_port, load_env_file,  # noqa: E402
                               owner, relay_ssh_dest, run_ota, tcp_ok)
 from ota_common import (archive_elf, bootinfo_row, build_config, build_config_hint, build_config_sidecar,  # noqa: E402
                         build_gate_driver,
@@ -571,9 +571,52 @@ def run_device(args, name, *rest):
         return 2
 
 
+def device_lock_check(args, name, run=subprocess.run):
+    """False (dry-run: would_refuse) when the device's own lock.sh lock is held by someone other than the caller
+    (the agent running this tool, so no AGENT_LOCK_OWNER_PID), or its state cannot be told."""
+    if getattr(args, 'ignore_device_lock', False):
+        return True
+    deadline = time.monotonic() + getattr(args, 'lock_wait', 0.0)
+    while True:
+        why = None
+        try:
+            env = {k: v for k, v in os.environ.items() if k != 'AGENT_LOCK_OWNER_PID'}
+            r = run([LOCK_SH, 'status', name], capture_output=True, text=True, timeout=30, env=env)
+            out = (r.stdout + r.stderr).strip()
+            lines = out.splitlines()
+            held = next((l for l in lines if l.startswith('HELD ')), None)
+            flagged = any(l.startswith('FLAGGED ') for l in lines)
+            if r.returncode == 2 and 'not a registered resource' in out:
+                return True  # the device has no lock
+            if r.returncode == 0 and lines and lines[0].startswith('FREE '):
+                return True
+            if r.returncode == 1 and held and held.endswith('[stale — holder pid dead]') and not flagged:
+                return True
+            if r.returncode == 1 and held:
+                m = run([LOCK_SH, 'mine', name, '--quiet'], capture_output=True, text=True, timeout=30, env=env)
+                if m.returncode == 0:
+                    return True
+                why = f'held by another caller:\n{out}' if m.returncode == 1 else \
+                    f'held, ownership unverified (mine exit {m.returncode}):\n{out}'
+            else:
+                why = f'state unverified (status exit {r.returncode}): {out}'
+        except Exception as e:
+            why = f'state unverified: {type(e).__name__}: {e}'
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(min(10.0, max(0.0, deadline - time.monotonic())))
+    print(f'⛔ device lock {name} {why}\n   take it (lock.sh acquire {name}) or ask its holder; '
+          f'--ignore-device-lock overrides')
+    if args.dry_run:
+        args.would_refuse = True
+        return True
+    return False
+
+
 def preflight(args, con, tap, name, image, before):
-    """guards() plus device activity, RTC layout and the last OTA record. Returns False to stop."""
-    ok = guards(args, con, image, before, name)
+    """guards() plus device lock, activity, RTC layout and the last OTA record. Returns False to stop."""
+    ok = device_lock_check(args, name)
+    ok = guards(args, con, image, before, name) and ok
     ok = conf_keys_check(args, con, name) and ok
     busy = []
     rc = ' '.join(con.command('rect-cal status', timeout=8))
@@ -941,7 +984,9 @@ def main():
     ap.add_argument('--allow-dirty', action='store_true',
                     help=f'push a -dirty image with uncommitted firmware inputs to {"/".join(LIVE)}')
     ap.add_argument('--lock-wait', type=float, default=0.0,
-                    help='s to wait for a held ota-<device>/ota-relay lock (default 0: refuse)')
+                    help='s to wait for a held device/ota-<device>/ota-relay lock (default 0: refuse)')
+    ap.add_argument('--ignore-device-lock', action='store_true',
+                    help="push although another caller holds the device's own lock.sh lock")
     ap.add_argument('--relay', choices=('auto', 'always', 'never'), default='auto',
                     help='serve via the relay host: auto (when this host is not on the broker LAN)')
     ap.add_argument('--broker', default=os.environ.get('MQTT_HOST'), help='default $MQTT_HOST')

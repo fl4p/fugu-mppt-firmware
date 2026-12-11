@@ -96,6 +96,77 @@ class Guards(unittest.TestCase):
             sys.stdin = stdin
 
 
+class DeviceLock(unittest.TestCase):
+    """device_lock_check against a fake lock.sh: (status exit, status text, mine exit)."""
+
+    @staticmethod
+    def fake(st_rc, st_out, mine_rc=1, boom=False):
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd[1])
+            if boom:
+                raise OSError('lock.sh missing')
+            if cmd[1] == 'status':
+                return NS(returncode=st_rc, stdout=st_out, stderr='')
+            return NS(returncode=mine_rc, stdout='', stderr='')
+        return run, calls
+
+    def check(self, dry, *fk, **kw):
+        a = NS(dry_run=dry, would_refuse=False, lock_wait=0.0, ignore_device_lock=False)
+        run, calls = self.fake(*fk, **kw)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ok = M.device_lock_check(a, 'bench139c', run=run)
+        return ok, a.would_refuse, calls
+
+    def test_free_stale_unregistered_and_mine_pass(self):
+        self.assertEqual(self.check(False, 0, 'FREE bench-139c')[:2], (True, False))
+        self.assertEqual(self.check(False, 1, 'HELD x by pid 1 [stale — holder pid dead]')[:2], (True, False))
+        self.assertEqual(self.check(False, 2, "REFUSED 'x': not a registered resource.")[:2], (True, False))
+        self.assertEqual(self.check(False, 1, 'HELD bench-139c by pid 5', mine_rc=0)[:2], (True, False))
+
+    def test_held_by_another_caller_refused(self):
+        held = (1, 'HELD bench-139c by pid 5124, session <none> [idle 19m]')
+        self.assertEqual(self.check(False, *held)[:2], (False, False))
+        self.assertEqual(self.check(True, *held)[:2], (True, True))  # -n reports the refusal
+
+    def test_stale_word_elsewhere_and_flags(self):
+        live = 'HELD bench-139c by pid 5, session stale-full-fix [PARKED 3m: testing stale BMS]'
+        self.assertFalse(self.check(False, 1, live)[0])
+        flag = 'FLAGGED bench-139c:\n  reason: rig rewired\n'
+        self.assertTrue(self.check(False, 1, flag + 'HELD bench-139c by pid 5', mine_rc=0)[0])  # the holder
+        self.assertFalse(self.check(False, 1, flag + 'HELD bench-139c by pid 5')[0])
+        self.assertFalse(self.check(False, 1, flag + 'HELD x by pid 1 [stale — holder pid dead]')[0])
+        self.assertFalse(self.check(False, 1, 'FREE bench-139c (but FLAGGED — acquire will refuse)')[0])
+        self.assertFalse(self.check(False, 1, 'HELD x by pid 5 [lease EXPIRED 3m ago -- takeable]')[0])
+
+    def test_lock_wait_polls_until_free(self):
+        a = NS(dry_run=False, would_refuse=False, lock_wait=5.0, ignore_device_lock=False)
+        seq = iter([NS(returncode=1, stdout='HELD x by pid 5', stderr=''), NS(returncode=1, stdout='', stderr=''),
+                    NS(returncode=0, stdout='FREE x', stderr='')])
+        with patch.object(M.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(M.device_lock_check(a, 'x', run=lambda *c, **k: next(seq)))
+
+    def test_lock_wait_gives_up_at_the_deadline(self):
+        a = NS(dry_run=False, would_refuse=False, lock_wait=0.05, ignore_device_lock=False)
+        run, calls = self.fake(1, 'HELD x by pid 5')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(M.device_lock_check(a, 'x', run=run))
+        self.assertGreaterEqual(calls.count('status'), 1)
+
+    def test_unevaluable_is_refused_not_ok(self):
+        self.assertFalse(self.check(False, 1, 'HELD x by pid 5', mine_rc=3)[0])  # mine: cannot tell yet
+        self.assertFalse(self.check(False, 0, '')[0])
+        self.assertFalse(self.check(False, 7, 'garbage')[0])
+        self.assertFalse(self.check(False, 0, '', boom=True)[0])
+
+    def test_override(self):
+        a = NS(dry_run=False, would_refuse=False, lock_wait=0.0, ignore_device_lock=True)
+        run, calls = self.fake(1, 'HELD x by pid 5')
+        self.assertTrue(M.device_lock_check(a, 'bench139c', run=run))
+        self.assertEqual(calls, [])
+
+
 class FakeConfCon:
     """get-config replies from a {file: text} map; a file mapped to None never completes."""
     def __init__(self, files):
