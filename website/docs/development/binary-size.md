@@ -297,8 +297,8 @@ image.
 `etc/idf-devtools/image_layout.py <build dir>` prints the IROM offset and how far DROM may still grow or shrink:
 
 ```
-build/fleet/fugu-firmware.bin: 1802032 B (0x1b7f30), 69840 B free of 0x1c9000
-  IROM at 0x60018 (page 6): DROM len 0x51c7c may grow 58208 B / shrink 7296 B before IROM moves a page
+build/fleet/fugu-firmware.bin: 1756576 B (0x1acda0), 115296 B free of 0x1c9000
+  IROM at 0x50018 (page 5): DROM len 0x49f7c may grow 24672 B / shrink 40832 B before IROM moves a page
 ```
 
 The firmware-build CI runs it on every build, warns when DROM is within 4 KB of either edge, and fails the production

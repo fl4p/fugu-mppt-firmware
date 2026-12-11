@@ -60,10 +60,10 @@ sitting in ROM download mode (see [Traps](#traps)).
 
 ## Build and flash
 
-Build and flash the node with ESP-IDF 5.5 or later:
+Build and flash the node with ESP-IDF 6.0, the version the firmware uses:
 
 ```bash
-. $IDF_PATH/export.sh   # ESP-IDF 5.5+
+. $IDF_PATH/export.sh   # ESP-IDF 6.0
 cd etc/bsync-beacon
 idf.py set-target esp32s3     # once
 idf.py -p /dev/cu.usbmodemXXX flash
