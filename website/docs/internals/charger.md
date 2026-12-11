@@ -144,6 +144,14 @@ retained state and starts with the stale limits above.
 The stop logs `backoff 4s [stale-full]`, and `status` adds
 `OFF (BMS stale near full)` to the charger state.
 
+With the cell data gone, neither the repeated runs nor a power-on boot need a
+second limit to keep a full pack in range. Both charge under the stale limit,
+`vout_offset_max` below `vout_max_fallback`, where a full pack takes almost no
+current. They charge it past `vout_max_fallback` only when the Vout reading is
+also low by more than `vout_offset_max`. A cell that then rises to its limit
+still trips the BMS's own over-voltage cut-off, which does not depend on the
+data feed.
+
 ## Recharge release
 
 The charger releases termination after a set amount of net discharge, not on
