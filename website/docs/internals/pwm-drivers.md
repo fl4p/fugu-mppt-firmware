@@ -150,7 +150,7 @@ two writes publishes a *mixed* pair. Order the writes so the mixed pair stays or
 widens (`cmpHS` increasing), write `cmpLS` first; when HS narrows, write `cmpHS` first.
 
 The normal control path is safe without this because duty moves by a few counts per tick and
-`pwmRectMin` (~330 ct) covers the gap. The per-tick commit (`drvCommit`) always writes HS then LS,
+`pwmRectMin` (in a buck the `boot_refresh_ns` pulse, 2 µs by default, plus the HS→LS dead time) covers the gap. The per-tick commit (`drvCommit`) always writes HS then LS,
 since the step between ticks is small.
 
 The order matters wherever `cmpHS` jumps by a large amount. On a PWM-frequency change

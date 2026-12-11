@@ -186,7 +186,8 @@ For each device it:
    diffs the `--check` outputs.
 
 It exits with 0 when updated, already current or a dry run passed, 1 when an OTA or verification failed or was
-refused, and 2 on a setup error.
+refused, and 2 on an error before `ota` was sent: no broker, MQTT connect failed, wrong hostname or project, no
+`bootinfo` reply, an unusable image or ELF, failed staging, or a link lost before `ota`.
 
 ```bash
 .venv/bin/python3 etc/ota_mqtt.py --name <hostname> --bin build/fugu-firmware.bin -n   # dry run first

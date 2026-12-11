@@ -93,7 +93,10 @@ Keep these points in mind when you push an image:
   against the running image or a tamp-compressed image when the device offers it, and only falls back to the raw
   image. It also depends on the staging ring (256 KB in PSRAM, else 8 KB of internal heap, logged as
   `OTAB RING <n>`) and on how much flash the push writes (sectors that already hold the right bytes are skipped).
-  Raw pushes of a whole image run at about 13 kB/s with the 256 KB ring and 2–7 kB/s with the 8 KB ring.
+  Raw pushes of a whole image with the default sender ran at about 13 kB/s with the 256 KB ring and 2–7 kB/s with
+  the 8 KB ring. With a tuned link (15 ms connection interval, 2M PHY, 495-byte writes) the component measured about
+  43 kB/s on a PSRAM ESP32-S3
+  ([esp-ota-ble throughput](https://github.com/fl4p/esp-ota-ble#throughput-tuning)).
 - **No PSRAM, tight heap.** Without PSRAM the ring falls back to 8 KB of internal heap. If even that fails to
   allocate, `begin` fails with `OTAB FAIL no-mem`.
 - **Image size.** `begin` rejects oversized images: `size` must be ≤ the passive partition size, 1 871 872 B

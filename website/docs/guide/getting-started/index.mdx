@@ -36,8 +36,8 @@ python3 etc/fugu_console.py -p $ESPPORT     # interactive console
 </TabItem>
 <TabItem value="windows" label="Windows">
 
-Run these commands in the ESP-IDF PowerShell (the Start menu shortcut that the installer creates), from the folder
-where you keep projects:
+Run these commands in a PowerShell with the ESP-IDF environment activated (see [Install ESP-IDF](#install-esp-idf)),
+from the folder where you keep projects:
 
 ```powershell
 git clone --recursive https://github.com/fl4p/fugu-mppt-firmware
@@ -98,9 +98,12 @@ Source `export.sh` in every new shell before running `idf.py`.
 </TabItem>
 <TabItem value="windows" label="Windows">
 
-Use the [ESP-IDF Windows Installer](https://dl.espressif.com/dl/esp-idf/) and select ESP-IDF v6.0.3 with the
-`esp32s3` target. The installer installs Git, Python, and the toolchain. It also adds PowerShell and CMD shortcuts that
-open a shell with the environment exported.
+ESP-IDF 6.0 installs on Windows with the
+[ESP-IDF Installation Manager](https://docs.espressif.com/projects/esp-idf/en/v6.0.3/esp32s3/get-started/windows-setup.html)
+(EIM, also `winget install Espressif.EIM`). Choose Custom Installation to select v6.0.3; EIM installs missing
+prerequisites such as Git and Python, and the toolchain. To get a shell with the environment activated, open the EIM
+dashboard and click Open IDF Terminal, or use the PowerShell shortcut EIM places on the desktop (for example
+`IDF_v6.0.3_Powershell`).
 
 To install manually from a clone of ESP-IDF, run `install.ps1 esp32s3`, then run `. .\export.ps1` in every new
 PowerShell. In CMD, use `install.bat` and `export.bat` instead.

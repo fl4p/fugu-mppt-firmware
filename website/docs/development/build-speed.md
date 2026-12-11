@@ -8,7 +8,7 @@ sidebar_position: 4
 ## Rebuild cost
 
 Edits to config and CMake files are expensive, while source-only edits under `src/` rebuild
-minimally. The build has about 1,500 object files (1,568 in an earlier count; the number varies with the feature flags), and arduino-esp32 and the IDF components dominate them.
+minimally. The app has about 1,500 object files (1,516 in the production build, plus 122 for the bootloader; the number varies with the feature flags), and arduino-esp32 and the IDF components dominate them.
 Almost every TU includes the generated `sdkconfig.h`.
 
 An edit to `sdkconfig.defaults`, `CMakeLists.txt`, `main/idf_component.yml`, or a `Kconfig`
