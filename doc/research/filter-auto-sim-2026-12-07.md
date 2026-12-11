@@ -724,3 +724,23 @@ samples of each capture's Iout channel, as a ratio to the capture mean (adcscope
   amplitude) is the closer model at high current. The pv8a-inv overload trips are therefore not expected on an
   installation like the own one; an inverter with much larger absolute shunt ripple stays untested.
 
+## Low-light sweep cost: mechanism, no fix landed (2026-12-11)
+
+Debug run of wx-sweep-learn-off (clean, both): the boot sweep records 21.1 W at 73.7 V, where the plant gives about
+19.2 W (true MPP 20.3 W at 58.6 V). On the capacitor-dominated stretch near the upper peak the cap-discharge rule
+of `sweepPaceUpdate()` (`src/control/mppt.h`) slows the ramp to pace 0.03; at that speed the discharge term looks
+small, so the next pace window jumps straight to 4.0. `_paceCap` is refreshed once per window, so for a window the
+fast ramp's discharge reads as power: a phantom maximum. The comb's extra delay makes the slow/fast swing larger.
+
+Two fixes, each against the current main on pgx93 (220-scenario suite; 6 low-light scenarios x fry, fry-wander,
+flat x 4 seeds x notch/both with replayed noise):
+
+| fix | suite verdicts | clean wx-sweep-learn(-off) | noisy, both: dawn / sweep-learn / learn-off / low | dawn no-MPP backoffs (12 runs, both) |
+|---|---|---|---|---|
+| pace may at most double per window | unchanged | +1.1 / +1.1 pp | -0.54 / +0.08 / +0.08 / -0.08 pp | 58 -> 60 |
+| scale `_paceCap` by the pace jump | unchanged | 0 / 0 | 0.00 / -0.30 / +0.07 / +0.02 pp | 58 -> 58 |
+
+The first removes the phantom but slows sweeps, which costs more at dawn than it saves; the second over-corrects
+for one window and the phantom appears in the next (power reading still lagging the Vin-based estimate). Neither
+is a net gain for the default, so neither landed; the low-light cost stays a documented trade-off of `both`.
+
