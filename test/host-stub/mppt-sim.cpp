@@ -1751,12 +1751,13 @@ static int runWx(const std::string &name, Wx &wx) {
         {
             // whole run (from 0, boot sweep and every mode in it) and the limiters' plant overshoot (from statsFrom)
             const float vCap = mppt.charger.Vout_max(), vPk = g_vconv.takeVoutMax();
-            const float iLim = std::fmin(mppt.limits.Iout_max, mppt.charger.Iout_max()), io = g_vconv.getIoutAvg();
+            const float iLim = std::fmin(mppt.limits.Iout_max, mppt.charger.Iout_max());
             fa.t += dt, fa.eG += pG * dt, fa.ePv += pPv * dt;
             fa.eUse += std::min(pG, std::max(0.f, vCap * (vCap - g_vconv.getVbat()) / g_vconv.getRbat())) * dt;
             // cap-compliant harvest: pPv scaled by the share of the chunk's mean output current the battery takes at the
             // Vout cap ((vCap - vbat) / rbat) and within the Iout limit; current above either earns nothing
             const double im = dt > 0 ? (g_qOut - q0) / dt : 0;
+            const float io = (float) im;
             const float iOk = std::fmin(iLim, g_vconv.getRbat() > 0 ? (vCap - g_vconv.getVbat()) / g_vconv.getRbat() : INFINITY);
             ccK = im > iOk && im > 0 ? (float) (std::max(0.f, iOk) / im) : 1.f;
             fa.eCc += pPv * ccK * dt;

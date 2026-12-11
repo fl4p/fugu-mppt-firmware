@@ -613,7 +613,8 @@ and the pv8a-inv overload trips. Binary from origin/main a5e3306c plus a sim log
 Setup: the fry (512 sps) and flat (1469 sps) profiles plus 0.26 V spiky bus ripple (shape 2, a real plant bus
 disturbance) at 37, 50, 100, 120, 150 and 233 Hz; wx-sun (250 / 300 W), wx-cloud, wx-cloud-cv, wx-ovl-sun; 3 seeds;
 notch+d0 against both+d0 and both+d8. 120 Hz sits inside the adaptive notch band, 37/50/150/233 Hz outside it. 1 kHz
-was dropped: the plant steps once per ADC tick, so it would alias in the plant itself.
+was dropped: the plant advances the ripple phase per PWM cycle, but the readings are point samples without the
+INA226/ADC conversion averaging that would attenuate it, so the result would mostly show the sim's aliasing.
 
 Cap-compliant gain of both+d8 over notch+d0, pp, mean of 3 seeds:
 
@@ -628,36 +629,56 @@ Cap-compliant gain of both+d8 over notch+d0, pp, mean of 3 seeds:
 | flat | wx-cloud-cv | +16.06 | +12.62 | +10.55 | +11.74 | +11.74 | +16.02 |
 | flat | wx-ovl-sun | +0.62 | +0.82 | +0.77 | +0.67 | +1.33 | +0.92 |
 
-- No loss beyond -0.21 pp (fry 50 Hz wx-cloud, worst seed -0.28). both+d0 is within 0.1 pp of both+d8.
-- 0 trips in all 432 runs; every wx-ovl-sun verdict passes (3/3 for each config and frequency).
-- The comb also helps off its tuning: its one-period moving average is a low-pass that removes most of a spiky
-  waveform's harmonics, while the notch only attenuates a band around its frequency.
+- No condition-mean loss beyond -0.21 pp (fry 50 Hz wx-cloud, worst seed -0.28). both+d0 is within 0.12 pp of
+  both+d8.
+- 0 trips in all 432 runs; every wx-ovl-sun verdict passes (108/108; the verdict means no Iout-OC trip in the
+  episode, not an envelope check).
+- The comb also helps off 100 Hz. It is not fixed there: its length is fs / notch frequency, and the adaptive
+  tracker (80-140 Hz) locks onto an in-band harmonic of an out-of-band fundamental (one flat 37 Hz run: notch
+  100 -> 110.7 Hz, the 3rd harmonic). The comb then rejects that harmonic family and smooths the rest as a ~9 ms
+  moving average. The grid does not keep the tuning history, so this is shown for that run only.
 - The CV gains are the mean-vs-peak effect of Review 3 again, now with real bus ripple: under both+d8 the plant
-  Vout is above cap + 20 mV for 370-420 s of 900 (peaks 215-314 mV, about the ripple amplitude): the limiter regulates the mean.
-  Notch+d0 holds the peaks lower where the ripple is off-tune (flat 37 Hz: 9 s, 50 Hz: 64 s) and loses 13-16 pp.
-- Overload: the plant Iout-over integral rises with the comb (e.g. flat 100 Hz 46 -> 160 As in 600 s, about 0.3 A
-  mean over a 35 A limit, inside the 2 % deadband); time above the deadband 0-14 s, peak excursion up to 3.7 A
-  with either config.
+  Vout peaks reach 215-314 mV over the cap (about the ripple amplitude), and 370-420 s of 900 are in 20 ms chunks
+  whose per-cycle maximum is above cap + 20 mV (an upper bound of the time actually above it). Notch+d0 keeps the
+  peaks lower where the ripple is off-tune (flat 37 Hz: 9 s, 50 Hz: 64 s) and loses 13-16 pp. Consistent with the
+  limiter holding the mean at the cap, but not shown: the sim does not log the reading's mean error, so mean bias
+  of the notch-only reading and the comb's delay are not separated (as in Review 3).
+- Overload: the plant Iout-over integral (chunk means, see below) rises with the comb, at most 4.6 As
+  (notch+d0) against 19.5 As (both+d8) in 600 s, i.e. about 0.03 A mean over a 35 A limit; time above the
+  deadband 0-0.3 s, largest chunk-mean excursion 3.3 / 3.0 A (transients) for the two configs.
+
+Sim metric fix (review finding): the Iout-over statistic read the plant's last PWM-cycle average at each 20 ms
+chunk end, although its comment said chunk mean. With 100 Hz bus ripple a 20 ms chunk is two ripple periods, so
+that sample sits at a fixed ripple phase and is biased. It now uses the chunk mean output current (the charge
+integral the cap-compliant harvest already uses). The rerun of all 432 runs leaves every energy figure
+unchanged; the first run's overload integrals (up to 160 As) were about 10x too high. Review 3's Iout-over
+figures used the old sample: in the replay families the plant has no ripple, so the bias is small there; the
+fry+bus-* rows carry it. The Vout statistic is unchanged (per-cycle maximum over the chunk, an upper bound).
 
 ### pv8a-inv overload trips
 
 The sim now prints the Iout-OC reading. pv8a-inv wx-ovl-sun, seed 0, both+d8: all 17 trips are the raw-sample term
 (`last > 1.5 x Iout_max`, `src/control/mppt.cpp:1692`): Iout 52.5-58.0 A while med3 is 28.7-37.0 A and the EWM
 29.9-35.2 A. med3 and EWM never reach their 1.25x / 1.15x terms. The plant Iout never exceeds the limit by more than
-0.064 A.
+0.064 A (chunk-end sample, before the metric fix above).
 
 - The filters do not touch `last`. The comb only lets the converter reach the 35 A limit, where the replayed
   spikes (about +20 A) cross 1.5x; notch+d0's noisy limiter holds it lower (EWM max 0.96 x), so the same spikes
   stay under 52.5 A.
-- The spikes are an exp-1 artefact: the capture was taken at 4-5 A and is scaled about 7x to 35 A. The same
-  profile at exp 0 does not trip, and neither do the 2.5 kW own-inverter profiles (captured at 22 A) at either
-  scaling.
-- On hardware this is a property of the single-sample 1.5x term, not of the ripple filter: an installation whose
-  real single-sample current peaks exceed 1.5x the limit trips whenever it reaches the limit, whatever filter.
+- The spike size depends on the noise model: exp 1 scales the residual by Iout / Iref, Iref 4.43 A for this
+  profile, so about 7.9x at 35 A. At exp 0 the same profile does not trip, and neither do the 2.5 kW own-inverter
+  profiles (Iref 22 A) at either scaling. Which scaling matches a real installation is not known (the capture's
+  absolute current scale is unknown, section "Iout scale of the older profiles").
+- For an identical sampled current the 1.5x term is filter-independent, but the filter sets the operating point
+  and so the exposure: at the limit, single-sample peaks above +50 % trip; below it they may not. The sim shows
+  this interaction; whether real high-current raw samples have such peaks needs hardware data (a scope capture
+  of Iout at high current on an installation with a large inverter).
 
 ### Default
 
-Both open points pass. With limits regulated on the mean, `ripple_filter=both`, despike 0 is the better default
-on every profile and frequency run; despike 8 adds nothing measurable here. Remaining limits: the sim's stiff
-battery inflates the CV gain, and the trip behaviour on inverter replays stays a noise-model question.
+With limits regulated on the mean, `ripple_filter=both`, despike 0 wins or ties on every off-frequency
+condition (worst -0.21 pp) and on the fleet-like profiles; despike 8 adds nothing measurable here. It is not
+better everywhere: pv8a-inv exp-1 overload keeps its regression (notch+d0 45.4 % with 0 trips against 12.3 % with
+17-19 trips), through the raw-sample term above. Open before changing the default: high-current raw Iout samples
+on hardware with a large inverter; the sim's stiff battery inflates the CV gain.
 
