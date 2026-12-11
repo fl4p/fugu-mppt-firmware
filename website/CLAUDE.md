@@ -69,6 +69,10 @@ Rules in the root CLAUDE.md ("Documentation site") apply; this file adds the tra
   (`` `rect-cal` ``), carries arguments (`` `dc 0` ``, `` `svc rs mqtt` ``; after a bare base command the next word
   must be an argument or a word of that command's documented forms, so quoted log lines stay plain), or is one
   of the bare words in `SINGLE` in `conf-key-links.mjs`.
+- **Table code wraps at joints.** `src/rehype/table-code-wbr.mjs` puts `<wbr>` after `_ . / | , ::` in inline
+  code of table cells (13+ characters), so keys and command forms wrap on a phone; copied text is unchanged.
+  The theme would render such code as a code block, so `src/theme/MDXComponents/Code.js` keeps it inline.
+  Check a table layout change at phone width (412 px) in both themes.
 - **Local search is empty under `npm start`.** Test it with `npm run build && npx docusaurus serve`.
 - **Plugin edits need a cold build cache.** After changing a remark/rehype plugin, `rm -rf
   node_modules/.cache` before building: the cache is not keyed on plugin code, so pages build with the

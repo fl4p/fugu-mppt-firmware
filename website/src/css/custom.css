@@ -57,3 +57,10 @@ td > a[id] {
 tr:has(> td > a[id]:target) {
   background-color: color-mix(in srgb, var(--ifm-color-primary) 15%, transparent);
 }
+
+/* phones: table code wraps at its <wbr> joints, so keep the description of a wide table readable */
+@media (max-width: 996px) {
+  table:has(th:nth-child(4)) td:last-child {
+    min-width: 14rem;
+  }
+}

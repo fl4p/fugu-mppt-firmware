@@ -7,6 +7,7 @@ import repoLinks from './src/remark/repo-links.mjs';
 import docsLint from './src/remark/docs-lint.mjs';
 import docsXlink from './src/remark/docs-xlink.mjs';
 import confKeyAnchors from './src/rehype/conf-key-anchors.mjs';
+import tableCodeWbr from './src/rehype/table-code-wbr.mjs';
 import confKeyLinks from './src/remark/conf-key-links.mjs';
 import {parseFrontMatter} from './src/search/conf-keywords.mjs';
 
@@ -76,7 +77,7 @@ const config: Config = {
             confKeyLinks,
           ],
           remarkPlugins: [remarkMath],
-          rehypePlugins: [rehypeKatex, confKeyAnchors],
+          rehypePlugins: [rehypeKatex, confKeyAnchors, tableCodeWbr],
           showLastUpdateTime: true,
         },
         blog: false,
