@@ -1370,6 +1370,7 @@ void MpptController::modeTimeBoot(bool rtcLost) {
 #endif
 
 void MpptController::modeTimeLf(uint32_t nowMs) {
+    if (!sensors.Vin || !sensors.Vout) return; // sensor setup failed
     const uint32_t dt = _modeLastMs ? nowMs - _modeLastMs : 0;
     _modeLastMs = nowMs;
     const bool pv = converter.boost() ? sensors.Vin->ewm.avg.get() > limits.Vin_min : vinStartOk();
