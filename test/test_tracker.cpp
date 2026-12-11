@@ -563,8 +563,8 @@ void test_scan_skips_clear_sky() {
     TEST_ASSERT_TRUE(q->s.rp[1] < q->s.rp[0] && q->s.rp[2] < q->s.rp[0]);
 }
 
-// Near probe calibration: 3 V below the MPP the +2 V point beats the start, the -2 V one loses; with the light rising
-// 2 % during the probes the start powers before and after differ and bracket it
+// Near probe calibration: 3 V below the MPP the +2 V point beats the start, the -2 V one loses, and the scan moves
+// there; with the light rising 2 % during the probes the start powers before and after differ, bracket it, and it stays
 void test_scan_near_below_mpp() {
     for (const float ramp: {0.f, 0.02f}) {
         auto r = std::make_unique<ScanRig>(65.8f);
@@ -575,14 +575,14 @@ void test_scan_near_below_mpp() {
             if (tN && ramp > 0) x.light = std::min(1 + ramp, 1 + ramp * (float) (x.now - tN) / 500.f), x.shade();
         });
         TEST_ASSERT_TRUE(tN > 0);
-        TEST_ASSERT_EQUAL_INT(1, r->ended);
+        TEST_ASSERT_EQUAL_INT(ramp > 0 ? 1 : 2, r->ended);
         const auto &s = r->s;
         const float up = s.rp[2] / (s.rp[0] + (s.p0 - s.rp[0]) * 2 / 3), dn = s.rp[1] / (s.rp[0] + (s.p0 - s.rp[0]) / 3);
         ESP_LOGI("test", "near: ramp %.2f, -2V x%.3f, +2V x%.3f, ref %.1f->%.1f W", ramp, dn, up, s.rp[0], s.p0);
         TEST_ASSERT_TRUE(up > 1.005f);
         TEST_ASSERT_TRUE(dn < 1);
         TEST_ASSERT_EQUAL_INT(ramp > 0, std::fabs(s.p0 - s.rp[0]) > 0.005f * (s.p0 + s.rp[0]));
-        TEST_ASSERT_FLOAT_WITHIN(0.3f, 65.8f, r->vin());
+        TEST_ASSERT_FLOAT_WITHIN(0.3f, ramp > 0 ? 65.8f : 65.8f + s.nearDv * 0.1f, r->vin());
     }
 }
 
@@ -728,7 +728,7 @@ void test_scan_probe_after_heating() {
     for (const float hc: {0.f, 0.96f}) {
         PeakScan::heatCut = hc;
         auto r = std::make_unique<ScanRig>(52.f);
-        r->pv.setPvExact(true), r->sweep(), r->s.kVmp = 0.853f;
+        r->pv.setPvExact(true), r->s.nearDv = 0, r->sweep(), r->s.kVmp = 0.853f; // near probes would walk down
         r->pv.setPv(4.f, 70.4f, 0.86f);
         r->g[5] = 0.8f, r->shade();
         const float p0 = r->p();

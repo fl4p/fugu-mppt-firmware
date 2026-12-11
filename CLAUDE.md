@@ -279,6 +279,9 @@ MAIN_SRC=../test/main_ads_rate.cpp idf.py build
 
 There's a tiny `test/host-stub/` for host-side compile checks, but the canonical test path is on-target via Unity.
 
+The same suite runs in QEMU without a board (`python3 test/unity_qemu.py`, needs `idf_tools.py install qemu-xtensa`);
+CI's firmware workflow runs it (`unity-qemu` job).
+
 **Pre-push hook:** `etc/pre-push-tests.sh --install` (once per clone; worktrees share it). A push to main then runs,
 against the pushed commit on pgx93 (`PREPUSH_HOST`) through `offload`, the host tests whose sources include a changed
 file (`host-tests.sh --affected`) and, when CI's Python workflow would run, the Python suite (with node for the JS checks, as CI); a failure refuses the push

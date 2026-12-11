@@ -4,10 +4,12 @@ on:
   push:
     branches: [main]
     paths: ['src/**', 'main/**', 'components/**', 'sdkconfig*', 'sdkconfig.d/**', 'partitions*.csv', 'CMakeLists.txt',
-            'config/**', 'etc/rt_callgraph.py', '.github/workflows/firmware-build.yml']
+            'config/**', 'etc/rt_callgraph.py', 'test/main.cpp', 'test/test_*.cpp', 'test/*.h', 'test/unity_qemu.py',
+            '.github/workflows/firmware-build.yml']
   pull_request:
     paths: ['src/**', 'main/**', 'components/**', 'sdkconfig*', 'sdkconfig.d/**', 'partitions*.csv', 'CMakeLists.txt',
-            'config/**', 'etc/rt_callgraph.py', '.github/workflows/firmware-build.yml']
+            'config/**', 'etc/rt_callgraph.py', 'test/main.cpp', 'test/test_*.cpp', 'test/*.h', 'test/unity_qemu.py',
+            '.github/workflows/firmware-build.yml']
   workflow_dispatch:
 
 concurrency:
@@ -83,3 +85,30 @@ jobs:
           [ $rc -eq 1 ] && echo "::warning::DROM is within 4 KB of a 64 KB page edge: the next rodata change may move IROM a page"
           [ $rc -le 1 ] || exit $rc
           if [ -n "${{ matrix.layout }}" ]; then python3 etc/idf-devtools/image_layout.py build/ci ${{ matrix.layout }}; fi
+
+  unity-qemu:
+    # the on-target Unity suite (test/main.cpp, RUN_TESTS=1) in QEMU, esp32s3 (the image ships qemu)
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.0.3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Submodules
+        run: |
+          git config --global --add safe.directory '*'
+          git submodule update --init --recursive components etc/idf-devtools
+      - uses: actions/cache@v4
+        with:
+          path: managed_components
+          key: managed-${{ hashFiles('main/idf_component.yml') }}
+      - name: Unity in QEMU
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          python test/unity_qemu.py -B build/tests-qemu --timeout 1200 --log build/unity-qemu.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-qemu-log
+          path: build/unity-qemu.log

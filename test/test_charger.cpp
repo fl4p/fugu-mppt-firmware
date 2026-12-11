@@ -308,10 +308,11 @@ void test_mqtt_bat_charge_drives_deficit() {
 
     MQTT._invokeForTest("test/charge", "-1", 2);
     MQTT._invokeForTest("test/charge", "nan", 3);
-    MQTT._invokeForTest("test/charge", "185.5", 5);
+    setWallClockUs(loopWallClockUs_ + 60'000'000ULL); // a step the current can make in 60 s, not a re-seed
+    MQTT._invokeForTest("test/charge", "197.50", 6);
     MQTT._invokeForTest("test/vcell_c", "3.300", 5);
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 14.5f, charger.batSt.coulombCounter.deficit());
-    TEST_ASSERT_FLOAT_WITHIN(0.01f, 14.5f, charger.batSt.coulombCounter.updateDepth());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.5f, charger.batSt.coulombCounter.deficit());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 2.5f, charger.batSt.coulombCounter.updateDepth());
 
     // no charge frame for > BMS_CHARGE_EXPIRE_S: the next cell frame drops the BMS source
     setWallClockUs(loopWallClockUs_ + (CoulombCounter::BMS_CHARGE_EXPIRE_S + 5) * 1'000'000ULL);

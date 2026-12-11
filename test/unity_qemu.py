@@ -32,7 +32,7 @@ def set_dio(sdkconfig):
 
 
 def build(bdir):
-    env = dict(os.environ, RUN_TESTS='1')
+    env = dict(os.environ, RUN_TESTS='1', IDF_TARGET='esp32s3')  # merge-bin, QEMU and efuse below are esp32s3
     idf = ['idf.py', '-B', bdir, f'-DSDKCONFIG={bdir}/sdkconfig']
     if not os.path.exists(os.path.join(bdir, 'sdkconfig')):
         subprocess.check_call(idf + ['reconfigure'], cwd=ROOT, env=env)
