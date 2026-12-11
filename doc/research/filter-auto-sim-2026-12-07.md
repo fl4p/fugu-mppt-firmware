@@ -682,3 +682,24 @@ better everywhere: pv8a-inv exp-1 overload keeps its regression (notch+d0 45.4 %
 17-19 trips), through the raw-sample term above. Open before changing the default: high-current raw Iout samples
 on hardware with a large inverter; the sim's stiff battery inflates the CV gain.
 
+## Default changed to both (2026-12-11)
+
+Fab chose mean-regulated limits; `ripple_filter` now defaults to `both` (despike stays 0). Full mppt-sim scenario
+suite, old against new default on pgx93 (220 scenarios; network timeouts rerun): one verdict changed,
+wx-sweep-learn-off (return-pass probe order `ppLs` -> `pLps`; with sweep_verify=0 it learns before the second probe,
+expectation updated). Harvest changes over the 42 scenarios with an energy line: wx-cloud-cv-ripple +2.2,
+wx-calfail +1.6 pp; wx-dawn -2.9, wx-sweep-learn(-off) -1.1 pp, the rest within -0.3..+0.35.
+
+The low-light losses were checked with replayed noise (fry, fry-wander, flat; 4 seeds each, notch against both):
+
+| scenario | both - notch, pp, mean: flat / fry / fry-wander | worst run |
+|---|---|---|
+| wx-sweep-learn | -0.37 / -1.04 / -0.70 | -2.25 |
+| wx-sweep-learn-off | -0.38 / +0.06 / -0.15 | -1.26 |
+| wx-dawn | -0.76 / -0.09 / -0.29 | -3.13 |
+| wx-low | +0.32 / -0.08 / +0.38 | -1.42 |
+
+Mechanism (wx-sweep-learn-off, clean): at 4 % light the boot sweep lands on the lower of two peaks 5 % apart
+(75 V, 19.2 W against 56.9 V, 20.3 W) and stays there through the light rise until the 60 s sweep; at dawn one more
+sweep-no-mpp backoff (off 928 s against 628 s). A small, systematic low-light cost, against the CV and off-tune gains.
+

@@ -211,9 +211,9 @@ static void setupFw() {
     auto ntcS = adcSampler.addSensor(g_adc, {4, vt, {2.8f, .1f, false}, "ntc", 'C', false}, 2.8f, 50);
     mppt.ntc.setValueRef(ntcS->ewm.avg.get());
     sensors.Vout = adcSampler.addSensor(g_adc, {1, vt, {lim.Vout_max, .7f, false}, "vout", 'V', false}, lim.Vout_max, fl);
+    uint8_t rippleMode = ADC_Sampler::rippleModeFrom(sens.getString("ripple_filter", "both"));
     adcSampler.configureNotch(sens.getByte("notch_adaptive", 1) != 0, sens.f("notch_freq", 100.f),
-                              sens.f("notch_q", 20.f), sens.f("notch_depth", -15.f),
-                              std::max<uint8_t>(ADC_Sampler::rippleModeFrom(sens.getString("ripple_filter", "notch")), 1));
+                              sens.f("notch_q", 20.f), sens.f("notch_depth", -15.f), rippleMode ? rippleMode : 3);
     adcSampler.setRippleSource(sensors.Vout);
     adcSampler.configureDespike(sens.f("despike", 0.f));
 

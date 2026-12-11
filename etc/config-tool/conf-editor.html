@@ -1250,7 +1250,8 @@ const FILE_KEYS = {
   "sync.conf":["bssid","bw","channel","enabled","hw_only","ki","kp","log_level","phase_us",
     "wired_phase_deg","wired_phase_ns","wired_role"],
   "lcd.conf":["addr","enabled","log_level"],
-  "ble.conf":["ble_passkey","ble_security","bms_adv_key","enabled","idle_adv_ms","log_level","pair_window_s"],
+  "ble.conf":["ble_passkey","ble_security","bms_adv_key","enabled","idle_adv_ms","log_level",
+    "pair_window_s"],
   "pprof.conf":["sprofiler_hz"],
   "wifi.conf":["improv_offline_s","switch_delay"],
   "extport.conf":["enabled","log_level","mode","pid","rx_pin","tx_pin"],
@@ -1332,7 +1333,7 @@ const DEFAULTS = {
   // sensor.conf
   "adc":"\"\"","despike":"0.0","esp32adc1_inl":"0","ignore_calibration_constraints":"0",
   "ina226_conv_time_us":"1100","ina226_ov":"0","notch_adaptive":"1","notch_depth":"-15.0",
-  "notch_freq":"100.0","notch_q":"20.0","ntc_ch":"255","ripple_filter":"\"notch\"",
+  "notch_freq":"100.0","notch_q":"20.0","ntc_ch":"255","ripple_filter":"\"both\"",
   // limits.conf
   "reverse_current_paranoia":"1","temp_max":"90.0","wire_dr_min":"4.0","wire_p_derate":"4.0",
   "wire_p_trip":"8.0","wire_p_warn":"2.0","wire_r_max":"0.0",
@@ -1376,7 +1377,8 @@ const DEFAULTS = {
   // lcd.conf
   "addr":"0",
   // ble.conf
-  "ble_passkey":"0","ble_security":"\"justworks\"","bms_adv_key":"\"\"","idle_adv_ms":"1000","pair_window_s":"300",
+  "ble_passkey":"0","ble_security":"\"justworks\"","bms_adv_key":"\"\"","idle_adv_ms":"1000",
+  "pair_window_s":"300",
   // pprof.conf
   "sprofiler_hz":"0",
   // wifi.conf

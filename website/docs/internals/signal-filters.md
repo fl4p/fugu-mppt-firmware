@@ -15,11 +15,11 @@ description: "ADC noise sources and the filters that reduce them: filter chain, 
 Each new sample of a physical sensor, after scaling and offset calibration, passes through:
 
 ```
-sample → notch → 5-sample running median → 2-pass EWMA
+sample → notch → comb → 5-sample running median → 2-pass EWMA
 ```
 
-1. [Inverter-ripple notch](#inverter-ripple-notch), only on channels fast enough for it. `ripple_filter` can replace it
-   with the [ripple comb](#ripple-comb) or add the comb after it.
+1. [Inverter-ripple notch](#inverter-ripple-notch) and then the [ripple comb](#ripple-comb), only on channels fast
+   enough for them (`ripple_filter=both`, the default). `ripple_filter` can select either one alone.
 2. [Median filter](#median-filter) over the last 5 samples.
 3. [2-pass EWMA](#ewma), an exponential moving average applied twice.
 
@@ -172,7 +172,8 @@ Background: [notch filters (video)](https://www.youtube.com/watch?v=tpAA5eUb6eo)
 
 ## Ripple comb
 
-`sensor.conf::ripple_filter=comb` replaces the notch with a moving average over exactly one ripple period,
+The comb is a moving average over exactly one ripple period, after the notch by default
+(`sensor.conf::ripple_filter=both`; `comb` runs it without the notch). Its window is
 L = fs/f samples, where L is usually fractional (4.5 samples for 100 Hz at 450 sps). The filter integrates the
 linearly interpolated input over the last L samples. With N = floor(L) and a = L − N, the taps from the newest sample
 back are 1/2, 1, …, 1, 1/2 + a − a²/2 and a²/2, all divided by L. The taps sum to L, so the DC gain is exactly 1.
@@ -232,13 +233,24 @@ In the closed-loop host simulator with captured inverter noise and bus ripple, t
   ripple, the limiter cut the duty harder, and one run kept 9 % instead of 80 %.
 - With the ripple 1–3 Hz away from a fixed notch, the notch lost 8–17 % of the energy, the comb under 0.5 %. A
   60 Hz inverter (120 Hz ripple) with the filter fixed at 100 Hz cost the notch 84 % at the cap, the comb 2 %.
-- Without an output cap and with a spiky current, the comb lost 1–7 % against the notch. The median can no longer
-  remove a current spike once the comb has spread it over one period.
-- Without ripple, the comb cost up to 0.6 % in some cloud, dusk and shade runs, and at dawn it sometimes added one
-  no-MPP backoff.
+- With no active output-voltage cap and a spiky current, the comb lost 1–7 % against the notch in an early
+  comparison. The median can no longer remove a current spike once the comb has spread it over one period. Later
+  runs with the notch and comb together, on captured inverter noise and on spiky bus ripple at 37–233 Hz, lost at
+  most 0.2 % against the notch alone and gained up to 16 % at the cap.
+- The adaptive tuning also serves a ripple outside 80–140 Hz: it locks onto a harmonic inside the band (37 Hz
+  ripple: about 111 Hz), and the comb follows it.
+- In low light the comb costs a little. A boot sweep in dim light more often settles on the lower of two close
+  peaks and stays there until the next sweep: 0.4–1 % of the run on average, up to 2–3 % in single runs. At dawn it
+  sometimes adds one no-MPP backoff.
 
-The default is therefore `notch`. Use `comb` where an inverter with a pulsed input current shares the battery, or
-where the ripple frequency is not well known.
+The default is therefore `both`. With the comb, the voltage and current limiters regulate the mean: real bus
+ripple then peaks above the cap by its amplitude, mostly across the battery's internal resistance. With the notch alone the leftover
+ripple acts on the limiters and holds the converter below the limit.
+
+Running at the current limit also exposes the raw 1.5× Iout trip to single-sample current spikes. In one simulated
+inverter replay, with its spikes scaled up to the 35 A limit, that trip fired repeatedly with the comb and not with
+the notch alone. Use `ripple_filter=notch` where the output current shows such spikes at high current, or where
+the limiters should act on the ripple peaks.
 
 ## Noise fingerprint
 

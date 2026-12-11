@@ -174,7 +174,7 @@ The following keys set the inverter-ripple filter and the despike stage of the m
 | `notch_freq`                     | Hz   | float  | 100     | Notch frequency when not adaptive (2×mains: 100 = 50 Hz, 120 = 60 Hz) |
 | `notch_q`                        |      | float  | 20      | Notch quality factor (bandwidth ≈ `notch_freq`/`notch_q`)      |
 | `notch_depth`                    | dB   | float  | -15     | Notch attenuation at its centre, ≤ 0; a positive value logs a warning and uses -15. See [choosing the filter](../../internals/signal-filters.md#choosing-the-filter) |
-| `ripple_filter`                  | `notch`, `comb`, `both` | enum | notch   | Inverter-ripple filter; an unknown value logs a warning and uses `notch`. See [ripple comb](../../internals/signal-filters.md#ripple-comb) |
+| `ripple_filter`                  | `notch`, `comb`, `both` | enum | both    | Inverter-ripple filter; an unknown value logs a warning and uses `both`. See [ripple comb](../../internals/signal-filters.md#ripple-comb) |
 | `despike`                        |      | float  | 0       | Outlier threshold of the decision-based median, in running mean-deviation units: 0 = plain median, about 8 enables it (lower clips more). See [despike](../../internals/signal-filters.md#despike) |
 
 On a bus without an inverter, the lab boost profiles (`config/lab/boost_bench`,
@@ -182,16 +182,17 @@ On a bus without an inverter, the lab boost profiles (`config/lab/boost_bench`,
 
 ### Examples
 
-To run the notch and the comb together and enable the despike stage:
+To run the notch alone and enable the despike stage:
 
 ```ini title="sensor.conf"
-ripple_filter=both
+ripple_filter=notch
 despike=8
 ```
 
 From the console, followed by a reboot:
 
 ```
+set-config sensor.conf ripple_filter notch
 set-config sensor.conf despike 8
 restart
 ```

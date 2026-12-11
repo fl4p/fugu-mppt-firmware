@@ -372,11 +372,11 @@ void setupSensors(const ConfFile &boardConf, const Limits &lim) {
 
     // Inverter-ripple filter: adaptive auto-tunes to the measured 2x-line tone on Vout; with
     // notch_adaptive=0 it stays fixed at notch_freq (100 Hz = 50 Hz mains by default).
-    const std::string rf = sensConf.getString("ripple_filter", "notch");
+    const std::string rf = sensConf.getString("ripple_filter", "both");
     uint8_t rippleMode = ADC_Sampler::rippleModeFrom(rf);
     if (!rippleMode) {
-        ESP_LOGW("sensor", "ripple_filter=%s unknown (notch|comb|both), using notch", rf.c_str());
-        rippleMode = 1;
+        ESP_LOGW("sensor", "ripple_filter=%s unknown (notch|comb|both), using both", rf.c_str());
+        rippleMode = 3;
     }
     adcSampler.configureNotch(
         sensConf.getByte("notch_adaptive", 1) != 0,
