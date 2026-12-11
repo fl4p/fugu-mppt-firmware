@@ -1,0 +1,208 @@
+*this document is an LLM generated placeholder*
+
+# Wrong-peak and off-MPP loss between global sweeps, fry + flat, 2026-12-01 .. 12-11
+
+Read-only field-data analysis. No device was contacted. Scripts in `wrong-peak-1211/` (`fetch.py`, `analyze.py`,
+`report.py`, `report.py x`, `top.py`), cache `/tmp/wp1211` (not kept).
+
+## Data
+
+- InfluxDB `ha_van/mppt`, 1-s means of P, Ui, Uo, min/max `mppt_state`, `cv_lim_idx` count, 06-18 UTC per day.
+- InfluxDB `ha_van/sweep`: 169 fry and 174 flat sweep curves (binned P-V, ~0.8 V bins).
+- havan console log, fry/flat `mppt:` lines 11-30 23:17 .. 12-11 16:35 (archive `fugu_console.log.2026-11-30_231733`,
+  `.2026-12-01_163802`, then `.10` .. current): 252/244 `Start sweep`, 280/155 `scan: P`, 412/477 `scan near`.
+- MPPT time = `mppt_state` 4 (forward-filled, it is sent every 20th point) and no `cv_lim_idx` in that second.
+
+Yield (06-18 UTC telemetry): fry 19.25 kWh (16.05 kWh in MPPT time, 58.6 h), flat 26.02 kWh (19.87 kWh, 56.9 h).
+
+## Method
+
+The converter measures its own gap at every sweep and scan; the loss is spread over the interval before it.
+
+Snapshot gap ratio g (1 = on the best known point):
+
+- **Sweep:** g = mpp_P / Pc(V_pre). Pc is the sweep's own curve at the median Vin 12..2 s before `Start sweep`,
+  so both numbers come from the same ~6-8 s sweep and a light change between the pre window and the landing
+  does not enter. Required: the pre window all MPPT and the 60 s before it ≥ 95 % MPPT. A per-device curve bias
+  is divided out: median g at |V_pre − mpp_V| < 1.5 V is 1.0014 (fry) and 1.0128 (flat). The calibration spread
+  differs: fry 90th percentile 1.002, flat 1.048. On flat, same-hump gaps below ~5 % are therefore not resolvable
+  from the curve.
+- **Other hump:** V_pre and mpp_V lie in different segments between the curve's valleys (firmware maxima rule,
+  8 % dips), or the path from V_pre towards mpp_V dips 8 % below its running maximum, or |ΔV| > 15 % of mpp_V with
+  g > 1.1 (staircase plateaus where P&O does not climb).
+- **Scan:** g = max(best candidate probe x, near-probe ratios without `drift`, 1).
+
+An interval A → B (consecutive snapshots of one device) counts when it is ≥ 90 % MPPT time, ≤ 35 min, with no
+reboot. Gap power at B = P0_B (g_B − 1). If A was on the right point (a sweep landing, a moving scan, g_A = 1):
+estimate = gap × dt / 2 (gap growing linearly from 0), "bound" = gap × dt (a constant-gap scenario, not a true upper bound: it holds only if the gap never exceeded its endpoint value). If A also saw a gap and did not move,
+the mean of both gaps times dt.
+
+**Extended onset.** When the sweep at B found a hump that no scan since the previous sweep had probed (within
+10 %), the scans in between say nothing about that hump. For those episodes the gap is spread from the previous
+sweep instead (it had landed on the global MPP, so gap 0 there). This raised fry from 41.1 to 65.6 Wh (estimate)
+and flat from 48.2 to 49.9 Wh. All totals below use it.
+
+Coverage: valid intervals cover fry 46.6 of 58.6 MPPT hours (80 %) and flat 44.3 of 56.9 h (78 %). The rest
+lacks a usable snapshot at its end (a sweep with no curve or no clean pre window), runs over 35 min, or spans a
+reboot. Its loss is not computed and not extrapolated.
+
+## Totals
+
+| day | fry yield [Wh] | fry loss est (bound) [Wh] | % est (bound) | flat yield [Wh] | flat loss est (bound) [Wh] | % est (bound) |
+|---|---|---|---|---|---|---|
+| 12-01 | 1019 | 0.3 (0.6) | 0.03 (0.06) | 1541 | 0.2 (0.3) | 0.01 (0.02) |
+| 12-02 | 2597 | 2.2 (4.0) | 0.09 (0.15) | 3224 | 20.4 (38.6) | 0.63 (1.20) |
+| 12-03 | 1121 | 1.8 (3.4) | 0.16 (0.30) | 1496 | 3.0 (5.9) | 0.20 (0.40) |
+| 12-04 | 2858 | 21.4 (42.6) | 0.75 (1.49) | 3717 | 8.5 (16.5) | 0.23 (0.44) |
+| 12-05 | 2211 | 3.1 (4.5) | 0.14 (0.20) | 2850 | 3.4 (6.3) | 0.12 (0.22) |
+| 12-06 | 1670 | 2.6 (5.1) | 0.15 (0.31) | 2340 | 2.5 (4.2) | 0.11 (0.18) |
+| 12-07 | 896 | 14.5 (29.0) | 1.62 (3.23) | 2012 | 3.8 (7.4) | 0.19 (0.37) |
+| 12-08 | 1720 | 11.1 (21.9) | 0.64 (1.27) | 2886 | 2.5 (4.3) | 0.09 (0.15) |
+| 12-09 | 1775 | 2.0 (4.0) | 0.11 (0.22) | 2132 | 1.8 (3.1) | 0.08 (0.15) |
+| 12-10 | 1594 | 5.3 (10.7) | 0.33 (0.67) | 2230 | 1.4 (2.7) | 0.06 (0.12) |
+| 12-11 | 1784 | 1.4 (2.7) | 0.08 (0.15) | 1590 | 2.3 (4.2) | 0.15 (0.26) |
+| **total** | 19246 | **65.6 (128.3)** | **0.34 (0.67)** | 26018 | **49.9 (93.5)** | **0.19 (0.36)** |
+
+- fry: 6.0 Wh/day on average (bound 11.7), range 0.3-21.4. 41 Wh of the 66 fall in 08:18-09:30 UTC, which is
+  2.9 % of the covered energy in that window (1418 Wh). Another 19 Wh fall after 14:30, almost all from 12-04.
+  Midday (09:30-14:30): 3.9 Wh of 12.5 kWh.
+- flat: 4.5 Wh/day (bound 8.5); 12-02 alone is 20.4 Wh. That day ran before 1f2b4fce (the Iout × slow-Vout P&O
+  signal, on flat from 12-03 12:16). 12-04 .. 12-11: 26.3 Wh, i.e. 3.3 Wh/day or 0.13 % of yield. Most of flat's
+  post-fix "same hump" share is at or below the curve's calibration spread. Dawn (before 08:18): 11.4 Wh of 231 Wh.
+- Top 5 episodes: fry 62 % of its loss (bound 63 %), flat 45 % (bound 47 %).
+
+By mechanism (estimate, bound):
+
+| mechanism | fry | flat |
+|---|---|---|
+| other hump, scans never probed it (grid/floor gap) | 36.4 (72.8) | 3.2 (6.4) |
+| other hump, found and left by a scan move (≤ 1 scan period) | 17.1 (31.8) | 4.6 (9.0) |
+| other hump, probed earlier but not yet better (hump grew) | 6.2 (12.4) | 4.1 (8.1) |
+| other hump, no scan since the last sweep | 1.3 (2.7) | 0.1 (0.1) |
+| same hump, off the MPP (sweep gap) | 1.8 (3.5) | 22.9 (45.4), 17 Wh of it on 12-02 |
+| same hump, near probe ratio > 1 (moved or not) | 2.2 (4.3) | 15.0 (24.5) |
+| other hump, found by a scan (not moved) | 0.6 (0.9) | not computed |
+
+Scan moves: fry 29 candidate moves and 16 near moves; flat 18 and 57. A scan-move interval has a median of
+5.0 min and a median gain of ×1.09 (fry) and ×1.08 (flat).
+
+## Sweep curves
+
+- Two or more maxima of ≥ 30 % of mpp_P on bright curves (mpp_P ≥ 50 W): fry 29 of 107 (27 %), flat 7 of 119
+  (6 %). By UTC hour, fry: 08 h 13/15, 09 h 4/21, 10-13 h 0/55, 14 h 4/6, 15 h 5/6, 16 h 3/4. flat: 08 h 4/23,
+  16 h 2/8, otherwise 0 (plus one dim 07 h curve).
+- Operating point before a bright sweep on another hump than the landed MPP: fry 9 of 70 sweeps with a usable
+  pre reading (13 %), every one with a gain > 5 %; flat 4 of 68 (6 %), all > 5 %. On the same hump, a gain > 5 %
+  occurred once on fry and twice on flat.
+- Bright fry sweeps: g median 1.000, 75th percentile 1.001, 90th 1.11, 95th 2.0. flat: 1.003 / 1.015 / 1.031 / 1.17.
+
+## Worst episodes
+
+Vin and P are 3-min medians; flat's P is the light reference for fry (mostly unshaded).
+
+1. **fry 12-04 15:53-16:23, est 16.8 Wh (bound 33.5).** Afternoon moving shade, firmware 1487 (before 7657c00b).
+   The 15:53 sweep landed on 42.2 V (164 W). The 16:04 scan (x1.015 at 55 V, drift) and a 16:05 near move started
+   a climb to 72 V. Scans at 16:07 and 16:11 probed only 43 and 54 V (x0.79, x0.86). Meanwhile the low hump moved to
+   30.6 V. At 16:23 the sweep found 100.4 W at 30.6 V against 31 W at 72 V (×3.18). Vin 43 42 44 45 46 70 71 72 70
+   72 72; P 165 149 157 140 134 83 60 64 45 34 31; flat 299 .. 205 W (clear, declining). The low hump was never
+   probed: it lay below the scan floor (1.05 × input floor). The estimate taken from 16:11 alone is 6.9 Wh, the
+   earlier hand estimate 10-15 Wh. Mechanism: below the scan grid, MPP walking down. Tracker part: the scan
+   floor, changed by 7657c00b (12-06, sim `wx-scan-low`). That change is not field-validated: after 12-06, fry had
+   no shaded afternoon in MPPT time (the afternoons were charge-limited).
+2. **fry 12-07 08:20-08:47, est 9.1 Wh (bound 18.1).** Morning shade, image ≥ 1489 (with 7657c00b). fry sat on
+   the plateau at 61→73 V while P crept 15→26 W. Scans at 08:29, 08:34 and 08:39 probed 41-42 and 51-53 V
+   (m = 4, 5 on a share of ~10.9 V). The m = 3 candidate (~31.6 V) was not probed. At 08:47 a sweep found 69.1 W at
+   33.9 V (×2.53) and landed there. flat rose 199→299 W (clear). Likely cause, inferred from the probe
+   arithmetic (the log gives no skip reason): the m = 3 probe (0.97 · 3 · s ≈ 31.6 V) sat below the scan floor.
+   That floor is `max(vf, min(1.05 · vf, _sweepVr · Vout))` (`src/control/mppt.cpp` ~418, `_sweepVr` = EWM Vin / EWM
+   Vout at the sweep end, ~2171), so it lies between the input floor and 5 % above it; 31.62 V is the logged limiter
+   target, not that value, and the exact floor is unknown. At these 18-25 W scans run as rising-light scans, which
+   disable the current-bound pruning (`peak_scan.h` ~263), so the current bound is not an alternative. On 12-10 the floor was 30.7-30.9 V and the 31.7-31.9 V probe did run.
+3. **fry 12-08 08:27-08:49, est 9.0 Wh (bound 17.9).** Same geometry. Plateau 63→70 V at 17→27 W. Probes at
+   38-41 and 47-51 V; the m = 3 probe at ~30.8 V fell below the scan floor, which is at least the input floor (~30.9 V; the logged
+   30.93 V is the limiter target, the exact floor is unknown). The
+   08:49 sweep found 78.6 W at 33.9 V (×2.81). flat rose 222→288 W.
+4. **flat 12-02 13:02-13:32, est 8.5 Wh (bound 17.0).** Parked 2-4 V below the MPP at ~600 W: Vin 51→49 V
+   against mpp_V 53.2 V, ×1.06. Limiter 64 s of 30 min. This is the Vout-sawtooth park, fixed by 1f2b4fce
+   (flat 12-03), with the near-move backstop eaf76961 (12-02 17:3x). The same pattern gave 12-02 14:02-14:32
+   (4.9 Wh, ×1.04, 52 V vs 55.8 V) and 10:54-11:31 (4.0 Wh, ×1.02).
+5. **fry 12-07 08:50-09:00, est 3.4 Wh (bound 6.8).** After landing on 33.9 V the high hump outgrew the low one
+   (P 108→145 W at 32-33 V). The 08:50 scan saw nothing better (x0.70). The 08:55 scan `timed out at 31.7V in
+   probe`. The 09:00 scan moved (×1.28 to 64 V), and a sweep at 09:01 landed at 71.4 V (202 W). Mechanism: a
+   crossover between scans, plus a timed-out scan that waits a full period.
+6. **flat 12-07 07:52-08:01, est 2.4 Wh (bound 4.8).** Dawn: plateau 62-66 V at 12-19 W, probes at 39 and 49 V.
+   The power-doubled sweep found 54.6 W at 28.8 V (×2.49). flat's dawn low hump at 28.8-31 V near the floor also
+   appears on 12-05, 12-06 and 12-11 (0.15-0.4 Wh each).
+7. **fry 12-10 08:38-08:45, est 2.2 Wh (bound 4.3).** Same morning geometry. This time the 31.9 V probe ran at
+   08:38 (x0.898, ~19 W). The 34 V hump then grew to 66.7 W by the 08:45 sweep (×2.72). The scan due at ~08:43:40
+   did not run: below 50 W only a rising-light scan (+15 %) runs, and P went 21.2→23 W.
+8. **fry 12-04 08:40-08:49, est 1.1 Wh (bound 2.2)**, counted from the 08:40 probe ("probed, grew"); spread
+   from the 08:19 sweep it would be 3.5 Wh (bound 7.0). The 46.4 V hump grew from ~29 W (42.6 V probe at 08:40) to 51.7 W at 08:49 while fry
+   held 72 V at 38 W.
+
+## Implications for the tracker
+
+- **Morning shade on fry (12-04, 12-07, 12-08, 12-10, all 08:38-08:49 UTC):** about 21 Wh of fry's 66 in these four episodes (41 Wh in the whole 08:18-09:30 window), ~9 Wh on
+  each clear morning. The tracked plateau point does rise (15→27 W over ~25 min), but slower than 15 % per scan
+  after the reference raise. The low hump at 33.9 V (≈ 3.1-3.2 shares, above m · s because weaker substrings
+  conduct) grows 2.5-3.5× within 6-10 min. The 12-02 note found no morning "with the tracked power flat while
+  the lower peak grows"; 12-07, 12-08 and 12-10 come close to that case.
+  Parts to change (`src/control/peak_scan.h`):
+  - Lower candidate at the floor: probe a candidate below the scan floor at the floor instead of skipping it. The
+    eligibility rule (e.g. m · s ≥ floor) and how much it recovers are not established: the floor's exact value on
+    12-07/12-08 is unknown (see episode 2), and the 12-08 m = 3 hump estimate (~31.8 V) is close to it. To be
+    settled in the sim.
+  - Scans below 5 % of `p_max`: F1 from the 12-02 study, a periodic scan counted as rising light while P ≥ the
+    reference. It would have added the 08:43-08:44 scans on 12-07 and 12-10.
+- **Afternoon shade with the MPP walking below the grid (12-04):** addressed by 7657c00b, not yet field-validated.
+- **Crossovers found by a scan move:** 17 Wh on fry and 5 Wh on flat over 11 days, bounded by the 5-min
+  `scan_interval`. The 12-02 study judged a shorter scan period break-even. A timed-out scan could be retried after
+  60 s like a near-miss: 12-07 08:55 is the one case here; what a retry would recover is not measured (the
+  high hump's lead at the retry time is unknown).
+- **flat:** the only large item (12-02, 17 Wh) is the park fixed on 12-03. Since then flat loses ~3 Wh/day, below
+  what the curve method resolves.
+- **Limiter interaction:** no fry lossy interval had a limiter for more than 0.3 % of its time. On flat two
+  near-probe intervals had 5-9 % (12-02 16:04, 12-09 09:47, both small), and the 12-02 park intervals had 1-5 %. Intervals need ≥ 90 % MPPT time, but the loss is integrated over the full interval, including the
+  limiter, sweep and other non-MPPT seconds in it (up to 10 %); a wrong peak entered during or right after a limiter
+  is only seen once tracking resumes.
+
+## Simulation targets
+
+- **fry morning:** 6-substring string, Voc ≈ 78 V, Vout ≈ 26.5 V, input floor ≈ 30.7-31.6 V, share s ≈ 10.6-10.9 V.
+  Three substrings start in diffuse light: a plateau with steps at ~48/58/72 V, 20-38 W, tracked at 70-73 V. The
+  other substrings brighten to full beam within 6-10 min at ~08:38-08:49 UTC, so the hump at 33.9 V (3.1 shares)
+  reaches 67-79 W, while the plateau rises 15→27 W over 25 min and +15 % per scan is not reached. Prior sweep ends
+  at the input floor (VinCTRL limit); the scan floor is then `max(vf, min(1.05 vf, Vin/Vout at the sweep end × Vout))`. Curves: `sweep` 12-07 08:47,
+  12-08 08:49, 12-10 08:45 (fry).
+- **fry afternoon (12-04 15:53-16:23):** 42 V hump 165 W, then the low hump drops to 30.6 V/100 W within 20 min,
+  plateau 30-34 W from 38 to 73 V. Scan floor ≈ 1.05 × 1.2 × Vout. Existing sim `wx-scan-low`.
+- **flat dawn (12-07 07:52-08:01):** plateau 55-66 V at 11-19 W, hump at 28.8 V rising to 55 W within 9 min.
+
+## Caveats
+
+- The onset of each gap is unknown. The estimate assumes linear growth from the previous good snapshot (or
+  sweep); the "bound" is a constant gap at its endpoint value, a scenario rather than an upper bound (an unobserved
+  earlier excursion is not excluded). Extended onset (fry 41 → 66 Wh) is model sensitivity, not more measured loss.
+  Morning humps grow faster than linearly near the end, so the estimate probably overstates them.
+- Bias calibration: the per-device factor is the median over sweeps where Vin was within 1.5 V of the MPP, which
+  mixes capture bias with real off-MPP displacement and curvature. Sensitivity: factors from the curve at the
+  reported `mpp_V` (1.00072 / 1.00689) give ~66 / 56 Wh; no correction gives ~67 / 66 Wh (fry / flat). flat's total
+  depends materially on this calibration.
+- Coverage is elapsed interval time: 46.65 / 44.32 h hold ~45.9 / 43.6 h of classified MPPT samples. Excluded
+  intervals are not representative: flat 12-02 10:24-10:54 had g = 1.109 but only 88.8 % MPPT.
+- 20-22 % of MPPT time is not covered and is not extrapolated. Charge-limited time is excluded, which removed most
+  afternoons after 12-06 on fry, so the afternoon shade after 7657c00b is unobserved.
+- Sweep curves are binned, filtered on the fly and captured while Vin moves. On flat the same-hump gap has a
+  ±3-5 % spread at the MPP (instrument, Vout sensing), so flat's same-hump numbers after 12-03 are an upper bound
+  near noise.
+- Dim sweeps (mpp_P < 50 W) read 10-50 % high (known low-light capture bias). They add ~0.1-0.4 Wh per dawn here.
+  The large fry morning gaps (×2.5-3.2) come from sweeps at 67-79 W, above that range.
+- The scan floor value and why a candidate was skipped are not logged. The floor explanation for 12-07/12-08 is
+  inferred from the probe voltages and the floor formula; its exact margin is unknown.
+- Reviewed 2026-12-11 (independent Codex review): totals and the top 3 episodes reproduce from fresh Influx data
+  (fry 65.6 (128.3) Wh, flat 49.9 (93.5) Wh); its corrections (floor signal, bound wording, limiter-time
+  integration, calibration sensitivity, the missing mechanism row) are applied above.
+- Not counted: P&O dither and threshold loss (~0.5 %, 11-14 study), the cost of sweeps and scans (~0.1-0.2 %),
+  and wrong peaks that the tracker left by itself between two snapshots.
+- Firmware changed during the window: 1f2b4fce (flat 12-03 12:16, fry with 1473 at 12-03 17:24), 7657c00b
+  (1489, 12-06), 3afc334a slow-mode Vin band (1558, 12-08 18:55), images 1628/1629 on 12-10.
