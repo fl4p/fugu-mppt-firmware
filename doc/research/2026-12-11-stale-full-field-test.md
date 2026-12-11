@@ -25,7 +25,15 @@ Start condition: both charging (bulk, ~530 + 610 W), highest cell 3.457 V (>= cv
 Result: PASS. Engaged at the 180 s staleness limit on both units, held 0 W for the whole gap, released on the first
 fresh cells. No overshoot: cell max after the resume 3.436 V. The late-frame cap bounded the 180 s before it.
 
-## Test B: restored latch after a soft reset (pending)
+The shared feed gap also showed up as one late-frame event on fry, flat and bench139c together (11:15:50Z, bms_age max
+396 s); the havan late-frame watch (fb247175) counted it as field confirmation of eb8400f3.
+
+## Test B: restored latch after a soft reset (deferred to the next full charge)
+
+Not run on 12-11: holiday mode was turned on at 11:42 UTC (60 % ceiling, both restarted, PARTIAL HOLD from 11:35 local
+time), so neither unit terminated. The next full charge is due about 12-17 (`full_charge_interval` 7 d); Fab chose to
+wait for it rather than force a full charge. Sim cover meanwhile: all 9 `cv-hold-stale-*` scenarios pass on b933940d,
+including `cv-hold-stale-restore` and `-reboot`.
 
 The 12-10 run (both terminated after an OTA reboot) did not hold off: the restored latch was dropped for stale data
 before the hold-off ran (fixed in 3509b49b). Retest: both terminated, batmon paused, then `restart` flat while stale;
