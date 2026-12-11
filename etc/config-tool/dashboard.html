@@ -449,7 +449,14 @@ function ingest(dev, p, src){
   const arr = dev.arrivals[src] || (dev.arrivals[src] = []);
   arr.push(at);
   while (arr.length && arr[0] < at - 10000) arr.shift();
-  dev.points.push({ ts:p.ts || at, P:t.P, Ui:t.Ui, src });
+  // values from this packet, not dev.tele; a late point goes in ts order unless the clock jumped (> one chart span)
+  if ("P" in f || "Ui" in f){
+    const pt = { ts:p.ts || at, P:f.P, Ui:f.Ui, src }, a = dev.points.a;
+    let i = a.length;
+    if (i && pt.ts >= a[i - 1].ts - VIN.span) while (i && a[i - 1].ts > pt.ts) i--;
+    if (i === a.length) dev.points.push(pt); else a.splice(i, 0, pt);
+    dev.ptsN = (dev.ptsN || 0) + 1;
+  }
   if (sane(f.Ui, f.P)) reconAdd(dev, f.Ui, f.P, p.ts || at, at);
   onPointState(dev, prevState, t.state);
   scheduleRender(dev);
@@ -1712,8 +1719,8 @@ function createVinChart(){
 
 function renderVin(dev){
   const w = q(dev, ".vinwrap"), a = dev.points.a, last = dev.points.last();
-  if (last === dev.vinDrawn) return;
-  dev.vinDrawn = last;
+  if (dev.ptsN === dev.vinDrawn) return;
+  dev.vinDrawn = dev.ptsN;
   const end = last ? last.ts : 0, t0 = end - VIN.span, pts = [];
   for (let i = a.length - 1; i >= 0 && a[i].ts >= t0; i--){
     const p = a[i];

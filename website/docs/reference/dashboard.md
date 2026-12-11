@@ -29,8 +29,10 @@ Each converter gets a card, keyed by its hostname:
   ±0.5 V. Bins stay for the session (at most 400; the least recently updated goes first), parts not updated for ten
   minutes are drawn faded, and the line breaks where neighbouring bins are more than 2 V apart. The power axis grows to the highest plotted value and does not shrink until a new sweep curve arrives or the refresh button is pressed, which start it over.
 - **Input voltage, last 30 s**: a small chart under the sweep curve with the input voltage of the last 30 s of
-  telemetry (the last sample of each 0.1 s), the newest sample at the right edge and the current value in its
-  caption. The voltage axis is refitted with 25 % headroom on each side and at least 1 V of span, then held until
+  telemetry (the last sample of each 0.1 s) in device-time order, the newest sample at the right edge and the
+  current value in its caption. A sample that arrives late takes its place by timestamp; one more than 30 s older
+  than the newest (a device clock reset) restarts the trace. The voltage axis is refitted with 25 % headroom on
+  each side and at least 1 V of span, then held until
   the trace leaves it or fills less than a quarter of it, so a slow drift of a few tenths of a volt shows while noise
   stays a narrow band. A **P** button, on by default and remembered, adds the output power on a right-hand axis,
   fitted the same way with at least 10 W of span and not below 0 W unless the power is; the caption then also shows

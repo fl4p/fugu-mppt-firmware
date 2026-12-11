@@ -410,6 +410,47 @@ test('vin chart: a status line while telemetry flows adds no point (no input-pow
   assert.equal(dev.tele.P, 674.2);
 });
 
+test('vin chart: a point takes P and Ui from its own packet, not the last values seen', async () => {
+  const { window, Dash, client } = await withBroker();
+  let t = 1_763_400_000_000;
+  window.Date.now = () => t;
+  const st = { syms: new Map() };
+  for (let i = 0; i < 5; i++){ t += 100; client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 652, Ui: 55.2 }, ts: t }], st)); }
+  const dev = Dash.devices.get('fry');
+  const n = dev.points.length;
+  t += 100; client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { mppt_state: 4 }, ts: t }], st));
+  assert.equal(dev.points.length, n);
+  t += 100; client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 700 }, ts: t }], st));
+  assert.equal(dev.points.length, n + 1);
+  assert.equal(dev.points.last().P, 700);
+  assert.equal(Number.isFinite(dev.points.last().Ui), false);
+  Dash.flush();
+  assert.equal(card(window, 'fry').querySelector('.vinbar .vinv').textContent, '55.2 V · 652 W');
+});
+
+test('vin chart: a late point goes in ts order; a clock jump back restarts the trace', async () => {
+  const { window, Dash, client } = await withBroker();
+  let t = 1_763_400_000_000;
+  window.Date.now = () => t;
+  const st = { syms: new Map() };
+  const send = (ts, Ui) => client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 600, Ui }, ts }], st));
+  for (let i = 0; i < 20; i++){ t += 200; send(t, 55); }
+  send(t - 500, 50);
+  Dash.flush();
+  const dev = Dash.devices.get('fry');
+  const ts = dev.points.a.map(p => p.ts);
+  assert.deepEqual(ts, ts.slice().sort((a, b) => a - b));
+  assert.equal(dev.points.last().ts, t);
+  const xs = card(window, 'fry').querySelector('path.vin').getAttribute('d').match(/[ML][\d.]+/g).map(c => +c.slice(1));
+  assert.deepEqual(xs, xs.slice().sort((a, b) => a - b));
+  assert.equal(card(window, 'fry').querySelector('.vinbar .vinv').textContent.startsWith('55.0 V'), true);
+  // device clock reset (e.g. reboot before time sync): append, the trace follows the new clock
+  send(t - 3_600_000, 48);
+  Dash.flush();
+  assert.equal(dev.points.last().Ui, 48);
+  assert.equal(card(window, 'fry').querySelector('.vinbar .vinv').textContent.startsWith('48.0 V'), true);
+});
+
 test('chart: a flagged sweep draws the curve dimmed and says so; the verdict line refetches', async () => {
   const { window, Dash, client } = await withBroker();
   log(client, 'fry', ['x']);
