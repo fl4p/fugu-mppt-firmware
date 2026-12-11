@@ -74,7 +74,7 @@ stateDiagram-v2
 
 A sweep (`startSweep()` in `src/control/mppt.cpp`) runs these steps:
 
-1. It disables the converter, clears the fade target, and resets the PD controllers.
+1. It disables the converter, clears the fade target, and resets the voltage and current PD controllers.
 2. It starts a sensor calibration. The periodic re-sweep doubles as periodic calibration. After a failed
    calibration the next sweep skips it and runs on the old zero offsets, so a persistent failure does not block
    every start.
@@ -99,7 +99,8 @@ A sweep (`startSweep()` in `src/control/mppt.cpp`) runs these steps:
 
    The sensor filters lag the ramp, so the speed-up is also bounded by their delay: the ramp may move at most 1/64 of
    the duty range per filter delay $\tau = (\text{span} + 1) / f_s$ of the slowest of Vin, the power current and the
-   power voltage (median-of-5 plus a two-pass EWM). At the base step (`sweep_speed` 4, 10 % of the duty range per
+   power voltage (median-of-5 plus a two-pass EWM; a [ripple comb](signal-filters.md#ripple-comb) adds half its
+   window $L$ to the span). At the base step (`sweep_speed` 4, 10 % of the duty range per
    second) this allows a speed-up of $0.156 / \tau$ [s]: 3.8 at 512 sps and span 20, the full 4 at 1470 sps, 1.1 at
    450 sps and span 60, and none at 125 sps and span 60.
 5. In dim light the input capacitance matters. While Vin falls, the input caps discharge into the converter, and the
@@ -335,7 +336,8 @@ reversal still waits while Vin is more than 1 % against the steering, see
 - The power filter has settled. Each power sensor (current and voltage) has a median of 5, which delays a
   step by 2 samples, and a 2-pass EWMA with span $N$, so each pass has a time constant of $\tau \approx N/2$
   samples. The EWMA step response reaches 99 % after $6.64\,\tau$. At the sensor's sample rate $f_s$, the
-  settling time is $t_f = (3.32\,N + 2) / f_s$. The slower of the two sensors sets $t_f$. The sample rate is
+  settling time is $t_f = (3.32\,N + 2) / f_s$; a [ripple comb](signal-filters.md#ripple-comb) of $L$ samples adds
+  $L + 1$ samples. The slower of the two sensors sets $t_f$. The sample rate is
   the one the sampler uses to tune the sensor's notch filter (see [Signal filters](signal-filters.md)).
 - Vin is back at the voltage of the reversal. In low light the input capacitor makes Vin lag the duty by
   about $C V / (2.5\, I)$, for example 0.34 s with 470 µF at 2 W and 60 V. Vin keeps moving in the old
@@ -554,7 +556,7 @@ only (no limiter, sweep, fade, charge hold, rect-cal run, manual, PSU or PV emul
    and P&O restarts in fast mode towards higher $V_{in}$, with a new MPP record. If no probe wins, the tracker
    continues where it was, in the same mode.
 
-The log shows each scan as `scan: P <P0>-><P0'> W at <V>V, <n> probes, best x<ratio> at <V>V[, moving][, heat]`, followed by `scan: all <V>Vx<ratio>...` with every probe and its ratio to the reference; `heat` marks a scan whose higher candidates used the heating exception. The probe list is a line of its own so that the control loop only queues the values; the log formats them later on the other core. A scan that ends before its verdict, or whose move to the winner (`go`) is cut short, logs `scan: aborted|reset|timed out|ended by sweep at <V>V in <phase>[ (return pass)]`: aborted when a limiter ends it, reset on a mode change, timed out after 30 s, ended by sweep when a global sweep starts; `<V>` is the scan's start Vin, in a sweep's return pass the probe it was on.
+The log shows each scan as `scan: P <P0>-><P0'> W at <V>V, <n> probes, best x<ratio> at <V>V[ (light changed)|, moving][, heat]`, followed by `scan: all <V>Vx<ratio>...` with every probe and its ratio to the reference; `heat` marks a scan whose higher candidates used the heating exception. The probe list is a line of its own so that the control loop only queues the values; the log formats them later on the other core. A scan that ends before its verdict, or whose move to the winner (`go`) is cut short, logs `scan: aborted|reset|timed out|ended by sweep at <V>V in <phase>[ (return pass)]`: aborted when a limiter ends it, reset on a mode change, timed out after 30 s, ended by sweep when a global sweep starts; `<V>` is the scan's start Vin, in a sweep's return pass the probe it was on.
 
 ### Rising light
 
@@ -760,8 +762,8 @@ flagged sweep or a lifted Vout cap) under these conditions:
 |-------------------------------------------------------|---------------------------------------------------------------|
 | PSU or PV emulator mode                               | No MPP to track; the output is regulated to a setpoint        |
 | A sweep is already running                            |                                                               |
-| Charge hold (terminated, partial-charge ceiling, too cold, CV hold at `cv_eoc`, paused on stale BMS data) | Ramping duty from 0 would dump a charge pulse into a full pack |
-| Control mode is CV (output-voltage limited)           | Same: the pack is full or the output is disconnected          |
+| Charge hold (terminated, partial-charge ceiling, too cold, CV hold at `cv_eoc`, paused on stale BMS data, stale near full) | Ramping duty from 0 would dump a charge pulse into a full pack |
+| Control mode is CV (output-voltage limited), other than a limiter touch under 250 ms | Same: the pack is full or the output is disconnected          |
 | A protection backoff is pending                       | A sweep into an active trip timer would stall                 |
 | A flash operation is pending                          | The sweep start runs from flash                               |
 
@@ -770,9 +772,10 @@ The periodic sweep and a scheduled re-sweep wait: they start once the condition 
 A no-MPP backoff of a sweep that the Vout cap cut ends when the cap rises more than 0.2 V above both that cap and
 Vout. The sweep then starts at once and checks only for PSU or PV emulator mode, not the conditions above.
 
-When a BMS cell-voltage topic is configured, the sweep at start-up and after a shutdown also waits for the BMS. It
-is skipped while termination is active and the BMS data is fresh, and it waits up to 12 s for the first termination
-decision. A fresh-to-stale BMS edge re-arms that wait at most once per 10 min, so a flapping BMS
+When a BMS cell-voltage source is configured, the sweep at start-up and after a shutdown also waits for the BMS. It
+is skipped while termination is active and the BMS data is fresh (unless the pack discharges below float, see
+[start while full](charger.md#start-while-full)) or the cells went [stale near full](charger.md#stale-near-full), and
+it waits up to 12 s for the first termination decision. A fresh-to-stale BMS edge re-arms that wait at most once per 10 min, so a flapping BMS
 cannot block the sweep indefinitely. See [charge termination](../guide/charging/lfp-charging.md).
 
 `tracker.conf::target_duty_cycle` (any value in [0, 1], including an explicit 0) skips the sweep entirely and holds a

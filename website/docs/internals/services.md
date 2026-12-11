@@ -5,7 +5,7 @@ sidebar_position: 11
 
 # Services
 
-*Configuration: [`mqtt.conf`](../reference/config/mqtt.md), [`tele.conf`](../reference/config/tele.md), [`ftp.conf`](../reference/config/ftp.md), [`http.conf`](../reference/config/http.md), [`telnet.conf`](../reference/config/telnet.md), [`tlscon.conf`](../reference/config/tlscon.md), [`ha.conf`](../reference/config/ha.md), [`lcd.conf`](../reference/config/lcd.md), [`extport.conf`](../reference/config/extport.md), [`scope.conf`](../reference/config/scope.md), [`ble.conf`](../reference/config/ble.md), [`sync.conf`](../reference/config/sync.md), [`wifi.conf`](../reference/config/wifi.md)*
+*Configuration: [`mqtt.conf`](../reference/config/mqtt.md), [`tele.conf`](../reference/config/tele.md), [`ftp.conf`](../reference/config/ftp.md), [`http.conf`](../reference/config/http.md), [`portal.conf`](../reference/config/portal.md), [`telnet.conf`](../reference/config/telnet.md), [`tlscon.conf`](../reference/config/tlscon.md), [`ha.conf`](../reference/config/ha.md), [`lcd.conf`](../reference/config/lcd.md), [`extport.conf`](../reference/config/extport.md), [`scope.conf`](../reference/config/scope.md), [`ble.conf`](../reference/config/ble.md), [`sync.conf`](../reference/config/sync.md), [`wifi.conf`](../reference/config/wifi.md)*
 
 Everything outside the real-time control path runs on core 0: the consoles, Wi-Fi, MQTT, telemetry, file access,
 the display and BLE. Most of these subsystems are wrapped as *services* with a common lifecycle, so they can be
@@ -22,13 +22,17 @@ iteration. The function asserts that it runs on core 0 and does its work in a fi
 1. **Idle power profile** (`idleProfileTick`): runs first, so a converter start leaves the low-clock profile before
    any long job below.
 2. **Serial consoles** (`loopUart`): reads and dispatches UART input, and USB input while a host is connected.
+   With a current sensor set up, the self-test fault record, the backflow-switch test and the night current
+   re-zero take their step here too.
 3. **RT log queue** (`flush_async_uart_log`): formats lines that core 1 queued and writes them to the UART, telnet,
    MQTT and BLE mirrors. At most 32 lines per call; the rest wait for the next iteration.
 4. **Deferred calls** (`process_queued_tasks`): runs calls handed over from core 1 and commands queued by the
    telnet and MQTT consoles.
 5. **Wi-Fi** (`networkLoopTick`): reconnect, the Wi-Fi-up and Wi-Fi-down edges, the network watchdog and modem
    power save. See [Wi-Fi](#wi-fi).
-6. **Service ticks** (`g_services.tickAll()`): one `onTick()` per Running service, in registration order.
+6. **Service ticks** (`g_services.tickAll()`): one `onTick()` per Running service, in registration order. Then the
+   MQTT telemetry stream (`teleMqttTick`), the reboot after a finished BLE OTA, and a 100 ms re-read of a stale
+   temperature sensor.
 7. **Low-frequency work** (`loopLF`): every 3 s, the sampler and stuck watchdogs, low-frequency control, OTA
    image confirmation, energy metering, the status line and the LED. See [Protection](protection.md).
 8. **Yield**: `vTaskDelay(1 ms)`, unless a scope client is attached; the scope pump then blocks for about one tick
@@ -71,6 +75,7 @@ wraps; `src/setup.cpp` only registers them.
 | `tele` | InfluxDB telemetry over UDP | yes | no | `FUGU_WITH_NETW` | [tele.conf](../reference/config/tele.md) |
 | `ftp` | FTP access to the conf partition | yes | yes | `FUGU_WITH_FTP` | [ftp.conf](../reference/config/ftp.md) |
 | `http` | HTTP file endpoint for the conf partition | yes | yes | `FUGU_WITH_HTTP_CONF` (off by default) | [http.conf](../reference/config/http.md) |
+| `portal` | Setup Wi-Fi access point with captive DNS and the setup wizard | no | yes | `FUGU_WITH_PORTAL` (off by default) | [portal.conf](../reference/config/portal.md) |
 | `telnet` | Telnet console and log sink, port 23 | yes | no | `FUGU_WITH_TELNET` | [telnet.conf](../reference/config/telnet.md) |
 | `tlscon` | TLS-PSK console, port 992 | yes | no | `FUGU_WITH_TLS_CONSOLE` (off by default) | [tlscon.conf](../reference/config/tlscon.md) |
 | `ha` | BMS values from Home Assistant entities (WebSocket API) | yes | no | `FUGU_WITH_HA_BMS` (off by default) | [ha.conf](../reference/config/ha.md) |
@@ -80,13 +85,14 @@ wraps; `src/setup.cpp` only registers them.
 | `ble` | BLE console (NUS), BLE OTA, BLE telemetry | no | no | `FUGU_WITH_BLE` | [ble.conf](../reference/config/ble.md) |
 | `bsync` | [Switching-clock sync](../development/sync/beacon-sync.md) to Wi-Fi beacons | no | no | `FUGU_WITH_BSYNC` (off by default; needs NETW and MCPWM) | [sync.conf](../reference/config/sync.md) |
 
-The build options of the network services (`FUGU_WITH_FTP`, `FUGU_WITH_HTTP_CONF`, `FUGU_WITH_TELNET`,
-`FUGU_WITH_TLS_CONSOLE`, `FUGU_WITH_HA_BMS`, `FUGU_WITH_SCOPE`) depend on `FUGU_WITH_NETW`. `bsync` sniffs beacons without associating, so
-it does not wait for Wi-Fi. See [Build options](../guide/getting-started/build-options.md) for the Kconfig switches.
+The build options of the network services (`FUGU_WITH_FTP`, `FUGU_WITH_HTTP_CONF`, `FUGU_WITH_PORTAL`,
+`FUGU_WITH_TELNET`, `FUGU_WITH_TLS_CONSOLE`, `FUGU_WITH_HA_BMS`, `FUGU_WITH_SCOPE`) depend on `FUGU_WITH_NETW`.
+`bsync` sniffs beacons without associating, so it does not wait for Wi-Fi. See
+[Build options](../guide/getting-started/build-options.md) for the Kconfig switches.
 
 ### Per-service notes
 
-- **mqtt**: `MqttService` (`src/tele/mqtt.*`) is the MQTT module itself. Its `preStart` hook, set in `setup()`, runs
+- **mqtt**: `MqttService` (`src/mqtt/mqtt.*`) is the MQTT module itself. Its `preStart` hook, set in `setup()`, runs
   inside every `onStart()` and wires the charger's BMS subscriptions and the Home Assistant discovery callback. This
   keeps those dependencies out of the MQTT code, and `svc restart mqtt` re-subscribes. A second hook, `tickHook`,
   publishes the Home Assistant power value at most every 3 s. Without a `mqtt.conf` the service runs idle.
@@ -124,12 +130,13 @@ inside the console callback that received the command would free sockets that th
 
 Other Wi-Fi housekeeping in the same function:
 
-- Reconnect attempts run only while the MCU die temperature is below 80 °C. An attempt blocks the network loop
-  for up to 6 s. See [wifi.conf](../reference/config/wifi.md) for network selection.
+- Reconnect attempts run only while the MCU die temperature is below 80 °C and, in a `FUGU_WITH_PORTAL` build, while
+  the setup page is not in use. An attempt blocks the network loop for up to 6 s. See [wifi.conf](../reference/config/wifi.md) for network selection.
 - After 5 minutes without conversion (below 10 W), the modem switches to maximum power save; it returns to minimum
   power save as soon as conversion resumes.
 - The network watchdog also re-initialises a disconnected MQTT client with growing gaps and reboots the device when
-  MQTT stays down. See [Network watchdog](../reference/services.md#network-watchdog).
+  MQTT stays down; it holds both while the broker refuses connections. See
+  [Network watchdog](../reference/services.md#network-watchdog).
 
 ## BLE
 
@@ -137,8 +144,10 @@ The `ble` service runs the NimBLE NUS console. It is off by default because it e
 Wi-Fi, so it remains reachable when Wi-Fi, MQTT or the heap are gone. The device advertises
 under its hostname, with `fugu-` prepended if missing; `ble_security` and `ble_passkey` in `ble.conf` select the pairing mode.
 
-`onStop()` stops advertising and disconnects the client, but leaves the BLE stack initialised, because the Arduino
-BLE wrapper cannot be re-initialised cleanly. The controller and the NimBLE host are pinned to core 0.
+`onStop()` aborts a BLE OTA in progress, stops advertising and disconnects the client, but leaves the BLE stack
+initialised, because the Arduino BLE wrapper cannot be re-initialised cleanly. Only an `ota <url>` update frees the
+stack, and the device then reboots (see [OTA and rollback](ota.md#ota-command)). The controller and the NimBLE host
+are pinned to core 0.
 
 The service's `onTick()` drives all BLE traffic:
 
@@ -149,10 +158,11 @@ The service's `onTick()` drives all BLE traffic:
 | Firmware upload | `otaBleTick` | A [BLE OTA](../guide/updating/ota-ble.md) transfer is in progress |
 | Telemetry stream | `teleBleTick` | `FUGU_WITH_BLE_TELE` build and `tele-ble 1` |
 | Telemetry broadcast | `teleAdvTick` | `FUGU_WITH_BLE_ADV` build and `tele.conf::adv_ms` above 0 |
+| BMS advert scan | `bmsAdvTick` | `FUGU_WITH_BMS_ADV` build and `ble.conf::bms_adv_key` set |
 
-Both telemetry paths therefore stop with the `ble` service. The telemetry stream uses the binary wire on its own
-notify characteristic; the broadcast puts a packed snapshot in the advertising data, readable without a connection.
-See [GATT layout](../reference/ble/gatt.md).
+The telemetry paths and the BMS advert scan therefore stop with the `ble` service. The telemetry stream uses the
+binary wire on its own notify characteristic; the broadcast puts a packed snapshot in the advertising data, readable
+without a connection. See [GATT layout](../reference/ble/gatt.md).
 
 ## Console commands
 
@@ -171,9 +181,10 @@ The `svc` command (alias `service`) manages services from any console. See
 
 ## Shutdown
 
-`systemRestart()` disables the converter, half-closes the telnet connection and waits up to 2 s for the client to
-close, then calls `g_services.stopAll()` while Wi-Fi is still up. Stopping MQTT before Wi-Fi drops ends its task
-cleanly instead of letting it run into transport errors during the reset.
+`systemRestart()` disables the converter, saves a learned `pv_substrings` count, a pending rect-cal result and the
+energy counters, half-closes the telnet connection and waits up to 2 s for the client to close, then calls
+`g_services.stopAll()` while Wi-Fi is still up. Stopping MQTT before Wi-Fi drops ends its task cleanly instead of
+letting it run into transport errors during the reset.
 
 A restart requested on the real-time core does not run the teardown there, because the network loop on core 0 is
 still using the services it stops. `systemRestart()` on the real-time core only blocks converter starts, disables the

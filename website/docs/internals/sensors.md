@@ -45,7 +45,8 @@ The following backends implement this interface.
 `sensor.conf` selects the backend per channel with `<chn>_adc`, using the names in parentheses, and the channel
 with `<chn>_ch` (`255` = absent). A backend left out of the build fails setup.
 `<chn>` is a board side (`hv_v`, `lv_v`, `hv_i`, `lv_i`) or `ntc`; `converter.conf::topo` maps the sides to Vin,
-Vout, Iin and Iout. A channel without `<chn>_adc` uses the backend named by `adc`.
+Vout, Iin and Iout; the old role keys (`vin_ch`, `iout_factor`, …) fail setup with their replacement. A channel
+without `<chn>_adc` uses the backend named by `adc`. Setup also fails when neither current channel is set.
 See the [configuration reference](../reference/config/sensor.md).
 
 ## Types
@@ -57,7 +58,7 @@ The sensor layer consists of the following types.
 | `ADC_Sampler` | Schedules ADC reads round-robin, owns sensors and their calibration |
 | `Sensor` | A physical sensor with running statistics (mean, variance) |
 | `VirtualSensor` | A computed sensor, also with running statistics |
-| `LinearTransform` | `y = (x − midpoint)·factor` scaling; derived from `*_rh`/`*_rl` for voltage dividers |
+| `LinearTransform` | `y = (x − midpoint)·factor` scaling. Voltage channels derive it from the divider `*_rh`/`*_rl` (with the ADC input impedance parallel to `*_rl`) and the per-board `*_gain`/`*_offset`; current channels take `*_factor`/`*_midpoint`, negated in a boost |
 | `CalibrationConstraints` | Limits for the start-up calibration with the converter off: largest absolute reading, standard deviation, and whether the zero offset is calibrated (current sensors) |
 
 :::warning

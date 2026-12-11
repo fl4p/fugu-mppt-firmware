@@ -11,13 +11,14 @@ description: "Rules of manual PWM, PSU and PV emulator mode: limits, start block
 
 ## Manual PWM
 
-- `dc N` accepts 0 up to the driver's maximum count and prints the range when out of bounds.
+- `dc N` accepts 0 up to the highest control count (90 % of the PWM period in a boost, the period less the LS
+  minimum pulse in a buck) and prints the range when out of bounds.
 - While the sensors calibrate, a non-zero duty is refused, but `dc 0` is accepted.
 - While an on-device coil measurement runs (`CONFIG_FUGU_WITH_MEASURE_COIL`), every `dc` command, including `dc 0`,
   is rejected with `dc: busy measuring` until the measurement finishes. The measurement itself starts only after `dc 0`
   has stopped the converter, and leaves it at duty 0.
 - While `selftest bflow` runs, `dc` (including `dc 0`), `+N`, `-N`, `sweep` and the other commands that change the
-  PWM, rectification, backflow switch or sensors are refused; `selftest abort` stops it.
+  PWM, rectification, backflow switch or sensors are refused; `selftest abort` stops it, and so does `mppt`.
 - If the control loop does not take `dc 0` within ~1 s, it fails with `RT transition timed out`.
 - If `dc` fails in any of these cases, assume nothing was stopped. Check the reply.
 - `dc 0` stops the converter at once; a non-zero `dc N` ramps to the new duty.
@@ -30,7 +31,7 @@ description: "Rules of manual PWM, PSU and PV emulator mode: limits, start block
   switches to manual mode itself. See [console](../reference/console.md#manual-pwm-commands).
 - `tracker.conf::target_duty_cycle` (a fraction of the maximum duty) boots straight into manual mode at that duty.
   An explicit `0` boots into manual mode at duty 0 (converter off, as after `dc 0`); only an absent key boots MPPT.
-  It overrides `mode=psu|pv`.
+  It overrides `mode=psu|pvemu`.
 
 ## PSU mode {#psu-mode}
 

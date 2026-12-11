@@ -8,7 +8,8 @@ sidebar_position: 7
 *Configuration: [`board.conf`](../reference/config/board.md)*
 
 The MCPWM gate driver drives a synchronous buck as an alternative to the LEDC driver in `src/pwm/ledc.h`. It targets
-ESP32-S3 and classic ESP32 (ESP-IDF 6.0). It is the default gate driver; classic ESP32 builds default to LEDC.
+ESP32-S3 and classic ESP32 (ESP-IDF 6.0). The gate driver is a build-time choice (Kconfig `FUGU_GATE_DRIVER`):
+MCPWM is the default, classic ESP32 builds default to LEDC.
 
 ## MCPWM vs LEDC
 
@@ -33,6 +34,9 @@ The timer counts up, and one period is `period_ticks`. HS turns on at the period
 - `cmpHS` = HS turn-off count = `pwmCtrl` (controller duty)
 - `cmpLS` = LS turn-off count = `pwmCtrl + pwmRect` (rectifier on-time set by the
   diode-emulation logic in `buck.h`)
+
+In a boost the control switch is the LS FET, so the pins swap: the HS generator (control) drives `pwm_li`
+(`HiLi`) or `pwm_en` (`InEn`), and the LS generator (rectifier) drives `pwm_hi` or `pwm_in`.
 
 The generators act in the count-up direction only, as the following table shows:
 
@@ -110,7 +114,9 @@ The realized gaps differ from the configured values by one tick:
 
 The driver converts nanoseconds to ticks with
 `ticks = round(pwm_deadtime_{hl,lh}_ns × 1e-9 × resolution_hz)`. Each key defaults to
-`pwm_deadtime_ns`. The conversion must use the true `resolution_hz` from `bestTiming()`, not
+`pwm_deadtime_ns`. Each edge is capped at 1/32 of the period, and an HS→LS value that rounds to 1 tick
+(no realized gap) is raised to 2. A realized gap below 50 ns, or a non-zero value that rounds to 0 ticks, logs a
+warning. The conversion must use the true `resolution_hz` from `bestTiming()`, not
 `pwm_freq × period_ticks`. The two only agree by accident, when
 `period_ticks = resolution_hz / pwm_freq` exactly.
 
@@ -154,6 +160,18 @@ to 2464 against a stale `cmpLS` of 2100, giving 25.6 µs of shoot-through. On th
 writes are ordered: LS first when HS widens, HS first when HS narrows, so every mixed pair keeps
 `cmpLS >= cmpHS`. The comparators are written first when the period shrinks, and the period first
 when it grows.
+
+## Runtime retuning
+
+Two [console commands](../reference/console.md) change the timing without a reboot. Each posts a request that the
+RT loop applies, and both are RAM only.
+
+- `dt [hl_ns [lh_ns]]` calls `setDeadTimeTicks()`. It only retunes a dead-time submodule that was armed at boot
+  (`pwm_deadtime_hl_ns > 0`): arming it from bypass, or bypassing it, would cross the two outputs between the
+  register writes. Each edge needs a realized gap of at least 50 ns and at most 1/32 of the period.
+- `pwm-freq [hz]` calls `setPeriod()`. The prescaler stays fixed, so the tick length and the dead-time
+  ticks keep their meaning; the commanded duty is rescaled by `newPeriod/oldPeriod` in the write order of the
+  [latch invariant](#latch-invariant).
 
 ## Fault brake
 
@@ -205,13 +223,19 @@ The driver exposes two classes; the test-only `MCPWM_Converter<N>` wraps them.
 - `recover(operator)`: clear the latched OST condition.
 
 `MCPWM_SyncLeg`
-- `init(group, fsw, pinHS, pinLS, dtHlTicks, dtLhTicks, enLogic, fixedTicks = 0)`: build timer,
-  operator, comparators, generators, dead-time. `fixedTicks > 0` overrides
-  `bestTiming()` (kept for migration and bit-identical replays; not the production path).
+- `init(group, fsw, pinHS, pinLS, dtHlTicks, dtLhTicks, enLogic, fixedTicks = 0, syncFollower = false)`: build
+  timer, operator, comparators, generators, dead-time. `fixedTicks > 0` overrides
+  `bestTiming()` (kept for migration and bit-identical replays; not the production path). `syncFollower` sets up a
+  wired-sync follower: a period 2 ticks short, and period, comparator and dead-time registers that also latch on
+  the sync event.
 - `setHsOff(uint16_t)`, `setLsOff(uint16_t)`: comparator writes (TEZ-buffered).
+- `setDeadTimeTicks(hl, lh)`: retune an armed dead-time submodule (console `dt`).
+- `setPeriod(t)`: change the period and `pwmMax` (console `pwm-freq`); `setPeriodTicks(t)` writes only the
+  register, for servos that trim around the nominal period.
 - `start()`: enable + `START_NO_STOP`.
 - `forceShutdown()`, `clearForce()`: RT-safe force-level on both gates.
-- `pwmMax`: period after dead-time reservation; controller clamps to `[0, pwmMax - 1]`.
+- `pwmMax`: period after dead-time reservation; controller clamps to `[0, pwmMax - 1]`. `periodTicks` holds the
+  true timer period.
 
 `MCPWM_Converter<N>` (test only)
 - Same `init(...)` taking pin arrays of length N plus optional fault pin.
@@ -227,7 +251,7 @@ The driver reads these keys from `board.conf`:
 | `pwm_driver_logic`       | `HiLi` or `InEn` (selects the genLS action table above)    |
 | `pwm_hi` / `pwm_li`      | gate pins (HiLi)                                           |
 | `pwm_in` / `pwm_en`      | IN / EN pins (InEn)                                        |
-| `pwm_sd` (optional)      | driver SD pin, driven high in `init`                       |
+| `pwm_sd` (optional)      | driver SD pin (HiLi): high from `init` on and while the converter is off, low while it runs |
 | `pwm_deadtime_ns`        | HiLi dead-time in ns, both transitions; ignored when `InEn` |
 | `pwm_deadtime_hl_ns`     | HS→LS override (RED register, realized −1 tick)            |
 | `pwm_deadtime_lh_ns`     | LS→HS override (`pwmMax` reservation; tightest realized band `dtLh + 1` tick) |

@@ -25,7 +25,7 @@ A run needs:
 - buck topology;
 - the converter on in MPPT mode (not in PSU or PV emulator mode or manual PWM, no ADC calibration
   running);
-- no sweep or [peak scan](mppt-tracker.md), no forced PWM, no manual LS count, no queued dead-time change, no limiter
+- no sweep, [peak scan](mppt-tracker.md) or input-capacitance probe (`cin-probe`), no forced PWM, no manual LS count, no queued dead-time change, no limiter
   active;
 - sync rect and backflow switch on;
 - a physical `I_out` sensor reading at least 0.3 A (averaged);
@@ -240,8 +240,8 @@ The run is aborted, and the LS returned to diode emulation, on any of these:
 
 - `rect-cal abort` (`aborted`);
 - a limiter (`limiting`);
-- a mode change (`mode change`, `not in MPPT mode`), a sweep or peak scan (`sweeping`) or a
-  forced-PWM request (`forced PWM`);
+- a mode change (`mode change`, `not in MPPT mode`), a sweep, peak scan or input-capacitance probe
+  (`sweeping`) or a forced-PWM request (`forced PWM`);
 - the input voltage above 97% of its trip (`Vin near max`);
 - leaving DCM (`left DCM`) or a change of HS (`HS moved`) after the settling phase;
 - 60 s run time (`timeout`);
@@ -253,8 +253,8 @@ LS update of the run, after the protection pass of the same sample, so the run n
 that a protection has just lowered.
 
 Afterwards HS fades back to the operating point it started from, unless the converter is off,
-the backflow switch is open (reverse-current guard), the mode changed or a sweep or peak scan is
-running; then the tracker continues from where the run stopped.
+the backflow switch is open (reverse-current guard), the mode changed or a sweep, peak scan or
+input-capacitance probe is running; then the tracker continues from where the run stopped.
 
 ## Locating the zero crossing
 

@@ -61,10 +61,12 @@ flowchart TD
 A CV limiter that lowers the duty does not end a sweep return pass or a fade toward the MPP duty; both keep steering.
 
 The protection checks also run on every new sample of the other channels; only the control step waits for a new
-`Vout` sample. [Protection](protection.md) describes the protection step and its trip conditions.
+`Vout` sample. Outside PSU and PV emulator mode, a converter that is switching or sweeping while the charger reports
+the pack full after a restored termination or its [cells stale near full](charger.md#stale-near-full) is stopped at the
+start of the control step (`backoff 4s [term-restored]` or `[stale-full]`). [Protection](protection.md) describes the protection step and its trip conditions.
 
-A due sweep (periodic, retry or power-doubled) waits while the charger holds the charge (full, partial, cold, CV or
-stale-BMS hold), while the loop is in CV mode, in PSU or PV emulator mode, during a back-off, or while a flash operation
+A due sweep (periodic, retry or power-doubled) waits while the charger holds the charge (full, partial, cold, CV,
+stale-BMS or stale-near-full hold), while the loop is in CV mode, in PSU or PV emulator mode, during a back-off, or while a flash operation
 runs. The start sweep has its own gates. At the maximum duty the loop steps down in CV mode; at the minimum duty outside
 a sweep it steps up.
 [MPP tracker](mppt-tracker.md) describes the return pass, the landing check and the partial peak scan.
@@ -117,7 +119,7 @@ notch, which tunes itself. See [Signal filters](signal-filters.md).
 
 ## BMS coupling
 
-When the charger can read the highest cell voltage from the BMS over MQTT, it regulates the output to stay below the BMS
+When the charger can read the highest cell voltage from the BMS over MQTT or Home Assistant, it regulates the output to stay below the BMS
 over-voltage cut-off. This avoids the voltage transient at the output that occurs when a BMS disconnects
 the battery, which it may do at any time during charging. It also shortens balancing and prevents trickle charging.
 A disconnect can still happen, for example on a BMS fault, so sensitive loads need their own over-voltage protection.

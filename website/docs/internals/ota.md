@@ -11,8 +11,10 @@ description: "How the ota command stops the converter, how a new image confirms 
 ## The `ota` command {#ota-command}
 
 The `ota` [console command](../reference/console.md) stops conversion itself, waits for the output to
-de-energize, and halts the ADC during the download; no `dc 0` is needed. If the download fails and the device does
-not reboot, it restores the previous operating mode (MPPT, manual or PSU).
+de-energize, and halts the ADC during the download; no `dc 0` is needed. A failed download logs
+`ota: update failed: <error> at <n> % … old image kept`; if the device does not reboot then, it restores the previous
+operating mode (MPPT, manual or PSU). On a device whose setup failed there is no real-time loop; the command then skips the
+conversion stop, since the converter is already off.
 
 Before the download the device also shuts BLE down and returns its memory to the heap, since every update ends in a
 reboot. A BLE console that sent the command loses its link; follow the update over serial, telnet or MQTT. BLE cannot
@@ -24,9 +26,9 @@ A watchdog limits the download to 5 minutes. When it expires, the device restart
 An `https://` URL needs a build with `CONFIG_FUGU_WITH_HTTPS`; the server must have a certificate from the built-in CA
 bundle. See [`https://` OTA](../guide/getting-started/build-options.md#https-ota) for heap figures and the URLs that fail.
 
-The command is refused before anything is stopped when Wi-Fi is not connected, or while the running image is still
-*pending verify* (see [rollback](#rollback-and-boot-watchdog)): an update can start only after the previous one has
-confirmed itself. Check `rollback=` in the `running:` line of `bootinfo` before updating again.
+The command is refused before anything is stopped while a backflow self-test or a `measure-coil` run is active,
+when Wi-Fi is not connected, or while the running image is still *pending verify* (see
+[rollback](#rollback-and-boot-watchdog)): an update can start only after the previous one has confirmed itself. Check `rollback=` in the `running:` line of `bootinfo` before updating again.
 
 ## Rollback and boot watchdog
 
@@ -70,8 +72,9 @@ gives the procedure and the risk.
 
 The device refuses the update unless all of the following hold:
 
-- Conversion is stopped with `dc 0` (manual mode, target 0, converter disabled). The command does not stop the
-  converter itself; it checks again after the download.
+- Conversion is stopped with `dc 0` (manual mode, target 0, converter disabled), or the converter is off on a device
+  whose setup failed (no real-time loop). The command does not stop the converter itself; it halts the ADC for the
+  update and checks again after the download.
 - The running app is confirmed (not *pending verify*), and flash encryption and secure boot are disabled.
 - No restart is pending. A restart and the copy claim the same flag, so a restart requested during the copy is
   refused, and the copy does not start while a restart is pending.

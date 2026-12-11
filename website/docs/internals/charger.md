@@ -407,7 +407,7 @@ within a few `ibat` frames, without waiting for the cell voltage to move. The
 limit starts at the output current when the hold begins, or keeps the limit of
 the [approach](#approach), so entering the hold does not step the output. In PSU mode the limit stays where it is. A colder or
 hotter pack than the temperature policy allows lowers the target to its
-pack-current limit.
+pack-current limit, and `ibat_pack_max` caps it as well.
 
 The target is the constant `cv_eoc`, for the same reason as in
 [Absorption target](#absorption-target):
@@ -803,3 +803,12 @@ charger limits the pack current by temperature:
 The charger drops a sensor whose reading is outside −40…100 °C. Each sensor
 expires an hour after its last frame. With none left, the policy switches off
 (as without a sensor). Without a topic, nothing changes.
+
+## Pack current cap
+
+With `ibat_pack_max` set, every charger on the BMS adjusts its output-current
+limit from the same `ibat` frames, so the pack charge current of all chargers
+together stays at or below the cap.
+[Total charge current](../reference/config/charger.md#total-charge-current)
+describes the rules. The cap is off without a fresh `ibat`. The CV hold and the
+load-follower holds also cap their pack-current target at `ibat_pack_max`.
