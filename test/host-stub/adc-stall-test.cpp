@@ -34,6 +34,7 @@ struct Run {
     // results
     uint64_t firstSampleMs = 0, restartMs = 0, firstNoSampleMs = 0, firstRecalMs = 0, shutdownMs = 0;
     int blocks = 0, logs = 0, resets = 0, recals = 0, shutdowns = 0, restarts = 0;
+    uint64_t openMs = 0; // ms in the gap after the first shutdown without a start hold
     uint64_t minLogGapMs = UINT64_MAX;
 
     void go(uint64_t untilMs) {
@@ -79,6 +80,7 @@ struct Run {
                 ++shutdowns;
                 if (!shutdownMs) shutdownMs = t;
             }
+            if (gap && shutdownMs && t >= backoffUntil && t >= holdUntil) ++openMs;
             if ((a & AdcStallGuard::NoSample) && !firstNoSampleMs) firstNoSampleMs = t;
             if (a & AdcStallGuard::Log) {
                 if (lastLog && t - lastLog < minLogGapMs) minLogGapMs = t - lastLog;
@@ -176,6 +178,17 @@ void test_transient_and_sustained_stall() {
     std::printf("10 s gap: shutdowns %d (first at +%lld ms)\n", c.shutdowns, rel(c.shutdownMs, c.gapFrom));
     CHECK(c.shutdowns == 1, "shutdowns %d", c.shutdowns);
     CHECK(b.blocks == 0 && a.blocks == 0, "blocked");
+
+    // a 40 s stall outlasts the 16 s hold: the hold is renewed, the start never unblocks before samples resume
+    Run d;
+    d.converterOn = true;
+    d.gapFrom = 20000, d.gapTo = 60000;
+    d.go(150000);
+    std::printf("40 s gap: shutdowns %d, unheld %llu ms, restarts %d\n", d.shutdowns,
+                (unsigned long long) d.openMs, d.restarts);
+    CHECK(d.shutdowns == 3, "shutdowns %d", d.shutdowns);
+    CHECK(d.openMs == 0, "start unblocked for %llu ms during the stall", (unsigned long long) d.openMs);
+    CHECK(d.restarts == 0, "restart before 60 s of stall");
 }
 
 // a slow but legitimate calibration (3 s) after a late start is not a stall
