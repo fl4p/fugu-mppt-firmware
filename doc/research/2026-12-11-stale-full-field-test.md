@@ -30,8 +30,8 @@ The shared feed gap also showed up as one late-frame event on fry, flat and benc
 
 ## Test B: restored latch after a soft reset (deferred to the next full charge)
 
-Not run on 12-11: holiday mode was turned on at 11:42 UTC (60 % ceiling, both restarted, PARTIAL HOLD from 11:35 local
-time), so neither unit terminated. The next full charge is due about 12-17 (`full_charge_interval` 7 d); Fab chose to
+Not run on 12-11: holiday mode was turned on at about 11:35 UTC (60 % ceiling, PARTIAL HOLD from then, both restarted by 11:42 UTC
+so neither unit terminated. The next full charge is due about 12-17 (`full_charge_interval` 7 d); Fab chose to
 wait for it rather than force a full charge. Sim cover meanwhile: all 9 `cv-hold-stale-*` scenarios pass on b933940d,
 including `cv-hold-stale-restore` and `-reboot`.
 
