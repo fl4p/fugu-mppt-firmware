@@ -55,3 +55,11 @@ When you add, rename, or remove a `.conf` key, update these places together with
 `etc/config-tool/scrape_conf_keys.py --check`, part of the Python tests in CI, fails when a reference table or the
 editor's key tables miss a key the firmware reads or list one nothing reads. `--write` regenerates the editor's key
 tables; the `META` descriptions stay hand-written.
+
+`etc/check_docs_drift.py`, also part of the Python tests, checks the pages against the code: every repo path a page
+names exists, the [build options](../guide/getting-started/build-options.md) table lists every `CONFIG_FUGU_*` bool
+option with its effective default, the services table on the [services](../reference/services.md) page names every
+registered service, and no page uses a conf key or mode value the firmware rejects as renamed. A paragraph or list
+that tells a name's history ("renamed", "older firmware", "since removed") and a table whose first header cell says
+"Old" are exempt. Paths count when git tracks them; gitignored local files the pages document are listed in the
+script.

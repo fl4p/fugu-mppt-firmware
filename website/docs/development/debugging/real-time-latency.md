@@ -162,7 +162,7 @@ Two constraints apply to that install:
   the cache-off window. The core affinity comes from the installing task, not from the flag.
 
 `CONFIG_FUGU_GPIO_ISR_IRAM` (ESP32-S3 only, default off) installs the service with `ESP_INTR_FLAG_IRAM`, so the alerts
-and the `ina22x_ov` gate trip keep running during a cache-off flash write. It takes effect only where
+and the `ina226_ov` gate trip keep running during a cache-off flash write. It takes effect only where
 `main/rt_iram_extra.lf` places `__onPinInterrupt` in IRAM, so not with `FUGU_RT_FLASH=1`. It has not yet been tested on
 the cache-off path.
 
@@ -388,7 +388,7 @@ converter off independently of the firmware, the flash cache, and core schedulin
 is 140 µs.
 
 The INA226 has a single ALERT pin, which the INA226 backend uses as the conversion-ready interrupt by default. Setting
-`sensor.conf::ina22x_ov` turns it into a latched bus over-voltage alert instead: its ISR forces the gates off (MCPWM gate
+`sensor.conf::ina226_ov` turns it into a latched bus over-voltage alert instead: its ISR forces the gates off (MCPWM gate
 driver only) and the converter backs off, and the backend polls for conversions. This firmware path still depends on
 the GPIO ISR running, so it stops during a cache-off flash write unless `CONFIG_FUGU_GPIO_ISR_IRAM` is set. See
 [sensor.conf](../../reference/config/sensor.md).

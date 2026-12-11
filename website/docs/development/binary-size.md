@@ -104,7 +104,7 @@ In the 2026-05-25 round, per-file `-Os` on cold libmain TUs saved ~25 KB with no
   `adc/sensor_setup.cpp`, `adc/noise_fp.cpp`, `console/logging.cpp`, `util.cpp`, `viz/lcd.cpp`, `console/console.cpp`,
   `conf/conf.cpp`, `conf/conf_hash.cpp`, `conf/conf_stage.cpp`, `mqtt/alert.cpp`, `sys/heap_diag.cpp`,
   `sys/boot_diag.cpp`, `sys/no_tls.cpp`, `rt/rt.cpp` and `math/float16.cpp`
-- the enabled network sources (`NETW_SRC`: telemetry, mqtt, `etc/ota` and the optional telnet, TLS console, scope,
+- the enabled network sources (`NETW_SRC`: telemetry, mqtt, `sys/ota.cpp`, `net/ha_find.cpp` and the optional telnet, TLS console, scope,
   FTP, HTTP conf, Home Assistant and MQTT telemetry files)
 - the BLE sources (`BLE_SRC`: console_ble and the optional BLE telemetry, advertising and Improv files)
 - the telemetry core (`tele_core`, `tamp_compress`)

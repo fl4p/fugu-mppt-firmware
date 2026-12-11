@@ -230,7 +230,9 @@ list one it does not; patterns it reads at runtime (`ssid_<name>`) are listed in
 regenerates the editor tables; `META` descriptions stay by hand).
 
 **Keep docs current.** When a change alters behaviour, a console command, a conf key, a build flag or a workflow that a
-page in `website/docs/` or this file describes, update that text in the same commit. Stale docs count as a bug.
+page in `website/docs/` or this file describes, update that text in the same commit. Stale docs count as a bug. `etc/check_docs_drift.py` (Python tests in CI)
+catches the mechanical part: repo paths that no longer exist, the build-options table vs `main/Kconfig.projbuild`,
+the services table vs registered services, and conf keys or modes the firmware rejects as renamed.
 
 ## Documentation site
 

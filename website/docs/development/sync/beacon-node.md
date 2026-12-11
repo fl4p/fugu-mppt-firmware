@@ -38,7 +38,7 @@ with `sync.conf::hw_only=1`, which tells the frames apart by length: a full-IE b
 
 ## Firmware
 
-The firmware in `main/main.c` runs a hidden-SSID softAP (`bsync-p0`, WPA2) that nobody joins.
+The firmware in `etc/bsync-beacon/main/main.c` runs a hidden-SSID softAP (`bsync-p0`, WPA2) that nobody joins.
 It uses these settings:
 
 - channel `#define CHANNEL` (13)
