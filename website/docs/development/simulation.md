@@ -211,6 +211,7 @@ describes each scenario.
 | `idle-wake` | Start inhibit while Vin rises | |
 | `psu-boost-dark` | Boost PSU from a battery into a dark PV string: setpoint steps 32 to 80 V with the overshoot, trips and battery current per step | `== STEP`, `== SUMMARY` |
 | `psu-boost-cold` | The same plant, `psu 32` from the night state: string at 6.85 V, battery behind the open backflow switch. Checks the ramp start against Vin, the time to 32 V and the trips. `SIM_BFSTUCK=1` keeps the switch open | `== COLD`, `== SUMMARY` |
+| `pvemu-buck` | PV emulator (`mode=pvemu`, Isc 4 A, Voc 38 V) on a buck from a stiff 72 V source into a resistor stepped 40, 15, 8, 5, 40 ohm. Checks the start, Vout at the crossing of load line and curve, the output current against 1.1 Isc and the trips. `SIM_PV_TRACE=s` traces each step | `== STEP`, `== SUMMARY` |
 | `cv-hold-*` | Two converters charging one LFP pack to the top of charge, with one BMS feed | `== CVHOLD` |
 
 Scenarios with a `PASS`/`FAIL` verdict exit with status 1 on `FAIL`.

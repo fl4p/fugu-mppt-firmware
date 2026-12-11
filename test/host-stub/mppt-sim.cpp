@@ -24,6 +24,8 @@
 //                              # psu-boost-cold: the same, `psu 32` from the night state: string at 6.85 V, battery behind the open backflow switch
 //                              # psu-boost-cold-ho: its gate pumped from HO (in_bf_ho), so only HS pulses close it (board.conf bf_pump)
 //                              # psu-boost-cold-ho-short: the HV side shorts on the first pump tick; the pump must stop before BF closes
+//                              # pvemu-buck: mode=pvemu (Isc 4 A, Voc 38 V) on a buck from 72 V into 40/15/8/5/40 ohm (SIM_DWELL,
+//                              #   SIM_PV_TRACE=s traces each step): Vout on the curve at the load-line crossing
 //                              # hs-short, hs-short-bfclosed, hs-cal, hs-dawn, hs-dawn-nozero: HS-short check
 //                              # bf-ok, bf-open, bf-closed: `selftest bflow` (vconv.conf bflow_model=1)
 //                              # bf-daily-flat: the daily run from MPPT at ~160 W in CCM on flat's plant
@@ -4444,6 +4446,78 @@ static int runPsuBoostShort(const std::string &name) {
     return !ok;
 }
 
+// pvemu-buck: the PV emulator (converter.conf mode=pvemu, Isc 4 A, Voc 38 V, k 0.8) on a buck fed from a stiff
+// ~72 V source, a resistor on the output: 40, 15, 8, 5, 40 ohm, SIM_DWELL s each (default 20). The operating point is
+// where the load line V = R I crosses the emulated curve. Per step over the second half: plant Vout and Iout means.
+// PASS: started within 5 s; Vout within 2 % of Voc of the crossing; the mean point on the curve (within 2 % Voc of
+// V(Iout) or 5 % Isc of I(Vout)); at 5 ohm Vout below 0.6 Voc (not held at Voc); plant Iout at most 1.1 Isc over the
+// second half and above it for at most 50 ms after a load step; no backoff, PSU trip or latch, converter on
+static int runPvemuBuck(const std::string &name) {
+    const PvModel &pv = mppt.pvSim.model;
+    const double dwell = getenv("SIM_DWELL") ? atof(getenv("SIM_DWELL")) : 20;
+    int fails = 0;
+    double tOn = -1;
+    for (const double t0 = tNow(); tNow() - t0 < 10 && tOn < 0;) {
+        run(0.002, 0);
+        if (!converter.disabled() && mppt.pvSim.active && g_app.psuMode()) tOn = tNow() - t0;
+    }
+    traceLine("start ");
+    const bool started = tOn >= 0 && tOn < 5;
+    printf("== START: %s after %.2f s, pvSim %d, Isc %.2f A, Voc %.2f V, k %.2f, block %s\n", started ? "on" : "NOT on", tOn,
+           mppt.pvSim.active, pv.isc, pv.voc, pv.k, mppt.startBlockReason() ? mppt.startBlockReason() : "-");
+    fails += !started;
+    const float tol = 0.02f * pv.voc;
+    float iMaxAll = 0, v5 = NAN;
+    for (const float r: {40.f, 15.f, 8.f, 5.f, 40.f}) {
+        g_vconv.setBat(0, r);
+        float lo = 0, hi = pv.voc; // crossing: r * I(V) = V
+        for (int i = 0; i < 60; ++i) {
+            const float m = 0.5f * (lo + hi);
+            (r * pv.current(m) > m ? lo : hi) = m;
+        }
+        const float vx = 0.5f * (lo + hi);
+        const size_t trips0 = g_trips.size();
+        const int psuTrips0 = g_psuTrips;
+        double sv = 0, si = 0, n = 0, tOver = 0;
+        float iMax = 0, iMaxSs = 0, vLo = INFINITY, vHi = 0;
+        uint32_t offTicks = 0;
+        const double trace = getenv("SIM_PV_TRACE") ? atof(getenv("SIM_PV_TRACE")) : 0; // trace period [s], 0 off
+        for (double t0 = tNow(), tTr = t0; tNow() - t0 < dwell;) {
+            run(0.002, 0);
+            if (trace > 0 && tNow() >= tTr) {
+                printf("  sp %6.2f iF %5.3f lim %u ", mppt.getPsuSetpoint(), mppt.pvSim.iout.get(), (unsigned) mppt.teleSnap().limIdx);
+                traceLine();
+                tTr += trace;
+            }
+            const float io = g_vconv.getIoutAvg(), vo = g_vconv.getVout();
+            iMax = std::max(iMax, io);
+            if (io > 1.1f * pv.isc) tOver += 0.002;
+            offTicks += converter.disabled();
+            if (tNow() - t0 >= dwell / 2)
+                sv += vo, si += io, ++n, iMaxSs = std::max(iMaxSs, io), vLo = std::min(vLo, vo), vHi = std::max(vHi, vo);
+        }
+        iMaxAll = std::max(iMaxAll, iMax);
+        const float vm = (float) (sv / n), im = (float) (si / n), vc = pv.voltage(im);
+        if (r == 5.f) v5 = vm;
+        const size_t trips = g_trips.size() - trips0;
+        const int psuTrips = g_psuTrips - psuTrips0;
+        // on the curve: within tolV of V(Iout) on its flat part, or within tolI of I(Vout) on its steep part
+        const float ic = pv.current(vm);
+        const bool onCurve = std::fabs(vm - vc) < tol || std::fabs(im - ic) < 0.05f * pv.isc;
+        const bool ok = std::fabs(vm - vx) < tol && onCurve && iMaxSs <= 1.1f * pv.isc && tOver <= 0.05 && trips == 0 && psuTrips == 0 &&
+                        !mppt.isPsuLatched() && !converter.disabled() && (r != 5.f || vm < 0.6f * pv.voc);
+        printf("== STEP %2.0f ohm: Vout %.2f V (%.2f..%.2f) Iout %.3f A; crossing %.2f V %.3f A; curve V(Iout) %.2f V,"
+               " I(Vout) %.3f A; Iout max %.3f A (2nd half %.3f), %.0f ms above 1.1 Isc; setpoint %.2f V, %zu backoffs,"
+               " %d PSU trips%s, off %.1f %% : %s\n", r, vm, vLo, vHi, im, vx, vx / r, vc, ic, iMax, iMaxSs, tOver * 1e3,
+               mppt.getPsuSetpoint(), trips, psuTrips, mppt.isPsuLatched() ? " LATCHED" : "",
+               100.0 * offTicks / (dwell / 0.002), ok ? "ok" : "FAIL");
+        fails += !ok;
+    }
+    printf("== SUMMARY %s: %s (%d failures, Iout max %.3f A of %.3f, Vout at 5 ohm %.2f V)\n", name.c_str(),
+           fails ? "FAILED" : "OK", fails, iMaxAll, 1.1f * pv.isc, v5);
+    return fails != 0;
+}
+
 // ---- top of charge on a shared bus (cv-hold-*) ----
 // Vout sensor error [V]: idle, both units converting, converting alone; linear in 0..2 A own and 0..5 A sibling
 // current, so no step at a threshold
@@ -5319,6 +5393,13 @@ static int simMain(int argc, char **argv) {
         setenv("SIM_ADC_HZ", "513", 0);
         if (!getenv("SIM_DRV")) setenv("SIM_DRV", "mcpwm", 1);
     }
+    const bool pvemuBuck = sc == "pvemu-buck";
+    if (pvemuBuck) {
+        std::string c = "converter.conf:mode=pvemu,converter.conf:pvemu_isc=4,converter.conf:pvemu_voc=38,"
+                        "converter.conf:pvemu_k=0.8,charger.conf:vout_max=45,charger.conf:vout_max_fallback=45";
+        if (const char *e = getenv("SIM_CONF")) c = c + "," + e;
+        setenv("SIM_CONF", c.c_str(), 1);
+    }
     const bool cvHold = sc.rfind("cv-hold-", 0) == 0;
     if (sc.rfind("wx-", 0) == 0 || cvHold) setenv("SIM_RING", "fry", 0); // tracker scenarios: a field board's plant
     if (cvHold) { // fry/flat's charger, a balance run
@@ -5459,6 +5540,7 @@ static int simMain(int argc, char **argv) {
         if (sc.rfind("psu-boost-cold-ho", 0) == 0) ov.push_back({"in_bf_ho", "1"});
         if (const char *e = getenv("SIM_BFSTUCK"); e && *e) ov.push_back({"bflow_stuck", e});
     }
+    if (pvemuBuck) ov = {{"pv_isc", "200"}, {"pv_voc", "72"}, {"pv_k", "0.95"}, {"v_bat", "0"}, {"r_bat", "40"}};
     if (mcBoost) // battery 26.6 V as a stiff source, Vout divider 207.5 kOhm, dark string I = 23 nA (exp(V / 4.45 V) - 1): fit to
         // the 6-substring string measured at night, 0.18 / 0.39 / 0.97 / 1.5 A at 70 / 74 / 78 / 80 V
         ov = {{"pv_isc", "200"}, {"pv_voc", "26.6"}, {"pv_k", "0.95"}, {"v_bat", "0"}, {"r_bat", "207.5e3"}, {"plant_c_in", "470e-6"},
@@ -5492,6 +5574,7 @@ static int simMain(int argc, char **argv) {
     if (psuBoost)
         return sc == "psu-boost-cold-ho-short" ? runPsuBoostShort(name)
                : sc.rfind("psu-boost-cold", 0) == 0 ? runPsuBoostCold(name) : runPsuBoostDark(name);
+    if (pvemuBuck) return runPvemuBuck(name);
     if (mcBoost) return runMcBoost(name);
     if (cvHold) return runCvHold(name, sc);
     if (sc.rfind("shade", 0) == 0) g_vconv.setPvShade(0.68f);
