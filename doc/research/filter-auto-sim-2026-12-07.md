@@ -703,3 +703,24 @@ Mechanism (wx-sweep-learn-off, clean): at 4 % light the boot sweep lands on the 
 (75 V, 19.2 W against 56.9 V, 20.3 W) and stays there through the light rise until the 60 s sweep; at dawn one more
 sweep-no-mpp backoff (off 928 s against 628 s). A small, systematic low-light cost, against the CV and off-tune gains.
 
+## Raw Iout peaks in the inverter captures (2026-12-11)
+
+Open item of the default change: do real single Iout samples reach 1.5x their mean at high current? Raw scope
+samples of each capture's Iout channel, as a ratio to the capture mean (adcscope data, read-only):
+
+| capture | converter Iout | max / mean | p99.9 | samples > 1.25x | > 1.5x |
+|---|---|---|---|---|---|
+| fry-inv2500 (own 2.5 kW inverter) | 22.1 A (telemetry) | 1.097 | 1.069 | 0 | 0 |
+| flat-inv2500 (same time) | 25.7 A (telemetry) | 1.038 | 1.036 | 0 | 0 |
+| fry-inv (2026-06-06, 2 kW) | low, min 0 | 2.12 | 2.09 | 39.7 % | 23.7 % |
+| pv8a-inv | 4.4 A (Iref) | 1.96 | 1.81 | 23.4 % | 7.0 % |
+| china-inv | 4-5 A | 1.51 | 1.49 | 11.8 % | 0.05 % |
+| var-inv / heater-inv | low, min 0 | 3.0 / 3.3 | 2.99 / 3.31 | 19 / 27 % | 15 / 26 % |
+
+- At 22-26 A the own inverter's ripple peaks at +2.1 A (fry) and +1.0 A (flat) above the mean: far from the
+  +50 % of the raw Iout-OC term, also at a 35 A limit.
+- The large ratios come from captures at a few amperes: the shunt ripple does not grow in proportion to the
+  converter's current. exp 1 assumes it does and multiplies pv8a-inv's spikes about 8x at 35 A; exp 0 (fixed
+  amplitude) is the closer model at high current. The pv8a-inv overload trips are therefore not expected on an
+  installation like the own one; an inverter with much larger absolute shunt ripple stays untested.
+
