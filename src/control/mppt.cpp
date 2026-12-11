@@ -516,7 +516,8 @@ void MpptController::update() {
             ESP_LOGI("mppt", "Slow mode, duty %hu -> %hu (%+.2f, MPP duty %hu, P=%.2f)", d0, converter.getCtrlOnPwmCnt(),
                      fp, tracker.maxPowerPoint.dutyCycle, tracker._curPower);
 
-        if (controlValue < -80 and fp < -0.01 and converter.getCtrlOnPwmCnt() > converter.getCtrlOnPwmMin()) {
+        if (ctrlState._limiting and controlValue < -80 and fp < -0.01 and
+            converter.getCtrlOnPwmCnt() > converter.getCtrlOnPwmMin()) {
             UART_LOG_ASYNC(
                 "Limiting! ctrl %.2f => pert %.2f (to %hu) mode=%s idx=%i (act=%.3f tgt=%.3f)",
                 controlValue, fp, converter.getCtrlOnPwmCnt(),
