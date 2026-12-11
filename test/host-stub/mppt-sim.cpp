@@ -492,7 +492,8 @@ static void ioMinTick() {
 static void mcLog(const char *msg);
 static void logHook(char lvl, const char *tag, const char *msg) {
     if (strstr(msg, "hs_clamp ignored")) g_clampIgnoredLog = true;
-    if (strstr(msg, "stale-full") || strstr(msg, "stale near full")) printf("%9.2f [%s] %s\n", tNow(), tag, msg);
+    if (strstr(msg, "stale-full") || strstr(msg, "stale near full") || strstr(msg, ">lim "))
+        printf("%9.2f [%s] %s\n", tNow(), tag, msg);
     if (strstr(msg, "-> pwmRectMin=")) ++g_lsMinN;
     // backoff log of MpptController::shutdownDcdc: "backoff %lus [%s]..."
     unsigned sec;

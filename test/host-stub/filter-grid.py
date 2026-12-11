@@ -17,7 +17,7 @@ BUS = 'vconv.conf:vbat_ac_amp=0.26,vconv.conf:vbat_ac_freq=100,vconv.conf:vbat_a
 
 
 def make_env(case, cfg):
-    """case: scen, noise, ofs, [p], [hz], [bus 'drift'|'steady'], [exp], [cout F]; cfg: FLEET keys."""
+    """case: scen, noise, ofs, [p], [hz], [bus 'drift'|'steady'], [bus_hz], [exp], [cout F]; cfg: FLEET keys."""
     c = dict(FLEET, **cfg)
     span = int(round(BASE_SPAN * c['span']))
     pw = int(round(span * c['span_pw']))
@@ -27,7 +27,7 @@ def make_env(case, cfg):
             f"sensor.conf:lv_v_filt_len={pw}", f"sensor.conf:lv_i_filt_len={pw}"]
     env = {'SIM_NOISE': case['noise'], 'SIM_NOISE_OFS': str(case.get('ofs', 0))}
     if case.get('bus'):
-        conf.append(BUS)
+        conf.append(BUS.replace('vbat_ac_freq=100', f"vbat_ac_freq={case.get('bus_hz', 100)}"))
         if case['bus'] == 'drift': env['SIM_RIPPLE_DRIFT'] = '3,60'
     if case.get('cout'): conf.append(f"vconv.conf:plant_c_out={case['cout']}")
     env['SIM_CONF'] = ','.join(conf)

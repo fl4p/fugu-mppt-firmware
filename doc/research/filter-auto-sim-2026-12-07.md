@@ -315,6 +315,7 @@ sigma_dP0 and crossing rate at the fleet config, 500 W (flat 600 W), 3 seeds:
   the plant cycle-averages the converter, so C_out only sets the bus-ripple corner (R_bat x C_out = 36 mOhm x 470 uF = 17 us, 1.7 us at 47 uF).
   An absent C_out and a spiky DC load as a current source are not modelled. The spiky bus ripple (shape 2) is the
   closest case: a Thevenin voltage disturbance on the bus.
+  It ran at 37-233 Hz on 2026-12-11 (section "Off-frequency bus load").
 
 ## Plan items found wrong or not done
 
@@ -600,3 +601,63 @@ cases. On a real installation the inverter's 100 Hz ripple is partly real bus vo
 the mean (comb) then lets the battery terminal peak above the cap by the ripple amplitude; the notch-only
 limiter, acting on peaks, does not. Whether the cap applies to the mean or the peak decides whether this gain is
 real on hardware.
+
+## Off-frequency bus load and the raw Iout-OC trip (2026-12-11)
+
+Two open points of the default question: a spiky load at a frequency the 100 Hz notch and comb are not tuned to,
+and the pv8a-inv overload trips. Binary from origin/main a5e3306c plus a sim log line for the Iout-OC readings;
+432 runs on pgx93, 0 crashed. Plan `plan_offfreq.py`, data `offfreq.jsonl.gz`, table `analyze_offfreq.py`.
+
+### Off-frequency spiky bus load
+
+Setup: the fry (512 sps) and flat (1469 sps) profiles plus 0.26 V spiky bus ripple (shape 2, a real plant bus
+disturbance) at 37, 50, 100, 120, 150 and 233 Hz; wx-sun (250 / 300 W), wx-cloud, wx-cloud-cv, wx-ovl-sun; 3 seeds;
+notch+d0 against both+d0 and both+d8. 120 Hz sits inside the adaptive notch band, 37/50/150/233 Hz outside it. 1 kHz
+was dropped: the plant steps once per ADC tick, so it would alias in the plant itself.
+
+Cap-compliant gain of both+d8 over notch+d0, pp, mean of 3 seeds:
+
+| profile | scenario | 37 Hz | 50 Hz | 100 Hz | 120 Hz | 150 Hz | 233 Hz |
+|---|---|---|---|---|---|---|---|
+| fry | wx-sun | -0.04 | +0.11 | +0.06 | -0.04 | -0.01 | -0.02 |
+| fry | wx-cloud | -0.11 | -0.21 | -0.02 | +0.01 | +0.26 | +0.21 |
+| fry | wx-cloud-cv | +3.23 | +10.15 | -0.03 | +5.46 | +2.56 | +1.69 |
+| fry | wx-ovl-sun | +0.23 | +0.41 | +0.39 | +0.66 | +1.23 | +1.95 |
+| flat | wx-sun | -0.01 | -0.03 | -0.02 | +0.01 | -0.06 | -0.03 |
+| flat | wx-cloud | +0.10 | +0.15 | +0.11 | +0.11 | +0.23 | +0.17 |
+| flat | wx-cloud-cv | +16.06 | +12.62 | +10.55 | +11.74 | +11.74 | +16.02 |
+| flat | wx-ovl-sun | +0.62 | +0.82 | +0.77 | +0.67 | +1.33 | +0.92 |
+
+- No loss beyond -0.21 pp (fry 50 Hz wx-cloud, worst seed -0.28). both+d0 is within 0.1 pp of both+d8.
+- 0 trips in all 432 runs; every wx-ovl-sun verdict passes (3/3 for each config and frequency).
+- The comb also helps off its tuning: its one-period moving average is a low-pass that removes most of a spiky
+  waveform's harmonics, while the notch only attenuates a band around its frequency.
+- The CV gains are the mean-vs-peak effect of Review 3 again, now with real bus ripple: under both+d8 the plant
+  Vout is above cap + 20 mV for 370-420 s of 900 (peaks 215-314 mV, about the ripple amplitude): the limiter regulates the mean.
+  Notch+d0 holds the peaks lower where the ripple is off-tune (flat 37 Hz: 9 s, 50 Hz: 64 s) and loses 13-16 pp.
+- Overload: the plant Iout-over integral rises with the comb (e.g. flat 100 Hz 46 -> 160 As in 600 s, about 0.3 A
+  mean over a 35 A limit, inside the 2 % deadband); time above the deadband 0-14 s, peak excursion up to 3.7 A
+  with either config.
+
+### pv8a-inv overload trips
+
+The sim now prints the Iout-OC reading. pv8a-inv wx-ovl-sun, seed 0, both+d8: all 17 trips are the raw-sample term
+(`last > 1.5 x Iout_max`, `src/control/mppt.cpp:1692`): Iout 52.5-58.0 A while med3 is 28.7-37.0 A and the EWM
+29.9-35.2 A. med3 and EWM never reach their 1.25x / 1.15x terms. The plant Iout never exceeds the limit by more than
+0.064 A.
+
+- The filters do not touch `last`. The comb only lets the converter reach the 35 A limit, where the replayed
+  spikes (about +20 A) cross 1.5x; notch+d0's noisy limiter holds it lower (EWM max 0.96 x), so the same spikes
+  stay under 52.5 A.
+- The spikes are an exp-1 artefact: the capture was taken at 4-5 A and is scaled about 7x to 35 A. The same
+  profile at exp 0 does not trip, and neither do the 2.5 kW own-inverter profiles (captured at 22 A) at either
+  scaling.
+- On hardware this is a property of the single-sample 1.5x term, not of the ripple filter: an installation whose
+  real single-sample current peaks exceed 1.5x the limit trips whenever it reaches the limit, whatever filter.
+
+### Default
+
+Both open points pass. With limits regulated on the mean, `ripple_filter=both`, despike 0 is the better default
+on every profile and frequency run; despike 8 adds nothing measurable here. Remaining limits: the sim's stiff
+battery inflates the CV gain, and the trip behaviour on inverter replays stays a noise-model question.
+
