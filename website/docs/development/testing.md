@@ -116,6 +116,7 @@ The QEMU build, the script and the firmware work around these differences from t
 
 - CPENABLE resets to 0, so FPU code in a global constructor traps. `sdkconfig.d/qemu` sets
   `CONFIG_FREERTOS_FPU_IN_ISR`, which lets the coprocessor exception handler enable the FPU outside a task.
+  QEMU releases from `esp-develop-9.2.2-20261109` on reset it like the chip; IDF 6.0.3 still pins an older build.
 - The SAR ADC is not modelled. The script programs the efuse block version that carries ADC calibration, so IDF
   skips its ADC self-calibration.
 - RMT, the temperature sensor and Bluetooth are missing. The LED, the MCU temperature sensor and the BLE console
