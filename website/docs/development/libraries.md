@@ -49,7 +49,8 @@ The following libraries are vendored under `components/`. All except tamp are gi
 | tamp | [BrianPugh](https://github.com/BrianPugh/tamp) | C sources copied into `components/tamp/`, see above |
 
 `components/fugu_flash_chip/` is the project's own component: the flash chip driver list for
-`CONFIG_SPI_FLASH_AUTO_SUSPEND` builds (ESP32-S3).
+`CONFIG_SPI_FLASH_AUTO_SUSPEND` builds (ESP32-S3). `components/virtual-fat12/`, also the project's own, emulates
+the FAT12 volume of the [USB configuration drive](../guide/usb-drive.md) (`CONFIG_FUGU_WITH_USB_MSC`).
 
 If you cloned the repository without `--recursive`, fetch the submodules. Without them, configure stops with
 "Submodules are not checked out":

@@ -42,8 +42,9 @@ The guard and the firmware work together as follows:
 
 - Crash resets (panic, watchdogs, failed image load) increment the count. Power-on and a boot the app marks healthy
   clear it. `esp_restart()` leaves it unchanged.
-- The firmware marks the boot healthy together with the OTA rollback confirm. This happens after the uptime threshold
-  and once the ADC sampler is producing samples.
+- The firmware marks the boot healthy at the same gate as the OTA rollback confirm: after the uptime threshold and
+  once the ADC sampler is producing samples. The rollback confirm may then still wait for low output power; the
+  healthy mark does not.
 - `bootinfo` on the console prints the guard state: `on`/`off`, crash count against the limit, trips, and the last
   ROM reset reason. `no record (stock bootloader?)` means the board runs a bootloader without the guard. A firmware
   built without the guard component (`CONFIG_BOOTGUARD_ENABLE` unset) prints no bootguard line.

@@ -129,7 +129,7 @@ roots can reach, with the shortest path to each and its call sites. It has five 
 | `confirm <elf>` | the calls of the OTA confirm (`esp_ota_mark_app_valid_cancel_rollback()` and its helpers) | cache disable or freeze, other-CPU stall, IPC, mmap, flash erase and write |
 | `path <elf> --root RE --sink RE` | regex on demangled names | regex on demangled names |
 | `flash <elf>` | as `rt` | none: lists the flash functions reachable over direct edges |
-| `check <elf> --baseline FILE` | as `rt`, IRAM code only | as `rt`; compares against a baseline (see [RT path guard](#rt-path-guard)) |
+| `check <elf> [--baseline FILE]` | as `rt`, IRAM code only | as `rt`; compares against a baseline, default `main/rt_reach.baseline` (see [RT path guard](#rt-path-guard)) |
 
 Options:
 
@@ -168,7 +168,7 @@ Code below a flash function is not walked: a wait added inside a function alread
 on any entry that is new or gone and prints the path to each new one. Exit status 2 means the ELF could
 not be evaluated, for example a missing root. Move a new flash function into IRAM (`main/rt_iram.lf`,
 `main/rt_iram_extra.lf`). If a change is intended, run
-`etc/rt_callgraph.py check build/fleet/fugu-firmware.elf --baseline main/rt_reach.baseline --update` and commit the
+`etc/rt_callgraph.py check build/fleet/fugu-firmware.elf --update` and commit the
 baseline with it. On the fleet build from 2026-11-27, before `MpptController::hsShortRt` moved to IRAM, the check
 reports that function as a new flash call.
 

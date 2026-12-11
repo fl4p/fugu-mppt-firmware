@@ -82,7 +82,7 @@ estimated crystal drift against the AP, the accepted beacons and the age of the 
 rx-clock epoch jumps (`dom`), revalidations and the ones that rebased (`rv`), and the rx→esp_timer bridge offset `d`.
 
 The service refuses to start without a valid `bssid`, with a `channel` outside 1–14, on a build without the MCPWM gate
-driver, on a wired-sync follower, or while a `pwm-freq` change is still pending. The loop gains scale with `bw`
+driver, on a wired-sync follower, while `measure-coil` runs, or while a `pwm-freq` change is still pending. The loop gains scale with `bw`
 (default 1.0, clamped to 0.05–4); see [sync.conf](../../reference/config/sync.md).
 
 :::warning

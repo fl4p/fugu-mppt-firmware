@@ -17,7 +17,7 @@ Bringing up a board takes three steps:
 ## Quick start
 
 The following commands build, flash, and provision a Fugu2 board connected over USB, then open the console. They
-need [ESP-IDF 5.5 installed](#install-esp-idf) and exported:
+need [ESP-IDF 6.0 installed](#install-esp-idf) and exported:
 
 <Tabs groupId="os">
 <TabItem value="unix" label="macOS / Linux" default>
@@ -36,8 +36,8 @@ python3 etc/fugu_console.py -p $ESPPORT     # interactive console
 </TabItem>
 <TabItem value="windows" label="Windows">
 
-Run these commands in the **ESP-IDF 5.5 PowerShell** (the Start menu shortcut that the installer creates), from the
-folder where you keep projects:
+Run these commands in the ESP-IDF PowerShell (the Start menu shortcut that the installer creates), from the folder
+where you keep projects:
 
 ```powershell
 git clone --recursive https://github.com/fl4p/fugu-mppt-firmware
@@ -77,18 +77,18 @@ Alternatively, with the BLE console enabled (`svc on ble`), a phone can send the
 
 ## Install ESP-IDF
 
-The firmware needs ESP-IDF v5.5 or newer. Install it by following Espressif's
-[Get Started guide](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/get-started/index.html), or use the
+The firmware needs ESP-IDF 6.0 (tested with v6.0.3); 5.5 is no longer supported. Install it by following Espressif's
+[Get Started guide](https://docs.espressif.com/projects/esp-idf/en/v6.0.3/esp32s3/get-started/index.html), or use the
 steps for your operating system.
 
 <Tabs groupId="os">
 <TabItem value="unix" label="macOS / Linux" default>
 
-These commands clone ESP-IDF v5.5, install it for the `esp32s3` target, and export its environment:
+These commands clone ESP-IDF v6.0.3, install it for the `esp32s3` target, and export its environment:
 
 ```bash
-git clone -b v5.5 --recursive https://github.com/espressif/esp-idf.git esp-idf-v5.5
-cd esp-idf-v5.5
+git clone -b v6.0.3 --recursive https://github.com/espressif/esp-idf.git esp-idf-v6.0.3
+cd esp-idf-v6.0.3
 ./install.sh esp32s3
 . ./export.sh
 ```
@@ -98,9 +98,9 @@ Source `export.sh` in every new shell before running `idf.py`.
 </TabItem>
 <TabItem value="windows" label="Windows">
 
-Use the [ESP-IDF Windows Installer](https://dl.espressif.com/dl/esp-idf/) and select ESP-IDF v5.5 with the
-`esp32s3` target. The installer installs Git, Python, and the toolchain. It also adds **ESP-IDF 5.5 PowerShell** and
-**ESP-IDF 5.5 CMD** shortcuts that open a shell with the environment exported.
+Use the [ESP-IDF Windows Installer](https://dl.espressif.com/dl/esp-idf/) and select ESP-IDF v6.0.3 with the
+`esp32s3` target. The installer installs Git, Python, and the toolchain. It also adds PowerShell and CMD shortcuts that
+open a shell with the environment exported.
 
 To install manually from a clone of ESP-IDF, run `install.ps1 esp32s3`, then run `. .\export.ps1` in every new
 PowerShell. In CMD, use `install.bat` and `export.bat` instead.

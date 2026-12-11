@@ -36,15 +36,19 @@ environment variables (`RUN_TESTS`, `MAIN_SRC`, `FUGU_DEVICE`). The old `WITH_*`
 
 `sdkconfig` is generated and gitignored. The tracked sources are `sdkconfig.defaults` plus fragments.
 
-The top-level `CMakeLists.txt` resolves `CONFIG_FUGU_WITH_BLE`, `CONFIG_FUGU_WITH_NETW`,
-`CONFIG_FUGU_WITH_TLS_CONSOLE`, `CONFIG_FUGU_WITH_USB_MSC`, and `CONFIG_FUGU_WITH_SPROFILER` *before* `project()` runs Kconfig. It reads the defaults chain and then the live
+The top-level `CMakeLists.txt` resolves `CONFIG_FUGU_WITH_BLE`, `CONFIG_FUGU_WITH_BMS_ADV`, `CONFIG_FUGU_WITH_NETW`,
+`CONFIG_FUGU_WITH_TLS_CONSOLE`, `CONFIG_FUGU_WITH_HTTPS`, `CONFIG_FUGU_WITH_PORTAL`, `CONFIG_FUGU_WITH_USB_MSC`, and
+`CONFIG_FUGU_WITH_SPROFILER` *before* `project()` runs Kconfig. It reads the defaults chain and then the live
 sdkconfig, and the later value wins. The live sdkconfig is the file given with `-DSDKCONFIG=<path>`, else the
 project-root `sdkconfig` if it exists. The resolved options then select fragments and components:
 
 | Condition | Effect |
 |---|---|
 | `CONFIG_FUGU_WITH_BLE=y` | appends `sdkconfig.d/ble` (NimBLE host and radio tuning) |
+| `CONFIG_FUGU_WITH_BLE=y` and `CONFIG_FUGU_WITH_BMS_ADV=y` | appends `sdkconfig.d/bms_adv` (NimBLE observer role for the BMS advert scan) |
 | `CONFIG_FUGU_WITH_NETW=y` and `CONFIG_FUGU_WITH_TLS_CONSOLE=y` | appends `sdkconfig.d/tls_console` (mbedTLS server mode) |
+| `CONFIG_FUGU_WITH_NETW=y` and `CONFIG_FUGU_WITH_HTTPS=y` | appends `sdkconfig.d/tls` (esp-tls on mbedTLS for `https://` OTA and `mqtts://`) |
+| `CONFIG_FUGU_WITH_NETW=y` and `CONFIG_FUGU_WITH_PORTAL=y` | appends `sdkconfig.d/portal` (SoftAP support for the setup portal) |
 | `CONFIG_FUGU_WITH_USB_MSC=y` ([USB config drive](../guide/usb-drive.md)) | appends `sdkconfig.d/usb_msc` (USB-Serial-JTAG console off); `main/idf_component.yml` adds `espressif/tinyusb` |
 | `CONFIG_FUGU_WITH_SPROFILER=n` | excludes the `esp32-semihosting-profiler` component |
 | any target | ESP-IDF adds `sdkconfig.defaults.<target>` (`.esp32`, `.esp32s3`) after each defaults file |
@@ -89,8 +93,8 @@ itself, when another option `select`s the symbol or the default value is invalid
 every build dir shares it, so building a different target or variant rewrites it.
 
 Pass `-DSDKCONFIG=<build-dir>/sdkconfig` with every command of a variant. ESP-IDF then generates that file instead,
-and the top `CMakeLists.txt` reads it (not the root `sdkconfig`) to decide the BLE, TLS console and USB MSC fragments
-and the profiler exclusion. A relative path is taken from the project root. The fragment list still comes from `SDKCONFIG_DEFAULTS`,
+and the top `CMakeLists.txt` reads it (not the root `sdkconfig`) to decide the fragments above and the profiler
+exclusion. A relative path is taken from the project root. The fragment list still comes from `SDKCONFIG_DEFAULTS`,
 so pass the variant's `CONFIG_FUGU_WITH_*` there too.
 
 `etc/matrix_build.sh` avoids the shared file entirely by building each variant in its own project root.
@@ -134,8 +138,8 @@ The script writes logs to `build/matrix-logs/<name>.log`. Its summary lists the 
 size per variant.
 
 The script sources `./idf-export.sh`, which sources ESP-IDF's `export.sh` from `FUGU_IDF_PATH`, from
-`$FUGU_ESP_DIR/<version>`, or from `../../esp/<version>` relative to the main checkout (default version `idf6.0.3`,
-`FUGU_IDF` picks another).
+`$FUGU_ESP_DIR/<version>`, from `../../esp/<version>` relative to the main checkout (default version `idf6.0.3`,
+`FUGU_IDF` picks another), or, without `FUGU_IDF`, from an `IDF_PATH` sourced earlier.
 
 ## Build speed and size
 

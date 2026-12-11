@@ -81,7 +81,8 @@ staging ring, the credit window and the integrity checks. On the device, a push 
 - **Refusals.** `begin` and `resume` are refused before the converter is touched while no BLE client is connected
   (`OTAB FAIL no-ble-client`), while the running image is still *pending verify*
   (`OTAB FAIL esp_ota_begin ESP_ERR_OTA_ROLLBACK_INVALID_STATE`; `etc/ota_ble.py` waits and retries), or while a
-  bootloader update blocks restarts (`OTAB FAIL restart-blocked`). After an OTA, check that `bootinfo` shows
+  bootloader update blocks restarts (`OTAB FAIL restart-blocked`). Every `ota-ble` command is also refused while a
+  backflow self-test or a coil measurement runs. After an OTA, check that `bootinfo` shows
   `rollback=VALID` before pushing again; see [rollback](../../internals/ota.md#rollback-and-boot-watchdog).
 
 ## Notes and limitations

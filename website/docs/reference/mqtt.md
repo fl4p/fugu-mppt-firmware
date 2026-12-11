@@ -60,8 +60,10 @@ The firmware uses the following topics:
 | value of `bat_charge_topic`                        | subscribe | remaining charge, Ah      | key set                            |
 | value of `bat_voltage_topic`                       | subscribe | pack voltage, V           | key set                            |
 | value of `cell_voltages_delta_topic`               | subscribe | cell-voltage spread, V    | key set                            |
+| value of `bat_capacity_topic`                      | subscribe | pack capacity, Ah         | key set and `charger.conf` `bat_c=auto` |
 
-All subscriptions use QoS 0. In the Home Assistant topics, `<device-id>` is lower-cased.
+The BMS topics (all rows from `cell_voltages_max_topic` on, except `iout_lim_topic`) are subscribed only with
+`charger.conf::bms_source=mqtt`, the default. All subscriptions use QoS 0. In the Home Assistant topics, `<device-id>` is lower-cased.
 
 ## Presence
 
@@ -157,8 +159,8 @@ longer than 30 s.
 
 ## BMS inputs
 
-The charger subscribes to BMS values when the corresponding `mqtt.conf` key names a topic
-(`src/charge/charger.h`, `beginMqtt`). Each payload is a plain decimal number. The charger logs and ignores non-finite
+With `charger.conf::bms_source=mqtt` (the default), the charger subscribes to BMS values when the corresponding
+`mqtt.conf` key names a topic (`src/charge/charger.h`, `subscribeBms`); `iout_lim_topic` is subscribed with either source. Each payload is a plain decimal number. The charger logs and ignores non-finite
 values, and also non-positive voltages and negative charge, spread and current-limit values. The keys have these
 effects:
 
@@ -171,6 +173,7 @@ effects:
 | `bat_charge_topic`        | Ah   | BMS remaining charge; while fresh, replaces the integrated `ibat` for the deficit since full, so chargers sharing a BMS release termination together |
 | `bat_voltage_topic`       | V    | BMS pack voltage; with `ibat_topic` it feeds the fit of the output-to-pack voltage drop against output and battery current (telemetry `Rc`/`Rb`) |
 | `cell_voltages_delta_topic` | V  | Cell-voltage spread; lets a top-balancing run finish early (`charger.conf::balance_delta`) |
+| `bat_capacity_topic`      | Ah   | Pack capacity; read only with `charger.conf` `bat_c=auto`, see [Capacity from the BMS](config/charger.md#capacity-from-the-bms) |
 
 [mqtt.conf](config/mqtt.md) describes these keys in more detail.
 

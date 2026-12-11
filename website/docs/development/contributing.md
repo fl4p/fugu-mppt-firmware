@@ -26,7 +26,8 @@ GitHub profile to share your experience.
 | Power stage | A current-limited bench setup, see [Lab overview](../lab/index.md) |
 
 4. If you added, renamed or removed a `.conf` key, update its [reference page](../reference/config/index.md) and
-   `etc/config-tool/conf-editor.html`.
+   `etc/config-tool/conf-editor.html`; `etc/config-tool/scrape_conf_keys.py --check` finds what is missing (see
+   [Coding conventions](conventions.md#configuration-keys)).
 
 ## Commit messages
 

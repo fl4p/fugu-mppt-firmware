@@ -52,8 +52,9 @@ The following table lists each feature option, its default, and what it does:
 | `CONFIG_FUGU_WITH_BLE` | on | NimBLE console (NUS) and BLE OTA push, ~250 KB. Layers `sdkconfig.d/ble`. |
 | `CONFIG_FUGU_WITH_BLE_TELE` | off | Binary telemetry stream over a NUS notify characteristic. Needs `BLE`; turns on `TELE_BINARY`. |
 | `CONFIG_FUGU_WITH_TELE_BINARY` | off | Binary telemetry wire and tamp compressor, used when [`tele.conf`](../../reference/config/tele.md) `binary=1`. Needs `NETW` or `BLE_TELE`; `BLE_TELE` and `TELE_MQTT` turn it on. Off saves ~8.5 KB flash. |
+| `CONFIG_FUGU_WITH_TELE_PMINI` | on | Columnar pmini packets on the binary telemetry wire, used unless `tele.conf` `pmini=0`. Needs `TELE_BINARY`. |
 | `CONFIG_FUGU_WITH_BLE_ADV` | off | Connectionless telemetry in BLE advertising data. Needs `BLE`. |
-| `CONFIG_FUGU_WITH_BMS_ADV` | off | [BMS frames from BLE adverts](../charging/bms-integration.md#ble-advert-fallback) while the MQTT or Home Assistant BMS feed is down. Needs `BLE`; on adds ~17 KB flash. |
+| `CONFIG_FUGU_WITH_BMS_ADV` | off | [BMS frames from BLE adverts](../charging/bms-integration.md#ble-advert-fallback) while the MQTT or Home Assistant BMS feed is down. Needs `BLE`; layers `sdkconfig.d/bms_adv` (NimBLE observer role); on adds ~17 KB flash. |
 | `CONFIG_FUGU_WITH_IMPROV` | on | [Improv Wi-Fi](../connecting.md#improv-over-ble) provisioning over BLE. Needs `BLE` and `NETW`; off saves ~5 KB flash. |
 | `FUGU_GATE_DRIVER` | MCPWM\*\* | Gate driver, one per build: `CONFIG_FUGU_GATE_LEDC`, `CONFIG_FUGU_WITH_MCPWM` ([MCPWM](../../internals/pwm-drivers.md): hardware dead-time, fault brake, glitch-free updates, live `pwm-freq`/`dt`) or `CONFIG_FUGU_WITH_VCONV` (simulated converter in place of gate driver and ADC, `src/sim/vconv.*`). |
 | `CONFIG_FUGU_WITH_LEDC` | on | LEDC peripheral for the `anaw` command (the fan output is an on/off GPIO either way). The LEDC gate driver turns it on. |
@@ -166,9 +167,11 @@ The build also reads these environment variables:
 
 1. `sdkconfig.defaults`
 2. `sdkconfig.defaults.<target>` (`.esp32` or `.esp32s3`, added by ESP-IDF)
-3. `sdkconfig.d/ble` when `CONFIG_FUGU_WITH_BLE=y`
-4. `sdkconfig.d/tls_console` when `CONFIG_FUGU_WITH_TLS_CONSOLE=y`
-5. `sdkconfig.d/usb_msc` when `CONFIG_FUGU_WITH_USB_MSC=y`
+3. `sdkconfig.d/ble` when `CONFIG_FUGU_WITH_BLE=y`, then `sdkconfig.d/bms_adv` when `CONFIG_FUGU_WITH_BMS_ADV=y`
+4. `sdkconfig.d/tls_console` when `CONFIG_FUGU_WITH_TLS_CONSOLE=y` (with `NETW`)
+5. `sdkconfig.d/tls` when `CONFIG_FUGU_WITH_HTTPS=y` (with `NETW`)
+6. `sdkconfig.d/portal` when `CONFIG_FUGU_WITH_PORTAL=y` (with `NETW`)
+7. `sdkconfig.d/usb_msc` when `CONFIG_FUGU_WITH_USB_MSC=y`
 
 Defaults only seed options the existing `sdkconfig` does not set yet, so an existing `sdkconfig` wins over a changed
 default. Configure prints a warning listing such keys. If `sdkconfig` looks wrong, delete it to regenerate it.

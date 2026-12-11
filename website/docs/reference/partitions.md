@@ -25,7 +25,8 @@ The table below lists the offsets as `gen_esp32part.py` resolves them, with the 
 | `littlefs`      | data | littlefs   | `0x3b9000` | 128 KB                | Board config (`/littlefs/conf/*.conf`) and persisted state |
 | `coredump`      | data | coredump   | `0x3d9000` | 64 KB                 | ELF coredump written on panic                        |
 
-The table ends at `0x3e9000`, leaving 92 KB of the 4 MB flash unused. App partitions are 64 KB aligned, so there
+The table ends at `0x3e9000`, leaving 92 KB of the 4 MB flash unallocated; `ota bootloader <url>` stages the new
+bootloader there (see [bootloader update](../guide/updating/ota-wifi.md#bootloader-update)). App partitions are 64 KB aligned, so there
 is a 28 KB gap between the end of `ota_0` (`0x1d9000`) and `ota_1`.
 
 ## OTA slots
@@ -66,8 +67,8 @@ on-device config of an existing device survive the table change. Inserting it be
 
 :::note
 Only a serial flash writes the partition table. A device that has only been updated over OTA keeps its old
-table (and bootloader) until it is flashed over serial once. Omit the `littlefs` image in that flash to keep the
-config.
+table until it is flashed over serial once. Omit the `littlefs` image in that flash to keep the config. The
+bootloader alone can also be replaced over Wi-Fi with `ota bootloader <url>`.
 :::
 
 To decode a dump with the ELF archive, see [Host tools](host-tools.md#elf_archivepy).

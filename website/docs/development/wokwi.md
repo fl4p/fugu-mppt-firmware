@@ -27,7 +27,7 @@ The image must therefore be an `esp32` build, while the project defaults to `esp
 profile with ESP32-S3 pins. The classic-ESP32 profile has these properties:
 
 * `adc=fake`: Wokwi has no continuous-ADC (DMA) controller, so the internal-ADC backend gets no samples.
-* `adc_fake_freq=1221`, a lower mock sample rate for better simulation speed.
+* `adc_freq=1221` in `board.conf`, a lower mock sample rate than the default 3000 Hz for better simulation speed.
 * Telnet, FTP, scope and BLE are enabled. Wi-Fi credentials are not part of the profile; add the simulator's network
   with `wifi add`. See the Wokwi docs on
   [the private gateway](https://docs.wokwi.com/guides/esp32-wifi#the-private-gateway). `wokwi.toml` forwards

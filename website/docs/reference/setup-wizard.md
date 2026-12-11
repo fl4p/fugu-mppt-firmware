@@ -275,6 +275,9 @@ The wizard needs the staged configuration commands (`conf-stage`, `conf-commit`)
 `wifi scan`; without it the wizard shows the plain form. The Home Assistant BMS source needs a build with
 `CONFIG_FUGU_WITH_HA_BMS`, which the wizard detects with `ha`.
 
+The copy served by the [setup access point](config/portal.md#access-point) (`CONFIG_FUGU_WITH_PORTAL`) talks only
+to the firmware it ships with: it assumes every feature below and drops the paths for older firmware.
+
 The wizard reads these features from the `status` reply of the Device step and offers only what the firmware
 supports:
 

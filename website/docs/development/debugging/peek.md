@@ -247,7 +247,7 @@ The host reports these errors:
 | non-integer depth | `peek-struct: bad depth '<s>'` |
 | depth out of range | `peek-struct: depth out of range [0,16]` |
 | no ELF found | `peek-struct: no firmware ELF — build, set $FUGU_ELF, or pass --elf` |
-| `pyelftools` missing | `pyelftools missing — pip install pyelftools (or source idf-export.sh)` |
+| `pyelftools` missing | ``pyelftools missing — `pip install pyelftools`, or source idf-export.sh (the IDF venv has it)`` |
 | unknown symbol | `symbol not found: '<head>'` (or `…(base of '<dotted>')`) |
 | field not in struct | `no member '<m>' in <TypeName>` |
 | scalar/pointer target | ``peek-struct: <target> is not a struct/class/union (<TypeName>); use `peek <target>` instead.`` |

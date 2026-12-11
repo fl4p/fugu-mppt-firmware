@@ -207,8 +207,9 @@ Requires a battery emulator on the output.
 
 ### 4.0 CV with no battery (PV only)
 - **Setup**: input source only, no battery / open output (or sink in high-impedance).
-- **Expected**: output regulates to `Vout_max` (no pack to absorb current); converter holds CV at the
-  output ceiling.
+- **Expected**: output regulates to the charger's no-BMS target, `charger.conf::vout_max_fallback`
+  (cells × `cv_float`, 26.96 V for the 29 V pack), and holds CV there. With a BMS topic configured but no data,
+  the target is `vout_offset_max` lower.
 
 ### 4.1 CC phase
 - **Setup**: sink CV below the CV knee; ample input power.
@@ -229,8 +230,8 @@ Requires a battery emulator on the output.
 
 ### 4.5 BMS cell-voltage coupling vs fallback
 - **Setup**: publish a high cell voltage over MQTT, then stop publishing (let it go stale > 180 s).
-- **Expected**: charger uses BMS max-cell while fresh; falls back to `Vbat_fallback` / pack-V÷N when
-  stale.
+- **Expected**: charger uses BMS max-cell while fresh; once stale, the output limit falls to
+  `vout_max_fallback` − `vout_offset_max` (see [stale cell data](../internals/charger.md#stale-cell-data)).
 
 ---
 

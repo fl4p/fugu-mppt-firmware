@@ -142,7 +142,7 @@ PYTHONPATH=./ python3 etc/ota.py -m <hostname>
 |-----------------------|------------------------------------------------------------|
 | `-m`, `--match REGEX` | Only devices whose hostname matches                         |
 | `-n`, `--dry-run`     | Show what would be updated, send nothing                   |
-| `-f`, `--force`       | Update even if the device already runs the local version   |
+| `-f`, `--force`       | Update even if the device already runs the local version (a `-dirty` version never counts as current) |
 | `--allow-driver-change` | Push non-interactively across a gate-driver change          |
 | `--bootloader`        | Push `build/bootloader/bootloader.bin` instead of the app. The device refuses unless conversion was stopped with `dc 0`; a power loss during the final copy bricks it until a serial flash |
 
@@ -175,8 +175,11 @@ For each device it:
 1. Locks onto the exact hostname and reads `bootinfo`.
 2. Runs pre-flight checks: image flags, an unconfirmed running image, a `-dirty` image, conf keys the new image
    fails setup on, a calibration, sweep or balance run in progress, and the `--check` commands. Conf keys that fail
-   setup (a renamed key, a role key, a sync key still in `converter.conf` or `bsync.conf`) refuse the OTA even with `--yes` and print the `etc/migrate_side_keys.py`
-   fix; a conf file that cannot be read asks first.
+   setup (a renamed key, a role key, a sync key still in `converter.conf` or `bsync.conf`, a key set under both its
+   old and new name, `wire_protect=2` for an image without the wire guard, `bms_source=ha` for one without the Home
+   Assistant BMS source) refuse the OTA even with `--yes` and print the `etc/migrate_side_keys.py` fix; a conf file
+   that cannot be read asks first. A `-dirty` image is refused for the live converters named in the script unless
+   `--allow-dirty`, or unless the tree it was built in has no uncommitted firmware inputs.
 3. Serves the image over HTTP, sends `ota <url>`, and follows the download (retrying a failed one with backoff)
    and the reboot into the new image.
 4. With verification on (the default), waits for `rollback=VALID`, watches the new boot's log for faults, and
@@ -197,7 +200,7 @@ refused, and 2 on a setup error.
 | `--name HOST[,HOST…]`       | Exact hostnames, updated in this order (required)                          |
 | `--bin PATH`                | App image, default `build/fugu-firmware.bin`                               |
 | `-n`, `--dry-run`           | Connect, read `bootinfo`, run the checks and stage the image; do not send `ota`. Without a terminal or `--yes`, a guard prompt the real run would stop at makes it exit 1 |
-| `-f`, `--force`             | Update even when the device already runs the image version                 |
+| `-f`, `--force`             | Update even when the device already runs the image version (a `-dirty` version never counts as current) |
 | `--check CMD`               | Read-only command run before and after, shown as a diff; repeatable        |
 | `--no-verify`               | Skip the `rollback=VALID` wait (`--valid-timeout`, 90 s) and log watch (`--watch`, 120 s) |
 | `--retries N`               | Retries after a failed download, default 2 (`--retry-backoff`, default `30,90` s). A broker link lost after `ota` was sent is not retried (see `--relink-timeout`) |
@@ -206,6 +209,8 @@ refused, and 2 on a setup error.
 | `--yes`                     | Accept the guard prompts                                                   |
 | `--allow-driver-change`     | Push across a gate-driver change or an unverified driver                   |
 | `--allow-stale-tools`       | Run although this checkout's OTA tooling is older than `origin/main`        |
+| `--allow-dirty`             | Push a `-dirty` image with uncommitted firmware inputs to a live converter |
+| `--lock-wait S`             | Wait up to S s for a held `ota-<device>` or `ota-relay` lock (default 0: refuse) |
 | `--broker`, `--port`        | MQTT broker, default `$MQTT_HOST`, `$MQTT_PORT`                            |
 
 ## ota_ble.py
@@ -228,7 +233,7 @@ python -m etc.ota_ble build/fugu-firmware.bin <name>
 |---------------------------------|--------------------------------------------------------------------------|
 | `bin`                           | Image, default `build/fugu-firmware.bin`                                 |
 | `name`, `-n`, `--name`          | Device name or BLE address filter (default `$BLE_NAME`)                  |
-| `-f`, `--force`                 | Push even if the version matches                                         |
+| `-f`, `--force`                 | Push even if the version matches (a `-dirty` version never matches)      |
 | `-y`, `--yes`                   | Skip the confirmation for an image built without BLE                     |
 | `--allow-driver-change`         | Push without asking across a gate-driver change                          |
 | `--address`                     | Target BLE address                                                       |
@@ -330,7 +335,10 @@ etc/idf-devtools/flash-diff.sh -p $ESPPORT
 `index.jsonl` flash log, so a later coredump can be decoded against the exact build. `idf.py flash`/`app-flash`,
 `ota.py`, `ota_mqtt.py` and `ota_ble.py` archive automatically; `ota_mqtt.py` also archives a failed push (method `ota-mqtt-failed`,
 skipped by the `--device` fallback), since a rolled-back image may have crashed first. The archive lives in
-`$ELF_ARCHIVE_DIR` or `./elf-archive`.
+`$ELF_ARCHIVE_DIR`, else in `elf-archive/` of the main checkout, found from any directory inside the repository; a git
+worktree uses the main checkout's archive. Retention keeps the 30 most recently flashed builds (`$ELF_ARCHIVE_KEEP`),
+the last 3 builds of every device (`$ELF_ARCHIVE_KEEP_PER_DEVICE`) and the 20 newest stored builds without a log row
+(`$ELF_ARCHIVE_KEEP_UNINDEXED`).
 
 The OTA tools also `store` the ELF without a log row when they pick the image, before anything is sent, so the build
 decodes even when the push never finishes. `fleet-build.sh` stores each image it builds the same way.
@@ -375,6 +383,8 @@ adcscope. The following flags are available.
 | `--rate`                  | Fallback sample rate, default 2000 Hz                      |
 | `--median`                | 5-tap median spike filter                                  |
 | `--load DIR`              | Open a saved capture instead of a device                   |
+| `--capture SECONDS`       | Headless: record all channels, save, print stats and exit  |
+| `--out DIR`               | `--capture` output directory, default `<hostname>/<UTC time>` |
 | `--discover-interval`     | Seconds between discovery sweeps, default 3                |
 
 ## measure_coil.py

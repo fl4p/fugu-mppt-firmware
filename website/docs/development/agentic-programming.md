@@ -160,7 +160,7 @@ The on-target Unity tests check correctness that requires real hardware timing (
 FreeRTOS tasks, MCPWM).
 
 :::danger Bare board only
-The Unity suite drives GPIO 1, 2, 4-9 and **21** as outputs. 21 is the high-side gate input on Fugu2
+The Unity suite drives GPIO 1, 2, 4-9 and **21** as outputs, an MCPWM build also 35 and 37. 21 is the high-side gate input on Fugu2
 boards; the ISR tests pulse it for about 1 µs and leave it LOW, but it still switches the gate. `idf.py flash`
 also overwrites the littlefs config with
 `config/lab/dry_mock`. Run it on a dev board or a Fugu board with the power stage unpowered (no PV, no
@@ -251,8 +251,11 @@ python3 etc/ota.py -m <name> -f       # only if the same version must be re-push
 Run with `-n` / `--dry-run` first to confirm the target device, current version, and what would
 change. A live run prints a before/after version table at the end.
 
+`etc/ota_mqtt.py` pushes over the MQTT console instead, one device after the other, with pre-flight checks and a
+post-OTA health watch; see [Host tools](../reference/host-tools.md#ota_mqttpy).
+
 OTA archives the flashed ELF automatically, so a coredump from any build flashed since then can be
-symbolicated, even months later. `etc/ota.py` and `etc/ota_ble.py` call
+symbolicated, even months later. `etc/ota.py`, `etc/ota_mqtt.py` and `etc/ota_ble.py` call
 `etc/idf-devtools/elf_archive.py`, and `idf_ext.py` does the same for serial flashes.
 
 ---
@@ -320,7 +323,10 @@ The following mechanisms reduce the risk of letting an agent drive the firmware:
 - OTA rollback: `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y` and a 30-second boot watchdog in
   `setup()`. A bad firmware image that hangs during setup reverts to the previous slot on the
   next reset, without physical recovery.
-- `fuzz_extreme.py` "safe" pool: dangerous commands (`adc-reset`, `adc-restart`) are
+- Protected devices: `fugu_console.py` refuses state-changing commands to hostnames listed in
+  `etc/protected-devices` unless the caller holds that device's lock, and records the ones it sends. See
+  [Protected devices](../reference/host-tools.md#protected-devices).
+- `fuzz_extreme.py` "safe" pool: dangerous commands (`adc-reset`, `adc-restart`, `ads-restart`) are
   segregated into `FUZZ_POOL=danger` so the default run explores everything else without
   wedging the ADC.
 - Panic detection via `PANIC_MARKERS`: the shared harness module defines the strings that

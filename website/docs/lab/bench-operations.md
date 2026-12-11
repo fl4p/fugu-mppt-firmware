@@ -142,8 +142,8 @@ The client behaves as follows:
   backoff, or ADC-init error printed between two client invocations is lost. To capture one, put
   the log-level raise, the trigger, a device-side `sleep 3` (needs `CONFIG_FUGU_WITH_SCRIPTS=y`),
   and the read in a *single* `--stdin` script.
-- The client's per-command timeout is 4 s by default, with overrides for `ota`, `scan-i2c`, `curl`,
-  and `ping`. A slow reply looks like a dead board.
+- The client's per-command timeout is 4 s by default (10 s over MQTT), with longer overrides for `ota`,
+  `scan-i2c`, `curl`, `ping`, `tcpconnect`, `run` and `rtprof`. A slow reply looks like a dead board.
 - The shared dispatcher prints the log line `received serial command: '<cmd>'` for all
   transports (serial, telnet, MQTT, BLE), so the line never identifies the transport.
 - If basic verbs (`help`, `status`, `svc`, `hostname`) answer `unknown or unexpected command`, the
@@ -214,10 +214,11 @@ OTA.
 Over BLE ([OTA over BLE](../guide/updating/ota-ble.md)), run `python3 etc/ota_ble.py -n <name> -y`.
 These points apply to BLE pushes:
 
-- The version string is `git describe`-derived. Rebuilding an uncommitted tree doesn't change it,
-  so the tool takes its skip path (`☑️ skip: already at <ver>`) and exits looking successful.
-  Pass `-f` whenever the tree changed without a commit, and never grep-filter OTA output down to a
-  whitelist of success and failure lines that omits `skip`. A real push emits hundreds of progress lines.
+- The version string is `git describe`-derived. When the device already runs the image's clean version,
+  the tool takes its skip path (`☑️ skip: already at <ver>`) and exits looking successful; pass `-f`
+  to push anyway. A `-dirty` version never counts as already there, because rebuilds keep it. Never
+  grep-filter OTA output down to a whitelist of success and failure lines that omits `skip`. A real push
+  emits hundreds of progress lines.
 - Run it detached or in the background. A full 1.7 MB image takes 2–3+ min, and a foreground
   command timeout can kill the push mid-transfer.
 - Run one BLE OTA at a time. Concurrent pushes contend for the host's single radio and stall.

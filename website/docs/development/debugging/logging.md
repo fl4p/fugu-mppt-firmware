@@ -41,7 +41,7 @@ longer lines). It then writes that one string to every active sink:
 
 1. UART / USB-JTAG console (always, via `old_vprintf`)
 2. telnet (`log_telnet`)
-3. registered callbacks (`addLogCallback`): MQTT mirror, BLE NUS console, USB CDC console, TLS console
+3. registered callbacks (`addLogCallback`): MQTT mirror, BLE NUS console, USB CDC console, TLS console, setup portal
 4. boot backlog (see below)
 
 The line must be formatted only once. Log emission runs on the *caller's* task stack, and a
@@ -73,10 +73,10 @@ then writes them to the sinks, so it can pet the task WDT between calls.
 
 ## Sinks (addLogCallback / removeLogCallback)
 
-`logCbMux` guards a table of up to `kMaxLogCallbacks` (4) callbacks. A callback may itself log, so
+`logCbMux` guards a table of up to `kMaxLogCallbacks` (6) callbacks. A callback may itself log, so
 the code snapshots the table under the lock and invokes the callbacks outside it, which makes it
-re-entrancy safe. MQTT, BLE, USB CDC and the TLS console register their mirrors here when they come
-up. A full table drops the new sink with `log callback table full, dropping`.
+re-entrancy safe. MQTT, BLE, USB CDC, the TLS console and the setup portal's access point register their mirrors
+here when they come up. A full table drops the new sink with `log callback table full, dropping`.
 
 The MQTT mirror publishes every line to `pv/log/<hostname>` while the client is connected; console
 commands arrive on `pv/log/<hostname>/cmd`. `mqttLogCallback` drops lines tagged `) mqtt:` to avoid a
@@ -95,7 +95,7 @@ console. Lines tagged `) mqtt:` are not captured.
 The backlog has these limits:
 
 - Only a sink registered with `replayBootLog=true` takes it, and only the first one; in practice the
-  MQTT mirror on its first connect. The console sinks (BLE, USB CDC, TLS console) register with
+  MQTT mirror on its first connect. The console sinks (BLE, USB CDC, TLS console, setup portal) register with
   `false` and leave it alone, because the replay would flood their transport. Telnet does not
   receive it.
 - Capture stops when the buffer is full.
@@ -109,7 +109,8 @@ command's reply, because the replay arrives first.
 `logRetained()` logs a line to every sink and keeps it for 120 s (256 bytes in total). Every log
 callback and telnet client that attaches within that window receives it. A console command that
 runs longer than 5 s reports its `OK: <cmd>` / `ERR: <cmd>` marker this way, so a client that
-reconnects after a dropped link still sees the result.
+reconnects after a dropped link still sees the result. A failed OTA download and the mode restore after it are
+logged the same way.
 
 ## Log levels
 

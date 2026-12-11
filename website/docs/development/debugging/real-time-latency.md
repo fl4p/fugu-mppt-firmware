@@ -219,7 +219,9 @@ a simulated-converter build therefore does not carry over to a real converter.
 `lag flash/other <a>/<b>us (<task> at <s>s[, running])`, the worst loop gap that overlapped a flash operation and the
 worst one otherwise. The bracket names the task that started the flash operation behind the first gap, the uptime
 at which it occurred, and whether that operation was still running when the loop resumed. `reset-lag` clears both
-gaps.
+gaps. The line ends with `isr core adc/alert <a>/<b>`, the core on which the continuous-ADC callback and the INA226
+alert handler last ran (`255` = not yet). A soft reset of the same firmware within an hour of the test reuses its result
+and marks it `(cached)`.
 
 A panic or watchdog reset while auto-suspend was active marks the result `error(crash)`. The firmware then stays in
 cache-off mode until a power-on, a USB or external reset, a new firmware image or the console command `flash-retest`,

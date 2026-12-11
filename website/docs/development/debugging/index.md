@@ -35,7 +35,8 @@ after the dump appeared; `0` if unknown). `get` prints the dump between `==CORED
 cable. Over BLE, `get` waits for the BLE transmit buffer to drain between lines; MQTT and telnet remain the more
 reliable path for a full dump.
 
-`crash <null|abort|stack|erase|write>` deliberately panics the device to test the coredump path. Use it on the bench only.
+`crash <null|abort|stack|overrun|erase|write|lwip|pbuf>` deliberately panics the device to test the coredump path
+(`overrun`, `lwip` and `pbuf` test the heap and lwIP debug options; `lwip` and `pbuf` need `NETW`). Use it on the bench only.
 
 ### ELF archive
 

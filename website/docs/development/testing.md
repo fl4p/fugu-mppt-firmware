@@ -41,7 +41,7 @@ clang++ -std=gnu++17 -fexceptions -I test/host-stub -I src \
 Tests that link more of the firmware have a wrapper script in `test/host-stub/` that builds and runs them:
 `calib-noise-test.sh`, `izero-test.sh`, `settle-test.sh` and `vconv-spice-check.sh`.
 
-The `Host tests` GitHub workflow runs `host-tests.sh` and the closed-loop scenarios on Linux for every push to `main`
+The `Host tests` GitHub workflow runs `host-tests.sh`, `pmini-tests.sh` and the closed-loop scenarios on Linux for every push to `main`
 and every pull request that changes `src/`, `test/host-stub/`, `config/` or `components/virtual-fat12/`.
 
 ### Closed-loop simulation
@@ -56,9 +56,22 @@ The Python tests need no device. Most run directly, for example
 `.venv/bin/python3 test/host_py/test_conf_hash.py -v` or `.venv/bin/python3 etc/test_ota_common.py`; all of them run
 under `.venv/bin/python3 -m pytest <file>`, which the files without a `__main__` block need.
 `test/host_py/` covers the config, coredump and migration helpers; `etc/test_*.py` cover the console client and the
-OTA tools. Besides pytest they need only `rich` and `pyserial`, and the `etc/fugu` and `etc/idf-devtools` submodules.
+OTA tools. Besides pytest they need `rich`, `pyserial` and `numpy`, the `etc/fugu` and `etc/idf-devtools` submodules,
+and the esp-ota-ble host modules at the version pinned in `main/idf_component.yml`.
 The `Python tests` GitHub workflow runs both directories on Linux for every push to `main` and every pull request that
-changes `etc/`, `test/host_py/`, `config/` or `src/`.
+changes `etc/`, `test/host_py/`, `config/`, `src/`, `website/docs/reference/config/` or
+`website/docs/reference/console.md` (the key and command tables are checked against the firmware).
+
+## Pre-push hook
+
+`etc/pre-push-tests.sh --install` installs a git pre-push hook for the clone and all its worktrees. Before a push to
+`main`, the hook runs these tests against the pushed commit on a remote host (`PREPUSH_HOST`, through `offload`):
+
+- the host unit tests that `host-tests.sh --affected` selects for the changed files;
+- the Python suite, when the `Python tests` workflow would run.
+
+A test that fails or cannot run refuses the push; logs stay in `/tmp/prepush-<sha8>`. `SKIP_PREPUSH_TESTS=1` skips
+the hook once. The closed-loop scenarios and the firmware build run only in CI.
 
 ## On-target unit tests
 
@@ -66,7 +79,7 @@ changes `etc/`, `test/host_py/`, `config/` or `src/`.
 
 :::danger Bare board only
 Run the suite on a dev board or on a Fugu board with the power stage unpowered (no PV, no battery). The suite
-drives GPIO 1, 2, 4-9, and 21 as outputs. GPIO 21 is the high-side gate input on Fugu2 boards. The ISR tests pulse
+drives GPIO 1, 2, 4-9, and 21 as outputs, an MCPWM build also 35 and 37 (scope duty sweep). GPIO 21 is the high-side gate input on Fugu2 boards. The ISR tests pulse
 it for about 1 µs and leave it LOW, but it still switches the gate. `idf.py flash` also overwrites the littlefs
 config with `config/lab/dry_mock`. If the littlefs config must be kept, use `app-flash`.
 :::

@@ -6,8 +6,8 @@ sidebar_position: 4
 # Service architecture
 
 `src/service.h` is a small, systemd-lite service layer for the firmware's optional, non-real-time
-subsystems. A *service* wraps one building block (MQTT, telemetry/InfluxDB, FTP, telnet, LCD,
-scope, BLE console, beacon sync) behind a uniform lifecycle and status, with its own runtime log level and a
+subsystems. A *service* wraps one building block (MQTT, [telemetry](../guide/telemetry/index.md)/InfluxDB, FTP, telnet, LCD,
+scope, BLE console, beacon sync, VE.Direct port, Home Assistant BMS) behind a uniform lifecycle and status, with its own runtime log level and a
 persisted enable flag.
 
 ## Scope
@@ -192,7 +192,7 @@ These diagnostics are always on:
 
 The base class and the registry live in `src/service.h`. Each concrete wrapper lives in its own header next to
 the module it wraps, and defines an `inline <Name>Service <name>Service;` instance (the MQTT service is `MQTT`,
-defined in `mqtt.cpp`):
+defined in `mqtt.cpp`; `haBmsService` and `bsyncService` are defined in their `.cpp`):
 
 | Service | Header | Touches main.cpp globals? | Registered with |
 |---|---|---|---|
@@ -205,9 +205,9 @@ defined in `mqtt.cpp`):
 | `TlsConsoleService` | `src/net/tls_console.h` | no | `CONFIG_FUGU_WITH_TLS_CONSOLE` (default off) |
 | `HaBmsService` | `src/net/ha_bms.h` / `ha_bms.cpp` | `mppt` (extern), feeds the charger from its own task | `CONFIG_FUGU_WITH_HA_BMS` (default off) |
 | `LcdService` | `src/viz/lcd_service.h` | owns the `LCD` as a member; also `adcSampler`, `sensors`, `mppt` (extern) | always |
+| `ExtPortService` | `src/tele/extport_service.h` | `adcSampler`, `sensors`, `mppt` (extern) | `CONFIG_FUGU_WITH_EXTPORT` (default off) |
 | `ScopeService` | `src/tele/scope_service.h` | owns the `Scope` object as a member; the global `scope` pointer aims at it | `CONFIG_FUGU_WITH_SCOPE` (default on) |
 | `BleConsoleService` | `src/ble/console_ble_service.h` | no; the whole header is empty without BLE | `CONFIG_FUGU_WITH_BLE` |
-| `ExtPortService` | `src/tele/extport_service.h` | `adcSampler`, `sensors`, `mppt` (extern) | `CONFIG_FUGU_WITH_EXTPORT` (default off) |
 | [`BeaconSyncService`](../development/sync/beacon-sync.md) | `src/sync/bsync.h` / `bsync.cpp` | the converter's MCPWM leg | `CONFIG_FUGU_WITH_BSYNC` with the MCPWM gate driver |
 
 The FTP, HTTP, telnet, TLS console and Home Assistant BMS options exist only with `CONFIG_FUGU_WITH_NETW`. The table follows the
@@ -239,10 +239,11 @@ The following table lists each service's conf file, network dependency, and hook
 | `portal` | `portal.conf` | no | read `ap_after` | close the access point, its servers and the log buffer | open or close the [setup access point](config/portal.md#access-point), serve the wizard and answer DNS |
 | `telnet` | `telnet.conf` | yes (disabled by default) | require Wi-Fi, read `trusted`, then `setupTelnet()` on port 23 (fails if the server does not start) | `telnetStop()` (drops the log sink) | `telnetLoop()` |
 | `tlscon` | `tlscon.conf` | yes (disabled by default) | require Wi-Fi, parse `psk_id`/`psk` (fails without a key), listen on `port` (default 992) | close the session and the listener | accept one client, step the TLS handshake, read command lines, send the buffered log |
+| `ha` | [`ha.conf`](config/ha.md) | yes (disabled by default) | read `url`, `token`, `max_age` and the entity ids (fails on a bad or missing one), build the template subscription, spawn the `ha` task (fails if it cannot be created) | stop the task (waits up to 8 s), drop the subscription and token | none; the task connects, authenticates and hands each report to the charger when `bms_source=ha` |
 | `lcd` | `lcd.conf` | no (disabled by default) | `lcd.init(addr)` if not already initialised; fails when no display answers | — | refresh the display |
 | `scope` | `scope.conf` | yes | require Wi-Fi, begin the TCP server on port 24, add the `_scope._tcp` mDNS record | end the server, remove the mDNS record | accept clients, then pump (the pump blocks ~1 tick and serves as the loop's yield) |
 | `ble` | `ble.conf` | no (disabled by default) | first start after boot: bring up the stack and NUS, named after the hostname (`fugu-` prefixed unless it already starts with it), with `ble_security`, `ble_passkey` and `pair_window_s`; later starts only resume advertising | stop the BLE telemetry stream, stop advertising and drop the client (the stack stays up) | drive the RX queue |
-| `extport` | [`extport.conf`](config/extport.md) | no (disabled by default) | read `mode`/pins/`pid` (fails unless `mode=vedirect` and `tx_pin` is valid), install the UART1 driver | delete the driver, reset the pins | once a second: check RX (wrong-adapter guard), send a VE.Direct text block |
+| `extport` | [`extport.conf`](config/extport.md) | no (disabled by default) | read `mode`/pins/`pid`; `mode=off` (default) runs with the port idle, any other mode than `vedirect` or an invalid `tx_pin` fails; install the UART1 driver | delete the driver, reset the pins | once a second: check RX (wrong-adapter guard), send a VE.Direct text block |
 | `bsync` | `sync.conf` | no (sniffs beacons without association; disabled by default) | parse `bssid`/`channel`/loop gains, bring up the RX-only sniffer, start the period dither | restore the nominal period, stop the sniffer | 1 Hz servo; re-arms the sniffer radio if it went down |
 
 `MqttService` is the MQTT module itself rather than a separate wrapper; a `preStart`
@@ -268,7 +269,7 @@ log_level = info     # error | warn | info
 ```
 
 Defaults when the file or a key is absent: `enabled` follows the constructor's `enabledDefault`
-(true for `mqtt`, `ftp`, `http`, `portal`, and `scope`; false for `telnet`, `tlscon`, `tele`, `lcd`, `ble`, `bsync`, and `extport`), and `log_level` is `info`.
+(true for `mqtt`, `ftp`, `http`, `portal`, and `scope`; false for `telnet`, `tlscon`, `ha`, `tele`, `lcd`, `ble`, `bsync`, and `extport`), and `log_level` is `info`.
 
 `ConfFile::add` updates these keys in place and rewrites the whole file, preserving inline and
 full-line comments and never growing the file with duplicate lines, which suits keys that are
@@ -285,7 +286,8 @@ firmware's littlefs partition.
 - `svc` or `svc list`: table of name, state, log level, enabled flag and a live detail from
   `statusDetail()`: `connected` for `mqtt`, `scope` and `ble` (`ble` adds `tele stream`), `connected` or
   `handshake` for `tlscon`, the client address for `telnet`, the client addresses of `ftp`, the client
-  count of `http`, `<n> on AP` for an open `portal`, the UDP target for `tele`, `ok` for a found `lcd`, and the lock state for `bsync`.
+  count of `http`, `<n> on AP` for an open `portal`, the UDP target for `tele`, `ok` for a found `lcd`, the lock state for `bsync`, `vedirect <n> blocks`, `off` or `refused: rx 0x..` for `extport`, and the
+  link phase for `ha` (`live <HA version>`, or the phase with the last error).
 - `svc on <name>`: persist `enabled = 1` and start.
 - `svc off <name>`: persist `enabled = 0` and stop.
 - `svc restart <name>` (alias `svc rs <name>`): stop then start. Refused while the service is disabled; `svc on`

@@ -47,7 +47,11 @@ New code follows these style rules:
 
 ## Configuration keys
 
-When you add, rename, or remove a `.conf` key, update both of these places together:
+When you add, rename, or remove a `.conf` key, update these places together with the code that reads it:
 
 - The reference page for that file under [Configuration files](../reference/config/index.md).
 - The editor metadata in `etc/config-tool/conf-editor.html` (`META` and `FILE_KEYS`).
+
+`etc/config-tool/scrape_conf_keys.py --check`, part of the Python tests in CI, fails when a reference table or the
+editor's key tables miss a key the firmware reads or list one nothing reads. `--write` regenerates the editor's key
+tables; the `META` descriptions stay hand-written.

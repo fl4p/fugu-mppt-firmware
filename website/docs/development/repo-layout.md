@@ -30,9 +30,9 @@ The repository has these top-level folders:
 
 | Path | Contents |
 |---|---|
-| `src/` | Firmware sources: control loop (`mppt.*`, `tracker.h`, `pd_control.h`, `buck.h`, `charger.h`), `adc/` sensor backends, `pwm/` gate drivers, `math/` filters, `tele/` services and telemetry, `sync/` clock sync, `sim/` virtual converter, `selftest/`, `usb/` USB config drive, `viz/` LCD and LED, `etc/` RT helpers, OTA and profiling, `cli.cpp` console commands |
+| `src/` | Firmware sources, one folder per area: `control/` (MPPT, tracker, PD controllers), `converter/` (buck, sides, rect-cal, wire guard), `charge/` (charger, battery), `conf/` (conf files, NVS), `console/` (commands in `cli.cpp`, logging), `adc/` sensor backends and sampler, `pwm/` gate drivers, `math/` filters, `rt/` RT loop timing and profilers, `sys/` OTA, restart and diagnostics, `tele/` telemetry and scope, `mqtt/`, `net/` (FTP, HTTP, telnet), `ble/`, `sync/` clock sync, `sim/` virtual converter, `selftest/`, `usb/` USB config drive, `viz/` LCD and LED, `lib/` generic helpers. The top level keeps `main.cpp`, its parts (`setup.cpp`, `lf_tasks.cpp`), `util.*` and `service.h` |
 | `main/` | ESP-IDF component glue: `CMakeLists.txt` (source selection, compile options), `Kconfig.projbuild` (feature flags), `idf_component.yml` (managed components), linker fragments (`linker.lf`, `rt_iram*.lf`, `rtc_pin.ld`) |
-| `components/` | Vendored libraries (mostly submodules), `fugu_flash_chip/` (flash driver list for auto-suspend) and `_idf_stubs/`, empty stand-ins for unused arduino-esp32 dependencies |
+| `components/` | Vendored libraries (mostly submodules), `fugu_flash_chip/` (flash driver list for auto-suspend), `virtual-fat12/` (FAT12 volume of the USB config drive) and `_idf_stubs/`, empty stand-ins for unused arduino-esp32 dependencies |
 | `config/` | littlefs configuration images per board (`fmetal/`, `fugu1/`, `psu/`, `psu_12v/`, `solar-boost/`) and [lab profiles](../lab/config-profiles.md) under `lab/` |
 | `etc/` | Host tools: console client, OTA, provisioning helpers, e2e tests, config editor, measurement scripts |
 | `test/` | Unity on-target tests (`test_*.cpp`, `main.cpp`), host C++ tests (`host-stub/`), host Python tests (`host_py/`) |

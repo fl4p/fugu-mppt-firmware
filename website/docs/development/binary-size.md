@@ -66,6 +66,7 @@ This round pruned unused IDF and Arduino features and fixed the build breaks tha
 - `CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n` and WPA3 (`SAE`, `SAE_PK`, `SAE_H2E`, `OWE_STA`) off. The firmware is STA-only
   and home APs are WPA2. arduino-esp32's `WiFiGeneric.cpp:298` still calls `esp_netif_create_default_wifi_ap()`
   unconditionally, so `main.cpp` has a weak inline stub returning `nullptr` to satisfy the link.
+  `CONFIG_FUGU_WITH_PORTAL=y` turns SoftAP back on for the setup portal (`sdkconfig.d/portal`, WPA2 only).
 - `CONFIG_ARDUINO_SELECTIVE_COMPILATION=y` with per-library opt-out. RainMaker, Insights, PPP, WiFiProv,
   OpenThread, Matter, WebServer, Zigbee, ESP-SR, SimpleBLE, BluetoothSerial, SD, SD_MMC, SPIFFS, FFat,
   NetBIOS, EEPROM, Ticker and ArduinoOTA are off. Kept: WiFi, Network, SPI, Wire, Update, HTTPClient, FS,
@@ -99,9 +100,10 @@ coil sweeps on the bench, enable it with `idf.py menuconfig` (`CONFIG_FUGU_WITH_
 In the 2026-05-25 round, per-file `-Os` on cold libmain TUs saved ~25 KB with no measurable RT regression.
 `main/CMakeLists.txt` applies `set_source_files_properties(... COMPILE_OPTIONS "-Os")` to these sources:
 
-- `cli.cpp`, `selftest/bflow_test.cpp`, `sync/bsync.cpp`, `adc/sensor_setup.cpp`, `logging.cpp`, `util.cpp`,
-  `viz/lcd.cpp`, `console.cpp`, `conf_hash.cpp`, `mqtt/alert.cpp`, `sys/heap_diag.cpp`, `rt/rt.cpp` and
-  `math/float16.cpp`
+- `console/cli.cpp`, the cold parts split out of `main.cpp` (below), `selftest/bflow_test.cpp`, `sync/bsync.cpp`,
+  `adc/sensor_setup.cpp`, `adc/noise_fp.cpp`, `console/logging.cpp`, `util.cpp`, `viz/lcd.cpp`, `console/console.cpp`,
+  `conf/conf.cpp`, `conf/conf_hash.cpp`, `conf/conf_stage.cpp`, `mqtt/alert.cpp`, `sys/heap_diag.cpp`,
+  `sys/boot_diag.cpp`, `sys/no_tls.cpp`, `rt/rt.cpp` and `math/float16.cpp`
 - the enabled network sources (`NETW_SRC`: telemetry, mqtt, `etc/ota` and the optional telnet, TLS console, scope,
   FTP, HTTP conf, Home Assistant and MQTT telemetry files)
 - the BLE sources (`BLE_SRC`: console_ble and the optional BLE telemetry, advertising and Improv files)
@@ -194,6 +196,12 @@ only `http://` OTA and `mqtt://` brokers work. When it is on, it selects both op
 `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`, and OTA (`src/sys/ota.cpp`), `curl` and MQTT (`src/mqtt/mqtt.cpp`) verify the
 server against the CA bundle. The option adds about 72 KB of flash, most of it the CA bundle.
 
+Since 2026-11-30 a build without the option also drops the mbedTLS client, about 68 KB. `sdkconfig.defaults` sets
+`CONFIG_ESP_TLS_CUSTOM_STACK=y`, and `src/sys/no_tls.cpp` registers a stub stack: plain TCP (`mqtt://`, `http://`)
+still runs through esp-tls, and a TLS connection fails with `no TLS in this build (CONFIG_FUGU_WITH_HTTPS)`.
+`CONFIG_FUGU_WITH_HTTPS=y` appends `sdkconfig.d/tls`, which puts esp-tls back on mbedTLS. The firmware-build CI fails
+the production build when the mbedTLS client is linked again.
+
 ## Candidates (not applied)
 
 The following options remain open, grouped by how invasive they are.
@@ -205,11 +213,11 @@ with `grep -rn 'std::unordered_map\|std::map\|std::function\|std::filesystem\|st
 then check the "Archive member included because of file" section of `build/fugu-firmware.map` to see what each one
 pulls in.
 
-- `std::function` (18 sites, `src/`): unverified, partly invasive. Each distinct signature instantiates a
+- `std::function` (23 mentions in `src/`, 2026-12): unverified, partly invasive. Each distinct signature instantiates a
   type-erasure thunk and a vtable. The ADC `SampleCallback` (`std::function<void(uint8_t,float)>`) is on the RT path, so
   replacing it with a function pointer or template saves both size and time. The `void()`/`float()` ones
   (`enqueue_task`, virtual-sensor reads) are easy swaps to function pointers. Do this opportunistically.
-- `std::to_string` (adc_esp32*.h, util.cpp, HAMqttDevice.cpp): small now that the locale cascade is gone
+- `std::to_string` (`adc/adc_esp32_cont.h`, `util.cpp`, `mqtt/HAMqttDevice.cpp`, `tele/telemetry.cpp` and a few network files): small now that the locale cascade is gone
   (`to_string` uses `__to_chars`, not locale). Replace it with `snprintf` only if a TU shows up large in size-files.
 
 ### Bigger levers
@@ -294,7 +302,8 @@ build/fleet/fugu-firmware.bin: 1802032 B (0x1b7f30), 69840 B free of 0x1c9000
 ```
 
 The firmware-build CI runs it on every build, warns when DROM is within 4 KB of either edge, and fails the production
-build when IROM leaves its pinned offset or less than 32 KB of the partition is free. When a change moves IROM on
+build when IROM leaves its pinned offset (`--expect-irom`, currently 0x50018) or less than 32 KB of the
+partition is free. When a change moves IROM on
 purpose, update `--expect-irom` in `.github/workflows/firmware-build.yml`. `etc/fleet-build.sh` prints the same lines.
 
 ### String merging and layout
