@@ -67,3 +67,22 @@ safe figure.
    a forced protection backoff, `heap`/`tasks`/`wire`/`status`, a BLE console session, Improv RPC.
 3. If every task keeps ≥ the "free left" column above: fleet build, bench, then fry, then flat
    (`ota_mqtt.py -n` first), and a `tasks` + `heap` reading after a day.
+
+## Bench result 2026-12-11
+
+bench139c, image 1631-gfd95464d (b933940d + trim; fleet + vconv_s3 + HA_BMS + `CONFIG_FREERTOS_WATCHPOINT_END_OF_STACK=y`),
+MQTT console, `tasks` after each step. Ran: boot, `status` `sensor` `wire` `conf-check` `get-config` `rt-stats`
+`coredump info|get` `netstat` `ha`, sweep, OV backoff (`vconv bat open`, Vout 30.1 V), `cin-probe`, `dc 0` +
+`measure-coil l0`, `rect-cal force` (22 points, ended on a Vin shift), `svc on ble` + a BLE connect attempt from havan
+(link failed at pairing, no session), `wifi off`/`on` over serial. Not covered: an OTA download inside one boot (it
+reboots; the watchpoint saw no overflow), a full BLE console session, Improv.
+
+| Task | Size | Lowest free | Margin goal |
+|---|---|---|---|
+| loopRt | 6144 | 4528 | ~4 KB |
+| loopTask | 6656 | 2996 (after `wifi off`/`on`) | ~2.5 KB |
+| esp_timer | 2560 (+512 IDF) | 2016 | ~1.5 KB |
+| Tmr Svc | 1536 | 800 | ~0.7 KB |
+
+No panic, no new fault record. The trim saves 5 KB (the plan's 6 KB included teleflush, not cut). MCPWM paths are
+not covered (vconv build); the fry/flat reading after a day covers them.
