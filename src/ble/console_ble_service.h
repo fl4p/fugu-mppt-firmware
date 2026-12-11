@@ -17,6 +17,7 @@
 #include "console_ble.h"
 #include "tele/tele_ble.h"
 #include "util.h"
+#include "sys/qemu.h"
 #ifdef CONFIG_FUGU_WITH_NETW
 #include "tele/telemetry.h"
 #else
@@ -37,6 +38,7 @@ public:
 
 protected:
     bool onStart() override {
+        if (runningInQemu()) return false; // no BT controller model
         ConfFile c{"/littlefs/conf/ble.conf", /*no_warn_if_not_open*/ true};
 #ifdef CONFIG_FUGU_WITH_NETW
         std::string hn = getHostname();

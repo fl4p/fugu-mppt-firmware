@@ -5,6 +5,7 @@
 #include "rt.h"
 #include "console/logging.h"
 #include "util.h" // RT_CORE
+#include "sys/qemu.h"
 
 volatile bool rtcount_en = true;
 
@@ -295,5 +296,6 @@ void rtcount_test_cycle_counter() {
     auto t1 = micros();
     int cpUs = (c1 - c0) / (t1 - t0);
     ESP_LOGD("rtcount", "dt=%lu dc=%lu cycles/s=%i", t1 - t0, c1 - c0, cpUs);
-    assert(abs(cpUs - CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) < CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 0.05f);
+    // QEMU runs CCOUNT at a fixed 40 MHz
+    assert(runningInQemu() || abs(cpUs - CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) < CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 0.05f);
 }

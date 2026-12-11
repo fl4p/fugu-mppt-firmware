@@ -119,6 +119,7 @@ public:
 #if CONFIG_IDF_TARGET_ESP32S3
 
 #include "driver/temperature_sensor.h"
+#include "sys/qemu.h"
 
 class Esp32TempSensor : public SingleValueSensor {
     RunningMedian3<float> median3{};
@@ -150,6 +151,7 @@ public:
     [[nodiscard]] bool present() const override { return temp_sensor != nullptr; }
 
     void begin() {
+        if (runningInQemu()) return; // no TSENS model: the first read spins forever
         ESP_ERROR_CHECK(temperature_sensor_install(&temp_sensor_config, &temp_sensor));
         ESP_ERROR_CHECK(temperature_sensor_enable(temp_sensor));
         if (scope) scope->addChannel(this, 0, 'u', 12, "ucTemp");

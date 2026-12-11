@@ -7,6 +7,7 @@
 #include "rt/rt.h"
 #include "tele/scope.h"
 #include "../util.h"
+#include "sys/qemu.h"
 #if CONFIG_FUGU_WITH_PWR_KNOBS
 #include <esp_timer.h>
 #endif
@@ -56,7 +57,8 @@ public:
             auto t0 = millis();
             bool r = taskNotification.wait(10);
             assert(!r);
-            if (!(millis() - t0 >= 9 && millis() - t0 < 12)) {
+            const bool q = runningInQemu(); // QEMU: host load jitter
+            if (!(millis() - t0 >= 9 && millis() - t0 < 12) && !q) {
                 printf("unexpected wait time %lu≠10\n", millis() - t0);
                 assert(millis() - t0 == 10);
             }
@@ -75,13 +77,13 @@ public:
 
             t0 = millis();
             r = taskNotification.wait(100);
-            assert(millis() - t0 < 10);
+            assert(millis() - t0 < 10 || q);
             assert(r);
 
 
             t0 = millis();
             r = taskNotification.wait(100);
-            assert(millis() - t0 < 10);
+            assert(millis() - t0 < 10 || q);
             assert(r);
 
             taskNotification.unsubscribe();

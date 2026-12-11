@@ -1,0 +1,8 @@
+# QEMU esp32s3 boot test only (test/fw_boot_qemu.py), never for hardware.
+# QEMU's flash model has no QIO.
+# CONFIG_ESPTOOLPY_FLASHMODE_QIO is not set
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# QEMU resets CPENABLE to 0 (silicon leaves the FPU enabled), so an FPU instruction in a global
+# constructor traps with no task to own the FPU. FPU_IN_ISR makes the CP exception handler enable
+# the FPU there instead of panicking.
+CONFIG_FREERTOS_FPU_IN_ISR=y

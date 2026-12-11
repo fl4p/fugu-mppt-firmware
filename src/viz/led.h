@@ -10,6 +10,7 @@
 
 #include "sys/pinconfig.h"
 #include "conf/store.h"
+#include "sys/qemu.h"
 
 /**
  * topping mode: blue 0,9,48
@@ -30,7 +31,7 @@ public:
         std::string k = "led_WS2812";
         auto pin = pinConfig.getByte(k, 255);
         //if (pin == 255) pin = pinConfig.getLong(k + "B", 0);
-        if (pin==255)return false;
+        if (pin == 255 || runningInQemu()) return false; // QEMU has no RMT: refresh waits forever
 
         //ESP_LOGI("led", "pin = %d", pin);
         //for (auto &s: pinConfig.keys())

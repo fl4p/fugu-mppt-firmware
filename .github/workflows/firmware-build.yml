@@ -4,11 +4,11 @@ on:
   push:
     branches: [main]
     paths: ['src/**', 'main/**', 'components/**', 'sdkconfig*', 'sdkconfig.d/**', 'partitions*.csv', 'CMakeLists.txt',
-            'config/**', 'etc/rt_callgraph.py', 'test/main.cpp', 'test/test_*.cpp', 'test/*.h', 'test/unity_qemu.py',
+            'config/**', 'etc/rt_callgraph.py', 'test/main.cpp', 'test/test_*.cpp', 'test/*.h', 'test/unity_qemu.py', 'test/fw_boot_qemu.py',
             '.github/workflows/firmware-build.yml']
   pull_request:
     paths: ['src/**', 'main/**', 'components/**', 'sdkconfig*', 'sdkconfig.d/**', 'partitions*.csv', 'CMakeLists.txt',
-            'config/**', 'etc/rt_callgraph.py', 'test/main.cpp', 'test/test_*.cpp', 'test/*.h', 'test/unity_qemu.py',
+            'config/**', 'etc/rt_callgraph.py', 'test/main.cpp', 'test/test_*.cpp', 'test/*.h', 'test/unity_qemu.py', 'test/fw_boot_qemu.py',
             '.github/workflows/firmware-build.yml']
   workflow_dispatch:
 
@@ -112,3 +112,32 @@ jobs:
         with:
           name: unity-qemu-log
           path: build/unity-qemu.log
+
+  fw-boot-qemu:
+    # the full firmware (src/main.cpp) boots board configs in QEMU: dry_mock sets up ok, a config
+    # without a current channel fails setup; neither may panic or reboot
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.0.3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Submodules
+        run: |
+          git config --global --add safe.directory '*'
+          git submodule update --init --recursive components etc/idf-devtools
+      - uses: actions/cache@v4
+        with:
+          path: managed_components
+          key: managed-${{ hashFiles('main/idf_component.yml') }}
+      - name: Firmware boot in QEMU
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          export IDF_TARGET=esp32s3
+          python test/fw_boot_qemu.py -B build/qemu-fw
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fw-boot-qemu-log
+          path: build/qemu-fw/fw_boot-*.log

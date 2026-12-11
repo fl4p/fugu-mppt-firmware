@@ -12,7 +12,7 @@ The firmware has these test layers. The following table lists them from fastest 
 | Host unit tests | `test/host-stub/*-test.cpp` | A C++ compiler (clang++) |
 | Host closed-loop simulation | `test/host-stub/mppt-sim.cpp` (`mppt-sim.sh`) | A C++ compiler |
 | Host Python tests | `test/host_py/test_*.py`, `etc/test_*.py` | Python (`.venv`) |
-| QEMU tests | `test/unity_qemu.py`, `test/rt_task_qemu.py`, `test/bl_ota_qemu.py`, `test/flash_stall_qemu.py` | ESP-IDF with QEMU; flash timing needs a patched QEMU |
+| QEMU tests | `test/unity_qemu.py`, `test/fw_boot_qemu.py`, `test/rt_task_qemu.py`, `test/bl_ota_qemu.py`, `test/flash_stall_qemu.py` | ESP-IDF with QEMU; flash timing needs a patched QEMU |
 | On-target unit tests | `test/test_*.cpp` (Unity) | An ESP32-S3 board with no powered stage (drives gate pins) |
 | End-to-end tests | `etc/e2e-test/` | A device over serial/telnet; some clusters need a power stage |
 
@@ -104,6 +104,24 @@ Without a board, `python3 test/unity_qemu.py` (after `. ./idf-export.sh`) builds
 QEMU (esp32s3), and exits non-zero on a failure or crash. QEMU's flash has no QIO mode, so the script sets DIO in that
 build directory's sdkconfig only. The tests that need real pin edges (GPIO interrupts, MCPWM output and capture)
 detect QEMU by its blank factory MAC and report as Ignored.
+
+`python3 test/fw_boot_qemu.py` boots the full firmware in QEMU instead of the test suite. It builds once in
+`build/qemu-fw` with `sdkconfig.d/qemu` layered and writes a littlefs image per board config, so a new config needs no
+rebuild. Each boot runs 30 s past `setup() done.` (device time), then the script sends `bootinfo` and checks its
+`setup:` line. A panic, abort, reset or missing reply fails the case. By default `config/lab/dry_mock` must report
+`setup: ok`, and a copy without a current channel must report `setup: FAILED: sensor.conf: no current channel`.
+`--config DIR --expect ok|fail[:TEXT]` checks another config.
+
+The QEMU build, the script and the firmware work around these differences from the chip:
+
+- CPENABLE resets to 0, so FPU code in a global constructor traps. `sdkconfig.d/qemu` sets
+  `CONFIG_FREERTOS_FPU_IN_ISR`, which lets the coprocessor exception handler enable the FPU outside a task.
+- The SAR ADC is not modelled. The script programs the efuse block version that carries ADC calibration, so IDF
+  skips its ADC self-calibration.
+- RMT, the temperature sensor and Bluetooth are missing. The LED, the MCU temperature sensor and the BLE console
+  stay off when `runningInQemu()` (`src/sys/qemu.h`) is true.
+- CCOUNT runs at 40 MHz, and host load makes task timing jitter. The cycle-counter and fake-ADC timing self-checks
+  are skipped.
 
 `MAIN_SRC=<file>` replaces the application sources with one file that provides `setup()`/`loop()`, for example
 `MAIN_SRC=../test/main_ads_rate.cpp idf.py -B build/ads-rate build`. The `test_*.cpp` files run under
