@@ -22,7 +22,7 @@ CONFIG_ARDUINO_UDP_RUN_CORE0=y
 CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
 
 # Trimmed task stacks (plans/stack-trim-proposal-2026-11-27.md; loopRt is set in setup.cpp).
-# Defaults 8192 / 3584 / 2048; fleet readings used at most 3.7 KB / 0.6 KB / 0.7 KB.
+# Defaults 8192 / 3584 / 2048; fleet readings used at most 3.7 KB / 1.1 KB / 0.7 KB (IDF adds 512 B to esp_timer).
 CONFIG_ARDUINO_LOOP_STACK_SIZE=6656
 CONFIG_ESP_TIMER_TASK_STACK_SIZE=2560
 CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=1536
