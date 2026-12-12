@@ -86,3 +86,29 @@ reboots; the watchpoint saw no overflow), a full BLE console session, Improv.
 
 No panic, no new fault record. The trim saves 5 KB (the plan's 6 KB included teleflush, not cut). MCPWM paths are
 not covered (vconv build); the fry/flat reading after a day covers them.
+
+## Fleet reading 2026-12-12
+
+MQTT console, read-only (`bootinfo`, `heap`, `tasks`), 2026-12-12 20:00 UTC. Expected image 1660-ge141e5b9 (OTA
+2026-12-11 ~19:50 UTC); both run **1672-gb58c5d57** instead (built 2026-12-12 18:25, includes b315d8e6), re-OTA'd
+~17:30 UTC today, so this reading covers ~2.5 h, not a day. Reset reason SW, `prev fault: none since power-on`,
+`rollback=VALID`, no new fault. Night (0 W), so MCPWM switching paths did not run in this window.
+
+| | fry | flat | Threshold |
+|---|---|---|---|
+| Version | 1672-gb58c5d57 | 1672-gb58c5d57 | 1660 |
+| Uptime | 9128 s | 8896 s | since 12-11 OTA |
+| INTERNAL free / min-ever | 23956 / 15128 | 24100 / 14636 | |
+| DMA free / min-ever | 16228 / 7364 | 16336 / 6872 | |
+| loopRt | 4464 | 4292 | ≥ 4000 |
+| loopTask | 2968 | 3156 | ≥ 2500 |
+| esp_timer | 2016 | 2016 | ≥ 1500 |
+| Tmr Svc | 848 | 848 | ≥ 700 |
+| teleflush | 2660 | 2648 | |
+| nimble_host | 1852 | 1740 | |
+| mqtt_task | 5668 | 5656 | |
+
+Verdict: FAIL on both, for the version/uptime criterion only (re-OTA to 1672, SW reset, no fault). Every stack
+is above its threshold. The 1660 run's day of uptime is lost; repeat the reading after ~24 h on 1672, with a
+daytime (switching) window. fry's console connect did not confirm the hostname from the log topic (it saw only
+bench139c); the havan console log shows `Hostname: fry` at 18:57 UTC.
