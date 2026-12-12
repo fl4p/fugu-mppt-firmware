@@ -52,6 +52,20 @@ Anyone within range who knows the setup code can join the access point and use t
 once the converter is installed, or build without `CONFIG_FUGU_WITH_PORTAL`.
 :::
 
+## Heap and Bluetooth
+
+Opening the access point needs 24 KB of free heap, which a device running Bluetooth may not have. With less:
+
+- After `wifi ap on`, or for a wizard session kept across a restart, the device first shuts Bluetooth down, which
+  frees about 65 KB.
+- When no network is stored, or after `ap_after`, it keeps Bluetooth: Bluetooth is then the setup path or the
+  remaining way to reach the device. It logs `AP not opened` and retries later.
+
+Bluetooth also shuts down when the first phone joins the access point. While a Bluetooth client is connected, it
+stays on, and an access point that lacks the heap stays closed until the client disconnects. Once shut down,
+everything on Bluetooth (console, Improv, advertised telemetry, a BMS read from adverts) stays off until the next
+restart, and `svc list` shows `ble` as stopped.
+
 ## Endpoints
 
 The server listens on port 80 of the access point address, without authentication, and closes connections from

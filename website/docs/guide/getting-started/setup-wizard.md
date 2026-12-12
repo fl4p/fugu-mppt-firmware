@@ -38,6 +38,10 @@ Builds with `CONFIG_FUGU_WITH_PORTAL` serve the wizard from the controller itsel
 over plain HTTP, so it needs neither Web Serial nor Web Bluetooth. The controller opens a Wi-Fi network named after it (`fugu-…`) when it has no network stored, after 10
 minutes without a connection, or on `wifi ap on`. Its password is `fugu` followed by the setup code.
 
+The access point needs heap that Bluetooth also uses. When Bluetooth is on, the network may open only on
+`wifi ap on`, and joining it turns Bluetooth off until the next restart. See
+[Heap and Bluetooth](../../reference/config/portal.md#heap-and-bluetooth).
+
 1. Join the network. Most phones then open the wizard as a sign-in page; otherwise open `http://192.168.4.1/`.
 2. The wizard connects on its own and continues with the device step.
 

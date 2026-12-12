@@ -32,13 +32,18 @@ public:
     }
 
     std::string statusDetail() const override {
+        if (bleConsoleReleased()) return "released until restart";
         if (!bleConsoleConnected()) return "";
         return teleBleStreaming() ? "connected, tele stream" : "connected";
     }
 
 protected:
+    ServiceState liveState() const override {
+        return bleConsoleReleased() ? ServiceState::Stopped : Service::liveState();
+    }
+
     bool onStart() override {
-        if (runningInQemu()) return false; // no BT controller model
+        if (runningInQemu() || bleConsoleReleased()) return false; // no controller model / freed until reboot
         ConfFile c{"/littlefs/conf/ble.conf", /*no_warn_if_not_open*/ true};
 #ifdef CONFIG_FUGU_WITH_NETW
         std::string hn = getHostname();

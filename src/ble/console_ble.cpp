@@ -903,6 +903,8 @@ bool bleConsoleRelease() {
     return true;
 }
 
+bool bleConsoleReleased() { return bleGone; }
+
 bool bleConsoleConnected() {
     if (!deviceConnected || !bleServer) return false;
 #if !defined(CONFIG_BLUEDROID_ENABLED)
@@ -1066,6 +1068,8 @@ void bleConsoleLoop(time_ms) {}
 bool bleConsoleConnected() { return false; }
 
 bool bleConsoleRelease() { return false; }
+
+bool bleConsoleReleased() { return false; }
 
 bool bleOtaRebootDue() { return false; }
 

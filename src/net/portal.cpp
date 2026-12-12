@@ -5,12 +5,14 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <freertos/FreeRTOS.h>
+#include <esp_heap_caps.h>
 #include <algorithm>
 #include <cstring>
 
 #include "dns_captive.h"
 #include "http_conf.h"
 #include "app_state.h"
+#include "ble/console_ble.h"
 #include "conf/setup_code.h"
 #include "console/console.h"
 #include "console/logging.h"
@@ -27,6 +29,7 @@ extern bool noSsid;
 static const char *TAG = "portal";
 static constexpr uint32_t RING = 4096; // log kept for /log resumes, power of two
 static constexpr uint32_t IDLE_MS = 120000, BUSY_MS = 30000;
+static constexpr unsigned HEAP_AP = 24 * 1024; // AP start takes ~16 KB at its peak, ~10 KB after
 
 static char *s_ring;
 static uint32_t s_head;
@@ -36,7 +39,18 @@ static HttpPortal s_hooks;
 static char s_home[24];
 static int s_dns = -1;
 static uint32_t s_ip, s_mask, s_downSince, s_lastUse, s_lastTry, s_retry = 10000;
+static uint32_t s_bleTry;
 static bool s_ap, s_forced, s_off, s_session, s_join;
+
+static unsigned heapFree() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL); }
+
+// BLE stays off until the next restart; never with a BLE client connected (it would be cut off)
+static bool releaseBle(const char *why) {
+    const unsigned h = heapFree();
+    if (bleConsoleReleased() || bleConsoleConnected() || !bleConsoleRelease()) return false;
+    ESP_LOGI(TAG, "BLE released (%s), free heap %u -> %u", why, h, heapFree());
+    return true;
+}
 
 // log callback: any core-0 task, on its stack
 static void logSink(const char *s, uint16_t n) {
@@ -178,9 +192,20 @@ void PortalService::onTick() {
                                                            (_apAfterMs && s_downSince && now - s_downSince > _apAfterMs));
         if (want && now - s_lastTry > s_retry) {
             s_lastTry = now;
-            s_retry = apStart() ? 10000 : std::min<uint32_t>(s_retry * 2, 320000);
+            // only an explicit request takes BLE: it is the setup path of a fresh board and the backup
+            // link of one that lost its network
+            const bool asked = s_forced || s_session;
+            bool ok = heapFree() >= HEAP_AP || (asked && releaseBle("AP start") && heapFree() >= HEAP_AP);
+            if (!ok)
+                ESP_LOGW(TAG, "AP not opened: free heap %u < %u%s", heapFree(), HEAP_AP,
+                         bleConsoleConnected() ? ", BLE client connected" : "");
+            s_retry = ok && apStart() ? 10000 : std::min<uint32_t>(s_retry * 2, 320000);
         }
         return;
+    }
+    if (WiFi.softAPgetStationNum() && now - s_bleTry > 10000) {
+        s_bleTry = now;
+        releaseBle("AP client");
     }
     if (s_srv.clients()) s_lastUse = now;
     if (sta && !s_forced && now - s_lastUse > IDLE_MS) return apStop(true);
