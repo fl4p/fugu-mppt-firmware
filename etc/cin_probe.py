@@ -237,6 +237,10 @@ def cmd_run(args):
     """Firmware `cin-probe`: the RT loop ramps Vin both ways; the window goes to a run record for `fit`."""
     import fugu_console as fc
     fc.load_env_file()
+    if args.mqtt == "":
+        args.mqtt = os.environ.get("MQTT_HOST")
+        if not args.mqtt:
+            raise SystemExit("--mqtt without a broker needs $MQTT_HOST (etc/mqtt.env)")
     targs = argparse.Namespace(ble_proxy=None, ble=None, address=None, name=args.name, adapter=None,
                                mqtt=args.mqtt, mqtt_port=int(os.environ.get("MQTT_PORT", "1883")),
                                mqtt_user=os.environ.get("MQTT_USER", "pv"),
@@ -307,7 +311,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="start the firmware's cin-probe and record its window")
     r.add_argument("--ip"), r.add_argument("-p", "--port"), r.add_argument("--name")
-    r.add_argument("--mqtt", nargs="?", const=os.environ.get("MQTT_HOST"))
+    r.add_argument("--mqtt", nargs="?", const="", help="broker (bare: $MQTT_HOST, etc/mqtt.env)")
     r.add_argument("--passes", type=int, default=5)
     r.add_argument("--pass-ms", type=int, default=1000)
     r.add_argument("--dv", type=float, help="Vin swing each side [V] (firmware default 12 %% of Vin)")
