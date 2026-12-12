@@ -533,19 +533,19 @@ only (no limiter, sweep, fade, charge hold, rect-cal run, manual, PSU or PV emul
    operating point, which lifts it above $m$ shares, and below such a maximum the power falls about in proportion to the
    voltage (the weak substring limits the current).
 
-   A candidate below the scan floor, or above $0.95\,V_{oc}$, is skipped. The scan floor is 1.05 times the input
+   A candidate above $0.95\,V_{oc}$ is skipped, and so is one below the scan floor unless it qualifies for a probe
+   at the floor (next paragraph). The scan floor is 1.05 times the input
    voltage floor (the input undervoltage limit, and on a buck the start ratio of the low-side minimum pulse, about
    $1.2\,V_{out}$). Where the last sweep ran lower, the floor drops to the Vin at the end of that sweep, scaled by
    the present $V_{out}$ over the one then, but never below the input voltage floor itself. A shaded peak just
    above the input voltage floor, found by the sweep, stays within the scan's reach.
 
-   A lower candidate whose $0.97\,m\,s$ lies below the scan floor is probed at the floor instead, as long as the
-   floor is below $(m + 0.5)\,s$: a maximum of $m$ substrings can sit up to half a share above $m$ shares (the
-   window the substring count is learned with), so part of it may still lie above the floor. At most one
-   candidate qualifies, since the next one up sits at $0.97\,(m+1)\,s$. In the morning, a sweep in dim, even
-   light often ends at the input voltage floor, and the operating point on a diffuse plateau near $V_{oc}$ puts
-   $s$ low; the $m = 3$ candidate then fell a few tenths of a volt below the floor and was skipped while its
-   maximum, about 2 V above the floor, grew to 2.5 to 3 times the tracked power.
+   A lower candidate whose $0.97\,m\,s$ lies below the scan floor is probed at the floor when the floor is below
+   $(m + 0.5)\,s$. A maximum of $m$ substrings can sit up to half a share above $m$ shares (the window the
+   substring count is learned with), so part of it may still lie above the floor. At most one candidate
+   qualifies: the next one up sits at $0.97\,(m+1)\,s$. The typical case is a morning on which a sweep in dim,
+   even light ended at the input voltage floor. A candidate then lands a few tenths of a volt below the floor
+   while its maximum lies 2 to 3 V above it and grows to several times the tracked power.
 2. A lower candidate ($m < m_0$) delivers at most $m\,s$ times the largest current seen since the last sweep
    (the sweep passes every maximum; the probes of later scans count too). If that is below the present power
    plus the margin, the candidate is skipped. On an unshaded string in steady full sun this skips every candidate, and

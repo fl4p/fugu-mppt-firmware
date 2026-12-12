@@ -206,3 +206,148 @@ Vin and P are 3-min medians; flat's P is the light reference for fry (mostly uns
   and wrong peaks that the tracker left by itself between two snapshots.
 - Firmware changed during the window: 1f2b4fce (flat 12-03 12:16, fry with 1473 at 12-03 17:24), 7657c00b
   (1489, 12-06), 3afc334a slow-mode Vin band (1558, 12-08 18:55), images 1628/1629 on 12-10.
+
+## Simulation of the morning case, 2026-12-12
+
+Branch `scan-floor-clamp` (not on main, not on hardware). Sim only: host closed loop `mppt-sim`, all runs on pgx93
+via `offload` unless noted (vup for the main-vs-(a) regression). Scripts in `wrong-peak-1211/sim-1212/`.
+
+### Field log lines used for the scenario
+
+From the havan console log (read-only): the dim sweep before each episode stopped on the Vin limiter, `Stop sweep
+... mode=CV (lim=0 tgt=31.62 ...)` (12-07 08:20:40), `tgt=30.93` (12-08 08:27:55), `tgt=30.88` (12-10 08:23:51).
+The scans' m = 4 probes put the share at s = 10.5-10.85 V (12-07) and 10.26-10.59 V (12-08), so the m = 3 candidate
+was 30.7-31.6 V (12-07) and 29.9-30.8 V (12-08), just below the floor. Each episode ended with a scan whose start
+Vin had crept up far enough (73.1 V, 71.4 V, 72.3 V) to lift the m = 3 probe over the floor: the scan `ended by sweep
+... in probe`, because that probe on the hump doubled the power and started a `power-doubled sweep`. On 12-07 and
+12-08 the floor and the m = 3 candidate were 0-1 V apart; the hump itself sat 2.3-3 V above the floor.
+
+### Logging
+
+`scan: floor <V>V, share <s>V, m0 <m0>, m1.. <codes>` at each scan start, one character per m: `+` probed, `o`
+own peak, `f` below the floor, `F` probed at the floor (fix a), `v` above 0.95 Voc, `i` current bound. It runs in
+`PeakScan::begin()` on the RT core (from `mppt.update()`), once per scan, like the existing `scan: P` line (deferred
+formatting). Image +208 bytes; `etc/rt_callgraph.py check` unchanged against `main/rt_reach.baseline` (s3 build of
+the main checkout's config with this `src/`).
+
+### Scenarios `wx-morning-shade-a` / `-b`
+
+Six substrings, Voc 73.8/73.9 V at the boot sweep rising to 78.5 V, Vout ~27.0/26.4 V so the Vin floor is 31.66 /
+30.96 V (field 31.62 / 30.93). The boot sweep is dim and even (16.6 / 18.3 W MPP at 61 / 59 V) and ends on the Vin
+limiter. Diffuse light on all substrings rises ~1.35x until tb1; three substrings brighten to 1.8x the others by
+500 s (plateau Vin 60-68 V, field 68-73 V), then beam ramps them to gb between tb0 and tb1 (-a 1110-1590 s, -b
+830-1290 s, like 08:39-08:47 and 08:41-08:49): a hump at 33.7-34.0 V of 68.9 / 78.4 W against a plateau of 27-30 W
+at ~68 V. A higher Voc share of the beam substrings (0.187 vs 0.146) puts the hump at 3.1-3.2 shares as in the
+field; the sim's plant has no other way to place it there. `SIM_MORNING`, `SIM_VBAT` vary it. pv_substrings=6.
+
+Known bad on main (identical harvest to main, checked on 6 shade/scan scenarios; base = main + log line):
+
+```
+scan begin t=301.0 s floor 31.7V, share 10.17V, m0 6, m1.. fff++o
+scan begin t=929.0 s floor 31.7V, share 10.49V, m0 6, m1.. fff++o
+scan begin t=1324.7 s floor 31.7V, share 10.68V, m0 6, m1.. fff++o
+wrong peak t=1151.8..1324.7 s: on the 67.3 V peak (25.7 W) while the 33.6 V peak gives 42.0 W, 0.41 Wh lost
+wrong peak t=1327.8..1800.0 s: on the 68.4 V peak (27.3 W) while the 34.0 V peak gives 68.9 W, 4.56 Wh lost
+```
+
+m = 3 (0.97 x 3 x 10.68 = 31.1 V) is skipped below the 31.7 V floor in every scan; below 50 W no scan runs after
+1325 s (no 15 % rise), and the converter stays on the plateau until the periodic sweep at 1800 s. Wrong-peak loss
+4.97 Wh (-a) and 9.65 Wh (-b) against the field estimates 9.1 and 9.0 Wh (bound 18). The sim ends its episode by the
+periodic sweep, the field by the scan whose m = 3 probe crept over the floor; the sim's plateau Vin stays ~4 V lower
+than the field's, so that crossing does not happen there.
+
+### Variants
+
+- base: main + log line.
+- a: a lower candidate below the floor is probed at the floor when the floor is below (m + 0.5) s (learn()'s
+  window for a maximum of m substrings; only one m can qualify, with probeLow 0.97 and n <= 6 the next candidate's window starts at least 0.32 s above this cutoff). Its
+  current bound uses max(probe V, m s).
+- F1: the 12-02 patch rebased (a periodic scan below 5 % `p_max` counts as rising light while P >= the reference).
+- a+F1.
+
+Default cases (pgx93), harvest of GMPP from 30 s, energy lost vs GMPP, wrong-peak part, scans, energy lost while
+scanning:
+
+| case | variant | harvest | lost [Wh] | wrong peak [Wh] | scans (floor probes) | scan loss [Wh] |
+|---|---|---|---|---|---|---|
+| -a | base | 78.2 % | 5.18 | 4.97 | 4 | 0.077 |
+| -a | a | 97.3 % | 0.64 | 0.40 | 5 (3) | 0.123 |
+| -a | F1 | 92.1 % | 1.87 | 1.62 | 6 | 0.113 |
+| -a | a+F1 | 98.4 % | 0.38 | 0.05 | 7 (4) | 0.140 |
+| -b | base | 60.1 % | 9.82 | 9.65 | 3 | 0.055 |
+| -b | a | 96.1 % | 0.96 | 0.69 | 5 (3) | 0.154 |
+| -b | F1 | 91.2 % | 2.17 | 1.77 | 6 | 0.153 |
+| -b | a+F1 | 98.6 % | 0.34 | 0.02 | 6 (3) | 0.152 |
+
+Sensitivity grid: beam timing shifted -300..+300 s in 150 s steps x Vbat +-0.2 V (floor +-0.23 V), 15 cases per
+scenario, plus the default case with `SIM_NOISE=fry`; means over the 16 (minimum harvest):
+
+| scenario | base | a | F1 | a+F1 |
+|---|---|---|---|---|
+| -a harvest | 79.5 % (60.8) | 97.2 % (95.3) | 91.7 % (84.8) | 97.8 % (96.6) |
+| -a lost [Wh] | 4.75 | 0.66 | 1.97 | 0.51 |
+| -a scans / scan loss [Wh] | 3.9 / 0.074 | 4.8 / 0.116 | 6.1 / 0.114 | 6.6 / 0.132 |
+| -b harvest | 72.0 % (53.7) | 97.0 % (94.2) | 87.4 % (78.0) | 97.9 % (96.7) |
+| -b lost [Wh] | 6.93 | 0.72 | 3.15 | 0.52 |
+| -b scans / scan loss [Wh] | 3.6 / 0.078 | 4.5 / 0.131 | 5.3 / 0.140 | 5.8 / 0.148 |
+
+- (a) recovers 4.1 / 6.2 Wh on average (-a / -b) of the 5-7 Wh per morning, between 1.1 and 9.6 Wh per case; F1 alone helps only when the m = 4 probe happens
+  to land on the hump's flank or the scan falls late (its minimum is 78 %). a+F1 adds 0.15-0.2 Wh over (a) on
+  average; in 8 of 32 cases (a) alone was 0.2-1.8 points better (the extra F1 scans shift the timing).
+- Cost: the floor probe adds ~0.04-0.06 Wh of scanning per morning here (one probe per scan at ~70 % of the
+  operating power); F1 adds 1-2 scans.
+- No probe at the floor timed out or was aborted by the Vin limiter (0 `timed out`/`aborted` in all 128 runs).
+
+### Cost on strings without a low hump
+
+The default scenario list has few scanning cases (most run without pv_substrings). The same scenarios with
+`tracker.conf:pv_substrings=6` on a single-hump plant, main vs a vs a+F1 (pgx93), harvest of GMPP over the run:
+
+| scenario | main | a | a+F1 |
+|---|---|---|---|
+| wx-cloud | 99.190 % | 99.087 % | 99.087 % |
+| wx-dawn | 94.777 % | 94.724 % | 94.724 % |
+| wx-low | 96.543 % | 96.682 % | 96.682 % |
+| wx-low-slow | 98.731 % | 98.696 % | 98.696 % |
+| wx-ramp-fry SIM_P=20 | 99.299 % | 99.137 % | 99.168 % |
+| wx-ramp-fry SIM_P=40 | 99.476 % | 99.402 % | 99.266 % |
+| wx-ramp-fry SIM_P=70 | 99.375 % | 99.328 % | 99.328 % |
+
+Unchanged: wx-dusk, wx-edge-ramp, wx-mid, wx-shade2, wx-shade3, wx-sun-fry at 20/40/70 W. So on an unshaded
+string a floor probe costs 0.05-0.16 points of harvest where it runs (rising light, clouds); F1 adds up to 0.14
+points more (ramp 40 W). In Wh this is up to ~0.1 Wh per run: wx-cloud harvests 107.725 -> 107.613 Wh with (a) (-0.112 Wh), of which
+the energy lost while scanning rises 0.073 -> 0.129 Wh (+0.056 Wh).
+
+### Regression (full default list, 224 scenarios)
+
+Same host per comparison; exit code, SUMMARY harvest, whole-run harvest (3 decimals) and PASS/FAIL counts compared.
+
+- main vs a (vup): identical except the new `wx-morning-shade-a/-b` (unknown on main; a: 97.1 / 95.6 %, PASS).
+- main vs a+F1 (pgx93): identical except `wx-morning-shade-a/-b` (98.4 / 98.6 %, PASS), the new
+  `wx-shade-rise-dark` (98.6 %, PASS; F1's scenario from 12-02) and `wx-shade-rise` (whole-run harvest 98.884 ->
+  98.912 %, same 98.9 % summary).
+- Host tests (pgx93): all pass or expected XFAIL, including tracker-window-test; vfat-test/vfat-core-test did not build
+  (the `components/` submodule was not synced to the host, unrelated).
+- The scan count in `== SCAN` now counts verdict lines; main counted every `scan:` line (twice per scan), so scan
+  counts are not comparable across that change. Harvest numbers are.
+
+Image size (esp32s3, the main checkout's config): log +208 B, (a) +112 B, F1 +80 B.
+
+### Limits
+
+- The plateau Vin (60-68 V) is lower than fry's (68-73 V), and the hump's Voc share is a fit. The field's exit (the
+  m = 3 probe creeping over the floor) is not reproduced, so the base loss depends on the periodic sweep (30 min).
+- The floor is the sim's Vin limiter at Vout ~27 V; the field's `_sweepVr` term is reproduced only as far as the
+  sim's sweep ends like fry's.
+- Not run on hardware. The log line makes the field check possible: a morning with `f` at m = 3 and a hump above
+  the floor should show `F` and a move instead.
+
+Recommendation: ship (a) with the log line; F1 on top is a small further gain here (+0.6-0.9 points mean, 0.2 Wh)
+at the cost of 1-2 more low-power scans per morning and up to 0.14 points on an unshaded ramp; ship it too only if
+fry mornings keep showing the 08:44-type skipped scan after (a) is live.
+F1 was kept off main (f569e555 on the local branch `scan-floor-clamp`, reverted before landing).
+
+Review 12-12 (Codex): no firmware defect found in the log line or (a); log line behaviour-neutral, `s[7]` fits
+n <= 6, no RT float formatting (deferred logger). Corrected here: the per-case range of (a)'s recovery, the Wh
+cost on wx-cloud, the candidate spacing bound. Not verified: RT latency and stack high-water of the log line on
+hardware.
