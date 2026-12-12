@@ -95,6 +95,14 @@ class T(unittest.TestCase):
         self.assertFalse(f["reliable"])
         self.assertTrue(run_fit(c=1e-3)["reliable"])
 
+    def test_negative_c_flagged(self):
+        t, v, p, d = synth()
+        q = np.gradient(v ** 2 / 2, t)  # flip a 1 mF cap term: large signal, nonphysical sign
+        f = cp.analyse(t, v, p + 2 * ETA * 1e-3 * q, d)
+        self.assertLess(f["etaC"][0], 0)
+        self.assertGreater(f["signal"], cp.MIN_SIGNAL)
+        self.assertFalse(f["reliable"])
+
     def test_one_direction_fails(self):
         t, v, p, d = synth(passes=1)
         with self.assertRaises(SystemExit):

@@ -192,8 +192,10 @@ def analyse(t, v, p, d, nbins=8, eta=0.97, drift=True, plot=None, tau=0.0):
     if "drift" in f:
         print(f"drift = {f['drift'][0] * 100:.3f} +- {f['drift'][1] * 100:.3f} %/s")
     print(f"rms residual {f['rms']:.3f} W, cap term / P median {f['signal'] * 100:.1f} %")
-    f["reliable"] = f["signal"] >= MIN_SIGNAL
-    if not f["reliable"]:
+    f["reliable"] = f["signal"] >= MIN_SIGNAL and c > 0
+    if not c > 0:
+        print("UNRELIABLE: eta*C is not positive")
+    elif not f["reliable"]:
         print(f"UNRELIABLE: the cap term is below {MIN_SIGNAL * 100:.0f} % of P (high power or slow passes; "
               f"mppt-sim at 300 W fitted 0.4 mF for 1.2 mF)")
     for k, (a, b, s) in enumerate(segs):
