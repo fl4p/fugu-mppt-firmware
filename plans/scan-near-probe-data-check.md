@@ -63,6 +63,9 @@ question disagree. The archive is durable and is now the source of truth.
   +2V median 0.987, −2V 0.986, both < 1 in 71 %, on every day 12-04..12-07; fry unchanged (0.980 / 0.989).
   Offset fixed; plan done. Table in the research note.
 
+- **12-12 (slow-mode Vin band, 1660):** flat 21 clean ≥300 W, +2V median 0.996, −2V 0.984, both < 1 in 12;
+  6 moves (5 at ≥300 W, all +, ≤1.9 %); fry 13 clean, 1 move at 179 W. No walk-off at the 09:05 cloud edge; section in the research note.
+
 ## Check (after 3+ clear days of archive)
 
 1. `ssh havan-ts 'cat ~/pv/near/*.jsonl'`; keep `device == "flat"` with `min(ref_before, ref_after) >= 300`

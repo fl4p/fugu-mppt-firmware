@@ -393,3 +393,117 @@ C = 12-04 on (1f2b4fce Iout × slow Vout; 1500 from 12-06 15:20).
 Decision: the 12-02 offset on flat was real, and since the near move (12-03) and 1f2b4fce (12-04) flat sits at its
 peak at ≥300 W on five days and 201 clean samples. The question in `plans/scan-near-probe-data-check.md` is closed.
 The log-only probes keep running as part of the near move; no further periodic check is needed.
+
+## Slow-mode Vin band, 2026-12-12
+
+Field check of 3afc334a + 2789fc27 (slow mode resets the MPP record when Vin leaves a 2 % band around a 30 s average).
+Both units ran fry-brk1-1660-ge141e5b9 all day (uptime ~20 h at 16:00 UTC, `rollback=VALID`). The sky was clear
+apart from one short cloud dip at 09:05–09:08. The pack charged, and a charger partial hold (`chg=3`) began on both
+units at 10:31, so the MPPT window runs to 10:30 UTC. Read-only: Influx `mppt`/`sweep`, havan console log,
+`~/pv/near/2026-12-12.jsonl`.
+
+MPPT minutes (`mppt_state` 4, no `cv_lim_idx`, no charger hold; sweep and probe minutes counted):
+
+| Converter | All | ≥300 W | ≥300 W without sweep/probe minutes |
+|---|---|---|---|
+| flat | 171 (07:36–10:30) | 94 | 71 |
+| fry | 158 (07:40–10:30) | 67 | 52 |
+
+`Reset maxPower` does not log its cause. Each reset was classified from the 3 s status line (⇡/⇣ = slow mode), the
+`Slow mode` entry line and P/m.power:
+
+- **drop**: P < 0.85 m.power.
+- **age**: slow for ≥ 265 s after entry, so the record is 5 min old.
+- **band**: everything else in slow mode.
+
+Resets in MPPT:
+
+| Converter | Band, ≥300 W | Band, < 300 W | Drop (cloud) | Age |
+|---|---|---|---|---|
+| flat | 1 (09:27:57) | 2 (07:41 3 W, 07:54 13 W) | 3 (09:05–09:07) | 3 |
+| fry | 1 (09:46:35) | 14 (07:54–08:39, 7–28 W) | 3 (09:05–09:07, < 300 W) | 2 |
+
+### Band trips
+
+- No band trip coincided with a power edge or a Vout step. All 18 came in steady light (1-min ΔP ≤ 7 %).
+- **≥300 W, both real walks:**
+  - flat 09:27:57: 433 W, a monotonic slow ⇡ walk 58.6 → 57.0 V in 33 s after the 09:27:29 near probe (−2 V
+    x0.999, +2 V x0.977). After the reset, fast P&O held 56.4–57.5 V at 433–441 W; the next sweep (09:52) put the MPP
+    at 57.1 V.
+  - fry 09:46:35: 387 W, a slow ⇡ walk 66.8 → 63.8 V in 45 s. Fast P&O returned to 64–66 V; the 09:47 sweep MPP was
+    65.3 V.
+  - Neither trip came from the limit cycle. flat's slow-mode Vin swing at 430–520 W stayed inside the band (1-min Vin
+    range median 1.03 V), so the open risk from the review (flat's ±0.9 V cycle against 1.1 V) did not trip once in
+    71 min.
+- **< 30 W on fry: limit-cycle flapping.**
+  - At 13–22 W fry's slow-mode Vin swings 2–4 V on ~62 V (3–6 %, against a 1.2–1.3 V band). Most slow episodes ended
+    in a band trip within 6–42 s.
+  - Runs of trips: 08:12:57, 08:14:12, 08:15:12, 08:16:20 (4 in 3.4 min); 08:21:46, 08:23:28; 08:26:14, 08:27:17,
+    08:28:09 (3 in 2 min). Light rose 2–7 %/min.
+  - Rate: 14 trips in 2.6 MPPT hours (5.3/h), all at < 30 W. At ≥300 W the rate is 0.9/h, and that one trip was a real
+    walk.
+  - Energy effect: fast P&O instead of slow at < 30 W, < 0.1 Wh.
+  - flat had 2 trips at < 15 W, no flapping.
+- **A slow walk the band missed:** flat 09:45:50–09:46:53 walked 57.7 → 55.6 V (0.035 V/s) through a load step
+  (Vout 27.0 → 26.0 V at 09:46:35). The 30 s average follows such a walk to within about 1 V, under the 1.1 V band,
+  so the 5-min age reset ended it. The next two near probes moved it up (+2 V x1.012, x1.019).
+
+### Cloud edge (flat 09:05–09:08, the only one at ≥300 W)
+
+- P fell 347 → 191 W in two dips and was back at 335 W by 09:07:45. In 15 s means, Vin stayed within 1 V of the
+  settled 61.4 V except at 09:05:45–09:06:10 (59.6 V). It was back within 1 V about 30 s later.
+- The three resets were drop-rule resets. No slow walk developed, so the band had nothing to catch.
+- No walk-off like 12-04's 10:31 and 11:16 (3–4 V, ~1 Wh each).
+- fry saw the same dip below 300 W (234 → 134 W). Its Vin stayed at 67.7–71.4 V, settled by 09:06:30.
+
+### Vin minus the latest sweep `mpp_V`
+
+1-min, MPPT at ≥300 W, without sweep/probe minutes:
+
+| Converter | Median | p10 | Minutes > 2 V off | 1-min Vin range median |
+|---|---|---|---|---|
+| flat 12-04 (baseline) | −1.07 V | −2.67 | 47 of 138 | 1.25 V |
+| flat 12-12 | −1.80 V | −3.50 | 29 of 71, all below | 1.03 V |
+| fry 12-04 (baseline) | −0.66 V | | 12 | 2.17 V |
+| fry 12-12 | −0.24 V | −0.83 | 10 of 52, all above | 2.07 V |
+
+- flat's offset is a stale-reference effect. All 29 minutes are against the 08:52 (63.3 V at 292 W) and 09:22
+  (59.2 V) sweeps while the MPP fell with panel heating (57.1 V at 09:52, 55.3 V at 10:22).
+- The nine near probes from 09:02 to 09:42 all had both sides < 1, so flat was at its peak. After the 09:52 and 10:22
+  sweeps flat had no minute more than 2 V off.
+- fry's 10 minutes (09:35–09:46, +10 V) sit at the upper peak (65–67 V) while the 09:17 sweep had captured the lower
+  one (55.6 V, 273 W).
+  - After the 09:33:13 age reset, fast P&O climbed 55 → 67.9 V in 30 s and P rose 319 → 371 W. flat's power was flat
+    over the same minute, so most of that gain was the peak change.
+  - The 09:47 sweep then confirmed 65.3 V.
+  - Without that window fry has a median of −0.33 V and 0 minutes off.
+- The sky differed from 12-04 (clear against partly cloudy), so the comparison is indicative.
+
+### Near probes (through 10:30)
+
+| Converter | Probes | Moves (≥300 W) | Clean n | +2 V median, > 1.01 | −2 V median, > 1.01 | Both sides < 1 |
+|---|---|---|---|---|---|---|
+| flat | 37 | 6 (5) | 21 | 0.996, 2 | 0.984, 0 | 12 |
+| fry | 31 | 1 (0) | 13 | 0.971, 0 | 0.990, 0 | 13 |
+
+- 12-04 had 7 moves on each unit, more of them at cloud edges.
+- flat's ≥300 W moves were all upward (09:47, 09:48, 09:57, 10:13, 10:14, +2 V x1.005–1.019), after the 09:46 walk
+  and the fall of the MPP to 55.3 V. Every move was below 2 % and none was downward.
+
+### Health
+
+- No ADC stall, `ina22x` timeout, loop-latency, panic or reboot line on either unit. The `reset reason: SW` lines are
+  `bootinfo` replies.
+- fry logged 10 `despike clipped` warnings and one `binary datagram > MSS`.
+- Heap min-ever at 13:30: fry 14.5 KB, flat 14.6 KB.
+
+### Verdict
+
+- At ≥300 W the band works on hardware. Its two trips each stopped a real 1.6–3 V slow walk, it never tripped on
+  flat's limit cycle, and the cloud edge showed no walk-off.
+- No regression: tracking and probes matched 12-04, and Vin offsets came from stale sweeps.
+- At < 30 W, fry's limit cycle exceeds the 2 % band: 14 steady-light trips (5.3 per MPPT hour) with flapping. The
+  energy effect is negligible, but it fails the 3/h criterion.
+- Tuning options: a power floor for the band (e.g. ≥50–100 W), or a band no narrower than the measured slow-mode Vin
+  swing.
+- Walks slower than ~0.04 V/s stay inside the band; the age reset and the near probe still catch them.
