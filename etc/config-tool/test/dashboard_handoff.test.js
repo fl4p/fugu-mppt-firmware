@@ -26,7 +26,8 @@ test('Configure over MQTT: broker, user and device in the fragment, never the pa
   Dash.flush();
   const b = cfgBtn(window, 'flat');
   assert.equal(b.hidden, false);
-  assert.equal(b.textContent, 'Configure');
+  assert.equal(b.getAttribute('aria-label'), 'Configure');
+  assert.ok(b.querySelector('svg path'), 'wrench icon');
   assert.match(b.title, /over MQTT$/);
   const opened = recordOpen(window);
   b.click();

@@ -691,16 +691,23 @@ test('stale threshold: clamp(3 x median interval, 5 s, 20 min), card greys out',
   assert.equal(card(window, 'x').classList.contains('stale'), true);
 });
 
-test('banners: missing navigator.bluetooth; https page with ws:// URL', async () => {
+test('no Web Bluetooth: no banner, the add button opens a dialog; https page with ws:// URL', async () => {
   const { window } = await loadDash({ bluetooth: null });
   const b = [...window.document.querySelectorAll('.banner')].map(e => e.textContent);
-  assert.ok(b.some(t => /Web Bluetooth is not available/.test(t)));
-  assert.equal(window.document.getElementById('ble-add').disabled, true);
+  assert.ok(!b.some(t => /Web Bluetooth/.test(t)));
+  const add = window.document.getElementById('ble-add'), dlg = window.document.getElementById('ble-dlg');
+  assert.equal(add.disabled, false);
+  assert.equal(dlg.open, false);
+  add.click();
+  assert.equal(dlg.open, true);
+  assert.match(dlg.textContent, /Web Bluetooth is not available/);
   assert.equal(window.Dash.client, null);
   const h = await loadDash({ url: 'https://example.test/', storage: { 'mqtt-url': 'ws://b:1' } });
   assert.ok([...h.window.document.querySelectorAll('.banner')].some(e => /wss:\/\//.test(e.textContent)));
   const f = await loadDash({ url: 'file:///tmp/dashboard.html' });
-  assert.ok([...f.window.document.querySelectorAll('.banner')].some(e => /file:\/\//.test(e.textContent)));
+  assert.ok(![...f.window.document.querySelectorAll('.banner')].some(e => /file:\/\//.test(e.textContent)));
+  f.window.document.getElementById('ble-add').click();
+  assert.match(f.window.document.getElementById('ble-dlg').textContent, /file:\/\//);
   assert.equal(f.window.Dash.client, null);
 });
 

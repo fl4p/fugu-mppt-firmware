@@ -32,6 +32,10 @@
   header input[type=checkbox] { padding:0; margin:0 3px 0 0; vertical-align:middle; }
   #mqtt-status { color:var(--muted); font-size:12px; }
   #mqtt-status.err { color:var(--warn); }
+  #ble-dlg { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; max-width:420px; }
+  #ble-dlg::backdrop { background:rgba(0,0,0,.5); }
+  #ble-dlg form { text-align:right; margin:0; }
+  header.mqtt-up #mqtt-url, header.mqtt-up #mqtt-user, header.mqtt-up #mqtt-pass, header.mqtt-up #mqtt-remember-l { display:none; }
   button { background:var(--panel2); color:var(--fg); border:1px solid var(--line); border-radius:6px;
            padding:6px 12px; cursor:pointer; font-size:13px; }
   button:hover { border-color:var(--accent); }
@@ -84,6 +88,8 @@
   .more .chg .dim, .more .chg.stale, .card.stale .more .chg, .card .cstate.stale { opacity:.5; }
   .more .holiday { display:flex; align-items:center; gap:4px; margin:2px 0; }
   .more .holiday button { padding:0 6px; font-size:11px; }
+  .more .holiday .hstate.on { color:var(--unit); }
+  .more .holiday .quiet { margin-left:6px; }
   .more .holiday button[aria-pressed="true"] { border-color:var(--accent); color:var(--fg); }
   .kpis .modes { flex-basis:100%; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .card:not(.stale) .kpis .modes.stale { opacity:.5; }
@@ -97,7 +103,7 @@
   .card .reconnect { align-self:flex-start; font-size:12px; padding:3px 10px; }
   .card button.forget { padding:0 6px; font-size:13px; line-height:1.2; color:var(--muted); background:none; border-color:transparent; }
   .card button.forget:hover { color:var(--warn); border-color:var(--warn); }
-  .card button.cfg { padding:0 6px; font-size:12px; line-height:1.4; color:var(--muted); background:none; border-color:transparent; }
+  .card button.cfg { padding:1px 5px; font-size:12px; line-height:0; color:var(--muted); background:none; border-color:transparent; }
   .card button.cfg:hover { color:var(--fg); border-color:var(--line); }
   .card .handoff { font-size:12px; color:var(--muted); }
   .logwrap { display:flex; flex-direction:column; gap:4px; }
@@ -176,6 +182,7 @@
   <label id="console-l" title="show the log tail and a console command line on each card"><input id="console-toggle" type="checkbox"> log &amp; console</label>
   <button id="ble-add">+ Add BLE device</button>
 </header>
+<dialog id="ble-dlg"><p></p><form method="dialog"><button class="primary">OK</button></form></dialog>
 <div id="banners"></div>
 <div id="empty">No converters yet. Connect to an MQTT broker or add a BLE device.</div>
 <main id="cards"></main>
@@ -864,6 +871,9 @@ function rememberHost(host){
 
 function setStatus(text, isErr){
   const s = $("mqtt-status"); s.textContent = text; s.classList.toggle("err", !!isErr);
+  // broker inputs only while no session is up
+  document.querySelector("header").classList.toggle("mqtt-up", clientUp);
+  s.title = clientUp ? clientUrl + (clientUser ? " as " + clientUser : "") : "";
 }
 
 // A connect that failed before its first CONNACK: {url, x: WssHint.explain(), again} for the banner.
@@ -1303,8 +1313,21 @@ async function linkBle(btDevice, { connect = true } = {}){
   return link;
 }
 
+// why this page cannot use Web Bluetooth, or ""
+function bleUnavailable(){
+  if (location.protocol === "file:")
+    return "Opened from file://: serve this folder over http (python3 -m http.server) so Web Bluetooth is available.";
+  return navigator.bluetooth ? "" : "Web Bluetooth is not available: use Chrome or Edge over https or localhost.";
+}
+
 async function addBle(){
-  if (!navigator.bluetooth) return null;
+  const why = bleUnavailable();
+  if (why){
+    const d = $("ble-dlg");
+    d.querySelector("p").textContent = why;
+    if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
+    return null;
+  }
   let d;
   try {
     d = await navigator.bluetooth.requestDevice({
@@ -1408,7 +1431,12 @@ function createCard(dev){
   const top = el("div", "top");
   top.append(el("span", "host"), el("span", "badge ble", "BLE"), el("span", "badge mqtt", "MQTT"),
              el("span", "alerts"), el("span", "spacer"), el("span", "cstate"), el("span", "mode"), el("span", "age"));
-  const cb = el("button", "cfg", "Configure");
+  const cb = el("button", "cfg");
+  cb.setAttribute("aria-label", "Configure");
+  const wr = svgEl("svg", { viewBox:"0 0 24 24", width:"14", height:"14", fill:"none", stroke:"currentColor",
+    "stroke-width":"2", "stroke-linecap":"round", "stroke-linejoin":"round", "aria-hidden":"true" });
+  wr.append(svgEl("path", { d:"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" }));
+  cb.append(wr);
   cb.onclick = () => configure(dev);
   const fb = el("button", "forget", "×");
   fb.title = "forget this device";
@@ -1424,13 +1452,14 @@ function createCard(dev){
   const modes = el("div", "modes"); modes.hidden = true;
   k.append(p, el("div", "peak"), small, modes);
   const hol = el("div", "holiday"); hol.hidden = true;
-  hol.append(el("span", null, "holiday"));
+  hol.append(el("span", "hstate"));
   for (const m of HOLIDAY_MODES){
     const b = el("button", null, m);
     b.type = "button"; b.dataset.mode = m; b.title = HOLIDAY_TITLES[m];
     b.onclick = () => setHoliday(dev, m);
     hol.append(b);
   }
+  hol.append(el("span", "quiet"));
   const more = el("details", "more");
   more.append(el("summary", null, "more info"), el("div", "rate"), chg, hol, el("div", "info"));
   more.ontoggle = () => scheduleRender(dev);
@@ -1555,7 +1584,6 @@ function renderChg(dev){
   if (Number.isFinite(c.voutMax)) add("cap " + fmt(c.voutMax, 2) + " V");
   if (Number.isFinite(c.vcell)) add("cell " + fmt(c.vcell, 3) + " V" + (c.vcellOk ? "" : " stale"), !c.vcellOk);
   if (Number.isFinite(c.dod)) add("DoD " + fmt(c.dod, 0) + " % / " + fmt(c.dodRecharge, 0) + " %");
-  if (c.holiday === "ON") add("holiday");
   e.hidden = !out.length;
   e.replaceChildren(...out);
   renderHoliday(dev, c);
@@ -1567,6 +1595,10 @@ function renderHoliday(dev, c){
   const e = q(dev, ".more .holiday");
   e.hidden = !(c && c.holidayMode);
   if (e.hidden) return;
+  const st = e.querySelector(".hstate");
+  st.textContent = "holiday " + c.holiday;
+  st.classList.toggle("on", c.holiday === "ON");
+  e.querySelector(".quiet").textContent = Number.isFinite(c.quietDays) ? "quiet days " + c.quietDays + "/" + c.quietNeed : "";
   for (const b of e.querySelectorAll("button")){
     b.setAttribute("aria-pressed", String(b.dataset.mode === c.holidayMode));
     b.disabled = !!dev.holReq || !canSend(dev);
@@ -1604,8 +1636,6 @@ function chgMore(c){
   if (Number.isFinite(c.ibat)) f.push("ibat " + fmt(c.ibat, 2) + " A" + (c.ibatOk ? "" : " stale"));
   if (Number.isFinite(c.ceiling)) f.push("ceiling " + fmt(c.ceiling, 0) + " %" + (Number.isFinite(c.lastFullH)
     ? " · last full " + fmt(c.lastFullH + (now() - (+c.at || 0)) / 3600000, 1) + " h ago" : ""));
-  if (c.holiday) f.push("holiday " + c.holiday + " (" + c.holidayMode + ")"
-    + (Number.isFinite(c.quietDays) ? " · quiet days " + c.quietDays + "/" + c.quietNeed : ""));
   if (Number.isFinite(c.packTempMin)) f.push("pack " + fmt(c.packTempMin, 1) + ".." + fmt(c.packTempMax, 1) + " °C");
   return f;
 }
@@ -2120,16 +2150,11 @@ function banners(){
   const out = [];
   if (noPass) out.push("MQTT: enter the broker password and press Connect (tick \"remember\" to keep it).");
   if (bleMissing) out.push(bleMissing);
-  if (location.protocol === "file:")
-    out.push("Opened from file://: serve this folder over http (python3 -m http.server) so Web Bluetooth is available.");
-  if (!navigator.bluetooth)
-    out.push("Web Bluetooth is not available: use Chrome or Edge over https or localhost.");
   if (location.protocol === "https:" && /^ws:\/\//i.test($("mqtt-url").value.trim()))
     out.push("An https page cannot open ws:// connections: use a wss:// broker URL.");
   const box = $("banners");
   const fb = foundBanner(), wb = wssBanner();
   box.replaceChildren(...out.map(t => el("div", "banner", t)), ...(wb ? [wb] : []), ...(fb ? [fb] : []));
-  $("ble-add").disabled = !navigator.bluetooth;
 }
 
 function connectClicked(){

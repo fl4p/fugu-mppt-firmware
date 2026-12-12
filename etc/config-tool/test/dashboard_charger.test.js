@@ -107,7 +107,8 @@ test('status after the first lease and after a broker reconnect; reply renders t
     '  holiday ON (on)  quiet days 3/3 (gaps 0)  today: discharging 0.0h, mean 0.10/2.30A', 'OK: status']);
   await settle();
   Dash.flush();
-  assert.equal(e.textContent, 'cell 3.402 V stale · holiday');
+  assert.equal(e.textContent, 'cell 3.402 V stale');
+  assert.equal(card(window, 'fry').querySelector('.more .holiday .hstate').textContent, 'holiday ON');
   assert.equal(h.textContent, 'hold (load-following)');
   assert.equal(h.className, 'cstate s-hold');
   assert.equal(e.querySelector('.dim').textContent, 'cell 3.402 V stale');
@@ -159,7 +160,8 @@ test('BLE enable sequence asks for status; charging colour class; more info carr
   assert.match(info, /Vbat_max 29\.00 V · Iout_lim 39\.0 A/);
   assert.match(info, /ibat 1\.48 A/);
   assert.match(info, /ceiling 80 % · last full 3\.2 h ago/);
-  assert.match(info, /holiday off \(auto\) · quiet days 0\/3/);
+  assert.doesNotMatch(info, /holiday/, 'holiday state sits in the switch row');
+  assert.equal(more.querySelector('.holiday').textContent, 'holiday offautoonoffquiet days 0/3');
   assert.match(info, /pack 12\.0\.\.13\.5 °C/);
   Dash.devices.get('fbuck').chg = Dash.parseChargerStatus(CHARGING);
   Dash.flush(); Dash.ingest(Dash.devices.get('fbuck'), { fields: { P: 1 }, ts: 0 }, 'test'); Dash.flush();

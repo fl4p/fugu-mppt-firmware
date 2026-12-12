@@ -145,7 +145,7 @@ same, and the next push reconnects. A drop while the editor tab is in the backgr
 
 ### Opening from the dashboard
 
-**Configure** on a [dashboard](dashboard.md) card opens the editor in a new tab and reads that device's config at
+**Configure** (the wrench icon) on a [dashboard](dashboard.md) card opens the editor in a new tab and reads that device's config at
 once. The device travels in the URL fragment, which the browser does not send to the web server:
 
 | Link | Fragment |

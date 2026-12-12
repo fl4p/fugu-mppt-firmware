@@ -392,11 +392,17 @@ test('dashboard: before CONNACK the status names the broker; after a drop, how l
   w.document.getElementById('mqtt-connect').click(); w.document.getElementById('mqtt-connect').click();   // Disconnect, Connect
   assert.equal(clients(w), 2);
   await until(() => dstatus(w) === 'connected', 2000, 'connected');
+  const hdr = w.document.querySelector('header'), shown = (id) => w.getComputedStyle(w.document.getElementById(id)).display !== 'none';
+  assert.ok(hdr.classList.contains('mqtt-up'));
+  for (const id of ['mqtt-url', 'mqtt-user', 'mqtt-pass', 'mqtt-remember-l']) assert.equal(shown(id), false, id + ' hidden while connected');
+  assert.ok(shown('mqtt-connect'));
+  assert.match(w.document.getElementById('mqtt-status').title, /broker\.example:8884/);
   const c = w._mqttClients[1];
   c.emit('packetreceive');
   c.emit('error', new Error('Keepalive timeout'));
   c.emit('close');
   assert.equal(dstatus(w), 'lost broker.example:8884 after 0 s (last data 0 s ago): Keepalive timeout, retrying every 5 s…');
+  assert.equal(shown('mqtt-url'), true, 'inputs back after a drop');
   c.emit('close');   // mqtt.js reconnects that fail keep the message
   assert.equal(dstatus(w), 'lost broker.example:8884 after 0 s (last data 0 s ago): Keepalive timeout, retrying every 5 s…');
   assert.equal(w.document.getElementById('mqtt-status').classList.contains('err'), true);

@@ -57,13 +57,14 @@ Each converter gets a card, keyed by its hostname:
   example, "terminated (float), off (BMS stale near full)" in orange. The firmware reports "charging" whenever the charger is not
   terminated; while the converter delivers less than 1 W, for example at night, the card shows "idle" instead. The
   more info box lists the effective output cap `Vout_max`, the highest BMS cell voltage and, once
-  terminated, the depth of discharge since full against the recharge threshold; "holiday" is appended while the
-  holiday ceiling is active. A BMS value the device reports as stale is dimmed and marked "stale". The state and
+  terminated, the depth of discharge since full against the recharge threshold. A BMS value the device reports as stale is dimmed and marked "stale". The state and
   this line show up after the first reply and are dimmed when the reply is older than 10 minutes or restored from the
-  snapshot. The rest of the box adds `Vbat_max`, `Iout_lim`, the battery current, the charge ceiling and last full charge, the holiday state and
+  snapshot. The rest of the box adds `Vbat_max`, `Iout_lim`, the battery current, the charge ceiling and last full charge, and
   the pack temperature range when the device reports them.
 - **Holiday switch**: in the more info box, when the device reports holiday mode (`charger.conf` `holiday_charge`
-  above 0). The **auto**, **on** and **off** buttons send `holiday <mode>`; the pressed button is the current mode.
+  above 0). One line shows the current state ("holiday ON" in yellow, or "holiday off"), the **auto**, **on** and
+  **off** buttons with the current mode pressed, and the quiet days counted against those needed. A button sends
+  `holiday <mode>`.
   **on** keeps the holiday ceiling until another mode is chosen, **auto** applies it after the quiet days. The reply
   updates the card at once, a fresh `status` follows, and a refusal goes to the card's log.
 - **Mode time**: a stacked bar under the live values with the share of the current solar day spent in each control
@@ -74,7 +75,7 @@ Each converter gets a card, keyed by its hostname:
   and time as tooltip; an alert that arrives while the page is open is also written to the log. An alert at level
   `unverified` (the check has no data, for example the wire guard on a board that does not use it) gets no badge and
   is listed in the more info box instead.
-- **Configure**: opens the [config editor](config-editor.md#opening-from-the-dashboard) in a new tab and reads this
+- **Configure** (wrench icon in the card header): opens the [config editor](config-editor.md#opening-from-the-dashboard) in a new tab and reads this
   device's config. Over MQTT (when the broker is connected and the device was seen on it) the link carries the
   broker URL, user and hostname, never the password; the editor uses its own stored password for that broker and
   user, or asks for it. Otherwise, over Bluetooth, the link carries the browser's id for the device. The firmware
@@ -129,6 +130,11 @@ Then do one or both of the following:
 - Enter a broker WebSocket URL, user and password, and click **Connect**. Every converter that logs to the broker
   appears as a card.
 - Click **+ Add BLE device** and pick a converter in the browser's chooser. Repeat for each converter.
+
+While a broker session is up, the header hides the URL, user and password fields and shows only **Disconnect** and
+the status; hover the status for the broker URL and user. The fields return when the session drops or you disconnect.
+Without Web Bluetooth (another browser, an `http://` page or a file opened from disk), **+ Add BLE device** opens a
+dialog that explains why.
 
 The page remembers the broker URL, user and, unless **remember** is unticked, the password; with a user but no stored password it does not connect by itself and asks for the password instead. Where the browser supports `navigator.bluetooth.getDevices()`, devices
 allowed earlier reappear after a reload. The page tries one connection to each `fugu-*` device without a click; when
