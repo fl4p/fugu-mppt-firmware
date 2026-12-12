@@ -82,6 +82,9 @@
   .card .s-idle { color:var(--muted); }
   .more .chg { color:var(--muted); font-variant-numeric:tabular-nums; }
   .more .chg .dim, .more .chg.stale, .card.stale .more .chg, .card .cstate.stale { opacity:.5; }
+  .more .holiday { display:flex; align-items:center; gap:4px; margin:2px 0; }
+  .more .holiday button { padding:0 6px; font-size:11px; }
+  .more .holiday button[aria-pressed="true"] { border-color:var(--accent); color:var(--fg); }
   .kpis .modes { flex-basis:100%; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
   .card:not(.stale) .kpis .modes.stale { opacity:.5; }
   .modes .bar { display:flex; height:8px; border-radius:3px; overflow:hidden; background:var(--line); margin:2px 0; }
@@ -331,7 +334,7 @@ class Device {
     this.recon = new Map(); this.reconVer = 0;
     this.keep = false; this.restored = false; this.seenAt = 0; this.via = { ble:false, mqtt:false };
     this.snapAt = 0; this.snapTimer = null; this.bleId = ""; this.bleName = "";
-    this.chg = null; this.chgReq = false; this.chgReqAt = 0; this.chgRestored = false;
+    this.chg = null; this.chgReq = false; this.chgReqAt = 0; this.chgRestored = false; this.holReq = null;
   }
 }
 
@@ -680,6 +683,27 @@ async function requestChargerStatus(dev){
     }
     return false;
   } finally { dev.chgReq = false; }
+}
+
+// `holiday <mode>` (src/console/cli.cpp cmdHoliday); the reply updates the card, then a fresh `status`
+const HOLIDAY_MODES = ["auto", "on", "off"];
+const HOLIDAY_TITLES = { auto:"detect holiday from quiet days", on:"holiday ceiling on until set back",
+  off:"no holiday ceiling" };
+async function setHoliday(dev, mode){
+  if (dev.holReq || !canSend(dev) || !HOLIDAY_MODES.includes(mode)) return false;
+  dev.holReq = mode; scheduleRender(dev);
+  let ok = false;
+  try {
+    const r = await sendCommand(dev, "holiday " + mode, { timeoutMs:CFG.chargerTimeoutMs });
+    const lines = r.lines.map(l => TD.stripAnsi(String(l)));
+    const m = lines.map(l => /holiday (ON|off) \((auto|on|off)\)/.exec(l)).find(Boolean);
+    if (r.ok && m && dev.chg){ dev.chg.holiday = m[1]; dev.chg.holidayMode = m[2]; }
+    ok = r.ok;
+    if (!r.ok) pushLog(dev, "err", lines.find(l => /holiday:/.test(l)) || "holiday " + mode + " failed");
+  } catch(e){ pushLog(dev, "err", "holiday " + mode + ": " + e.message); }
+  finally { dev.holReq = null; scheduleRender(dev); }
+  requestChargerStatus(dev);
+  return ok;
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -1399,8 +1423,16 @@ function createCard(dev){
   const chg = el("div", "chg"); chg.hidden = true;
   const modes = el("div", "modes"); modes.hidden = true;
   k.append(p, el("div", "peak"), small, modes);
+  const hol = el("div", "holiday"); hol.hidden = true;
+  hol.append(el("span", null, "holiday"));
+  for (const m of HOLIDAY_MODES){
+    const b = el("button", null, m);
+    b.type = "button"; b.dataset.mode = m; b.title = HOLIDAY_TITLES[m];
+    b.onclick = () => setHoliday(dev, m);
+    hol.append(b);
+  }
   const more = el("details", "more");
-  more.append(el("summary", null, "more info"), el("div", "rate"), chg, el("div", "info"));
+  more.append(el("summary", null, "more info"), el("div", "rate"), chg, hol, el("div", "info"));
   more.ontoggle = () => scheduleRender(dev);
   const rc = el("button", "reconnect", "Reconnect BLE");
   rc.style.display = "none";
@@ -1509,7 +1541,7 @@ function renderMore(dev, L){
 
 function renderChg(dev){
   const c = dev.chg, e = q(dev, ".chg"), h = q(dev, ".cstate");
-  if (!c){ e.hidden = true; q(dev, ".modes").hidden = true; h.textContent = ""; h.className = "cstate"; return; }
+  if (!c){ e.hidden = true; q(dev, ".modes").hidden = true; renderHoliday(dev, c); h.textContent = ""; h.className = "cstate"; return; }
   const age = now() - (+c.at || 0), stale = !!dev.chgRestored || age > 2 * CFG.chargerMs;
   let title = "charger status " + fmtAge(age) + (dev.chgRestored ? " (saved)" : ""), word = c.state;
   // the firmware says "charging" for "not terminated"; without input power that is idle
@@ -1526,7 +1558,19 @@ function renderChg(dev){
   if (c.holiday === "ON") add("holiday");
   e.hidden = !out.length;
   e.replaceChildren(...out);
+  renderHoliday(dev, c);
   renderModes(dev, stale, age);
+}
+
+// shown when the device reports holiday mode (charger.conf holiday_charge > 0)
+function renderHoliday(dev, c){
+  const e = q(dev, ".more .holiday");
+  e.hidden = !(c && c.holidayMode);
+  if (e.hidden) return;
+  for (const b of e.querySelectorAll("button")){
+    b.setAttribute("aria-pressed", String(b.dataset.mode === c.holidayMode));
+    b.disabled = !!dev.holReq || !canSend(dev);
+  }
 }
 
 // stacked bar of the time per control mode in the current solar day
@@ -2158,7 +2202,7 @@ function init(){
 
 window.Dash = {
   devices, Device, BleLink, REPLY, CFG, NUS:{ SVC:NUS_SVC, RX:NUS_RX, TX:NUS_TX, TELE:NUS_TELE },
-  getDevice, ingest, ingestTele, onLine, onMqttMessage, send, sendCommand, requestCurve, requestChargerStatus,
+  getDevice, ingest, ingestTele, onLine, onMqttMessage, send, sendCommand, requestCurve, requestChargerStatus, setHoliday,
   parseChargerStatus, lease, tick, niceTicks,
   attachBle, LIM, saveSnaps, forget, probeWs, wsCandidates, parseBroker, discoverBroker, connectClicked,
   flush, mqttConnect, mqttDisconnect, addBle, linkBle, restoreBle, consoleSend, staleAfter, handoffOf, configure,

@@ -62,6 +62,10 @@ Each converter gets a card, keyed by its hostname:
   this line show up after the first reply and are dimmed when the reply is older than 10 minutes or restored from the
   snapshot. The rest of the box adds `Vbat_max`, `Iout_lim`, the battery current, the charge ceiling and last full charge, the holiday state and
   the pack temperature range when the device reports them.
+- **Holiday switch**: in the more info box, when the device reports holiday mode (`charger.conf` `holiday_charge`
+  above 0). The **auto**, **on** and **off** buttons send `holiday <mode>`; the pressed button is the current mode.
+  **on** keeps the holiday ceiling until another mode is chosen, **auto** applies it after the quiet days. The reply
+  updates the card at once, a fresh `status` follows, and a refusal goes to the card's log.
 - **Mode time**: a stacked bar under the live values with the share of the current solar day spent in each control
   mode, from the `Mode time:` line of the `status` reply (see [Mode time](#mode-time)). The legend lists modes at 0.5 % or more;
   hover a segment for its hours. It is dimmed like the charger line when the reply is old or restored from the snapshot.
@@ -234,6 +238,7 @@ when the browser has not allowed this page that device yet. It scrolls the devic
 | `tele-mqtt 120` | Over MQTT, about 5 s after a device first appears, also when its telemetry already arrives (another client's lease can expire at any time). The page renews the lease every 60 s while the tab is open, on a broker reconnect, and once more when the tab becomes visible again. When telemetry had been arriving and stops for 15 s, the page requests the lease again, at most once per 15 s, while the lease is running, unanswered, or refused for a transient reason; not for relay-fed devices or after a permanent error such as `disabled`. Devices without the command are not asked again. |
 | `sweep-curve` | On connect, after each sweep and its verdict, and on the refresh button. Up to two retries, 4 s timeout each. |
 | `status` | Next to the first `tele-mqtt` lease request and after the BLE enable sequence, on a broker reconnect, and every 5 min while the page is visible and the device has a link. One request at a time, 6 s timeout, one retry after a timeout. |
+| `holiday <mode>` | On the holiday switch in the more info box. One request at a time, 6 s timeout, then `status`. |
 | `sweep` | On the **sweep** button next to the chart, which is disabled while the device reports a sweep in progress. |
 
 See [Console commands](console.md) for the replies.
