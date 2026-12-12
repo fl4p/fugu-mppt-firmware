@@ -556,7 +556,18 @@ only (no limiter, sweep, fade, charge hold, rect-cal run, manual, PSU or PV emul
    and P&O restarts in fast mode towards higher $V_{in}$, with a new MPP record. If no probe wins, the tracker
    continues where it was, in the same mode.
 
-The log shows each scan as `scan: P <P0>-><P0'> W at <V>V, <n> probes, best x<ratio> at <V>V[ (light changed)|, moving][, heat]`, followed by `scan: all <V>Vx<ratio>...` with every probe and its ratio to the reference; `heat` marks a scan whose higher candidates used the heating exception. The probe list is a line of its own so that the control loop only queues the values; the log formats them later on the other core. A scan that ends before its verdict, or whose move to the winner (`go`) is cut short, logs `scan: aborted|reset|timed out|ended by sweep at <V>V in <phase>[ (return pass)]`: aborted when a limiter ends it, reset on a mode change, timed out after 30 s, ended by sweep when a global sweep starts; `<V>` is the scan's start Vin, in a sweep's return pass the probe it was on.
+Each scan starts with the line `scan: floor <V>V, share <s>V, m0 <m0>, m1.. <codes>`: the scan floor, the share
+$s$, the operating point's $m_0$, and one character per candidate $m = 1..n$:
+
+| Code | Candidate |
+|------|-----------|
+| `+`  | probed |
+| `o`  | the operating point's own maximum ($m_0$) |
+| `f`  | below the scan floor, skipped |
+| `v`  | above $0.95\,V_{oc}$, skipped |
+| `i`  | skipped by the current bound (step 2) |
+
+The log then shows each scan as `scan: P <P0>-><P0'> W at <V>V, <n> probes, best x<ratio> at <V>V[ (light changed)|, moving][, heat]`, followed by `scan: all <V>Vx<ratio>...` with every probe and its ratio to the reference; `heat` marks a scan whose higher candidates used the heating exception. The probe list is a line of its own so that the control loop only queues the values; the log formats them later on the other core. A scan that ends before its verdict, or whose move to the winner (`go`) is cut short, logs `scan: aborted|reset|timed out|ended by sweep at <V>V in <phase>[ (return pass)]`: aborted when a limiter ends it, reset on a mode change, timed out after 30 s, ended by sweep when a global sweep starts; `<V>` is the scan's start Vin, in a sweep's return pass the probe it was on.
 
 ### Rising light
 

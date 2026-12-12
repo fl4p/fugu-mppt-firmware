@@ -74,7 +74,8 @@
 //                       one STATIC line per case and share variant (SIM_STATIC_KDEF=1: Vmpp/Voc not learned)
 //     every wx run with scans: one "== PROBE" line per scan (probes vs the plant's maxima and power at the scan start;
 //     outcome from the maximum the operating point is on 5 s after the scan: ok / HIT / MISS-place / MISS-noise /
-//     WRONG / PARTIAL / light), "== PROBES" totals; probe factors below / above
+//     WRONG / PARTIAL / light), "== PROBES" totals, "==   scan begin" (the firmware's floor / skip line, first 40);
+//     "== SCAN" counts scans with a verdict line; probe factors below / above
 //     the operating point: SIM_SCAN_LOW, SIM_SCAN_UP (PeakScan::probeLow/High; SIM_SCAN_UP=0.97: the rule before 11-24), SIM_SCAN_HEAT (PeakScan::heatCut, 0: off),
 //     SIM_SCAN_RISE (PeakScan::riseK, rising-light factor; 1e9: off)
 //     wx-dawn, wx-dusk  irradiance through the start threshold; wx-dawn: no-MPP backoff doubles 30..300 s ("== NOMPP")
@@ -89,6 +90,9 @@
 //                       the global peak near the Vin floor, three weaker maxima above it)
 //     wx-scan-low       -low's shade arriving after the boot sweep (pv_substrings=6): a scan reaches the peak within
 //                       1.05 x the Vin floor, as the sweep ran there ("== SCANLOW" harvest, wrong-peak)
+//     wx-morning-shade-a, -b  fry's clear mornings 12-07 / 12-08: tracked on a diffuse plateau at ~65-70 V after a dim
+//                       sweep that ended at the Vin floor, while a 3-substring peak at ~34 V grows to ~3x it; its
+//                       candidate (0.97 x 3 shares) falls just below the scan floor (SIM_MORNING, SIM_VBAT)
 //     wx-bms-late, wx-bms-none, wx-bms-full   boot sweep under the 26.8 V fallback cap before BMS cell data (SIM_BMS_AT,
 //                       default 20 s): -late re-sweeps once the data lifts the cap, -none/-full keep the boot sweep ("== BMSCAP")
 //     wx-bms-high       wx-bms-late with the pack (27.1 V) above the cap at boot: the cap cuts the boot sweep at 0 W; its
@@ -356,7 +360,8 @@ static std::vector<std::string> g_logSince; // log lines after the scenario even
 static uint32_t g_bfLowI; // "Low current ..., disable backflow": the reverse-current guard opened a closed BF
 static double g_eventT = -1;
 static std::vector<double> g_slowDownT; // "Slow mode, duty" log times (slow-mode entries)
-static std::vector<std::pair<double, char>> g_scanT; // "scan:" log times; m = moved, l = light changed, - = stayed
+static std::vector<std::pair<double, std::string>> g_scanBegin; // "scan: floor" lines (time, text)
+static std::vector<std::pair<double, char>> g_scanT; // scan verdict log times; m = moved, l = light changed, - = stayed
 static char g_scanEnd = 0; // last "scan: P" line: m, l, -; 0 = consumed
 static float g_scanBestV = 0;
 // sweep verdict events: v verified, f flagged, F flagged + scan, p return-pass probe, r re-sweep scheduled, L learned,
@@ -527,7 +532,9 @@ static void logHook(char lvl, const char *tag, const char *msg) {
         g_scanBestV = b ? (float) atof(b + 4) : 0;
         g_scanEnd = strstr(msg, "moving") ? 'm' : strstr(msg, "light changed") ? 'l' : '-';
     }
-    if (!strncmp(msg, "scan:", 5) && !strstr(msg, "V in ")) // not an early end (aborted/reset/timed out)
+    if (!strncmp(msg, "scan: floor", 11)) g_scanBegin.emplace_back(tNow(), msg + 6);
+    // one per scan with a verdict: its "scan: P" line, or the near line of a scan without candidates
+    if (!strncmp(msg, "scan: P", 7) || (!strncmp(msg, "scan near:", 10) && strstr(msg, "near only")))
         g_scanT.emplace_back(tNow(), strstr(msg, "moving") ? 'm' : strstr(msg, "light changed") ? 'l' : '-');
     char line[640];
     snprintf(line, sizeof line, "%9.4f %c %-8s %s", tNow(), lvl, tag, msg);
@@ -1869,6 +1876,8 @@ static int runWx(const std::string &name, Wx &wx) {
            " GMPP, %.1f J per scan; wrong-peak loss %.2f %%\n", name.c_str(), nScan, nMoved, nLight, tCat[SCAN],
            loss[SCAN] / 3600, loss[SCAN] * pc, nScan ? loss[SCAN] / (double) nScan : 0.0, loss[WRONG] * pc);
     for (auto &[t, c]: g_scanT) if (t >= wx.statsFrom && nScan <= 40) printf("==   scan at t=%.1f s %c\n", t, c);
+    size_t nBegin = 0;
+    for (auto &[t, m]: g_scanBegin) if (t >= wx.statsFrom && ++nBegin <= 40) printf("==   scan begin t=%.1f s %s\n", t, m.c_str());
     printf("== PROBES %-18s ok %d hit %d miss-place %d miss-noise %d wrong %d partial %d light %d | probe in the global"
            " basin (op off it, gain > 3 %%): %d, |dV| mean %.1f %% max %.1f %%, read / true gain %.3f\n", name.c_str(), prN[0],
            prN[1], prN[2], prN[3], prN[4], prN[5], prN[6], prNG, prNG ? 100 * prErrG / prNG : 0.0, 100 * prErrGMax,
@@ -2100,6 +2109,27 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
         float g0 = 0.03f, gU = 0.24f, gS = 0.048f, t0 = 60, t1 = 1860;
         if (const char *e = getenv("SIM_RISE")) sscanf(e, "%f,%f,%f,%f,%f", &g0, &gU, &gS, &t0, &t1);
         for (int i = 0; i < 6; ++i) wx.sub[i] = {{t0, g0}, {t1, i < 4 ? gU : gS}};
+    } else if (sc == "wx-morning-shade-a" || sc == "wx-morning-shade-b") {
+        // fry clear mornings (-a 2026-12-07 08:20..08:57 UTC, -b 12-08 08:27..08:59): the boot sweep, dim and unshaded,
+        // ends at the Vin floor. Diffuse light rises slowly on all 6 substrings, Voc with it; 3 of them brighten to r1 x
+        // the others by tr (the tracked plateau climbs to ~65-68 V; field 68-73 V), then beam reaches them from tb0 to tb1: their peak
+        // (~34 V, a higher Voc share wb) outgrows the plateau (~27 W) 2.5..3x. Vbat sets the Vin floor (-a 31.6 V,
+        // -b 30.9 V; SIM_VBAT). SIM_MORNING=gd0,gd1,gb,tb0,tb1,voc0,voc1,r1,wb,tr (diffuse at 0 and tb1, beam, Voc at 0
+        // and tb1); pv_substrings=6
+        const bool a = sc == "wx-morning-shade-a";
+        fry6(600), wx.vbat = getenv("SIM_VBAT") ? atof(getenv("SIM_VBAT")) : a ? 27.0f : 26.4f;
+        if (!getenv("SIM_K")) wx.k = 0.80f;
+        float gd0 = a ? 0.0275f : 0.0305f, gd1 = a ? 0.037f : 0.041f, gb = a ? 0.20f : 0.228f, tb0 = a ? 1110 : 830,
+              tb1 = a ? 1590 : 1290, voc0 = a ? 73.8f : 73.9f, voc1 = 78.5f, r1 = 1.8f, wb = 0.187f, tr = 500;
+        if (const char *e = getenv("SIM_MORNING"))
+            sscanf(e, "%f,%f,%f,%f,%f,%f,%f,%f,%f,%f", &gd0, &gd1, &gb, &tb0, &tb1, &voc0, &voc1, &r1, &wb, &tr);
+        const auto gd = [&](float t) { return gd0 + (gd1 - gd0) * t / tb1; };
+        for (int i = 0; i < 6; ++i) {
+            wx.w[i] = i < 3 ? wb : (1 - 3 * wb) / 3;
+            wx.sub[i] = i < 3 ? Track{{0, gd0}, {tr, r1 * gd(tr)}, {tb0, r1 * gd(tb0)}, {tb1, gb}} : Track{{0, gd0}, {tb1, gd1}};
+        }
+        wx.voc = voc0, wx.vocT = {{0, voc0}, {tb1, voc1}};
+        wx.statsFrom = 30, wx.T = tb1 + 600;
     } else if (sc == "wx-shade-learn") {
         fry6(215), wx.T = 3400;
         wx.sub[5] = {{0, 0.70f}, {1900, 0.70f}, {1960, 1}, {2000, 1}, {2300, 0.70f}};
@@ -5524,8 +5554,9 @@ static int simMain(int argc, char **argv) {
     if (sc == "rcal-ov") setenv("SIM_CONF", "limits.conf:hv_max=77.5", 1);
     if (sc == "rcal-sun") setenv("SIM_CONF", "coil.conf:L0=80e-6", 1);
     const bool n1 = sc.size() > 3 && sc.compare(sc.size() - 3, 3, "-n1") == 0;
-    if (sc == "wx-sweep-learn-off" || sc == "wx-sweep-scan" || sc == "wx-shade-rise" || sc == "wx-scan-low" || n1) {
-        std::string c = sc == "wx-sweep-scan" || sc == "wx-shade-rise" || sc == "wx-scan-low" ? "tracker.conf:pv_substrings=6"
+    const bool six = sc == "wx-sweep-scan" || sc == "wx-shade-rise" || sc == "wx-scan-low" || sc.rfind("wx-morning-shade", 0) == 0;
+    if (sc == "wx-sweep-learn-off" || six || n1) {
+        std::string c = six ? "tracker.conf:pv_substrings=6"
                         : n1                  ? "tracker.conf:pv_substrings=1"
                                               : "tracker.conf:sweep_verify=0";
         if (const char *e = getenv("SIM_CONF")) c = c + "," + e;

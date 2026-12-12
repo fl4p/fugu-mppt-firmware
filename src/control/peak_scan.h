@@ -290,14 +290,17 @@ struct PeakScan {
         const float shUp = heat ? sv : sh;
         claim();
         nc = 0;
+        // per m: + probe, o our peak, f below the floor, v above 0.95 Voc, i current bound
+        char s[7];
         for (int m = 1; m <= n; ++m) {
             const float v = m > m0 ? probeHigh * (float) m * shUp : probeLow * (float) m * sh;
             // unreachable, at our own peak, or a lower peak that cannot beat us even at the best current seen
-            if (m == m0 || v < vMin || v > 0.95f * voc ||
-                (m < m0 && !rise && iEnv > 0 && (float) m * sh * iEnv < pw * (1 + margin)))
-                continue;
-            vc[nc++] = v;
+            s[m - 1] = m == m0 ? 'o' : v < vMin ? 'f' : v > 0.95f * voc ? 'v'
+                       : m < m0 && !rise && iEnv > 0 && (float) m * sh * iEnv < pw * (1 + margin) ? 'i' : '+';
+            if (s[m - 1] == '+') vc[nc++] = v;
         }
+        s[n] = 0;
+        ESP_LOGI("mppt", "scan: floor %.1fV, share %.2fV, m0 %d, m1.. %s", vMin, sh, m0, s);
         up = rise, phase = Ref, v0 = vin, d0 = d, t0 = tPhase = now, settled = false, k = 0;
         if (!armNear(nearDv && (nc || per), vMin, now) && !nc) {
             phase = Idle, pRef = pw, vRef = vin;
