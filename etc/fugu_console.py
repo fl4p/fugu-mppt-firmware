@@ -15,7 +15,8 @@ Defaults to serial; `--ble`/`--ip` select BLE or TCP/telnet, `--ble-proxy HOST` 
 through an ESPHome bluetooth_proxy (plaintext API, no noise encryption).
 
 Lock guard: state-changing commands to a hostname in etc/protected-devices need its lock.sh lock
-(`--take-lock`, `--no-lock-guard`) and are recorded in elf-archive/console-commands.jsonl.
+(`--take-lock`, `--no-lock-guard`) and are recorded in elf-archive/console-commands.jsonl; to other devices
+they are refused only while another live caller holds the device's lock.
 
 The PASS/FAIL/SKIP command exerciser that used to be this client's `--test`/`--mock` mode now lives
 in the e2e suite: `python etc/e2e-test/test_console_plan.py --serial … [--mock] [--include-network]`.
@@ -447,7 +448,11 @@ class LockGuard:
 
     def ota_busy(self, host):
         """Holder line of `ota-<host>` when another owner holds it, else None (cached 10 s)."""
-        n = f"ota-{host}"
+        return self.busy(f"ota-{host}", stale_ok=False)
+
+    def busy(self, n, stale_ok=True):
+        """Holder line of lock `n` when another owner holds it, else None (cached 10 s). With stale_ok a dead,
+        parked or lease-expired holder counts as free."""
         hit = self._ota_cache.get(n)
         if hit and time.monotonic() - hit[0] < 10:
             return hit[1]
@@ -457,6 +462,8 @@ class LockGuard:
                 out = self.run([LOCK_SH, "status", n, "--brief"], capture_output=True, text=True,
                                timeout=30).stdout
                 held = next((ln for ln in out.splitlines() if ln.startswith("HELD ")), None)
+                if held and stale_ok and any(m in held for m in ("holder pid dead", "[PARKED", "takeable]")):
+                    held = None
                 if held and self.run([LOCK_SH, "mine", n, "--quiet"], capture_output=True, text=True,
                                      timeout=30).returncode != 0:
                     note = next((ln[5:] for ln in out.splitlines() if ln.startswith("note=")), "")
@@ -477,7 +484,12 @@ class LockGuard:
             return False
         host = host.lower()
         if host not in self.protected:
-            return True
+            busy = self.busy(host)  # a bench device: only its lock held by someone else refuses
+            if busy:
+                print(f"⛔ lock guard: refusing {mask_secrets(cmd)!r}: device lock {host} is held by another "
+                      f"caller: {busy}\n   ask its holder; a lock you took with --session counts once AGENT_LOCK_SESSION=<id> "
+                      f"is exported; --no-lock-guard sends anyway", file=sys.stderr)
+            return not busy
         busy = self.ota_busy(host)
         if busy:
             print(f"⛔ lock guard: refusing {mask_secrets(cmd)!r}: an OTA to {host} is in progress: {busy}\n"

@@ -67,18 +67,23 @@ class Classifier(unittest.TestCase):
 class FakeRun:
     """Stands in for subprocess.run on lock.sh: `mine` answers from `mine`, `status` from `holder`."""
 
-    def __init__(self, mine=(), holder="HELD fry by pid 4242, session other-1234", held=()):
+    def __init__(self, mine=(), holder="HELD fry by pid 4242, session other-1234", held=(), status=None):
         self.mine, self.holder, self.held, self.calls = set(mine), holder, dict.fromkeys(held), []
+        self.status = status or {}  # bench device name -> `status` output; others not listed are FREE
 
     def __call__(self, argv, **kw):
         self.calls.append(argv[1:])
         verb, name = argv[1], argv[2]
         if verb == "mine":
             return types.SimpleNamespace(returncode=0 if name in self.mine else 1, stdout="", stderr="")
+        if name in self.status:
+            return types.SimpleNamespace(returncode=1, stdout=self.status[name], stderr="")
         if name.startswith("ota-"):  # OTA locks are free unless listed in `held`
             out = (f"HELD {name} by pid 77, session ota-1\nnote=OTA by other\n" if name in self.held
                    else f"FREE {name}\n")
             return types.SimpleNamespace(returncode=1 if name in self.held else 0, stdout=out, stderr="")
+        if name not in ("fry", "flat"):
+            return types.SimpleNamespace(returncode=0, stdout=f"FREE {name}\n", stderr="")
         return types.SimpleNamespace(returncode=0, stdout=self.holder, stderr="")
 
 
@@ -111,12 +116,44 @@ class Decision(unittest.TestCase):
     def test_other_device_lock_does_not_count(self):
         self.assertFalse(guard(FakeRun(mine={"flat"})).allowed("mppt", "fry"))
 
-    def test_bench_device_not_guarded(self):
+    def test_bench_device_free_lock_allows(self):
         run = FakeRun()
         g = guard(run)
         for h in ("fugu-esp32s3-4028", "bench139c", "fboost", "fbuck"):
             self.assertTrue(g.allowed("restart", h))
-        self.assertEqual(run.calls, [])
+        self.assertNotIn(["mine", "bench139c", "--quiet"], run.calls)
+
+    def test_bench_device_held_by_other_refused(self):
+        # 2026-12-12: a resumed session sent set-config to bench139c while another session held its lock
+        held = "HELD bench-139c by pid 95273, session <none>\nnote=bmsadv test\n"
+        g = guard(FakeRun(status={"bench139c": held}))
+        self.assertFalse(g.allowed("set-config scope.conf enabled 1", "bench139c"))
+        self.assertTrue(g.allowed("status", "bench139c"))
+        self.assertIn("bmsadv test", g.busy("bench139c"))
+
+    def test_bench_device_own_or_stale_lock_allows(self):
+        held = "HELD bench-139c by pid 95273, session <none>\n"
+        self.assertTrue(guard(FakeRun(mine={"bench139c"}, status={"bench139c": held})).allowed("restart", "bench139c"))
+        stale = "HELD bench-139c by pid 95273, session <none> [stale — holder pid dead]\n"
+        self.assertTrue(guard(FakeRun(status={"bench139c": stale})).allowed("restart", "bench139c"))
+
+    def test_bench_parked_or_expired_lock_allows(self):
+        for tail in (" [PARKED 3m: lunch]", " [lease EXPIRED 3m ago -- takeable]"):
+            st = {"bench139c": f"HELD bench-139c by pid 95273, session <none>{tail}\n"}
+            self.assertTrue(guard(FakeRun(status=st)).allowed("restart", "bench139c"))
+
+    def test_bench_unregistered_or_missing_lock_sh_allows(self):
+        def unregistered(argv, **kw):
+            return types.SimpleNamespace(returncode=2, stdout="",
+                                         stderr=f"REFUSED '{argv[2]}': not a registered resource.\n")
+        self.assertTrue(guard(unregistered).allowed("restart", "fugu-esp32s3-4028"))
+        def missing(argv, **kw):
+            raise FileNotFoundError(argv[0])
+        self.assertTrue(guard(missing).allowed("restart", "bench139c"))
+
+    def test_stale_ota_lock_still_blocks(self):
+        run = FakeRun(mine={"flat"}, status={"ota-flat": "HELD ota-flat by pid 7 [stale — holder pid dead]\n"})
+        self.assertFalse(guard(run).allowed("sweep", "flat"))
 
     def test_hostname_case_insensitive(self):
         self.assertFalse(guard().allowed("restart", "FRY"))
@@ -239,7 +276,7 @@ class Main(unittest.TestCase):
                     f"echo \"$@\" >> {tmp}/calls\n"
                     "case \"$1\" in\n"
                     f"  mine) case \" {' '.join(mine)} \" in *\" $2 \"*) exit 0;; esac; exit 1;;\n"
-                    "  status) case \"$2\" in ota-*) echo \"FREE $2\";; *) echo \"HELD $2 by pid 4242, session other-1234\";; esac;;\n"
+                    "  status) case \"$2\" in ota-*|fugu-*) echo \"FREE $2\";; *) echo \"HELD $2 by pid 4242, session other-1234\";; esac;;\n"
                     "  newsession) echo console-abc;;\n"
                     "esac\nexit 0\n")
         os.chmod(lock, 0o755)
@@ -295,7 +332,12 @@ class Main(unittest.TestCase):
     def test_bench_device_unguarded(self):
         rc, made, sent, calls, rows = self.run_main(["--ip", "10.0.0.9", "-c", "restart"],
                                                     hostname="fugu-esp32s3-4028")
-        self.assertEqual((rc, sent, calls, rows), (0, ["hn", "restart"], [], []))
+        self.assertEqual((rc, sent, rows), (0, ["hn", "restart"], []))
+        self.assertEqual(calls, ["status fugu-esp32s3-4028 --brief"])
+
+    def test_bench_device_held_refused(self):
+        rc, made, sent, calls, rows = self.run_main(["--ip", "10.0.0.9", "-c", "restart"], hostname="bench139c")
+        self.assertEqual((rc, sent), (1, ["hn"]))
 
     def test_output_masks_secrets(self):
         sec = "eyJhbGciOiJIUzI1NiJ9.c2VjcmV0.c2ln"

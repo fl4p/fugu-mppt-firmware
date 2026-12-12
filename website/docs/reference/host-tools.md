@@ -91,6 +91,11 @@ device's lock, named after the hostname, in the lock script `~/bin/lock.sh`, whi
 Without the lock, or without that script, the client refuses before sending anything, and names the lock and its
 current holder.
 
+For other devices, the client refuses a state-changing command only while another caller holds the device's lock.
+A free, parked or expired lock, one whose holder has exited, a device without a lock, or a missing lock script let the
+command through. A lock taken with `--session` counts as the caller's only when `AGENT_LOCK_SESSION` holds that
+session.
+
 Read-only commands are the firmware's read-only console list (`kRoCmds` in `src/console/con_guard.h`) plus the host-side
 `peek`, `sym`, `peek-struct`, `coredump info|get` and the `pwr` reads. Everything else is state-changing, including
 `+N`, `-N` and unknown commands. A line is read-only only if each of its `;;`-separated commands is.
