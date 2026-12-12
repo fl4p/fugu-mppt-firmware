@@ -538,6 +538,14 @@ only (no limiter, sweep, fade, charge hold, rect-cal run, manual, PSU or PV emul
    $1.2\,V_{out}$). Where the last sweep ran lower, the floor drops to the Vin at the end of that sweep, scaled by
    the present $V_{out}$ over the one then, but never below the input voltage floor itself. A shaded peak just
    above the input voltage floor, found by the sweep, stays within the scan's reach.
+
+   A lower candidate whose $0.97\,m\,s$ lies below the scan floor is probed at the floor instead, as long as the
+   floor is below $(m + 0.5)\,s$: a maximum of $m$ substrings can sit up to half a share above $m$ shares (the
+   window the substring count is learned with), so part of it may still lie above the floor. At most one
+   candidate qualifies, since the next one up sits at $0.97\,(m+1)\,s$. In the morning, a sweep in dim, even
+   light often ends at the input voltage floor, and the operating point on a diffuse plateau near $V_{oc}$ puts
+   $s$ low; the $m = 3$ candidate then fell a few tenths of a volt below the floor and was skipped while its
+   maximum, about 2 V above the floor, grew to 2.5 to 3 times the tracked power.
 2. A lower candidate ($m < m_0$) delivers at most $m\,s$ times the largest current seen since the last sweep
    (the sweep passes every maximum; the probes of later scans count too). If that is below the present power
    plus the margin, the candidate is skipped. On an unshaded string in steady full sun this skips every candidate, and
@@ -563,6 +571,7 @@ $s$, the operating point's $m_0$, and one character per candidate $m = 1..n$:
 |------|-----------|
 | `+`  | probed |
 | `o`  | the operating point's own maximum ($m_0$) |
+| `F`  | below the scan floor, probed at the floor |
 | `f`  | below the scan floor, skipped |
 | `v`  | above $0.95\,V_{oc}$, skipped |
 | `i`  | skipped by the current bound (step 2) |

@@ -92,7 +92,8 @@
 //                       1.05 x the Vin floor, as the sweep ran there ("== SCANLOW" harvest, wrong-peak)
 //     wx-morning-shade-a, -b  fry's clear mornings 12-07 / 12-08: tracked on a diffuse plateau at ~65-70 V after a dim
 //                       sweep that ended at the Vin floor, while a 3-substring peak at ~34 V grows to ~3x it; its
-//                       candidate (0.97 x 3 shares) falls just below the scan floor (SIM_MORNING, SIM_VBAT)
+//                       candidate (0.97 x 3 shares) falls just below the scan floor and is probed at the floor
+//                       (SIM_MORNING, SIM_VBAT; "== MORNING" PASS = harvest >= 95 %)
 //     wx-bms-late, wx-bms-none, wx-bms-full   boot sweep under the 26.8 V fallback cap before BMS cell data (SIM_BMS_AT,
 //                       default 20 s): -late re-sweeps once the data lifts the cap, -none/-full keep the boot sweep ("== BMSCAP")
 //     wx-bms-high       wx-bms-late with the pack (27.1 V) above the cap at boot: the cap cuts the boot sweep at 0 W; its
@@ -1972,6 +1973,12 @@ static int runWx(const std::string &name, Wx &wx) {
         const bool ok = ePv * pc >= 95 && tWrong < 60;
         printf("== SCANLOW %s: harvest %.1f %% (want >= 95), wrong-peak %.1f s (want < 60): %s\n", name.c_str(), ePv * pc,
                tWrong, ok ? "PASS" : "FAIL");
+        if (!ok) return 1;
+    }
+    if (name.rfind("wx-morning-shade", 0) == 0) {
+        const bool ok = ePv * pc >= 95;
+        printf("== MORNING %s: harvest %.1f %% of GMPP (want >= 95), wrong-peak %.1f s: %s\n", name.c_str(), ePv * pc, tWrong,
+               ok ? "PASS" : "FAIL");
         if (!ok) return 1;
     }
     if (name == "wx-dawn") {
