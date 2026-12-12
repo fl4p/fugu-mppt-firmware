@@ -393,3 +393,58 @@ C = 12-04 on (1f2b4fce Iout × slow Vout; 1500 from 12-06 15:20).
 Decision: the 12-02 offset on flat was real, and since the near move (12-03) and 1f2b4fce (12-04) flat sits at its
 peak at ≥300 W on five days and 201 clean samples. The question in `plans/scan-near-probe-data-check.md` is closed.
 The log-only probes keep running as part of the near move; no further periodic check is needed.
+
+## Scan floor shade case (2026-12-12)
+
+Daily shade watch, UTC daylight 07:30–17:00. Images: fry 1660-ge141e5b9, flat 1629-gb933940d (both contain
+7657c00b). Sources: Influx `sweep`/`mppt`, havan `~/pv/fugu_console.log`. Both units were in partial hold
+(holiday ceiling 60 %, chg=3) from 10:31 to 16:22. During a hold `chargeHold()` blocks both the periodic sweep
+and the peak scan (`batteryFull`, `src/control/mppt.cpp`), so no sweep and no scan ran in that window.
+
+### Counted cases (PV-limited, chg=0, no limiter)
+
+| Unit | Time | Sweep MPP | Before | Scan |
+|---|---|---|---|---|
+| fry | 08:42–08:55 | 34.8 V 57.8 W (08:43), 33.8 V 65.8 W (08:47) | plateau 72.5 V, 33 W | probe 33.5 V x1.235, **moved** 08:42:31 |
+| flat | 08:04–08:09 | 28.6 V 44.9 W, `light` (08:04) | 61–65 V, 20–24 W | lowest probes 36.2 V (07:52), 38.0 V (08:00); none near 28.6 V |
+
+- fry: the 08:37 sweep still had the plateau as the global peak (70.4 V, 28.6 W). The next scan, 5 min later,
+  probed 33.5 V and moved there. The move raised power enough to trigger a power-doubled sweep at 08:43:39, which
+  confirmed 34.8 V. Staying on the plateau, power would have doubled (57.2 W) at about 08:52:40. Gain over that
+  window is about **3.3 Wh**. The plateau curve is interpolated from the sweep return at 70.0 V and the scan
+  probes at 68.7 V and 67.9 V. At 08:55 a scan moved back up to 45.3 V (x1.135) and at 09:00 to 70.3 V
+  (x1.244) as the light rose: correct moves, not excursions.
+- The 33.5 V probe is not attributable to 7657c00b. It is the unclamped m=3 probe, above both the old floor
+  (1.05 × vinFloor ≈ 32.5 V; the 08:37 sweep's Vin limiter target was 30.95 V) and the new one (≈ 31.0 V).
+- flat: the 28.6 V peak was below the Vin limiter target of the 07:55 sweep (30.39 V), so no scan floor could
+  reach it, old or new. A power-doubled sweep found it; the landing was flagged (light changing). The
+  08:09 scan moved back up to 46.2 V (x1.123).
+- Wasted low excursions: flat at 16:33:36 moved to 34.4 V (x1.030, `heat`). With power collapsing at sunset,
+  P&O was back at 46–53 V by 16:40; this counts as 1. fry: 0.
+
+### Shade case blocked by the hold (not counted)
+
+The target case occurred on fry, but the partial hold was active:
+
+- At 16:04–16:10 power fell from 168 W to 49 W at ~70 V. `mppt_state` stayed tracking with no `cv_lim_idx`
+  from 15:11, so fry was PV-limited inside the hold.
+- No scan or sweep ran until `hold end` at 16:22:35. The periodic sweep then found **30.9 V, 105 W** (plateau
+  59.7 V, 28 W) and landed at 105.7 W.
+- After that the low peak fell from 105 W to 56 W by 16:34, so it was probably at least 105 W before 16:22.
+  Actual yield from 16:05 to 16:22 was 14.8 Wh. At 105 W it would have been 30.9 Wh: about **10–16 Wh lost**,
+  the size of the 12-04 case.
+- Cause: the hold's sweep and scan gate, not the scan floor. PV-limited tracking without scans inside a hold (today 70 min, 15:11–16:22) can
+  recur on every afternoon of the holiday hold (until ~12-17) when PV falls below the load. Fix candidate (not
+  done): gate on a limiter being active, not on `chargeHold()` alone.
+
+### Health
+
+None of these lines in today's daylight on either unit: ADC stall, ina22x timeout, loop latency, panic. No
+reboot in daylight; `reset reason: SW` lines are `bootinfo` prints, and uptime runs on. fry was OTA'd at 17:28
+(after dark, not part of this watch).
+
+### Verdict
+
+7657c00b is still not validated for its target case. No counted case needed the new floor band: fry's move
+used a probe above the old floor, and flat's peak was below the Vin floor. The real afternoon shade case of the
+day (fry 16:04) was decided by the partial hold blocking scans. The watch continues.
