@@ -88,8 +88,9 @@ The vendored `native/pmini_codec.{cpp,h}` now differ from revision 522c420: the 
 is heap-allocated with its histogram and dictionary scratch as members (off the caller's
 stack), takes columns on demand through `pminiEncodeColumns` (`pminiEncode` wraps it),
 writes rANS bytes straight into the output and reserves its symbol buffer instead of
-growing it by doubling. Output is byte-identical (golden test; the saved fry/flat corpus in 148 batches of
-1536 bytes; the native replay keeps its sizes).
+growing it by doubling. Output is byte-identical by the upstream golden test (one 32 x 8 matrix) and a one-off
+comparison of the saved fry/flat corpus in 148 batches of 1536 bytes (not a committed test); the
+committed native replay checks round trips at 2048 bytes (111 batches), not byte identity.
 `third_party/pmini.lock.json` carries the new hashes and a `local_changes` note; the same
 commit still has to land in fl4p/pmini, after which the lock's revision moves to it.
 
@@ -113,7 +114,7 @@ after each batch (live bytes constant, 43–45 allocations per pack, peak 5.4 KB
 `pmini-heap-test.cpp`. The `pointsQ` blocks never shrink after a backlog, but the 12-08 baseline showed no such
 step, so that stays a latent item.
 
-Fix (5629de14, aac97c40, 9bbac4a1): the flush task parks between flushes and is deleted there (forced after 1 s);
+Fix (5629de14, aac97c40, 9bbac4a1): the flush task parks between flushes and is deleted there (force-delete after 1 s, removed after review);
 `HeapRtcScope` makes `operator new` on that task prefer RTC fast RAM during the pmini pack and the tamp
 compression; `svc list` shows the encode stats with the DMA drop. A diagnostic build counted the allocations
 inside the encode window: pmini 0 B in DMA memory (8.7 KB gross in RTC RAM), other tasks up to 13 KB of DMA,
@@ -134,5 +135,13 @@ DMA min-ever was 844 B at 43 s uptime, so this bench config (BLE, HA client, vco
 telemetry on. pmini encode max 188–223 ms (12-08: 131–170 ms; RTC RAM is slower). Three `svc restart tele`
 moved the baseline by −20 B (12-08: −2.4 to −3.0 KB each). teleflush STKFREE: 1652 B with pmini, 2640 B without.
 
-Not verified: fry/flat, a run longer than 2.5 h, the forced-delete path, the bad_alloc path inside pack(), C beyond
+Codex review 12-13 (fixed after the A/B, not re-run on the bench): a forced delete mid-send could leave lwIP
+using the task's freed stack (no tcpip core locking), so a task that does not park within 1 s is now kept and the
+next start refuses until it parks; the per-encode `heap_caps_monitor_local_minimum_free_size_*` allocates and
+asserts on failure, replaced by the change in min-ever free across the pack (`svc list` now shows that sum);
+the scope selector and stop flags are atomics. Blocks allocated inside the scope (pending packet strings, the
+SID map) can stay in RTC RAM after it ends. operator new returns malloc's 4-byte alignment where C++ asks 8,
+as libstdc++'s did before.
+
+Not verified: fry/flat, a run longer than 2.5 h, the kept-busy-task path, the bad_alloc path inside pack(), C beyond
 1 h.

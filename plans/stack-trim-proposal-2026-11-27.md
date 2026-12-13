@@ -130,5 +130,6 @@ min-ever 9.96 KB, DMA 2.2 KB; other changes landed in between, so not all of the
 
 bench139c (vconv + HA_BMS, fleet options), 2.5 h per half, readings every 30 min, constant within each half:
 teleflush STKFREE 1652 B with pmini=1 (2444 B used; 12-08 1692 B with 857 send-failure log lines), 2640 B with
-pmini=0 (1456 B used). Cut to 3584: pmini=0 leaves ~2.1 KB, pmini=1 ~1.1 KB (floor 0.8 KB). 3072 would leave
-pmini=1 ~0.6 KB, below the floor. Not exercised: a bad_alloc unwinding through pack(); not yet measured on 3584.
+pmini=0 (1456 B used). Stays at 4096: 3584 would leave pmini=1 ~1.1 KB, under the 1.5 KB this plan asks for,
+and the deeper paths (bad_alloc unwinding through pack(), recursive split, logging fan-out) were never exercised.
+A cut to 3584 (a8623155) was reverted after review; revisit with failure-injection on the bench.

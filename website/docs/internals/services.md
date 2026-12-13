@@ -98,7 +98,8 @@ The build options of the network services (`FUGU_WITH_FTP`, `FUGU_WITH_HTTP_CONF
   publishes the Home Assistant power value at most every 3 s. Without a `mqtt.conf` the service runs idle.
 - **tele**: `onStart()` loads `tele.conf` and creates a flush task on core 0. `onTick()` only produces points; the
   flush task compresses and sends them. `onStop()` asks the task to stop, waits up to 1 s for it to park between
-  two flushes and deletes it there, so no encode or send is cut off with its heap still allocated. The flush task
+  two flushes and deletes it there, so no encode or send is cut off with its heap or stack still in use. A task
+  that does not park in time is kept, and the next start refuses until it has parked. The flush task
   takes the pmini and tamp scratch memory from RTC fast RAM first, which is not DMA-capable and otherwise unused,
   leaving DMA memory to Wi-Fi and lwIP.
 - **telnet**: the connected client is also a log sink; `onStop()` drops the sink before the server stops.

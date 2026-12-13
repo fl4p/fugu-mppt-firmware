@@ -288,7 +288,7 @@ firmware's littlefs partition.
 - `svc` or `svc list`: table of name, state, log level, enabled flag and a live detail from
   `statusDetail()`: `connected` for `mqtt`, `scope` and `ble` (`ble` adds `tele stream`), `connected` or
   `handshake` for `tlscon`, the client address for `telnet`, the client addresses of `ftp`, the client
-  count of `http`, `<n> on AP` for an open `portal`, the UDP target for `tele` (with pmini, also the encode count, slowest encode and the largest internal and DMA heap drop during an encode), `ok` for a found `lcd`, the lock state for `bsync`, `vedirect <n> blocks`, `off` or `refused: rx 0x..` for `extport`, and the
+  count of `http`, `<n> on AP` for an open `portal`, the UDP target for `tele` (with pmini, also the encode count, slowest encode and how far encodes lowered the internal and DMA min-ever free heap), `ok` for a found `lcd`, the lock state for `bsync`, `vedirect <n> blocks`, `off` or `refused: rx 0x..` for `extport`, and the
   link phase for `ha` (`live <HA version>`, or the phase with the last error), and the link state for `bms` (`idle`,
   `scanning`, `found`, `connecting`, `setup`, `connected`).
 - `svc on <name>`: persist `enabled = 1` and start.

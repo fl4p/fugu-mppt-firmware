@@ -13,18 +13,18 @@
 
 #include <cstdlib>
 #include <new>
+#include <atomic>
 
-static TaskHandle_t volatile s_rtcTask = nullptr;
+static std::atomic<TaskHandle_t> s_rtcTask{nullptr};
 
 HeapRtcScope::HeapRtcScope() { s_rtcTask = xTaskGetCurrentTaskHandle(); }
 
 HeapRtcScope::~HeapRtcScope() { s_rtcTask = nullptr; }
 
-void HeapRtcScope::clear() { s_rtcTask = nullptr; }
-
 void *operator new(size_t n) {
     if (!n) n = 1;
-    void *p = s_rtcTask && s_rtcTask == xTaskGetCurrentTaskHandle()
+    const TaskHandle_t t = s_rtcTask.load(std::memory_order_relaxed);
+    void *p = t && t == xTaskGetCurrentTaskHandle()
                   ? heap_caps_malloc_prefer(n, 2, MALLOC_CAP_RTCRAM, MALLOC_CAP_DEFAULT)
                   : malloc(n);
     if (!p) throw std::bad_alloc();

@@ -15,6 +15,7 @@
 #include "telemetry.h"
 #include "tele_core.h"
 #include "sys/heap_diag.h"
+#include <atomic>
 
 void teleUdpResetPackets();
 std::string teleUdpStats();     // telemetry.cpp: pmini encode stats since start, "" without pmini
@@ -36,6 +37,7 @@ protected:
     bool onStart() override {
         if (!WiFi.isConnected()) return false;          // UDP is connectionless, nothing to open
         onStop();                                        // a failed tick leaves flushTask alive
+        if (_flushTask) return false;                    // old task still busy, parks later
         mppt.tele = TeleConf{ConfFile{"/littlefs/conf/tele.conf"}};
         teleLoadWireConf();                              // pick text|binary from tele.conf (binary wire = tamp)
         teleUdpLoadCompressor();
@@ -46,7 +48,7 @@ protected:
 #ifdef CONFIG_FUGU_WITH_TELE_BINARY
         g_symtab.forceResend();
 #endif
-        if (xTaskCreatePinnedToCore(flushTask, "teleflush", 3584, this, 1, &_flushTask, 0) != pdPASS) {
+        if (xTaskCreatePinnedToCore(flushTask, "teleflush", 4096, this, 1, &_flushTask, 0) != pdPASS) {
             _flushTask = nullptr;
             return false;
         }
@@ -56,12 +58,15 @@ protected:
     void onStop() override {                            // delete the task -> frees CPU + its stack
         g_teleUdpActive = false;
         if (_flushTask) {
-            // Deleting it mid-encode/send leaked its heap (bench: -2.4..-3 KB per restart): ask, wait
-            // for it to park between flushes, delete it there; force only if stuck (~1 s).
+            // Delete it only parked between flushes: mid-send lwIP may still use its stack, and
+            // mid-encode its heap leaks. A task stuck past ~1 s is kept; the next start deletes it.
             _stop = true;
             for (int i = 0; i < 50 && !_parked; ++i) vTaskDelay(pdMS_TO_TICKS(20));
+            if (!_parked) {
+                ESP_LOGW("tele", "flush task busy, kept until it parks");
+                return;
+            }
             vTaskDelete(_flushTask);
-            if (!_parked) HeapRtcScope::clear();
             _flushTask = nullptr;
             _stop = _parked = false;
         }
@@ -78,7 +83,7 @@ private:
     void flushQueue(const IPAddress &addr);
 
     TaskHandle_t _flushTask = nullptr;
-    volatile bool _stop = false, _parked = false;
+    std::atomic<bool> _stop{false}, _parked{false};
 };
 
 inline TelemetryService telemetryService;
