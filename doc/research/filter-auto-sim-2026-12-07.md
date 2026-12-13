@@ -655,6 +655,21 @@ unchanged; the first run's overload integrals (up to 160 As) were about 10x too 
 figures used the old sample: in the replay families the plant has no ripple, so the bias is small there; the
 fry+bus-* rows carry it. The Vout statistic is unchanged (per-cycle maximum over the chunk, an upper bound).
 
+Review 3's fry+bus-* rows rerun with the chunk mean (2026-12-13, main 4a5ce59c, 3 seeds, pgx93;
+`plan_rev3bus.py`, `rev3bus.jsonl.gz`). Plant Iout over the limit in wx-ovl-sun, time above the deadband / integral
+over 600 s at the 35 A limit, seed mean:
+
+| family | notch+d0 (old) | notch+d0 | both+d8 (old) | both+d8 |
+|---|---|---|---|---|
+| fry+bus-steady | 5.87 s / 93.0 As | 0.14 s / 4.5 As | 13.08 s / 152.5 As | 0.20 s / 12.2 As |
+| fry+bus-drift | 20.52 s / 107.4 As | 0.25 s / 14.0 As | 13.15 s / 153.2 As | 0.15 s / 12.3 As |
+| fry+bus-lowc | - | 0.19 s / 4.6 As | - | 0.20 s / 12.1 As |
+
+- The ordering holds on steady and lowc: the comb roughly triples the integral, about 0.02 A mean above the limit.
+  On drift notch+d0 is no better (the adaptive notch tracks the drifting ripple less well).
+- wx-ovl-ctl: 3.6-11.9 As, 0 s above the deadband, largest chunk-mean excursion 0.67 A.
+- No trip in any of the 108 runs (wx-cloud-cv, wx-ovl-ctl, wx-ovl-sun; despike 0/8 x notch/both).
+
 ### pv8a-inv overload trips
 
 The sim now prints the Iout-OC reading. pv8a-inv wx-ovl-sun, seed 0, both+d8: all 17 trips are the raw-sample term
@@ -744,3 +759,42 @@ The first removes the phantom but slows sweeps, which costs more at dawn than it
 for one window and the phantom appears in the next (power reading still lagging the Vin-based estimate). Neither
 is a net gain for the default, so neither landed; the low-light cost stays a documented trade-off of `both`.
 
+
+## CV-hold entry under spiky bus ripple: mechanism, no fix landed (2026-12-13)
+
+The fry+bus-* cv-hold runs fail the entry-peak check with every filter config (3.519-3.525 V, above). The cause is
+in the charger, not the filter. cv-hold-pair, fry noise, 512 Hz, bus 0.26 V / 100 Hz / shape 2, main 4a5ce59c:
+
+| | no bus | bus |
+|---|---|---|
+| approach cut | 78 s, 3.486 V @ 37.3 A | 78 s, 3.483 V @ 38.9 A |
+| pack current 140-160 s | 17.5 -> 15.3 A | 19.3 -> 20.9 A |
+| hold entry | 210 s, 3.501 V @ 11.7 A | 162 s, 3.507 V @ 18.3 A |
+| entry peak | 3.506 V | 3.524 V (52 s over cv_eoc + 15 mV) |
+
+- After the approach cut, `_cvHoldStep()` aims AHEAD_S (36 s) ahead once the cell rises faster than RISE_VS
+  (0.25 mV/s) on two frame pairs, and takes the lower of the two rates.
+- Without bus ripple the rate reads 0.50-0.71 mV/s on every pair, so the target drops below ibat from 126 s on and
+  the current tapers.
+- With bus ripple the cell and ibat frames jitter by several mV and about 2 A. The pair rates alternate (0.55 /
+  1.13 / 0.24 / 1.36 mV/s), the lower one sits under RISE_VS at 138 s, the look-ahead stays off and the target
+  rises with ibat until the cell is past cv_eoc.
+- The sim BMS takes both values from one 2 ms tick, so the frames carry aliased 100 Hz ripple current. How much a
+  real BMS averages is not measured; the field cell-frame jitter under inverter load would settle whether this
+  failure is a sim artefact.
+
+Two candidates (`cv_rise_span.patch` is B), 33 charger scenarios without bus (all pass for both, peaks equal or
+lower, pair-phase0 3.514 -> 3.506 V) and 7 with bus:
+
+| bus scenario | main | A: mean of both pairs | B: A before the hold, lower pair in it |
+|---|---|---|---|
+| cv-hold-pair | FAIL 3.524 V | PASS 3.514 V | FAIL 3.516 V |
+| cv-hold-load | FAIL 3.524 V | PASS 3.514 V | FAIL 3.516 V |
+| cv-hold-ripple | FAIL 3.519 V | FAIL: 583 s below cv_eoc - 5 mV in the hold | FAIL: 42 s below |
+| cv-hold-pair-lag | FAIL 3.521 V, 18 s | FAIL 3.521 V, 37 s | FAIL 3.521 V, 37 s |
+| cv-hold-recloud | FAIL ceiling | FAIL ceiling | FAIL ceiling |
+| cv-hold-day | PASS | PASS | PASS |
+
+Neither lands: each moves single-seed peaks by a few mV around the 15 mV limit, and A's mean also fires on noise
+inside the hold. Not pursued until the field frame jitter is known; any charger change waits for the
+restored-latch field test (~12-17) and needs a review and a field check.

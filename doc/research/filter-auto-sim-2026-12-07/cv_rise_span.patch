@@ -1,0 +1,15 @@
+diff --git a/src/charge/charger.h b/src/charge/charger.h
+index 0c75a17f..cfc6a4ab 100644
+--- a/src/charge/charger.h
++++ b/src/charge/charger.h
+@@ -1267,7 +1267,9 @@ public:
+             // an up-step skips the pair (keeps the last one for the next)
+             if (r > 0 && v < _cvVprev) r = NAN;
+             const bool upStep = r < 0 && v >= _cvVprev && ibat > _cvIprev;
+-            const float rise = upStep || std::isnan(r) ? NAN : r < _cvRise ? r : _cvRise; // NAN until two pairs
++            // approach: the span of both pairs (one noisy frame does not hide the rise); hold: the lower pair
++            const float rise = upStep || !(r > 0 && _cvRise > 0) ? NAN
++                               : termCond.cvHold() ? fminf(r, _cvRise) : 0.5f * (r + _cvRise);
+             _cvVprev = v, _cvIprev = ibat;
+             if (!upStep) _cvRise = r;
+             float err = params.cv_eoc - v;
