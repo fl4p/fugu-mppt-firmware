@@ -419,6 +419,9 @@ __attribute__((cold)) void wireGuardConf(const ConfFile &c) {
 #endif
 
 __attribute__((cold)) void setup() {
+    // A retained RTC can supply valid time before networking or BLE starts.
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+    tzset();
     bootDiagBegin();
 #ifdef CONFIG_FUGU_WITH_NETW
     bootLogBegin();

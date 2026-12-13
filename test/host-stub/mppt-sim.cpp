@@ -5464,13 +5464,65 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         for (int i = 0; i < MpptController::MtNum; ++i) mtKept += mt[i] * 1e-3;
         need(mtKept >= mtSum, "mode time lost across a restart");
         mppt.modeTimeBoot(true);
-    double mtRaw = 0;
-    for (int i = 0; i < MpptController::MtNum; ++i) mtRaw += MpptController::modeTimeMs()[i] * 1e-3;
-    need(mtRaw == 0, "corrupt RTC copy shown before the first sample");
-    mppt.modeTimeLf(ms0 + 40000);
-        double mtBad = 0;
-        for (int i = 0; i < MpptController::MtNum; ++i) mtBad += mt[i] * 1e-3;
-        need(mtBad == 0, "mode time kept from a corrupt RTC copy");
+        const auto modeSumMs = [] {
+            const uint32_t *counts = MpptController::modeTimeMs();
+            uint32_t sum = 0;
+            for (int i = 0; i < MpptController::MtNum; ++i) sum += counts[i];
+            return sum;
+        };
+        need(modeSumMs() == 0, "corrupt RTC copy shown before the first sample");
+        const auto wall = std::time(nullptr);
+        std::tm midnight = *std::localtime(&wall);
+        ++midnight.tm_mday;
+        midnight.tm_hour = midnight.tm_min = midnight.tm_sec = 0;
+        midnight.tm_isdst = -1;
+        const auto boundary = std::mktime(&midnight);
+        mppt.modeTimeLf(UINT32_MAX - 499, boundary - 3, true);
+        need(modeSumMs() == 0, "mode time kept from a corrupt RTC copy");
+        mppt.modeTimeLf(500, boundary - 2, true);
+        need(modeSumMs() == 1000, "mode time lost at uptime wrap");
+        mppt.modeTimeBoot(false);
+        mppt.modeTimeLf(5, boundary - 1, false);
+        need(modeSumMs() == 1000, "night restart cleared the same day's mode time");
+        mppt.modeTimeLf(1005, boundary, false);
+        need(modeSumMs() == 0, "mode time did not reset at midnight without PV");
+        SolarNightRtc night{};
+        constexpr uint32_t hourMs = 3600000;
+        auto nightSample = [&](uint32_t uptime, uint32_t elapsed, bool pv) {
+            const SolarNightSample rtc{(uint64_t(elapsed) + 1) * 1000, 1.f, true};
+            mppt.modeTimeLf(uptime, 0, pv, rtc, &night);
+        };
+        nightSample(2005, 0, true);
+        nightSample(3005, 1000, false);
+        nightSample(3005 + 3 * hourMs, 1000 + 3 * hourMs, false);
+        mppt.modeTimeBoot(false);
+        nightSample(500, 1500 + 3 * hourMs, false);
+        need(modeSumMs() == 1000, "warm boot reset mode time halfway through a clockless night");
+        nightSample(3 * hourMs - 1, 999 + 6 * hourMs, false);
+        need(modeSumMs() == 1000, "mode time reset before six hours of clockless darkness");
+        nightSample(3 * hourMs, 1000 + 6 * hourMs, false);
+        need(modeSumMs() == 0, "clockless mode time missed the dark interval before a warm boot");
+
+        // Yesterday's four seconds, then two clockless boots producing at dawn.
+        // SNTP arrives at 08:10 and keeps all six seconds observed on the new day.
+        const auto morning = boundary + 8 * 3600 + 10 * 60;
+        mppt.modeTimeLf(100, boundary - 3600, true);
+        mppt.modeTimeLf(4100, boundary - 3596, true);
+        need(modeSumMs() == 4000, "dated mode-time setup failed");
+        mppt.modeTimeBoot(false);
+        mppt.modeTimeLf(100, 0, true);
+        mppt.modeTimeLf(3100, 0, true);
+        mppt.modeTimeBoot(false);
+        mppt.modeTimeLf(100, 0, true);
+        mppt.modeTimeLf(2100, 0, true);
+        need(modeSumMs() == 9000, "pending mode time did not survive a second warm boot");
+        mppt.modeTimeLf(3100, morning, true);
+        need(modeSumMs() == 6000, "morning sync kept yesterday's modes or lost pre-sync minutes");
+        mppt.modeTimeBoot(false);
+        mppt.modeTimeLf(100, 0, true);
+        mppt.modeTimeLf(2100, 0, true);
+        mppt.modeTimeLf(3100, morning + 60, true);
+        need(modeSumMs() == 9000, "same-date sync lost or duplicated pending mode time");
         need(dawnN && dawnTerm == dawnN, "unit 1 not terminated over the last 600 s");
         need(dawnPeak <= P.cv_min + 0.005f, "cell above cv_float + 5 mV");
         if (T.base > 0) {

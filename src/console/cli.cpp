@@ -1170,15 +1170,13 @@ static void cmdSetupCode(cmd *c) {
 
 #if defined(CONFIG_FUGU_WITH_NETW) || defined(CONFIG_FUGU_WITH_BLE_TELE)
 // set-time <epoch_ms>  — set the wall clock without NTP (BLE-only telemetry). SNTP still runs
-// when WiFi comes up (may step the clock); TZ is set here so localtime-based code works.
+// when WiFi comes up and may step the clock.
 static void cmdSetTime(cmd *c) {
     uint64_t ms = strtoull(Command(c).getArg(0).getValue().c_str(), nullptr, 10);
     if (ms < 1000000000000ULL)
         CMD_FAIL_RETURN("set-time: expected epoch milliseconds");
     timeval tv{.tv_sec = (time_t) (ms / 1000), .tv_usec = (suseconds_t) ((ms % 1000) * 1000)};
     settimeofday(&tv, nullptr);
-    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
-    tzset();
     timeSynced = true;
     UART_LOG("time set: %lu s", (unsigned long) (ms / 1000));
 }

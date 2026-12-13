@@ -592,7 +592,7 @@ void systemRestart() {
         return;
     }
     mppt.scanSave(), mppt.rectCal.saveFinal(converter, (uint32_t) (wallClockUs() / 1000000));
-    mppt.meter.commit(false, true); // energy counters are otherwise only committed at sweep start / UV
+    mppt.meter.commit(false, true, flashWriteSafe());
     UART_LOG("Rebooting");
     restartCloseTelnet();
     g_services.stopAll(); // tear down enabled services while WiFi is still up (see mqtt_task overflow)

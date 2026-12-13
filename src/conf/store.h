@@ -168,7 +168,7 @@ public:
             if (f == nullptr)
                 return false;
         }
-        if (fwrite(&val, sizeof(T), 1, f) != 1) {
+        if (fwrite(&val, sizeof(T), 1, f) != 1 || fflush(f) != 0) {
             fclose(f);
             return false;
         }
@@ -184,7 +184,7 @@ public:
         }
 #endif
 
-        fclose(f);
+        if (fclose(f) != 0) return false;
 
         ESP_LOGI("store", "Wrote %s (size %i)", fn, (int) sizeof(T));
 

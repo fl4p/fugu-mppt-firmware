@@ -26,6 +26,18 @@ void test_integrator() {
 }
 
 void test_meter() {
+    // Exercise the firmware libc's POSIX timezone/DST rules as well as the host implementation.
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+    tzset();
+    SolarDayClock spring, autumn;
+    constexpr time_t march29 = 1774738800, oct25 = 1792879200;
+    TEST_ASSERT_FALSE(spring.update(march29, 0, true));
+    TEST_ASSERT_FALSE(spring.update(march29 + 23 * 3600 - 1, 1000, false));
+    TEST_ASSERT_TRUE(spring.update(march29 + 23 * 3600, 2000, false));
+    TEST_ASSERT_FALSE(autumn.update(oct25, 0, true));
+    TEST_ASSERT_FALSE(autumn.update(oct25 + 25 * 3600 - 1, 1000, false));
+    TEST_ASSERT_TRUE(autumn.update(oct25 + 25 * 3600, 2000, false));
+
     DailyEnergyMeterState day{};
     day.energyYield = 0;
     TEST_ASSERT_FALSE(day.hasEnergy());
