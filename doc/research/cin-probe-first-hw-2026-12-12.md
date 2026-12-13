@@ -94,18 +94,20 @@ The prior estimate was ~0.94 mF (2 x 470 uF).
 **As-built input capacitance (added 2026-12-13, from the Mac).** Both boards are recorded as Fugu2 tag
 `12vPSUoff-ina226-to220` (5a4b582); `~/dev/pv/ee/dcdc-tools/boards/fry.netlist.md` and `flat.netlist.md` list the
 same capacitors on `Solar+`-`BuckGND`: C11 and C12 470 uF electrolytic (radial D16/D18 mm), C21 and C22 10 uF
-100 V X7S (2220), C9, C16 and C27 1 uF 100 V X7S (0805): 0.963 mF nominal, less in operation (the ceramics lose
-part of their value under DC bias; that share is 2.4 %). C10 (470 uF) sits on `BflowS`, the battery side of the
-back-flow switch, so it is not part of the input capacitance. Both records have `parts_attested: false`: the
+100 V X7S (2220), C9, C16 and C27 1 uF 100 V X7S (0805), C17 and C18 220 nF 100 V X7S (0603): 0.963 mF nominal
+(963.4 uF), less in operation (the ceramics lose part of their value under DC bias; that share is 2.4 %). C10
+(470 uF) sits on `BflowS`, the converter output side of the back-flow FETs (`Bat+` is the other side), so it is not
+part of the input capacitance. Both records have `parts_attested: false`: the
 fitted part numbers, ratings and ages are not recorded, and neither record mentions a capacitor deviation.
 (`kicad_netlist.py check` reports both digests STALE only because the yaml records were edited after the digest;
-the schematic commit is unchanged. The digests' export conflicts are the Q5/Q7 pin-numbering defect, not the
+the schematic commit is unchanged. The digests' export conflicts are the Q5/Q6/Q7 pin-numbering defect, not the
 capacitors.)
 
 Against the 0.963 mF nominal: fry reads +42..+46 % (1.37-1.40 mF), flat -49..-58 % (0.41-0.49 mF). Aluminium
 electrolytics are commonly specified at +-20 % (the fitted parts' tolerance is not recorded); both readings lie
-outside that band, in opposite directions. Electrolytics lose capacitance as they age, so a degraded part could
-explain a low reading on flat but not fry's high one: fry's excess needs a bias in the estimate or capacitance
+outside that band, in opposite directions. Ordinary electrolytic wear-out (electrolyte dry-out) only lowers
+capacitance (long voltage-free storage can raise it, Wurth SN019, but nothing records such storage here), so a
+degraded part could explain a low reading on flat but not fry's high one: fry's excess needs a bias in the estimate or capacitance
 outside the board's input (fitted parts larger than the schematic values are not excluded either, since parts are
 not attested). Candidate explanations, none tested, roughly ordered by how well the data so far constrain them:
 
@@ -115,7 +117,7 @@ not attested). Candidate explanations, none tested, roughly ordered by how well 
    with P's scale. flat's `ina226_resistor` is 1.0 mOhm (recorded shunt deviation), fry's 0.5 mOhm (both read from
    the devices' logged `sensor.conf`). The BMS cross-check recorded in `flat.yaml` (2026-11-20..11-30, 1-min
    current steps, not reproduced here) gives a median battery/device current ratio of 1.09 for flat and 1.08 for
-   fry: both devices read about 8-9 % low against the BMS, the same within ~1 %. If that holds at 5-20 W, both C
+   fry: both devices read about 7.4-8.3 % low against the BMS (an 8-9 % upward correction), the same within ~1 %. If that holds at 5-20 W, both C
    values are ~8 % low by the same factor, and a P scale error does not explain the 3x ratio between the boards.
 3. Measurement chain. Telemetry P is the product of 5-sample running medians of Iout and Vout (the member is named
    `med3` but is a `RunningMedian5`), after the notch/comb ripple filter (`ripple_filter=both` on both devices);
