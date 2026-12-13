@@ -1,12 +1,20 @@
 #!/bin/bash
 # pre-push hook: before a push to main, run on an offload host (pgx93) against the pushed commit
 #  - the host tests (test/host-stub) whose sources or headers include a changed file,
-#  - the Python tests (test/host_py, etc/test_*.py) when CI would run them.
-# Not run: mppt-sim scenarios, firmware build, docs. The host keeps a bare mirror (~/.cache/prepush-mirror.git) and
+#  - the Python tests (test/host_py, etc/test_*.py) when CI would run them,
+#  - the wx sim scenarios at shifted event times (mppt-sim.sh --shift) when control code or the sim changed,
+# and on vup.fabi.me (PREPUSH_SIM_HOST; x86 + clang like CI, whose results it matches where pgx93/Mac differ)
+#  - all mppt-sim scenarios when CI's host tests would run.
+# Not run: firmware build, docs. The host keeps a bare mirror (~/.cache/prepush-mirror.git) and
 # a venv (~/.cache/prepush-venv), both created on first use (pip from get-pip.py where python3 lacks ensurepip).
 #   etc/pre-push-tests.sh --install    hook into this clone (all its worktrees)
+#   etc/pre-push-tests.sh --check [REV] run the hook's tests for REV (HEAD) against origin/main and record a pass, so
+#                                       the push after it is instant (a run can outlast GitHub's push connection)
 #   SKIP_PREPUSH_TESTS=1 git push ...  skip once;  PREPUSH_HOST=vup.fabi.me  other offload host
 # A push is refused when a test fails or cannot be run (e.g. the host has no clang). Logs stay in /tmp/prepush-<sha8>.
+# A pass is recorded per hook version and tree of the tested paths (~/.cache/prepush-pass), so a re-push after a
+# rebase over commits outside them, or after GitHub dropped the connection during a long run (keep it with
+# GIT_SSH_COMMAND='ssh -o ServerAliveInterval=30'), does not rerun it.
 [ "$1" = --install ] && {
   h="$(git rev-parse --git-common-dir)/hooks/pre-push"
   printf '%s\n' '#!/bin/bash' \
@@ -15,11 +23,15 @@
     'exec "$s" "$@"' > "$h" && chmod +x "$h" && echo "installed $h"
   exit
 }
-case "$2" in *fugu-mppt-firmware*) ;; *) cat > /dev/null; exit 0 ;; esac
+MODE=hook
+[ "$1" = --check ] && { MODE=check; REV=${2:-HEAD}; }
+[ $MODE = check ] || case "$2" in *fugu-mppt-firmware*) ;; *) cat > /dev/null; exit 0 ;; esac
 [ -n "$SKIP_PREPUSH_TESTS" ] && { echo "pre-push tests skipped (SKIP_PREPUSH_TESTS)" >&2; cat > /dev/null; exit 0; }
 
 OFFLOAD=${OFFLOAD:-$HOME/bin/offload}
 H=${PREPUSH_HOST:-pgx93}
+SH=${PREPUSH_SIM_HOST:-vup.fabi.me}
+SHIFTS=${PREPUSH_SHIFTS:-30 60 90}
 M=.cache/prepush-mirror.git V=.cache/prepush-venv N=.cache/prepush-node
 Z=0000000000000000000000000000000000000000
 # a dead link must fail the push, not hang it
@@ -32,25 +44,37 @@ CUR=
 cleanup() {
   [ -n "$CUR" ] || return
   $SSH "$H" "git -C $M worktree remove --force '$CUR/wt'; rm -rf '$CUR'; git -C $M branch -qD ${CUR#/tmp/}" > /dev/null 2>&1
+  [ -z "$simpid" ] || { kill $simpid; wait $simpid; } 2>/dev/null
+  $SSH "$SH" "rm -rf '$CUR'" > /dev/null 2>&1
   git worktree remove --force "$CUR/wt" 2>/dev/null
   CUR=
 }
 trap 'cleanup; exit 130' INT TERM HUP
 
+PASSD=$HOME/.cache/prepush-pass
+VER=$(cksum < "$0" | cut -d" " -f1)
 check() { # $1 pushed sha, $2 remote sha
-  local sha=$1 base=$2 T rc=0 files host py sel
+  local sha=$1 base=$2 T rc=0 files host py sel sim shift src simpid=
+  local key
+  key=$(git ls-tree "$sha" src test config etc components main/idf_component.yml website/docs/reference |
+    git hash-object --stdin).$VER || return 1
+  [ -e "$PASSD/$key" ] && { echo "pre-push: ${sha:0:8}: its tested paths passed before" >&2; return 0; }
   if [ "$base" = $Z ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
     base=$(git merge-base "$sha" origin/main 2>/dev/null) || base=$(git rev-list --max-parents=0 "$sha" | tail -1)
   fi
   files=$(git -c core.quotePath=false diff --no-renames --name-only "$base" "$sha") || return 1
   host=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|components/virtual-fat12/)')
   py=$(printf '%s\n' "$files" | grep -E '^(etc/|test/host_py/|config/|src/)')
-  [ -z "$host$py" ] && return 0
+  # CI's host-tests paths; the shift sweep: code the wx scenarios exercise, and the sim itself
+  sim=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|config/)')
+  shift=$(printf '%s\n' "$files" | grep -E '^(src/(control|charge|converter|adc|math|sim)/|test/host-stub/(mppt-sim|esp/sim_))')
+  grep -q -- '--shift' <(git show "$sha:test/host-stub/mppt-sim.sh" 2>/dev/null) || shift=
+  [ -z "$host$py$sim" ] && return 0
 
   eval "$REAP"; git worktree prune
   T=$(mktemp -d "/tmp/prepush-${sha:0:8}-XXXX") || return 1
   CUR=$T
-  echo "pre-push: tests for ${sha:0:8} on $H${host:+ (host)}${py:+ (python)}" >&2
+  echo "pre-push: tests for ${sha:0:8} on $H${host:+ (host)}${py:+ (python)}${shift:+ (sim shifts)}${sim:+, $SH (sim)}" >&2
   # the submodules' pinned trees come from a local worktree, the commit with its history through the mirror
   git worktree add -q --detach "$T/wt" "$sha" &&
     { [ -z "$py" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init etc/fugu etc/idf-devtools; } ||
@@ -92,6 +116,10 @@ if [ -n '${host:+1}' ] && [ \$rc = 0 ]; then
     test/host-stub/pmini-tests.sh > ../pmini.log 2>&1 && echo "PASS pmini-tests" || { echo "FAIL pmini-tests"; rc=1; }
   fi
 fi
+if [ -n '${shift:+1}' ]; then
+  test/host-stub/mppt-sim.sh -j \$OFFLOAD_SLOTS --shift '$SHIFTS' > ../shift.log 2>&1 && echo "PASS sim shifts $SHIFTS" ||
+    { grep -E '^######## .* exit' ../shift.log; echo "FAIL sim shifts: these wx scenarios pass or fail depending on where their events fall on the controller's clock (SIM_TSHIFT)"; rc=1; }
+fi
 wait
 if [ -n '${py:+1}' ]; then
   grep -E '^(FAILED|ERROR)' ../pytest.log; tail -1 ../pytest.log
@@ -122,17 +150,42 @@ EOF
       { [ -n "$py" ] && ! rsync -a --exclude .git "$T/wt/etc/fugu" "$T/wt/etc/idf-devtools" "$H:$T/wt/etc/"; }; then
       echo "pre-push: cannot set up the tree on $H" >&2; rc=1
     else
-      "$OFFLOAD" hold --tag "prepush-${sha:0:8}" -n 8 --host "$H" -- "$OFFLOAD" rsh -- "bash '$T/run.sh'" \
-        > "$T/remote.log" 2>&1 || rc=1
-      grep -vE '^(PASS|XFAIL) ' "$T/remote.log" >&2
-      [ $rc = 0 ] || rsync -a "$H:$T/host" "$H:$T/pytest.log" "$H:$T/pmini.log" "$T/" 2>/dev/null
+      if [ -n "$sim" ]; then
+        # the sim reads only these trees (offload build-sim mirrors the same)
+        { $SSH "$SH" "mkdir -p '$T/wt'" && { rsync -a "$T/wt/src" "$T/wt/test" "$T/wt/config" "$SH:$T/wt/" ||
+            { sleep 5; rsync -a "$T/wt/src" "$T/wt/test" "$T/wt/config" "$SH:$T/wt/"; }; } &&
+          "$OFFLOAD" hold --tag "prepush-${sha:0:8}-sim" -n 14 --host "$SH" -- "$OFFLOAD" rsh -- \
+            "cd '$T/wt' && test/host-stub/mppt-sim.sh -j \$OFFLOAD_SLOTS > ../sim.log 2>&1"; } > "$T/sim-remote.log" 2>&1 &
+        simpid=$!
+      fi
+      if [ -n "$host$py$shift" ]; then
+        "$OFFLOAD" hold --tag "prepush-${sha:0:8}" -n $([ -n "$shift" ] && echo 16 || echo 8) --host "$H" -- \
+          "$OFFLOAD" rsh -- "bash '$T/run.sh'" > "$T/remote.log" 2>&1 || rc=1
+        grep -vE '^(PASS|XFAIL) ' "$T/remote.log" >&2
+        [ $rc = 0 ] || rsync -a "$H:$T/host" "$H:$T/pytest.log" "$H:$T/pmini.log" "$H:$T/shift.log" "$T/" 2>/dev/null
+      fi
+      if [ -n "$simpid" ]; then
+        wait $simpid; src=$?; simpid=
+        if [ $src = 0 ]; then echo "PASS mppt-sim on $SH" >&2
+        else
+          rsync -a "$SH:$T/sim.log" "$T/" 2>/dev/null
+          { grep -E '^######## .* exit' "$T/sim.log" 2>/dev/null || tail -5 "$T/sim-remote.log"; echo "FAIL mppt-sim on $SH"; } >&2
+          rc=1
+        fi
+      fi
     fi
   fi
   cleanup
-  if [ $rc = 0 ]; then rm -rf "$T"; else echo "pre-push: ${sha:0:8} failed, logs in $T (skip once: SKIP_PREPUSH_TESTS=1)" >&2; fi
+  if [ $rc = 0 ]; then rm -rf "$T"; mkdir -p "$PASSD" && touch "$PASSD/$key"
+    find "$PASSD" -type f -mtime +7 -delete 2>/dev/null; else echo "pre-push: ${sha:0:8} failed, logs in $T (skip once: SKIP_PREPUSH_TESTS=1)" >&2; fi
   return $rc
 }
 
+if [ $MODE = check ]; then
+  git fetch -q origin main || { echo "pre-push --check: fetch failed" >&2; exit 1; }
+  sha=$(git rev-parse --verify "$REV^{commit}") || exit 1
+  check "$sha" "$(git rev-parse origin/main)"; exit
+fi
 rc=0
 while read -r lref lsha rref rsha; do
   [ "$rref" = refs/heads/main ] && [ "$lsha" != $Z ] || continue

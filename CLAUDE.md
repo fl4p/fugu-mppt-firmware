@@ -291,7 +291,12 @@ TSENS, BT) are skipped at runtime via `runningInQemu()` (`src/sys/qemu.h`).
 **Pre-push hook:** `etc/pre-push-tests.sh --install` (once per clone; worktrees share it). A push to main then runs,
 against the pushed commit on pgx93 (`PREPUSH_HOST`) through `offload`, the host tests whose sources include a changed
 file (`host-tests.sh --affected`) and, when CI's Python workflow would run, the Python suite (with node for the JS checks, as CI); a failure refuses the push
-(logs in `/tmp/prepush-<sha8>`, `SKIP_PREPUSH_TESTS=1` skips once). mppt-sim and the firmware build stay with CI.
+(logs in `/tmp/prepush-<sha8>`, `SKIP_PREPUSH_TESTS=1` skips once). When CI's host tests would run, it also runs all mppt-sim
+scenarios on vup (`PREPUSH_SIM_HOST`; x86 + clang, matches CI where pgx93 and the Mac differ), and after a change to
+control code or the sim, the wx scenarios at shifted event times (`mppt-sim.sh --shift`, `SIM_TSHIFT`): a scenario that
+passes only at some shifts depends on where its events fall on the controller's clock; fix it, or add it to
+`SHIFT_FIXED` in `mppt-sim.sh` with the reason. A run takes ~10 min, which can outlast GitHub's push connection:
+run `etc/pre-push-tests.sh --check` first (tests HEAD against origin/main), then push. A pass is recorded per tree of the tested paths, so that push, and one after a rebase over commits outside them, does not rerun it. The firmware build stays with CI.
 
 ## Architecture
 

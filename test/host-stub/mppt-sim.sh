@@ -2,7 +2,21 @@
 # Build the host closed-loop sim (mppt-sim.cpp) and run the given scenarios (default: all).
 #   test/host-stub/mppt-sim.sh [scenario ...]
 #   test/host-stub/mppt-sim.sh --list    prints the default scenarios, one per line, without building
+#   -j N         run N scenarios at a time (output stays in order)
+#   --shift "S"  run each scenario once per shift in S (SIM_TSHIFT, s; "30 60 90"), named scenario@shift;
+#                default scenarios: the wx ones not in SHIFT_FIXED. A scenario that passes only at some shifts
+#                depends on where its events fall on the controller's clock.
 set -e
+# exact event order tied to the boot sweep's clock (dim boot, no-MPP backoff): not shift-invariant by design
+SHIFT_FIXED="wx-sweep-learn wx-sweep-learn-off"
+J=1 SHIFTS=
+while :; do
+    case "$1" in
+        -j) J=$2; shift 2 ;;
+        --shift) SHIFTS=$2; shift 2 ;;
+        *) break ;;
+    esac
+done
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # per checkout: a shared path is rebuilt by other trees mid-run
 OUT=${OUT:-/tmp/mppt-sim.$(printf %s "$ROOT" | cksum | cut -d" " -f1)}
@@ -20,11 +34,30 @@ clang++ -std=gnu++20 -O2 -fexceptions -Wno-format -Wno-deprecated-volatile \
     -DSIM_REPO_ROOT="\"$ROOT\"" \
     "$ROOT/test/host-stub/mppt-sim.cpp" "$ROOT/test/host-stub/esp/sim_stubs.cpp" "$ROOT/test/host-stub/esp/sim_alloc.cpp" \
     "$ROOT/src/control/mppt.cpp" "$ROOT/src/conf/conf.cpp" "$ROOT/src/adc/sensor_setup.cpp" "$ROOT/src/sim/vconv.cpp" "$ROOT/src/math/float16.cpp" "$ROOT/src/selftest/bflow_test.cpp" "$ROOT/src/selftest/measure_coil.cpp" -o "$OUT"
+if [ $# -eq 0 ] && [ -n "$SHIFTS" ]; then
+    set -- $(printf "%s\n" $DEFAULT | grep '^wx-' | grep -vxF "$(printf "%s\n" $SHIFT_FIXED)")
+fi
 [ $# -eq 0 ] && set -- $DEFAULT
+jobs=$(for s in "$@"; do if [ -n "$SHIFTS" ]; then for d in $SHIFTS; do echo "$s@$d"; done; else echo "$s"; fi; done)
 # every scenario runs; the exit status reports whether any failed
+if [ "$J" -le 1 ]; then
+    rc=0
+    for j in $jobs; do
+        echo "######## $j"
+        d=${SIM_TSHIFT-}; [ "${j#*@}" = "$j" ] || d=${j#*@}
+        SIM_TSHIFT=$d "$OUT" "${j%@*}" || { e=$?; rc=1; echo "######## $j exit $e"; }
+    done
+    exit $rc
+fi
+L=$(mktemp -d /tmp/mppt-sim-j.XXXXXX)
+trap 'rm -rf "$L"' EXIT
+printf "%s\n" $jobs | OUT=$OUT L=$L D0=${SIM_TSHIFT-} xargs -P "$J" -I{} sh -c '
+    j={}; d=$D0; [ "${j#*@}" = "$j" ] || d=${j#*@}
+    { echo "######## $j"; SIM_TSHIFT=$d "$OUT" "${j%@*}"; e=$?; [ $e = 0 ] || echo "######## $j exit $e"; echo $e > "$L/$j.rc"; } > "$L/$j.log" 2>&1' || true
 rc=0
-for s in "$@"; do
-    echo "######## $s"
-    "$OUT" "$s" || { e=$?; rc=1; echo "######## $s exit $e"; }
+for j in $jobs; do
+    cat "$L/$j.log" 2>/dev/null
+    # no rc file: the job itself died
+    [ "$(cat "$L/$j.rc" 2>/dev/null)" = 0 ] || { [ -f "$L/$j.rc" ] || echo "######## $j exit 255 (no result)"; rc=1; }
 done
 exit $rc

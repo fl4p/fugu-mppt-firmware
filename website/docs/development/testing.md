@@ -48,7 +48,8 @@ and every pull request that changes `src/`, `test/host-stub/`, `config/` or `com
 
 `test/host-stub/mppt-sim.sh [scenario ...]` builds `mppt-sim.cpp` with the real `src/control/mppt.cpp`, sensor setup and the
 virtual converter plant (`src/sim/vconv.cpp`), then runs the named scenarios (default: all, `--list` prints them). The
-exit status reports whether any scenario failed. `minpulse-sim.sh` runs closed-loop checks on top of it.
+exit status reports whether any scenario failed. `-j N` runs N scenarios at a time; `--shift` repeats each scenario
+with its events later (see [Simulation](simulation.md)). `minpulse-sim.sh` runs closed-loop checks on top of it.
 
 ## Host Python tests
 
@@ -68,10 +69,17 @@ changes `etc/`, `test/host_py/`, `config/`, `src/`, `website/docs/reference/conf
 `main`, the hook runs these tests against the pushed commit on a remote host (`PREPUSH_HOST`, through `offload`):
 
 - the host unit tests that `host-tests.sh --affected` selects for the changed files;
-- the Python suite, when the `Python tests` workflow would run.
+- the Python suite, when the `Python tests` workflow would run;
+- all closed-loop scenarios, when the `Host tests` workflow would run, on a second host (`PREPUSH_SIM_HOST`) of CI's
+  architecture and compiler, because simulation results differ between platforms;
+- the weather scenarios at shifted event times (`mppt-sim.sh --shift`, shifts `PREPUSH_SHIFTS`), when control code or the
+  simulator changed.
 
 A test that fails or cannot run refuses the push; logs stay in `/tmp/prepush-<sha8>`. `SKIP_PREPUSH_TESTS=1` skips
-the hook once. The closed-loop scenarios and the firmware build run only in CI.
+the hook once. A run can take longer than the remote keeps the push connection open, so run
+`etc/pre-push-tests.sh --check [REV]` first: it runs the same tests for `REV` (default `HEAD`) against `origin/main`. A
+pass is recorded for the tree of the tested paths, so the push after it, or after a rebase over commits outside those
+paths, skips the run. The firmware build runs only in CI.
 
 ## On-target unit tests
 

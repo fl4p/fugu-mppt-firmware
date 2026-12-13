@@ -171,6 +171,7 @@
 //     second: == DPNOISE has per mode the std of dP between consecutive period averages at a fixed duty (sigma_dP0),
 //     the share of periods whose dP passes the tracker's threshold, and the ripple detector's SNR
 //   SIM_T=600 wx run length [s], SIM_TR=5 wx trace interval [s], SIM_V=1 firmware log in wx/shade runs
+//   SIM_TSHIFT=30 wx: weather events, windows and run length 30 s later (mppt-sim.sh --shift)
 //   SIM_KEEP_FS=1 keeps the temp littlefs dir (/tmp/mppt-sim-XXXXXX), removed at exit otherwise
 //   SIM_FINE=t0,t1 /tmp/mppt-sim c              # per-tick sensor trace between t0 and t1 [s]
 //   SIM_TTRACE=t0,t1 /tmp/mppt-sim wx-dusk      # one line per tracker decision (duty, Vin, P, direction, LS) in t0..t1
@@ -1229,6 +1230,7 @@ struct Wx {
     float holdAh = 0;                        // > 0: BMS charge [Ah] at t = 0 vs a 280 Ah full reference (partial hold)
     double ah = 0;                           // charge into the pack since t = 0 [Ah]
     double preFrom = -1, preTo = -1;         // HOLDSHADE: window with PV above the load
+    double t0 = 0;                           // SIM_TSHIFT
 
     void init() {
         PvModel m;
@@ -1245,7 +1247,16 @@ struct Wx {
             mppt.manualTarget = (uint16_t) std::lround(manual * (float) converter.pwmMaxDriver());
     }
 
+    // SIM_TSHIFT: the scenario's events d s later, its t = 0 weather until then
+    void shift(double d) {
+        t0 = d, T += d, statsFrom += d;
+        for (double *x : {&sweepAt, &preFrom, &preTo}) if (*x >= 0) *x += d;
+        for (double &x : sweepsAt) x += d;
+        if (bmsAt > 1) bmsAt += d;
+    }
+
     void apply(double t) {
+        t = std::max(0.0, t - t0);
         const float c = trackAt(cloud, t, 1) * std::exp(ramp * (float) std::max(0.0, t - 120)) *
                         (1 + wobA * (float) std::sin(6.283185 * wobF * t));
         float gMax = 0;
@@ -1257,7 +1268,7 @@ struct Wx {
         }
         g_vconv.setPvString(n, g, n > 1 && w[1] > 0 ? w : nullptr, vd);
         if (vocDrift != 0) {
-            const double t1 = driftT > 0 ? driftT : T;
+            const double t1 = driftT > 0 ? driftT : T - t0;
             const float v = voc * (1 + vocDrift * (float) std::clamp((t - driftT0) / (t1 - driftT0), 0.0, 1.0));
             if (std::fabs(v - vocNow) > 1e-3f) g_vconv.setPv(isc, vocNow = v, k);
         }
@@ -1489,6 +1500,7 @@ static void ovlTick() {
 
 static int runWx(const std::string &name, Wx &wx) {
     if (const char *e = getenv("SIM_T")) wx.T = atof(e);
+    if (const char *e = getenv("SIM_TSHIFT")) wx.shift(atof(e));
     g_verbose = getenv("SIM_V") != nullptr;
     const double trEvery = getenv("SIM_TR") ? atof(getenv("SIM_TR")) : wx.T / 60;
     // exact series string by default on the bypass-diode scenarios; SIM_PV_EXACT=0/1 overrides

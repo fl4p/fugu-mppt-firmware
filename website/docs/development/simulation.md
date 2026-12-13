@@ -178,7 +178,17 @@ test/host-stub/mppt-sim.sh sanity wx-cloud    # build, run two scenarios
 test/host-stub/mppt-sim.sh --list             # print the default scenario list, no build
 OUT=/tmp/sim-b test/host-stub/mppt-sim.sh     # build to /tmp/sim-b
 /tmp/sim-b wx-shade2                          # run one scenario with the built binary
+test/host-stub/mppt-sim.sh -j 8 a b c         # eight scenarios at a time, output in order
+test/host-stub/mppt-sim.sh --shift "30 60 90" # each weather scenario three times, events 30, 60, 90 s later
 ```
+
+### Shifted event times
+
+`--shift` runs each scenario once per shift with `SIM_TSHIFT` set; the names in the output read `scenario@shift`.
+Without names it takes the weather scenarios not listed in `SHIFT_FIXED`. The shift delays the scenario's weather events,
+its result windows and its run length, so the controller's timers (scan interval, sweep interval, backoff) meet the
+events at a different phase. A scenario that passes at some shifts and fails at others passes by timing. Scenarios
+that check an exact event order tied to the boot clock are listed in `SHIFT_FIXED` with the reason.
 
 The script runs every scenario it is given and exits non-zero if any failed. The default list takes about 30 CPU
 minutes. The `Host tests` GitHub workflow runs it in eight parallel shards on every push to `main` that changes
@@ -224,6 +234,7 @@ common ones:
 | Variable | Effect |
 |---|---|
 | `SIM_T`, `SIM_TR` | Run length and trace interval of weather scenarios, in seconds |
+| `SIM_TSHIFT` | Weather scenarios: events, result windows and run length that many seconds later; the weather of t = 0 until then |
 | `SIM_V=1` | Print the firmware log in weather and shade runs |
 | `SIM_ADC_HZ` | ADC tick rate (default 450 Hz) |
 | `SIM_CONF` | Conf overrides, for example `coil.conf:L0=80e-6,vconv.conf:plant_c_out=470e-6` |
