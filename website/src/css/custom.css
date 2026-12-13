@@ -60,7 +60,66 @@ tr:has(> td > a[id]:target) {
 
 /* phones: table code wraps at its <wbr> joints, so keep the description of a wide table readable */
 @media (max-width: 996px) {
-  table:has(th:nth-child(4)) td:last-child {
+  table:not(.conf-table):has(th:nth-child(4)) td:last-child {
     min-width: 14rem;
+  }
+}
+
+/* wider screens keep a config key on one line */
+@media (min-width: 701px) {
+  table.conf-table td:first-child code {
+    white-space: nowrap;
+  }
+}
+
+/* phones: a config key table becomes one card per key (key / type, unit, default / description) */
+@media (max-width: 700px) {
+  table.conf-table,
+  table.conf-table tbody,
+  table.conf-table tr,
+  table.conf-table td {
+    display: block;
+  }
+  table.conf-table {
+    overflow: visible;
+  }
+  table.conf-table thead {
+    display: none;
+  }
+  table.conf-table tr {
+    border: 1px solid var(--ifm-table-border-color);
+    border-radius: var(--ifm-global-radius);
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+  }
+  table.conf-table td {
+    border: none;
+    padding: 0;
+  }
+  table.conf-table td:first-child {
+    font-weight: var(--ifm-font-weight-semibold);
+  }
+  table.conf-table td:nth-child(2),
+  table.conf-table td:nth-child(3),
+  table.conf-table td:nth-child(4) {
+    display: inline-block;
+    margin: 0.2rem 1rem 0.35rem 0;
+    font-size: 0.875rem;
+  }
+  table.conf-table td:nth-child(2):empty,
+  table.conf-table td:nth-child(4):empty {
+    display: none;
+  }
+  table.conf-table td:nth-child(2)::before {
+    content: 'unit ';
+    color: var(--ifm-color-emphasis-600);
+  }
+  table.conf-table td:nth-child(3)::before {
+    content: 'type ';
+    color: var(--ifm-color-emphasis-600);
+  }
+  table.conf-table td:nth-child(4)::before {
+    content: 'default ';
+    color: var(--ifm-color-emphasis-600);
   }
 }

@@ -73,6 +73,9 @@ Rules in the root CLAUDE.md ("Documentation site") apply; this file adds the tra
   code of table cells (13+ characters), so keys and command forms wrap on a phone; copied text is unchanged.
   The theme would render such code as a code block, so `src/theme/MDXComponents/Code.js` keeps it inline.
   Check a table layout change at phone width (412 px) in both themes.
+- **Config tables are cards on phones.** `conf-key-anchors.mjs` gives `| key |` and `| suffix |` tables (columns
+  key/suffix, unit, type, default, description) the class `conf-table`; below 700 px `custom.css` shows each row
+  as a card and relies on that column order, so keep it.
 - **Local search is empty under `npm start`.** Test it with `npm run build && npx docusaurus serve`.
 - **Plugin edits need a cold build cache.** After changing a remark/rehype plugin, `rm -rf
   node_modules/.cache` before building: the cache is not keyed on plugin code, so pages build with the
