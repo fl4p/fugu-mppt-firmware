@@ -177,7 +177,10 @@ mppt-sim at origin/main 8a2baf10 (`test/host-stub/mppt-sim.sh` build), scenario 
 
 The flat 0.963 mF 6 W rows came from probes started at 75 and 90 s: at 60 s the firmware refused the probe in
 both runs (`cin-probe refused`), and fitting that window, which holds no probe, returned 1.248 mF flagged
-UNRELIABLE (exit 2); `cin_probe.py fit` now refuses a window with fewer than 4 full passes or a Vin swing below 8 % of Vin (the sim tracker's own low-power oscillation, +-1.7 V at ~2.5 s, otherwise fitted as a probe). Two flat runs at
+UNRELIABLE (exit 2); `cin_probe.py fit` now refuses a window with fewer than 4 full passes or a Vin swing below 8 % of Vin (the sim tracker's own low-power oscillation, +-1.7 V at ~2.5 s, otherwise fitted as a probe). The swing is the median over the retained passes of each pass's 2-98 % Vin span (5-point smoothed), so one
+spike or NaN cannot pass tracker motion; the full-pass filter uses the same span. With it the hardware refits give
+flat 07:59 0.412 mF from 5 passes (its first leg no longer kept; table: 0.407, 6 passes) and fry 08:20 1.401 mF
+(table: 1.403); the other four are unchanged. Two flat runs at
 18 W / 2000 ms also carried the UNRELIABLE flag (cap term < 2 % of P) yet landed within 1.6 % of the plant; numerical
 agreement there does not make those fits reliable identifications.
 

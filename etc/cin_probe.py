@@ -175,19 +175,24 @@ def fit(rows, drift=True, tau=0.0):
     return out
 
 
-def analyse(t, v, p, d, nbins=8, eta=0.97, drift=True, plot=None, tau=0.0):
+def analyse(t, v, p, d, nbins=8, eta=0.97, drift=True, plot=None, tau=0.0, min_swing=MIN_SWING):
+    ok = np.isfinite(t) & np.isfinite(v) & np.isfinite(p) & np.isfinite(d)
+    t, v, p, d = t[ok], v[ok], p[ok], d[ok]
     segs = passes(t, d)
     # full passes only: the first leg from the operating point, the fade back and P&O steps cover less
-    span = [np.ptp(v[a:b]) for a, b, _ in segs]
+    vs = _smooth(v, 5)
+    span = [np.subtract(*np.percentile(vs[a:b], [98, 2])) for a, b, _ in segs]
+    segs0 = segs
     segs = [g for g, w in zip(segs, span) if w >= 0.7 * max(span)] if segs else segs
     ns = [s for *_, s in segs]
     if 1 not in ns or -1 not in ns:
         raise SystemExit(f"need passes in both directions, got {ns}")
     if len(segs) < MIN_PASSES:
         raise SystemExit(f"{len(segs)} full passes, the fit needs {MIN_PASSES}")
-    sw = max(span) / np.median(v)
-    if sw < MIN_SWING:
-        raise SystemExit(f"Vin swing {sw * 100:.1f} % of Vin, below {MIN_SWING * 100:.0f} %: tracker motion, not a cin-probe")
+    sw = np.median([w for g, w in zip(segs0, span) if g in segs]) / np.median(v)
+    if not np.isfinite(sw) or sw < min_swing:
+        raise SystemExit(f"Vin swing {sw * 100:.1f} % of Vin, below {min_swing * 100:.0f} %: tracker motion, not a "
+                         f"cin-probe (a probe with a small dv: --min-swing)")
     rows, edges = bin_table(t, v, p, segs, nbins)
     f = fit(rows, drift, tau)
     c, ce = f["etaC"]
@@ -303,7 +308,7 @@ def cmd_fit(args):
             m &= a[:, 0] <= float(args.end)
         a = a[m]
         f = analyse(a[:, 0], a[:, 1], a[:, 2], a[:, 3], args.bins, args.eta, not args.no_drift, args.plot,
-                    None if args.fit_tau else args.tau)
+                    None if args.fit_tau else args.tau, args.min_swing)
         return 0 if f["reliable"] else 2
     if args.run:
         meta = json.load(open(args.run))
@@ -313,7 +318,8 @@ def cmd_fit(args):
     else:
         dev, t0, t1 = args.device, _epoch(args.start), _epoch(args.end)
     t, v, p, d = fetch(dev, t0, t1)
-    f = analyse(t, v, p, d, args.bins, args.eta, not args.no_drift, args.plot, None if args.fit_tau else args.tau)
+    f = analyse(t, v, p, d, args.bins, args.eta, not args.no_drift, args.plot, None if args.fit_tau else args.tau,
+                args.min_swing)
     return 0 if f["reliable"] else 2
 
 
@@ -331,6 +337,8 @@ def main():
     f.add_argument("--run"), f.add_argument("--device"), f.add_argument("--start"), f.add_argument("--end")
     f.add_argument("--csv", help="whitespace columns t Ui P duty (mppt-sim SIM_TELE); --start/--end in its seconds")
     f.add_argument("--bins", type=int, default=8), f.add_argument("--eta", type=float, default=0.97)
+    f.add_argument("--min-swing", type=float, default=MIN_SWING,
+                   help="median pass Vin span / Vin below which the window is refused (lower it for a small dv)")
     f.add_argument("--no-drift", action="store_true"), f.add_argument("--plot")
     f.add_argument("--tau", type=float, default=0.0, help="fixed lag of P behind Vin [s]")
     f.add_argument("--fit-tau", action="store_true", help="fit the lag (needs a range across the MPP)")
