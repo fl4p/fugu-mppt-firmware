@@ -49,6 +49,7 @@ Retest sequence (2026-12-13 correction: a restart *while stale* exercises the RT
    until the unpause, then `stale-full hold-off ended: cells fresh`. Fail: flat converts after the release.
 5. Release the locks; record the log lines here.
 
-Scheduled 2026-12-13: havan Paseo 6e351c2e runs this sequence unattended every 30 min 10:00-14:30 UTC on 12-15..12-21
+Scheduled 2026-12-13: havan Paseo a34500d0 runs this sequence unattended every 30 min 10:00-14:30 UTC on 12-15..12-24
 once both units report float with fresh cells (gate lock `testb-gate`, done file `~/.cache/testb-restored-latch.done`
-on havan), and records the result here.
+on havan), and records the result here. Both units terminated on 12-13 (CV hold ~15:10, float ~15:40 UTC), so the next full charge is
+due ~12-20 (`full_charge_interval` 7 d).
