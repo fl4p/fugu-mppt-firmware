@@ -36,5 +36,15 @@ wait for it rather than force a full charge. Sim cover meanwhile: all 9 `cv-hold
 including `cv-hold-stale-restore` and `-reboot`.
 
 The 12-10 run (both terminated after an OTA reboot) did not hold off: the restored latch was dropped for stale data
-before the hold-off ran (fixed in 3509b49b). Retest: both terminated, batmon paused, then `restart` flat while stale;
-expect flat to stay off after its boot (no `restored termination released` without a hold-off).
+before the hold-off ran (fixed in 3509b49b).
+
+Retest sequence (2026-12-13 correction: a restart *while stale* exercises the RTC-retained hold-off of
+`cv-hold-stale-reboot`, not the 3509b49b path):
+
+1. Both units report float (`charge_watch` `float`), cell data fresh. Take the `fry` and `flat` locks, announce on `fugu`.
+2. `restart` flat while BMS data is fresh; wait for `termination restored (full …s ago)` (first fresh cell frame).
+3. About 60 s later pause batmon on havan for 540 s with an auto-unpause on havan.
+4. Pass: at about pause + 180 s flat logs `restored termination released: BMS data n/a` and, in the same second,
+   `BMS cells stale near full (…, terminated): converter held off`; fry holds off on its normal latch; both near 0 W
+   until the unpause, then `stale-full hold-off ended: cells fresh`. Fail: flat converts after the release.
+5. Release the locks; record the log lines here.
