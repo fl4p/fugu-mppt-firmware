@@ -39,6 +39,16 @@ entries:
     cli:_ZNK14MpptController11hsIdleCheckEv (noflash)
     mppt:_ZNK14MpptController11hsIdleCheckEv (noflash)
     bflow_test:_ZNK14MpptController11hsIdleCheckEv (noflash)
+    mppt:_ZNK14BatteryCharger8Iout_maxEv (noflash)
+    cli:_ZNK14BatteryCharger8Iout_maxEv (noflash)
+    lf_tasks:_ZNK14BatteryCharger8Iout_maxEv (noflash)
+    bflow_test:_ZNK14BatteryCharger8Iout_maxEv (noflash)
+    mppt:_ZNK14BatteryCharger9sweepHoldEv (noflash)
+    mppt:_ZNK14MpptController13powerSettleMsEv (noflash)
+    bflow_test:_ZNK14MpptController13powerSettleMsEv (noflash)
+    mppt:_ZN14MpptController8settleMsEPK6Sensor (noflash)
+    bflow_test:_ZN14MpptController8settleMsEPK6Sensor (noflash)
+    mppt:_ZNK20SynchronousConverter10forcedPwm_Ev (noflash)
 
 [mapping:rt_extra_system]
 archive: libesp_system.a
