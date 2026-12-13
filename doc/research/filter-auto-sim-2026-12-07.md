@@ -796,5 +796,28 @@ lower, pair-phase0 3.514 -> 3.506 V) and 7 with bus:
 | cv-hold-day | PASS | PASS | PASS |
 
 Neither lands: each moves single-seed peaks by a few mV around the 15 mV limit, and A's mean also fires on noise
-inside the hold. Not pursued until the field frame jitter is known; any charger change waits for the
-restored-latch field test (~12-17) and needs a review and a field check.
+inside the hold.
+
+### Field frame jitter
+
+batmon (`bat_caravan`, 8 cells), 168 ten-minute windows from 2026-11-23 to 12-11 with the highest cell above
+3.44 V and a mean current above 3 A. A window counts as loaded when the current dips below -2 A (inverter load).
+The metric is the second difference of the highest cell on a 12 s frame grid, the ibat frame the latest current
+before it, as the charger pairs them; the pair-rate noise is this divided by 12 s.
+
+| | windows | raw (std) | less 1.5 mOhm x ibat | sim |
+|---|---|---|---|---|
+| quiet | 106 | 2.0 mV | 1.4 mV (p90 2.8) | 1.2 mV, no bus |
+| loaded | 62 | 8.3 mV | 2.9 mV (p90 7.2) | 4.1 mV, spiky bus |
+
+- 1.5 mOhm (R_OHM) removes the most jitter of 1.5/3/5 mOhm, so the charger's ohmic term matches the pack.
+- What is left under load is about twice the quiet level and close to the sim's spiky-bus case. The sim's frame
+  noise is not an artefact of its tick sampling.
+- Field entries do not show the failure. Days with a loaded window in the approach band (3.465-3.500 V) since
+  the ibat-step cap (12-01): 12-05, 12-07 and 12-08, peaks 3.507, 3.508 and 3.510 V (10-minute maxima). 11-25,
+  before it, peaked at 3.521 V.
+- The field load is intermittent (loaded windows between quiet ones); the sim's ripple runs through the whole
+  approach. The sim case is a worst case, not one the fleet has met.
+
+No charger change for now. If a field entry above cv_eoc + 15 mV shows up with load in the approach, B is the
+starting point; any change waits for the restored-latch field test (~12-17) and needs a review and a field check.
