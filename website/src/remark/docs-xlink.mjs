@@ -33,6 +33,7 @@ const TOPICS = {
   'development/debugging/profiling.md': /sprofiler|\brtprof\b|profiling/gi,
   'guide/updating/ota-ble.md': /\bota-ble\b|\bota_ble\b|OTA over BLE/gi,
   'internals/ota.md': /pending verify|boot watchdog|rollback=VALID/gi,
+  'internals/bms-feeds.md': /BMS advert|advert fallback/gi,
   'guide/usb-drive.md': /USB_MSC|USB config drive/gi,
   'reference/config/extport.md': /VE\.Direct|\bextport\b/gi,
   'guide/telemetry/index.md': [/InfluxDB|Home Assistant/gi, 5],
@@ -51,7 +52,7 @@ const ALSO = {
   'development/sync/beacon-sync.md': ['development/sync/index.md', 'reference/config/sync.md'],
   'development/sync/wired-sync.md': ['development/sync/index.md'],
   'guide/telemetry/index.md': ['reference/telemetry-fields.md', 'reference/config/tele.md'],
-  'guide/charging/bms-integration.md': ['reference/config/mqtt.md'],
+  'guide/charging/bms-integration.md': ['reference/config/mqtt.md', 'internals/bms-feeds.md'],
   'guide/updating/ota-ble.md': ['reference/ble/ota.md'],
 };
 // Pages that list every topic in passing (command and flag references) are exempt.

@@ -16,14 +16,9 @@ bridge that publishes plain numbers to MQTT or Home Assistant, for example
 
 ## Benefits
 
-With the cell voltages available, the charger keeps the highest cell below the BMS cut-off. This gives:
-
-- no BMS over-voltage cut-off and no disconnect transient,
-- more time for cell balancing,
-- proper [termination](lfp-charging.md) instead of a trickle charge into a full pack.
-
-Without this data, a BMS may disconnect the battery at any time during charging, for example on a cell over-voltage.
-Only the fast shutdown limits the resulting transient at the charger output.
+With the cell voltages, the charger keeps the highest cell below the BMS cut-off: no over-voltage disconnect and its
+transient at the charger output, more time for balancing, and proper [termination](lfp-charging.md) instead of a
+trickle charge into a full pack.
 
 ## Quick start
 
@@ -39,12 +34,13 @@ svc rs mqtt
 status
 ```
 
-The topic names depend on your BMS bridge. `status` shows the BMS feed (`vcell_high` with its age, `ibat`).
+The topic names depend on your BMS bridge. `status` must then show a fresh `vcell_high` (with its age) and `ibat`;
+if not, check that `svc list` shows `mqtt` running.
 
 ## Topics
 
-Configure the topics in [`mqtt.conf`](../../reference/config/mqtt.md). All payloads are a plain decimal number, for
-example `3.412`. The following table lists the topic keys:
+Configure the topics in [`mqtt.conf`](../../reference/config/mqtt.md). Each payload is a plain decimal number, for
+example `3.412`:
 
 | `mqtt.conf` key | Payload | Used for |
 |---|---|---|
@@ -57,21 +53,14 @@ example `3.412`. The following table lists the topic keys:
 | `bat_voltage_topic` | pack voltage, V | output wiring resistance fit (with `ibat_topic`); see [wire-fault protection](../../reference/config/limits.md#output-wire-fault-protection) |
 | `cell_voltages_delta_topic` | cell-voltage spread (max − min), V (≥ 0) | early end of a [top-balancing](lfp-charging.md#top-balancing) run |
 
-A temperature outside −40…100 °C drops that sensor, and a sensor without a frame for 1 h expires.
-
-:::note Non-numeric payloads
-The firmware logs and ignores a payload that is not a plain number: empty payloads, text such as Home Assistant's
-`unavailable`, numbers with a unit such as `3.4V`, `nan` or `inf`, and payloads of 32 bytes or more. Values out of
-range are ignored the same way: a cell or pack voltage ≤ 0, and a negative current limit, charge or cell spread.
-An ignored frame on `cell_voltages_max_topic` leaves the last good value in use until it goes stale after 180 s
-(see [Stale data and fallback](#stale-data-and-fallback)).
-:::
+A payload that is not a plain number (`unavailable`, `3.4V`) or is out of range is ignored; see
+[Payloads](../../internals/bms-feeds.md#payloads) for the ranges and which values are logged.
 
 ## Home Assistant
 
-For a BMS that Home Assistant already knows, a build with `CONFIG_FUGU_WITH_HA_BMS=y` reads the same values from
-Home Assistant entities (service `ha`); the charger uses them when `charger.conf` has `bms_source=ha`. To connect it, run these console commands with your address, token and
-entities, and set the remaining entity keys of [`ha.conf`](../../reference/config/ha.md) the same way:
+A build with `CONFIG_FUGU_WITH_HA_BMS=y` reads the same values from Home Assistant entities (service `ha`), used by
+the charger with `charger.conf::bms_source=ha`. Run these commands with your address, token and entities, and set
+the other entity keys of [`ha.conf`](../../reference/config/ha.md) the same way:
 
 ```
 set-config ha.conf url http://<home-assistant-ip>:8123
@@ -83,15 +72,12 @@ svc on ha
 restart
 ```
 
-`ha find` lists Home Assistant instances on the local network with their URLs. Each `mqtt.conf` topic key has an
-`ha.conf` entity key with the same role, for example `bat_temp_entity` for `bat_temp_topic`. The service converts
-units that differ from the [topic table](#topics), such as mV, mA, mAh, °F and K. With `bms_source=ha` the charger
-ignores the `mqtt.conf` BMS topics; `iout_lim_topic` keeps working.
+`ha find` lists Home Assistant instances on the local network. Each topic key has an entity key with the same role
+(`bat_temp_entity` for `bat_temp_topic`), and the service converts units such as mV, mAh and °F. With
+`bms_source=ha` the charger ignores the `mqtt.conf` BMS topics; `iout_lim_topic` keeps working.
 
-`ha` shows the link and the last value of each entity with its age. `status` shows the values the charger uses.
-A steady value goes to the charger again every 10 s while any of the entities reports, see
-[Updates](../../reference/config/ha.md#updates).
-The converter's own values reach Home Assistant over MQTT, see [Telemetry & Home Assistant](../telemetry/index.md).
+`ha` shows the link and the last value of each entity with its age; `status` shows the values the charger uses.
+[Updates](../../reference/config/ha.md#updates) describes how often values reach the charger.
 
 ## Bluetooth BMS
 
@@ -121,23 +107,21 @@ To connect a BMS:
    restart
    ```
 
-Most BMS boards accept one connection at a time. While the converter holds the link, batmon-ha or a phone app cannot
-reach the BMS, and no other charger gets its values. For several chargers on one battery, use a bridge and the MQTT
-topics instead.
+Most BMS boards accept one connection at a time: while the converter holds it, batmon-ha, a phone app or another
+charger cannot reach the BMS. For several chargers on one battery, use a bridge and the MQTT topics.
 
-`bms` shows the link and the last sample, and `status` shows the values the charger uses. A lost link delivers
-nothing, so the [stale-data fallback](#stale-data-and-fallback) applies as for MQTT. See
-[`bms.conf`](../../reference/config/bms.md) for the keys and the connection behaviour.
+`bms` shows the link and the last sample. A lost link delivers nothing, so the
+[stale-data fallback](#stale-data-and-fallback) applies as for MQTT. [`bms.conf`](../../reference/config/bms.md)
+lists the keys and the connection behaviour.
 
 ## BLE advert fallback
 
 In builds with `CONFIG_FUGU_WITH_BMS_ADV`, the charger can take the BMS values from BLE advertisements while the
-MQTT or Home Assistant feed is down, for example during a broker or Wi-Fi outage. batmon-ha broadcasts each sample
-of one BMS as a short frame from a Bluetooth adapter in radio range of the converters (its `fugu_adv` options).
-The frame carries the highest cell voltage, battery current, pack voltage, remaining charge, capacity, cell
-spread and two temperatures.
+MQTT, Home Assistant or Bluetooth BMS feed is down, for example during a broker or Wi-Fi outage. batmon-ha broadcasts each sample
+of one BMS as a short signed frame from a Bluetooth adapter in radio range of the converters (its `fugu_adv`
+options).
 
-Both ends need the same key of 32 hex digits, for example from `openssl rand -hex 16`: batmon-ha's `fugu_adv_key`
+Both ends need the same key of 32 to 64 hex digits (an even count), for example from `openssl rand -hex 16`: batmon-ha's `fugu_adv_key`
 and the converter's `ble.conf::bms_adv_key`:
 
 ```
@@ -145,77 +129,25 @@ set-config ble.conf bms_adv_key <hex key>
 svc rs ble
 ```
 
-While `bms_adv_key` is set, the converter scans passively for 50 ms every second. It uses the frames only when:
+The converter uses the frames only while a configured MQTT, Home Assistant or Bluetooth BMS feed has been silent for
+30 s, and not before its clock is set (after a power-on reset with no network). `ble` shows the scan counters and
+whether the frames are in use; [BLE advert fallback](../../internals/bms-feeds.md#ble-advert-fallback) gives the
+rules.
 
-- a BMS cell source is configured in [`mqtt.conf`](../../reference/config/mqtt.md),
-  [`ha.conf`](../../reference/config/ha.md) or [`bms.conf`](../../reference/config/bms.md), so the frames stand
-  in for an existing feed;
-- that feed has delivered no value for 30 s.
+## Missing BMS data {#stale-data-and-fallback}
 
-The charger returns to the feed with the feed's first new value of any kind. `ble` shows the scan counters and whether the
-frames are in use.
-
-The converter accepts a frame only when:
-
-- its truncated HMAC-SHA256 tag matches the shared key;
-- its highest cell voltage is between 1 and 5 V;
-- its sample time is newer than the last frame's and within 10 s of the converter's clock.
-
-Without a set clock (after a power-on reset with no network), the converter drops all frames, because their age
-cannot be checked. A software restart keeps the clock. As with MQTT, the 180 s
-[stale-data](#stale-data-and-fallback) timeout runs from the frame's arrival. batmon-ha withdraws the
-advertisement after 60 s without a sample, so a lost BMS link still ends in
-[stale data](#stale-data-and-fallback).
-
-## Data flow
-
-The following diagram shows how the two BMS feeds reach the Vout controller:
-
-```mermaid
-flowchart LR
-  BMS -->|MQTT| V[vcell_high] --> P[pack voltage limit]
-  BMS -->|MQTT| I[ibat] --> T[termination / hold]
-  V --> T
-  P --> C[Vout controller]
-  T --> P
-```
-
-The charger uses the data in three places:
-
-- Pack voltage limit: the charger adjusts the Vout setpoint so that the highest cell stays at `charger.conf::cv_eoc`,
-  instead of charging to `vout_max` blind. See [LFP charging](lfp-charging.md).
-- Termination: the charger evaluates it on each new cell-voltage frame, and only while both the cell-voltage and the
-  current feed are fresh. See [Charge cycle](lfp-charging.md#charge-cycle).
-- Cell count: the charger derives it from the charger settings as `floor(vout_max / cv_eoc)`. With `vout_max=auto` it
-  detects the count from Vout at boot, and fresh BMS frames must agree with it
-  ([Pack detection](../../reference/config/charger.md#pack-detection)).
-
-## Stale data and fallback
-
-A feed is stale when no message arrived for 180 s. `VCELL_EXPIRATION_TIME_SEC` in `src/charge/charger.h` sets this timeout,
-and the same timeout applies to `ibat`. The following table shows the output voltage limit in each situation:
-
-| Situation | Output voltage limit |
-|---|---|
-| Cell voltage fresh and `charger.conf::bat_c` set | regulated on the highest cell |
-| Cell topic (or entity) configured, no data yet (boot) | `Vbat_fallback` − `vout_offset_max` |
-| Bulk charging, no cell frame for three learned frame intervals (20–180 s) | capped at the bus voltage + 0.1 V, output current at half its value, until the next frame or until the data turns stale ([late cell frames](../../internals/charger.md#late-cell-frames)) |
-| Cell data goes stale | glides to `Vbat_fallback` − `vout_offset_max` over 5 s |
-| Cell data goes stale while charging: highest cell below `cv_float` + 0.05 V, `bat_c` set, not terminated | held at bus voltage + 0.1 V, lowered to `Vbat_fallback` − `vout_offset_max` over 600 s |
-| Cell data goes stale while terminated, in a CV hold, or with the highest cell within 0.05 V of `cv_eoc` | converter off ([stale near full](../../internals/charger.md#stale-near-full)) |
-| No cell topic, or fresh cells with `bat_c` missing (or `auto` with no capacity yet) | `Vbat_fallback` |
-
-`Vbat_fallback` is `charger.conf::vout_max_fallback`, by default `N_cells × cv_float`. This float voltage does not
-overcharge a full pack. Without cell data the limit applies to the converter's own Vout reading, so a configured BMS
-whose cells are missing or stale lowers it by `vout_offset_max`: a reading that is low by up to that much then still
-keeps the pack at or below float, and a full pack carries the load until the data returns. The effective limit is never above `charger.conf::vout_max`. A CV hold at `cv_eoc` pauses
-with the converter off and resumes on fresh data within 600 s ([stale pause](../../internals/charger.md#stale-pause)). See also
-[stale cell data](../../internals/charger.md#stale-cell-data).
+BMS data is stale after 180 s without a message. The charger then falls back to the float voltage
+(`charger.conf::vout_max_fallback`, by default cells × `cv_float`) less `vout_offset_max`, regulated on its own Vout
+reading. It glides there; when the data dropped out mid-charge with the highest cell still below `cv_float` + 0.05 V,
+it first holds near the bus voltage and lowers the limit over 10 min. With the pack terminated, in a CV hold, or its
+highest cell within 0.05 V of `cv_eoc`, it turns the converter off. Fresh data ends that hold; without data, a pack
+idle below float voltage for 30 min, or a measured discharge, lets it charge again in short runs. [Stale data and fallback](../../internals/bms-feeds.md#stale-data-and-fallback) lists every case.
 
 :::note
 `vout_max_fallback` must be greater than `vout_offset_max` (default 0.6 V). The firmware rejects a smaller value,
 including `0`, at boot. Setup fails and the converter stays off, with the console available to fix the file. When BMS
-data is missing, the converter holds the fallback voltage. There is no setting that stops it instead.
+data is missing, the converter holds the fallback voltage, except near full (above). No setting turns the fallback
+off.
 :::
 
 :::warning
@@ -235,26 +167,18 @@ Their `charger.conf::iout_max` limits add up; to cap the pack charge current of 
 
 ### Charge current limit from the BMS
 
-Publish the allowed current to the topic in `iout_lim_topic`, for example from a BMS that reduces current near full or
-at low temperature. Each message replaces this converter's output-current limit. The `iset` console command and
-`charger.conf::iout_max` set the same value. It limits one converter's output, not the pack current: with several
-chargers each one needs its share, or use `charger.conf::ibat_pack_max` for the total.
-
-### Link check
-
-To check the BMS link, run these commands:
-
-```
-status
-svc list
-```
-
-`svc list` must show `mqtt` running, and `status` must show a fresh `vcell_high`. For topics the device publishes
-itself, see [MQTT topics](../../reference/mqtt.md).
+Each message on the `iout_lim_topic` topic replaces this converter's output-current limit, as `iset` does. It limits
+one converter, not the pack: with several chargers each needs its share, or use `charger.conf::ibat_pack_max` for
+the total. See [Output-current limit](../../reference/config/mqtt.md#output-current-limit).
 
 ## Further reading
 
 - [LFP charging](lfp-charging.md): what the charger does with the BMS data.
 - [`mqtt.conf`](../../reference/config/mqtt.md) and [`ha.conf`](../../reference/config/ha.md): the topic and entity keys.
+- [BMS feeds](../../internals/bms-feeds.md): payload checks, the advert fallback, how the charger uses the data and
+  every stale-data case.
 - [Charger internals](../../internals/charger.md#stale-cell-data): stale data, holds and parallel chargers.
+- [`bms.conf`](../../reference/config/bms.md) and [`ble.conf`](../../reference/config/ble.md): the Bluetooth BMS and
+  the advert key.
 - [MQTT topics](../../reference/mqtt.md): what the device publishes itself.
+- [Telemetry & Home Assistant](../telemetry/index.md): the converter's own values in Home Assistant.

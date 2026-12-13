@@ -118,7 +118,7 @@ The following key sets the age limit:
 
 The charger dates a value by its arrival. After the BMS stops reporting, the charger therefore keeps the last
 values for up to `max_age` plus its own expiry (180 s for cell voltage and current) before it falls back, see
-[Stale data and fallback](../../guide/charging/bms-integration.md#stale-data-and-fallback). One entity that keeps
+[Stale data and fallback](../../internals/bms-feeds.md#stale-data-and-fallback). One entity that keeps
 reporting keeps the whole source live, so a cell entity that froze next to a live current entity goes unnoticed. Use
 entities that one BMS integration updates together.
 

@@ -79,8 +79,8 @@ The client scans passively for the configured address for up to 10 s, then conne
   reboot.
 - The [setup access point](portal.md#heap-and-bluetooth) keeps Bluetooth on while the charger uses the client.
 
-A lost link delivers nothing, so the charger's [stale-data fallback](../../guide/charging/bms-integration.md#stale-data-and-fallback)
-takes over after 180 s. The BMS client and the [BLE advert fallback](../../guide/charging/bms-integration.md#ble-advert-fallback)
+A lost link delivers nothing, so the charger's [stale-data fallback](../../internals/bms-feeds.md#stale-data-and-fallback)
+takes over after 180 s. The BMS client and the [BLE advert fallback](../../internals/bms-feeds.md#ble-advert-fallback)
 share the radio: the advert scan pauses while the client scans or connects.
 
 ## Delivered values
