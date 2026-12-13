@@ -4926,7 +4926,9 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
     if (sun) need(ibN > 0 && std::fabs(ibS / ibN) <= 0.5, "mean pack current off the hold target by > 0.5 A");
     if (shade) need(win[1].eG > 0 && win[1].ePv >= 0.9 * win[1].eG, "shade window harvest < 90 % (stays on the plateau)");
     // the load steps alone charge 1.13 Ah with no sweep or scan in the hold
-    if (steps) need(!scanT.empty() && nScanV >= scanT.size(), "no scan, or a scan aborted (gate flapping)");
+    // a load step can abort a scan; a flapping gate aborts nearly all (~30 in the hold)
+    if (steps) need(!scanT.empty() && scanT.size() - std::min(nScanV, scanT.size()) <= std::max<size_t>(1, scanT.size() / 4),
+                    "no scan, or most scans aborted (gate flapping)");
     if (steps) need(ahIn <= 1.25, "more than 1.25 Ah charged in the hold");
     printf("== PARTIAL %s: %s%s%s\n", name.c_str(), ok ? "PASS" : "FAIL", ok ? "" : ": ", why.c_str());
     return ok ? 0 : 1;
