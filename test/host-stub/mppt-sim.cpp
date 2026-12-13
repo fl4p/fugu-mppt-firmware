@@ -90,6 +90,14 @@
 //                       the global peak near the Vin floor, three weaker maxima above it)
 //     wx-scan-low       -low's shade arriving after the boot sweep (pv_substrings=6): a scan reaches the peak within
 //                       1.05 x the Vin floor, as the sweep ran there ("== SCANLOW" harvest, wrong-peak)
+//     wx-hold-shade     fry 2026-12-12: holiday partial hold (60 % ceiling, BMS charge at it) follows a 5 A house load in
+//                       sun, then shade on 3 of 6 substrings drops the ~70 V plateau (~59 W) below the load, the GMPP
+//                       (~100 W) at ~31 V: PV-limited in the hold, a scan must find it (fails while any charge hold
+//                       gated scans); -low: the field's 49 W plateau, below the scan's 50 W floor, sweep_interval 600,
+//                       shade at 900 s: the periodic sweep finds it (fails while the partial hold gated sweeps). "== HOLDSHADE"
+//                       PASS = before the shade in the hold all along, ibat mean within 0.3 A, max <= 3 A, <= 0.02 Ah in,
+//                       CV >= 50 %;
+//                       after it harvest >= 90 % (-low 75) of GMPP, wrong-peak < 120 s (-low 600)
 //     wx-morning-shade-a, -b  fry's clear mornings 12-07 / 12-08: tracked on a diffuse plateau at ~65-70 V after a dim
 //                       sweep that ended at the Vin floor, while a 3-substring peak at ~34 V grows to ~3x it; its
 //                       candidate (0.97 x 3 shares) falls just below the scan floor and is probed at the floor
@@ -1211,6 +1219,10 @@ struct Wx {
     bool ovl = false;                        // OVL check (wx-ovl-*)
     float ioutMax = 0;                       // limits.conf lv_i_max, 0 = the mock's
     Track chipT;                             // chip temperature [C] (thermal power derate above temp_derate)
+    float iload = 0;                         // house load on the bus [A]: ibat = Iout - iload
+    float holdAh = 0;                        // > 0: BMS charge [Ah] at t = 0 vs a 280 Ah full reference (partial hold)
+    double ah = 0;                           // charge into the pack since t = 0 [Ah]
+    double preFrom = -1, preTo = -1;         // HOLDSHADE: window with PV above the load
 
     void init() {
         PvModel m;
@@ -1221,7 +1233,7 @@ struct Wx {
         vocNow = voc;
         g_vconv.setPv(isc, voc, k);
         g_vconv.setPvBlocking(noSink);
-        g_vconv.setBat(vbat, rbat);
+        g_vconv.setBat(vbat - rbat * iload, rbat); // the load as a Thevenin drop of the pack
         if (manual > 0)
             g_app.opMode = OpMode::Manual,
             mppt.manualTarget = (uint16_t) std::lround(manual * (float) converter.pwmMaxDriver());
@@ -1248,7 +1260,7 @@ struct Wx {
                                           : std::max(1.f, voc + vocLog * std::log(std::max(gMax, 1e-30f)));
             if (std::fabs(v - vocNow) > 1e-3f) g_vconv.setPv(isc, vocNow = v, k);
         }
-        if (!vbatT.empty()) g_vconv.setBat(trackAt(vbatT, t, vbat), rbat);
+        if (!vbatT.empty()) g_vconv.setBat(trackAt(vbatT, t, vbat) - rbat * iload, rbat);
         if (!chipT.empty()) g_simChipTemp = trackAt(chipT, t, 40);
     }
 };
@@ -1478,7 +1490,18 @@ static int runWx(const std::string &name, Wx &wx) {
     wx.init();
     wx.apply(0);
     // a BMS cell topic is configured, as on a live board: the start path waits for its data
-    if (wx.bmsResweep >= 0) mppt.charger.beginMqtt(ConfFile{{"cell_voltages_max_topic", "bms"}});
+    if (wx.bmsResweep >= 0 || wx.holdAh > 0) mppt.charger.beginMqtt(ConfFile{{"cell_voltages_max_topic", "bms"}});
+    // a full a day ago (BMS reference 280 Ah), holiday mode forced on: the deficit puts it at the ceiling
+    static ChargerRtc holdRtc{};
+    if (wx.holdAh > 0) {
+        auto &r = holdRtc;
+        r.magic = ChargerRtc::MAGIC, r.fullAgeS = 86400, r.bmsRef = 280.f, r.holiday = 1, r.override_ = 1;
+        r.sum = r.checksum(), r.bmsOff = 0, r.offSum = r.offChecksum();
+        mppt.charger.attachRtc(&r);
+    }
+    // HOLDSHADE: before the shade, chunks out of the partial hold, ibat sum / time, charge in, CV-limited time
+    double hsOut = 0, hsIb = 0, hsT = 0, hsAhIn = 0, hsCv = 0, hsHoldT = 0;
+    float hsIbMax = -1e9f;
     std::vector<double> dutyHist;
     if (g_ring) g_tickHook = ringTick, dutyHist.assign(1024, 0.0), g_ringRecFrom = std::max(0.0, wx.sweepAt);
     printf("# %s: clear-sky MPP %.0f W, Isc %.2f A, Voc %.0f V, %u substring(s), bat %.2f V / %.3f ohm, %.0f s\n",
@@ -1657,12 +1680,24 @@ static int runWx(const std::string &name, Wx &wx) {
         }
         if (wx.bmsAt >= 0 && tb >= wx.bmsAt) {
             static double nextI = 0, nextC = 0;
-            if (tb >= nextI) mppt.charger.batSt.updateBatCurrent(g_vconv.getIoutAvg()), nextI = tb + 4;
+            if (tb >= nextI) {
+                // the BMS remaining charge with each ibat frame
+                if (wx.holdAh > 0) mppt.charger.batSt.coulombCounter.setBmsCharge(wx.holdAh + (float) wx.ah, wallClockTicks());
+                mppt.charger.batSt.updateBatCurrent(g_vconv.getIoutAvg() - wx.iload), nextI = tb + 4;
+            }
             if (tb >= nextC) mppt.charger.batSt.setVcellHigh(wx.vcell), nextC = tb + 12;
         }
         const double q0 = g_qOut;
         run(0.02, 0);
         const double dt = tNow() - tb;
+        wx.ah += ((g_qOut - q0) - wx.iload * dt) / 3600;
+        if (wx.preTo > 0 && tb >= wx.preFrom && tb < wx.preTo && dt > 0) {
+            const double ib = (g_qOut - q0) / dt - wx.iload;
+            hsT += dt, hsIb += ib * dt, hsAhIn += std::max(0.0, ib) * dt / 3600, hsIbMax = std::max(hsIbMax, (float) ib);
+            hsOut += mppt.charger.partialHold() ? 0 : dt;
+            hsCv += mppt.getState() == MpptControlMode::CV ? dt : 0;
+        }
+        if (wx.preTo > 0 && tb >= wx.preFrom && mppt.charger.partialHold()) hsHoldT += dt;
 #if SCAN_ACTIVE_DEFINED
         if (it.act) itStep(it, tb);
 #endif
@@ -1975,6 +2010,21 @@ static int runWx(const std::string &name, Wx &wx) {
         const bool ok = ePv * pc >= 95 && tWrong < 60;
         printf("== SCANLOW %s: harvest %.1f %% (want >= 95), wrong-peak %.1f s (want < 60): %s\n", name.c_str(), ePv * pc,
                tWrong, ok ? "PASS" : "FAIL");
+        if (!ok) return 1;
+    }
+    if (wx.preTo > 0) {
+        // after the shade: PV-limited, on the GMPP; before it: the hold follows the load (ibat ~0, no charge pulse)
+        const double ibM = hsT > 0 ? hsIb / hsT : NAN, tAll = wx.T - wx.preFrom;
+        const bool pre = hsOut == 0 && hsT > 0 && std::fabs(ibM) <= 0.3 && hsAhIn <= 0.02 && hsIbMax <= 3 && hsCv >= 0.5 * hsT;
+        // -low: the periodic sweep 600 s apart, so up to ~600 s on the wrong peak
+        const bool low = name == "wx-hold-shade-low";
+        const double hMin = low ? 75 : 90, wMax = low ? 600 : 120;
+        const bool ok = pre && hsHoldT >= tAll - 1 && ePv * pc >= hMin && tWrong < wMax;
+        printf("== HOLDSHADE %s: before shade ibat mean %+.2f A (want |.| <= 0.3), charge in %.3f Ah (want <= 0.02), max"
+               " %.1f A (want <= 3), CV %.0f %%, out of hold %.0f s; in hold %.0f of %.0f s; after shade harvest %.1f %% of GMPP (want"
+               " >= %.0f), wrong-peak %.1f s (want < %.0f), sweeps %zu: %s\n", name.c_str(), ibM, hsAhIn, hsIbMax,
+               hsT > 0 ? 100 * hsCv / hsT : 0, hsOut, hsHoldT, tAll, ePv * pc, hMin, tWrong, wMax, g_sweepT.size(),
+               ok ? "PASS" : "FAIL");
         if (!ok) return 1;
     }
     if (name.rfind("wx-morning-shade", 0) == 0) {
@@ -2313,6 +2363,18 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
         fry6(250), wx.voc = 76.4f, wx.k = 0.84f, wx.vbat = 27.0f;
         wx.sub[3] = {{180, 1}, {240, 0.30f}}, wx.sub[4] = {{180, 1}, {240, 0.25f}}, wx.sub[5] = {{180, 1}, {240, 0.20f}};
         wx.statsFrom = 300, wx.T = 900;
+    } else if (sc == "wx-hold-shade" || sc == "wx-hold-shade-low") {
+        // fry 2026-12-12 16:04: holiday partial hold (60 % ceiling) follows a 5 A house load; shade on 3 substrings drops
+        // the ~70 V plateau below the load, the GMPP moves to ~31 V. PV-limited in the hold: a scan (plateau above the
+        // scan's 50 W floor) must find it; -low: the field's 49 W plateau, below the floor, sweep_interval 600: the
+        // periodic sweep (one may run in the sun before the shade) must find it
+        const bool low = sc == "wx-hold-shade-low";
+        fry6(210), wx.voc = 76.4f, wx.k = 0.84f, wx.vbat = 26.4f, wx.vcell = 3.30f, wx.iload = 5;
+        wx.bmsAt = 1, wx.holdAh = 168.2f; // 111.8 Ah below the 280 Ah full: at the 112 Ah ceiling
+        const double s0 = low ? 900 : 240;
+        const float sh[3] = {low ? 0.30f : 0.32f, low ? 0.25f : 0.28f, low ? 0.20f : 0.24f};
+        for (int i = 0; i < 3; ++i) wx.sub[3 + i] = {{s0, 1}, {s0 + 60, sh[i]}};
+        wx.preFrom = 60, wx.preTo = s0, wx.statsFrom = s0 + 60, wx.T = low ? 1800 : 1200;
     } else if (sc == "wx-sweep-shade" || sc == "wx-sweep-scan") {
         // two peaks, the 68.8 V one 10 % higher; a rising cloud edge during the sweep favours the later 57 V one.
         // The edge hides the dip between them: one maximum, no return pass, one re-sweep. -scan: substring count known
@@ -5562,8 +5624,11 @@ static int simMain(int argc, char **argv) {
         if (sc == "hs-cal") ov.insert(ov.end(), {{"hs_short", "1"}, {"pv_isc", "1.0"}});
         if (sc.rfind("hs-dawn", 0) == 0) ov.push_back({"noise_iout", "0.04"});
     }
-    if (sc.rfind("wx-bms-", 0) == 0) {
-        std::string c = "charger.conf:vout_max_fallback=26.8";
+    const bool holdShade = sc.rfind("wx-hold-shade", 0) == 0;
+    if (sc.rfind("wx-bms-", 0) == 0 || holdShade) {
+        std::string c = !holdShade ? "charger.conf:vout_max_fallback=26.8"
+                        : sc == "wx-hold-shade-low" ? "charger.conf:holiday_charge=0.6,charger.conf:holiday_ibat=1,tracker.conf:sweep_interval=600"
+                                                    : "charger.conf:holiday_charge=0.6,charger.conf:holiday_ibat=1";
         if (const char *e = getenv("SIM_CONF")) c = c + "," + e;
         setenv("SIM_CONF", c.c_str(), 1);
     }
@@ -5579,7 +5644,8 @@ static int simMain(int argc, char **argv) {
     if (sc == "rcal-ov") setenv("SIM_CONF", "limits.conf:hv_max=77.5", 1);
     if (sc == "rcal-sun") setenv("SIM_CONF", "coil.conf:L0=80e-6", 1);
     const bool n1 = sc.size() > 3 && sc.compare(sc.size() - 3, 3, "-n1") == 0;
-    const bool six = sc == "wx-sweep-scan" || sc == "wx-shade-rise" || sc == "wx-scan-low" || sc.rfind("wx-morning-shade", 0) == 0;
+    const bool six = sc == "wx-sweep-scan" || sc == "wx-shade-rise" || sc == "wx-scan-low" || sc.rfind("wx-hold-shade", 0) == 0 ||
+                     sc.rfind("wx-morning-shade", 0) == 0;
     if (sc == "wx-sweep-learn-off" || six || n1) {
         std::string c = six ? "tracker.conf:pv_substrings=6"
                         : n1                  ? "tracker.conf:pv_substrings=1"

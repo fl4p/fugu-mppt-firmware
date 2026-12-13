@@ -517,7 +517,8 @@ current bound (step 2 below) and moves to $m = 4$.*
 
 `PeakScan` (`src/control/peak_scan.h`) probes one voltage per candidate maximum. It needs the number of substrings $n$,
 which it learns from the global sweeps (below), and a buck converter (no-op on boost). It runs in tracking mode
-only (no limiter, sweep, fade, charge hold, rect-cal run, manual, PSU or PV emulator mode), above 5 % of
+only (no limiter, sweep, fade, rect-cal run, manual, PSU or PV emulator mode, converter off, stale near full),
+also during a charge hold whenever the input limits the output, above 5 % of
 `limits.conf::p_max`, or above 1 % of it in [rising light](#rising-light):
 
 1. Candidates: the unshaded substring share is estimated as $s_0 = k\,V_{oc}/n$, with $V_{oc}$ the input voltage at the
@@ -782,12 +783,15 @@ flagged sweep or a lifted Vout cap) under these conditions:
 |-------------------------------------------------------|---------------------------------------------------------------|
 | PSU or PV emulator mode                               | No MPP to track; the output is regulated to a setpoint        |
 | A sweep is already running                            |                                                               |
-| Charge hold (terminated, partial-charge ceiling, too cold, CV hold at `cv_eoc`, paused on stale BMS data, stale near full) | Ramping duty from 0 would dump a charge pulse into a full pack |
+| Charge hold (terminated, too cold, CV hold at `cv_eoc`, paused on stale BMS data, stale near full) | Ramping duty from 0 would dump a charge pulse into a full pack |
 | Control mode is CV (output-voltage limited), other than a limiter touch under 250 ms | Same: the pack is full or the output is disconnected          |
 | A protection backoff is pending                       | A sweep into an active trip timer would stall                 |
 | A flash operation is pending                          | The sweep start runs from flash                               |
 
 The periodic sweep and a scheduled re-sweep wait: they start once the condition clears.
+
+The partial-charge ceiling is not on the list: the charger then follows the load, and when shade drops the input
+below the load the converter tracks again, so it sweeps; the Vout limit still caps the ramp.
 
 A no-MPP backoff of a sweep that the Vout cap cut ends when the cap rises more than 0.2 V above both that cap and
 Vout. The sweep then starts at once and checks only for PSU or PV emulator mode, not the conditions above.

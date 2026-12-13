@@ -65,9 +65,9 @@ The protection checks also run on every new sample of the other channels; only t
 the pack full after a restored termination or its [cells stale near full](charger.md#stale-near-full) is stopped at the
 start of the control step (`backoff 4s [term-restored]` or `[stale-full]`). [Protection](protection.md) describes the protection step and its trip conditions.
 
-A due sweep (periodic, retry or power-doubled) waits while the charger holds the charge (full, partial, cold, CV,
-stale-BMS or stale-near-full hold), while the loop is in CV mode, in PSU or PV emulator mode, during a back-off, or while a flash operation
-runs. The start sweep has its own gates. At the maximum duty the loop steps down in CV mode; at the minimum duty outside
+A due sweep (periodic, retry or power-doubled) waits while the charger holds the charge (full, cold, CV,
+stale-BMS or stale-near-full hold; not at the partial-charge ceiling), while the loop is in CV mode, in PSU or PV emulator mode, during a back-off, or while a flash operation
+runs. A partial peak scan also runs during a charge hold whenever no limiter holds the output. The start sweep has its own gates. At the maximum duty the loop steps down in CV mode; at the minimum duty outside
 a sweep it steps up.
 [MPP tracker](mppt-tracker.md) describes the return pass, the landing check and the partial peak scan.
 

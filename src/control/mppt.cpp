@@ -112,7 +112,9 @@ void MpptController::update() {
     // timer would stall under the same livelock that startCondition() guards against.
     // A limiter's touch (D term on a reading jump, under 250 ms, not past its limit) is no CV hold.
     const bool limTouch = ctrlState._limiting && !ctrlState._limReal && (uint32_t) (nowUs / 1000) - _limitSinceMs <= 250;
-    bool batteryFull = charger.chargeHold() || (ctrlState.mode == MpptControlMode::CV && !limTouch);
+    // a partial hold follows the load: shade can leave it PV-limited, so it sweeps; any hold scans unless limited
+    const bool cvHeld = ctrlState.mode == MpptControlMode::CV && !limTouch;
+    bool batteryFull = charger.sweepHold() || cvHeld;
     // the sweep start runs from flash: let a flash op finish first
     // P&O cannot see the MPP in low light (power steps below its thresholds) and drifts toward Vout:
     // re-sweep once power has doubled since a low-power sweep's MPP (< 5 % of p_max)
@@ -411,7 +413,7 @@ void MpptController::update() {
     );
 
     if (controlMode == MpptControlMode::None && !_sweeping && !targetDutyCycle && !_svPhase && !g_app.psuMode() &&
-        !batteryFull && !converter.boost()) {
+        !cvHeld && !charger.staleFull() && !converter.disabled() && !converter.boost()) {
         const uint16_t d = converter.getCtrlOnPwmCnt();
         // 5 % above the Vin floor, less where the last sweep ran (its end Vin / Vout)
         const float vf = vinFloor(true), vMin = std::max(vf, std::min(1.05f * vf, _sweepVr * sensors.Vout->ewm.avg.get()));
@@ -465,7 +467,7 @@ void MpptController::update() {
         if (!_sweeping && !_svPhase && !targetDutyCycle && !scan.active() && !sampler.isCalibrating() &&
             !g_app.psuMode()) {
             if (controlMode == MpptControlMode::MPPT && !ctrlState._limiting && tracker.slowMode) st = 1;
-            else if (limSustained && batteryFull) st = 2;
+            else if (limSustained && (cvHeld || charger.chargeHold())) st = 2;
         }
         decNoise.tick(st, power, converter.getCtrlOnPwmCnt(), sampler.filtVer(), nowMs);
     }

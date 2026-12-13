@@ -1906,13 +1906,15 @@ public:
         return bool(termCond) ? 5 : _coldBlocked ? 4 : _partialHold ? 3
                : termCond.cvHold() || termCond.stalePaused() ? 1 + balanceRunning() : 0;
     }
-    // the pack wants no charge (terminated, at the partial ceiling, too cold, stale near full) or is held at cv_eoc
     // bulk capped on a late BMS cell frame
     [[nodiscard]] bool cellLateCap() const { return _bmsCellSource && batSt.cellLate(); }
 
-    [[nodiscard]] bool chargeHold() const {
-        return bool(termCond) || staleFull() || _partialHold || _coldBlocked || termCond.cvHold() || termCond.stalePaused();
+    // the pack wants no charge (terminated, too cold, stale near full) or is held at cv_eoc: no sweep into it
+    [[nodiscard]] bool sweepHold() const {
+        return bool(termCond) || staleFull() || _coldBlocked || termCond.cvHold() || termCond.stalePaused();
     }
+    // sweepHold() or at the partial ceiling
+    [[nodiscard]] bool chargeHold() const { return sweepHold() || _partialHold; }
     [[nodiscard]] time_us lastFullUs() const { return _lastFullUs; }
 
     // Release the EOC vpack_pin latch upward to Vbat_max and clear the filter/glide state. Used when
