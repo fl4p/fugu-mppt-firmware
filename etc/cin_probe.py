@@ -73,6 +73,8 @@ def fetch(device, t0, t1):
 # ---------------------------------------------------------------- analysis
 
 MIN_SIGNAL = 0.02  # cap term / P below which the fit is not trusted
+MIN_PASSES = 4  # full passes the fit needs (a probe gives 5 by default)
+MIN_SWING = 0.08  # widest pass span / median Vin; the probe swings ~24 %, tracker oscillation ~6 %
 
 def _smooth(x, n):
     if len(x) < n:
@@ -181,6 +183,11 @@ def analyse(t, v, p, d, nbins=8, eta=0.97, drift=True, plot=None, tau=0.0):
     ns = [s for *_, s in segs]
     if 1 not in ns or -1 not in ns:
         raise SystemExit(f"need passes in both directions, got {ns}")
+    if len(segs) < MIN_PASSES:
+        raise SystemExit(f"{len(segs)} full passes, the fit needs {MIN_PASSES}")
+    sw = max(span) / np.median(v)
+    if sw < MIN_SWING:
+        raise SystemExit(f"Vin swing {sw * 100:.1f} % of Vin, below {MIN_SWING * 100:.0f} %: tracker motion, not a cin-probe")
     rows, edges = bin_table(t, v, p, segs, nbins)
     f = fit(rows, drift, tau)
     c, ce = f["etaC"]
@@ -250,6 +257,8 @@ def cmd_run(args):
                                tls=None, ip=args.ip, port=args.port, baud=115200, tele=False)
     if args.mqtt and not args.name:
         raise SystemExit("--mqtt needs --name")
+    if args.passes < MIN_PASSES:
+        raise SystemExit(f"--passes {args.passes}: the fit needs at least {MIN_PASSES}")
     cmd = f"cin-probe {args.passes} {args.pass_ms}" + (f" {args.dv:g}" if args.dv else "")
     guard = fc.LockGuard(note="cin_probe", transport=fc.transport_label(targs))
     con = fc.Console(fc.make_transport(targs), wait_banner=bool(args.ip))

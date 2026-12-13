@@ -168,8 +168,8 @@ mppt-sim at origin/main 8a2baf10 (`test/host-stub/mppt-sim.sh` build), scenario 
 `SIM_CIN=60,5,<pass_ms>,6`, telemetry from `SIM_TELE`, fitted with `etc/cin_probe.py fit --csv --start 59 --end 90`
 (eta 0.97, fixed tau = 0 and `--fit-tau`). Raw fit lines: `doc/research/cin-probe/sim-2026-12-13/matrix.txt`.
 
-| Board model | plant C_in | fitted C, tau = 0 (8 runs per row: 6/18 W x 1000/2000 ms; tau-fit within 0.5 %) |
-|-------------|------------|-----------------------------------------------------------------------------|
+| Board model | plant C_in | fitted C, tau = 0 (4 sims per row: 6/18 W x 1000/2000 ms; tau-fit within 0.8 %) |
+|-------------|------------|------------------------------------------------------------------------------|
 | fry         | 1.523 mF   | 1.542-1.547 mF (+1.2..+1.6 %)                                               |
 | fry         | 0.963 mF   | 0.975-0.979 mF (+1.2..+1.7 %)                                               |
 | flat        | 0.963 mF   | 0.971-0.979 mF (+0.8..+1.7 %)                                               |
@@ -177,16 +177,30 @@ mppt-sim at origin/main 8a2baf10 (`test/host-stub/mppt-sim.sh` build), scenario 
 
 The flat 0.963 mF 6 W rows came from probes started at 75 and 90 s: at 60 s the firmware refused the probe in
 both runs (`cin-probe refused`), and fitting that window, which holds no probe, returned 1.248 mF flagged
-UNRELIABLE. Two flat runs at 18 W / 2000 ms also carried the UNRELIABLE flag (cap term < 2 % of P) yet landed within
-1.6 % of the plant.
+UNRELIABLE (exit 2); `cin_probe.py fit` now refuses a window with fewer than 4 full passes or a Vin swing below 8 % of Vin (the sim tracker's own low-power oscillation, +-1.7 V at ~2.5 s, otherwise fitted as a probe). Two flat runs at
+18 W / 2000 ms also carried the UNRELIABLE flag (cap term < 2 % of P) yet landed within 1.6 % of the plant; numerical
+agreement there does not make those fits reliable identifications.
 
 In the sim the method recovers the plant capacitance within +0.2..+1.7 % on both board models, at 6 and 18 W and
-both pass lengths, with the boards' measured noise at their capture rates (fry 512 Hz, flat 1468 Hz) and the firmware's filter chain. A flat model with
-the full 0.963 mF bank does not read low. The sim's plant does not model ESR, the panel's own capacitance,
-direction-dependent losses or the real INA226 timing beyond its sample rate, so this clears the fit and the
-firmware's telemetry chain as modelled, not every in-system bias. It moves weight toward a real capacitance
-shortfall on flat (candidate 1) and away from candidates 3-4 as far as the sim covers them; the LCR measurement
-remains the test.
+both pass lengths. The plant integrates capacitor charge and switching-cycle currents with its own conduction,
+switching and diode losses; it does not impose the fitter's eta = 0.97, so recovery is a real check of the
+integration and filtering, not an identity. The small positive bias is consistent with an effective plant efficiency
+of ~0.98 against the assumed 0.97, not separately measured. The firmware's telemetry chain is exercised as on the
+devices (`ripple_filter=both`, 5-sample medians, P = median Iout x median Vout).
+
+What the sim does not reproduce:
+
+- INA226 conversion apertures (332 us flat, 1100 us fry) and inter-channel timing: the sim ADC reads instantaneous
+  plant values at the capture rate (fry 512 Hz, flat 1468 Hz). The replayed noise sets only the rate and residuals.
+- flat's 60-sample output `*_filt_len`: all sim filter lengths are 20 (those EWMs do not feed telemetry).
+- low-power noise: the noise captures were at 4.00 A (flat) and 2.69 A (fry) and are scaled down proportionally.
+- dawn: `wx-sun` is steady irradiance; `SIM_P` sets the available MPP power, not the measured output, and flat's model
+  keeps a fixed 70 V Voc, so changing light and history are not reproduced.
+- ESR, the panel's own capacitance and direction-dependent losses beyond the plant's loss model.
+
+So the sim clears the fit and the firmware's filter chain as modelled, and a flat model with its full bank does not
+read low. It adds limited evidence for a real capacitance shortfall on flat (candidate 1): candidates 3-4 remain open
+where they depend on what the sim omits. The LCR measurement remains the test.
 
 ## Tooling issues found
 
