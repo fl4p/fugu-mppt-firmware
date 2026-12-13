@@ -260,12 +260,16 @@ static_assert(offsetof(ChargerRtc, sum) == 16 && offsetof(ChargerRtc, balMagic) 
 
 // BMS setters: one writer at a time (MQTT task vs the network task's BLE advert fallback, bms_adv.cpp). Nothing may
 // log while holding it: logs publish over MQTT, whose task holds its API lock while it runs the setters.
-#if defined(ESP_PLATFORM) && CONFIG_FUGU_WITH_BMS_ADV
+#if CONFIG_FUGU_WITH_BMS_ADV
+#ifdef ESP_PLATFORM
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#endif
 struct BmsFeed {
+#ifdef ESP_PLATFORM
     StaticSemaphore_t buf;
     SemaphoreHandle_t mux = xSemaphoreCreateRecursiveMutexStatic(&buf);
+#endif
     std::atomic<uint32_t> gen{0}; // values accepted from the feed (not the advert path)
     bool adv = false; // the advert path holds the lock
 };
@@ -274,8 +278,10 @@ inline BmsFeed &bmsFeed() {
     return f;
 }
 struct BmsFeedLock {
+#ifdef ESP_PLATFORM
     BmsFeedLock() { xSemaphoreTakeRecursive(bmsFeed().mux, portMAX_DELAY); }
     ~BmsFeedLock() { xSemaphoreGiveRecursive(bmsFeed().mux); }
+#endif
     void wrote() { // an accepted value
         auto &f = bmsFeed();
         if (!f.adv) f.gen.fetch_add(1, std::memory_order_relaxed);

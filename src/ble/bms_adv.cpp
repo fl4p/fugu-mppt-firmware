@@ -12,6 +12,7 @@
 #include <freertos/FreeRTOS.h>
 
 #include "bms_adv_frame.h"
+#include "bms_adv_own.h"
 #include "conf/conf.h"
 #include "console/logging.h"
 #include "control/mppt.h"
@@ -36,10 +37,9 @@ static uint8_t rxBuf[bms_adv::FRAME_LEN];
 static volatile bool rxPending = false;
 static volatile uint32_t nRx = 0;
 static uint32_t nOk = 0, nBad = 0, nOld = 0, nNoClock = 0, lastCtr = 0, okTicks = 0;
-static uint32_t genSeen = 0, genTicks = 0; // last feed write count seen, and when
 static time_ms retryMs = 0;
 static int lastRc = 0;
-static bool owning = false;
+static bms_adv::Owner own;
 
 static int gapEvent(ble_gap_event *ev, void *) {
     if (ev->type != BLE_GAP_EVENT_DISC) return 0;
@@ -67,12 +67,7 @@ void bmsAdvStop() {
     if (ble_gap_disc_active()) ble_gap_disc_cancel();
 }
 
-// wallClockTicks() of the feed's last setter call (as seen here)
-static uint32_t feedWriteTicks() {
-    const uint32_t g = bmsFeed().gen.load(std::memory_order_relaxed);
-    if (g != genSeen) genSeen = g, genTicks = wallClockTicks();
-    return genTicks;
-}
+static uint32_t feedGen() { return bmsFeed().gen.load(std::memory_order_relaxed); }
 
 // under BmsFeedLock, no logging (see BmsFeedLock)
 static void apply(const bms_adv::Frame &f, CoulombCounter::Reseed &rs) {
@@ -88,19 +83,11 @@ static void apply(const bms_adv::Frame &f, CoulombCounter::Reseed &rs) {
     bmsFeed().adv = false;
 }
 
-// 0 taken, 1 handed back, 2 not taken
-static uint8_t takeFrame(const bms_adv::Frame &f, CoulombCounter::Reseed &rs) {
+static bms_adv::Owner::Take takeFrame(const bms_adv::Frame &f, CoulombCounter::Reseed &rs) {
     BmsFeedLock l;
-    const uint32_t g0 = genSeen, t = feedWriteTicks();
-    if (owning && genSeen != g0) {
-        owning = false;
-        return 1;
-    }
-    // any feed write within TAKEOVER_S keeps the feed: two producers into the ibat integrator race
-    if (!owning && wallClockTicks() - t <= secToCoarseTicks(TAKEOVER_S)) return 2;
-    owning = true;
-    apply(f, rs);
-    return 0;
+    const auto r = own.take(feedGen(), wallClockTicks(), secToCoarseTicks(TAKEOVER_S));
+    if (r == bms_adv::Owner::TAKEN) apply(f, rs);
+    return r;
 }
 
 static void handle(const uint8_t *raw) {
@@ -123,25 +110,20 @@ static void handle(const uint8_t *raw) {
     ++nOk;
     okTicks = wallClockTicks();
     if (!mppt.charger.hasBmsCellSource()) return;
-    const bool was = owning;
+    const bool was = own.owning;
     CoulombCounter::Reseed rs{};
-    const uint8_t r = takeFrame(f, rs);
-    const uint32_t silentS = coarseTicksToSec(wallClockTicks() - genTicks);
+    const auto r = takeFrame(f, rs);
+    const uint32_t silentS = coarseTicksToSec(wallClockTicks() - own.genTicks);
     rs.log();
-    if (r == 1) ESP_LOGI(TAG, "BMS feed delivers again, advert frames unused");
-    else if (r == 0 && !was) ESP_LOGW(TAG, "BMS feed silent %lu s, using advert frames", (unsigned long) silentS);
+    if (r == bms_adv::Owner::HANDED_BACK) ESP_LOGI(TAG, "BMS feed delivers again, advert frames unused");
+    else if (r == bms_adv::Owner::TAKEN && !was) ESP_LOGW(TAG, "BMS feed silent %lu s, using advert frames", (unsigned long) silentS);
 }
 
 void bmsAdvTick(time_ms nowMs) {
     if (!keyLen) return;
-    const uint32_t g0 = genSeen;
-    feedWriteTicks();
-    if (owning) {
-        const bool own = genSeen == g0, valid = mppt.charger.batSt.haveValidCellVoltage();
-        if (!own || !valid) owning = false;
-        if (!own) ESP_LOGI(TAG, "BMS feed delivers again, advert frames unused");
-        else if (!valid) ESP_LOGW(TAG, "advert frames stopped");
-    }
+    const auto t = own.tick(feedGen(), wallClockTicks(), mppt.charger.batSt.haveValidCellVoltage());
+    if (t == bms_adv::Owner::FEED_BACK) ESP_LOGI(TAG, "BMS feed delivers again, advert frames unused");
+    else if (t == bms_adv::Owner::STOPPED) ESP_LOGW(TAG, "advert frames stopped");
     if (!ble_gap_disc_active() && nowMs - retryMs >= 5000) {
         retryMs = nowMs;
         ble_gap_disc_params p{};
@@ -149,9 +131,9 @@ void bmsAdvTick(time_ms nowMs) {
         p.window = SCAN_WINDOW;
         p.passive = 1;
         p.filter_duplicates = 0;
-        uint8_t own;
-        int rc = ble_hs_id_infer_auto(0, &own);
-        if (rc == 0) rc = ble_gap_disc(own, BLE_HS_FOREVER, &p, gapEvent, nullptr);
+        uint8_t addrType;
+        int rc = ble_hs_id_infer_auto(0, &addrType);
+        if (rc == 0) rc = ble_gap_disc(addrType, BLE_HS_FOREVER, &p, gapEvent, nullptr);
         if (rc && rc != lastRc) ESP_LOGW(TAG, "scan start rc=%d", rc);
         lastRc = rc;
     }
@@ -173,7 +155,7 @@ void bmsAdvStatus() {
     if (okTicks) snprintf(age, sizeof age, "%lus ago", (unsigned long) coarseTicksToSec(wallClockTicks() - okTicks));
     UART_LOG("bms_adv: scan %s, frames %lu, valid %lu, bad %lu, old %lu, no clock %lu, last valid %s, %s",
              ble_gap_disc_active() ? "on" : "off", (unsigned long) nRx, (unsigned long) nOk, (unsigned long) nBad,
-             (unsigned long) nOld, (unsigned long) nNoClock, age, owning ? "in use" : "standby");
+             (unsigned long) nOld, (unsigned long) nNoClock, age, own.owning ? "in use" : "standby");
 }
 
 #endif // CONFIG_FUGU_WITH_BMS_ADV
