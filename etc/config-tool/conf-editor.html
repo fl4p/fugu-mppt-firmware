@@ -1633,13 +1633,7 @@ function load(files, sourceName){
     if (have.has(base)) continue;
     map[prefix+base] = { isConf:true, model:parseConf(""), extras:{}, order:[...FILE_KEYS[base]], original:{}, isNew:true };
   }
-  // synthetic (not present in the source) tabs go to the right; within each
-  // group keep the fixed TAB_ORDER ranking.
-  const allPaths = Object.keys(map).filter(p=>map[p].isConf).sort((a,b) => {
-    const an = map[a].isNew ? 1 : 0, bn = map[b].isNew ? 1 : 0;
-    return (an - bn) || confSort(a, b);
-  });
-  state = { sourceName, files:map, confPaths:allPaths, active:allPaths[0], fromDevice:false };
+  state = { sourceName, files:map, confPaths:Object.keys(map).filter(p=>map[p].isConf), active:confPaths[0], fromDevice:false };
   renderApp();
 }
 
@@ -1674,10 +1668,6 @@ function mergeUpload(files, sourceName){
       if (!uploadKeys.has(key)){ removeConfKey(f.model, key); f.extras[key] = ""; }
     }
   }
-  state.confPaths.sort((a,b)=>{
-    const an=state.files[a].isNew?1:0, bn=state.files[b].isNew?1:0;
-    return (an-bn) || confSort(a,b);
-  });
   state.sourceName = (state.deviceName||"device") + " ← " + sourceName;
   // surface the diff: jump to a changed file unless the active tab already has changes
   let total=0, firstChanged=null;
@@ -1760,6 +1750,10 @@ function renderApp(){
   const sn=document.getElementById("srcname"); sn.textContent=state.sourceName; sn.title=state.sourceName;
 
   const tabs=document.getElementById("tabs"); tabs.innerHTML="";
+  state.confPaths.sort((a,b)=>{
+    const an=state.files[a].isNew?1:0, bn=state.files[b].isNew?1:0;
+    return (an-bn) || confSort(a,b);
+  });
   let lastGrp=null;
   for (const path of state.confPaths){
     const f=state.files[path], label=fileLabel(path);
@@ -3264,6 +3258,7 @@ async function pushCommands(target, cmds){
         }
         if (!r){ failed.push(c.label); continue; }
         if (c.del) delete c.f.original[c.key]; else c.f.original[c.key] = c.cur;  // now matches the device file → clears the mark
+        c.f.isNew = c.del && Object.keys(c.f.original).length === 0;
         const on = c.svc && c.key==="enabled" ? c.cur.trim()==="1" : null;
         if (on!==null) svcSeen(target, c.svc, on);
         const why = on && startFailure(lines, c.svc);
@@ -3278,7 +3273,7 @@ async function pushCommands(target, cmds){
     showErr("Upload: "+e.message); ulLine("resp err", "connection failed: "+e.message); aborted=true;
   } finally {
     if (weOpened) await closeLink(target);
-    renderPane(); refreshDirtyMarks();   // drop dots/"was:" for fields now on the device
+    renderApp();   // regroup confirmed files and clear their dirty marks
   }
   if (aborted){ ulStat("connection failed", true); return; }   // keep the connection error visible
   need.ok = !failed.length; applyPrune(need); renderApply();
@@ -3754,10 +3749,15 @@ function svcSyncConf(name, key, val){
   const f=state.files[path], l=lineOf(f.model, key), orig=f.original[key];
   const cur = l ? l.value : (f.extras[key]||"");
   const pending = orig===undefined ? cur.trim()!=="" : cur!==orig;
+  const wasNew = f.isNew;
   f.original[key]=val;
+  f.isNew=false;
   if (!pending){ if (l) setConfValue(f.model, key, val); else f.extras[key]=val; }
-  if (state.active===path) renderPane();
-  refreshDirtyMarks();
+  if (wasNew) renderApp();
+  else {
+    if (state.active===path) renderPane();
+    refreshDirtyMarks();
+  }
 }
 
 async function svcAction(name, sub, arg){

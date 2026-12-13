@@ -189,3 +189,34 @@ test('apply is offered only for the device that was pushed to', async () => {
   await window.applyStep('');
   assert.ok(!sent(window).some(s => s.startsWith('devB:')), JSON.stringify(sent(window)));
 });
+
+test('FTP moves between Settings and Not on device when its last key is deleted or its first key is written', async () => {
+  const w = await connected();
+  const path = 'conf/ftp.conf';
+  showTab(w, path);
+  const group = () => {
+    let tab = w.document.querySelector('#tabs .tab.active');
+    assert.equal(tab.querySelector('.dot').dataset.path, path);
+    while (!tab.classList.contains('tabs-sep')) tab = tab.previousElementSibling;
+    return tab.textContent;
+  };
+  edit(w, 'ftp_user', '');
+  assert.equal(group(), 'Settings');
+  await w.uploadChanged({ reviewed: true });
+  assert.equal(group(), 'Not on device');
+  assert.equal(w.pendingCount(), 0);
+  edit(w, 'ftp_user', 'restored');
+  await w.uploadChanged({ reviewed: true });
+  assert.equal(group(), 'Settings');
+  assert.equal(w.pendingCount(), 0);
+  assert.equal(w.document.querySelectorAll('#tabs .tabs-sep').length, 3);
+});
+
+test('a refused last-key deletion keeps FTP present and the deletion pending', async () => {
+  const w = await connected(/^del-config ftp\.conf /);
+  showTab(w, 'conf/ftp.conf');
+  edit(w, 'ftp_user', '');
+  await w.uploadChanged({ reviewed: true });
+  assert.equal(w.document.querySelector('#tabs .active').classList.contains('new'), false);
+  assert.equal(w.pendingCount(), 1);
+});
