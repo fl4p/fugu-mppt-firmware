@@ -35,7 +35,7 @@ These keys apply with `mode=pvemu`.
 
 | key          | unit | type  | default | description                                                |
 |--------------|------|-------|---------|------------------------------------------------------------|
-| `pvemu_isc`     | A    | float | (required with `mode=pvemu`) | Short-circuit current, > 0 (also caps the Iout limiter at 1.1×) |
+| `pvemu_isc`     | A    | float | (required with `mode=pvemu`) | Short-circuit current, > 0 (also caps the Iout limiter) |
 | `pvemu_voc`     | V    | float | (required with `mode=pvemu`) | Open-circuit voltage, > 0 and at most the output voltage limit (`lv_max` in a buck, `hv_max` in a boost); carries the OV threshold and boost feasibility |
 | `pvemu_k`       |      | float | 0.8     | Vmp/Voc curve factor, valid range [0.5, 0.95] |
 | `pvemu_slew`    | V/s  | float | 200     | Setpoint slew limit (min 10) |

@@ -866,7 +866,7 @@ const META = {
   psu_vout:{unit:"V",desc:"PSU mode output voltage setpoint (used when mode=psu)",type:"float"},
   psu_slew_down:{unit:"V/s",desc:"PSU mode: a lower setpoint is approached at this rate (min 0.1). A boost returns the output charge to its input when it pulls Vout down",type:"float"},
   psu_slew_up:{unit:"V/s",desc:"PSU mode: a higher setpoint and every converter start ramp up from the measured Vout at this rate; 0 = immediate. Default 5 in a boost, 0 in a buck",type:"float"},
-  pvemu_isc:{unit:"A",desc:"PV emulator short-circuit current (mode=pvemu; also caps Iout limiter at 1.1x)",type:"float"},
+  pvemu_isc:{unit:"A",desc:"PV emulator short-circuit current (mode=pvemu; also caps the Iout limiter)",type:"float"},
   pvemu_voc:{unit:"V",desc:"PV emulator open-circuit voltage (carries OV threshold and boost feasibility)",type:"float"},
   pvemu_k:{unit:"",desc:"PV emulator Vmp/Voc curve factor, range [0.5,0.95] (default 0.8)",type:"float"},
   pvemu_slew:{unit:"V/s",desc:"PV emulator setpoint slew limit (default 200, min 10)",type:"float"},

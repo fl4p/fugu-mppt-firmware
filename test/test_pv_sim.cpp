@@ -230,14 +230,14 @@ void test_pv_trips_reach_latch() {
 void test_pv_advance_slew_clamp() {
     pvSetup();
     pvEnable(5, 60, 0.8f); // Vset = 60, slew default 200 V/s
-    mppt.pvAdvanceSetpoint(5.0f, NAN, 0.001f); // Iout = Isc -> curve wants 0 V
+    mppt.pvAdvanceSetpoint(5.0f, NAN, NAN, 0.001f); // Iout = Isc -> curve wants 0 V
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 59.8f, mppt.psuVsetpoint); // one 0.2 V step only
 }
 
 void test_pv_advance_dt_clamp() {
     pvSetup();
     pvEnable(5, 60, 0.8f);
-    mppt.pvAdvanceSetpoint(5.0f, NAN, 5.0f); // stale dt (post-backoff) clamps to 10 ms
+    mppt.pvAdvanceSetpoint(5.0f, NAN, NAN, 5.0f); // stale dt (post-backoff) clamps to 10 ms
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 58.0f, mppt.psuVsetpoint);
 }
 
@@ -245,7 +245,7 @@ void test_pv_advance_vin_floor() {
     pvSetup();
     pvEnable(5, 60, 0.8f);
     for (int i = 0; i < 5000; ++i)
-        mppt.pvAdvanceSetpoint(5.0f, 30.0f, 0.01f); // curve wants 0 V, floor Vin+0.5
+        mppt.pvAdvanceSetpoint(5.0f, 30.0f, NAN, 0.01f); // curve wants 0 V, floor Vin+0.5
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 30.0f + MpptController::BoostHeadroomV, mppt.psuVsetpoint);
 }
 
@@ -254,10 +254,24 @@ void test_pv_advance_voc_ceiling_holds_on_empty_interval() {
     pvEnable(5, 60, 0.8f);
     // Vin risen into the headroom of Voc: floor > ceiling, hold the ceiling
     for (int i = 0; i < 100; ++i)
-        mppt.pvAdvanceSetpoint(0.0f, 59.9f, 0.01f);
+        mppt.pvAdvanceSetpoint(0.0f, 59.9f, NAN, 0.01f);
     TEST_ASSERT_EQUAL_FLOAT(60.0f, mppt.psuVsetpoint);
     // and the Voc-pinned feasibility now reports the fault (Vin + 0.5 > Voc is not yet
     // true at 59.9 -> still feasible; at 59.7 it is the sensor's call, skip that here)
+}
+
+// steep side of the curve: Iout follows I(Vout), the CV setpoint moves clear above Vout
+void test_pv_advance_current_side() {
+    pvSetup();
+    pvEnable(5, 60, 0.8f);
+    const float iOp = 4.75f, vc = mppt.pvSim.model.voltage(iOp);
+    for (int i = 0; i < 2000; ++i) mppt.pvAdvanceSetpoint(iOp, NAN, vc - 1.0f, 0.01f);
+    TEST_ASSERT_TRUE(mppt.pvSim.iLim > iOp && mppt.pvSim.iLim <= 5.0f); // below the curve: more current
+    TEST_ASSERT_TRUE(mppt.psuVsetpoint >= vc - 1.0f + 0.05f * 60 - 0.01f);
+    for (int i = 0; i < 10; ++i) mppt.pvAdvanceSetpoint(iOp, NAN, vc + 1.0f, 0.01f);
+    TEST_ASSERT_TRUE(mppt.pvSim.iLim < iOp); // above it: less
+    for (int i = 0; i < 2000; ++i) mppt.pvAdvanceSetpoint(1.0f, NAN, mppt.pvSim.model.voltage(1.0f), 0.01f);
+    TEST_ASSERT_EQUAL_FLOAT(5.0f, mppt.pvSim.iLim); // flat side: the Isc cap only
 }
 
 void test_pv_advance_tracks_curve_point() {
@@ -266,7 +280,7 @@ void test_pv_advance_tracks_curve_point() {
     const float iOp = 2.0f;
     const float vExpect = mppt.pvSim.model.voltage(iOp);
     for (int i = 0; i < 5000; ++i)
-        mppt.pvAdvanceSetpoint(iOp, 20.0f, 0.01f);
+        mppt.pvAdvanceSetpoint(iOp, 20.0f, NAN, 0.01f);
     TEST_ASSERT_FLOAT_WITHIN(0.05f, vExpect, mppt.psuVsetpoint);
     TEST_ASSERT_TRUE(vExpect > 20.5f); // operating point genuinely on the curve, not the floor
 }

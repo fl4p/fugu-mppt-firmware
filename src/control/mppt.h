@@ -743,6 +743,7 @@ public:
         PvShade shade{};
         float slewVps = 200.f;
         EWMA<float> iout{16};
+        float iLim = INFINITY; // Iout limit from the curve
     } pvSim;
 
     void setPsuSetpoint(float v);
@@ -946,7 +947,7 @@ public:
 
     // RT-only, PV-sim active: advance psuVsetpoint one tick along the curve.
     // No controller reset (a per-tick reset would kill the Vout PD's derivative).
-    void pvAdvanceSetpoint(float iout, float vin, float dt); // vin: floor vin + BoostHeadroomV, NAN = none
+    void pvAdvanceSetpoint(float iout, float vin, float vout, float dt); // vin: floor vin + BoostHeadroomV, NAN = none
 
     [[nodiscard]] PsuSetpointError getLastPsuRequestError() const {
         return lastPsuRequestError.load(std::memory_order_relaxed);

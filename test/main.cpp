@@ -445,6 +445,7 @@ void test_pv_advance_slew_clamp();
 void test_pv_advance_dt_clamp();
 void test_pv_advance_vin_floor();
 void test_pv_advance_voc_ceiling_holds_on_empty_interval();
+void test_pv_advance_current_side();
 void test_pv_advance_tracks_curve_point();
 
 void setup() {
@@ -735,6 +736,7 @@ void setup() {
     RUN_TEST(test_pv_advance_dt_clamp);
     RUN_TEST(test_pv_advance_vin_floor);
     RUN_TEST(test_pv_advance_voc_ceiling_holds_on_empty_interval);
+    RUN_TEST(test_pv_advance_current_side);
     RUN_TEST(test_pv_advance_tracks_curve_point);
     RUN_TEST(test_nvs_readstring_roundtrips_long_value);
     RUN_TEST(test_nvs_readstring_short_and_missing);

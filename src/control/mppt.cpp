@@ -99,11 +99,9 @@ void MpptController::update() {
 
     //float powerLimit = std::min(thermalPowerLimit(ntcTemp), limits.P_max);
 
-    // charge current. PV-sim: cap at the emulated Isc — once the curve is clamped at the
-    // Vin floor the converter is a stiff CV source, and without this the only limit left
-    // is the hardware Iout_max.
+    // charge current. PV-sim: the curve's current (pvAdvanceSetpoint), at most the emulated Isc
     float Iout_max = g_app.psuMode()
-                         ? (pvSim.active ? min(limits.Iout_max, pvSim.model.isc * pvSim.shade.iscScale() * 1.1f)
+                         ? (pvSim.active ? min(limits.Iout_max, pvSim.iLim)
                                          : limits.Iout_max)
                          : min(limits.Iout_max, charger.Iout_max());
 
@@ -144,7 +142,8 @@ void MpptController::update() {
     constexpr auto CV = MpptControlMode::CV, CC = MpptControlMode::CC, CP = MpptControlMode::CP;
 
     if (g_app.psuMode() && pvSim.active)
-        pvAdvanceSetpoint(sensors.Iout->med3.get(), converter.boost() ? sensors.Vin->ewm.avg.get() : NAN, dtCtrl);
+        pvAdvanceSetpoint(sensors.Iout->med3.get(), converter.boost() ? sensors.Vin->ewm.avg.get() : NAN,
+                          sensors.Vout->med3.get(), dtCtrl);
     else if (g_app.psuMode())
         psuAdvanceSetpoint(dtCtrl);
 
@@ -550,11 +549,22 @@ void MpptController::update() {
     }
 }
 
-void MpptController::pvAdvanceSetpoint(float iout, float vin, float dt) {
+void MpptController::pvAdvanceSetpoint(float iout, float vin, float vout, float dt) {
     if (std::isfinite(iout)) pvSim.iout.add(std::max(iout, 0.f));
-    const float iF = pvSim.iout.get();
+    const float iF = pvSim.iout.get(), isc = pvSim.model.isc * pvSim.shade.iscScale();
     float vTgt = std::isfinite(iF) ? pvSim.shade.voltage(pvSim.model, iF) : pvSim.model.voc;
     const float ceil_ = std::min(pvSim.model.voc, limits.Vout_max);
+    // Current-source side (|dV/dI| > V/I, steeper than the load line): the voltage loop limit-cycles there, so
+    // Iout follows I(Vout) (linearised at iF) and the CV setpoint stays clear above Vout. At Isc (V = 0, s = 0)
+    // the setpoint heads to 0: that cuts the duty faster than the Iout limiter after a load step.
+    pvSim.iLim = isc;
+    if (std::isfinite(iF) && iF > 0.02f * isc && std::isfinite(vout)) {
+        const float d = 0.01f * isc, s = (vTgt - pvSim.shade.voltage(pvSim.model, iF + d)) / d;
+        if (s * iF > vTgt) {
+            pvSim.iLim = std::clamp(iF + (vTgt - vout) / s, 0.f, isc);
+            vTgt = std::max(vTgt, vout + 0.05f * pvSim.model.voc);
+        }
+    }
     // Boost floor: below Vin the topology can't regulate — truncate the curve. If Vin has
     // risen into the headroom of Voc the feasible interval is empty; hold the ceiling and
     // let the Voc-pinned feasibility latch own that fault.
@@ -2105,6 +2115,7 @@ void MpptController::applyPendingPsuCommandSlow(bool freshTelemetry) {
         pvSim.model.set(pvIsc, requested, pvK);
         pvSim.shade = r.shade;
         pvSim.iout.reset();
+        pvSim.iLim = pvIsc * r.shade.iscScale();
         pvSim.active = true;
         if (pvRebase) pvBaseIsc.store(pvIsc, std::memory_order_relaxed);
         publishPvState(true, pvIsc, requested, pvK, r.shade);

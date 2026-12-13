@@ -4487,7 +4487,7 @@ static int runPsuBoostShort(const std::string &name) {
 // ~72 V source, a resistor on the output: 40, 15, 8, 5, 40 ohm, SIM_DWELL s each (default 20). The operating point is
 // where the load line V = R I crosses the emulated curve. Per step over the second half: plant Vout and Iout means.
 // PASS: started within 5 s; Vout within 2 % of Voc of the crossing; the mean point on the curve (within 2 % Voc of
-// V(Iout) or 5 % Isc of I(Vout)); at 5 ohm Vout below 0.6 Voc (not held at Voc); plant Iout at most 1.1 Isc over the
+// V(Iout) or 5 % Isc of I(Vout)), its range under 1 % Voc (no limit cycle); at 5 ohm Vout below 0.6 Voc (not held at Voc); plant Iout at most 1.1 Isc over the
 // second half and above it for at most 50 ms after a load step; no backoff, PSU trip or latch, converter on
 static int runPvemuBuck(const std::string &name) {
     const PvModel &pv = mppt.pvSim.model;
@@ -4541,7 +4541,7 @@ static int runPvemuBuck(const std::string &name) {
         // on the curve: within tolV of V(Iout) on its flat part, or within tolI of I(Vout) on its steep part
         const float ic = pv.current(vm);
         const bool onCurve = std::fabs(vm - vc) < tol || std::fabs(im - ic) < 0.05f * pv.isc;
-        const bool ok = std::fabs(vm - vx) < tol && onCurve && iMaxSs <= 1.1f * pv.isc && tOver <= 0.05 && trips == 0 && psuTrips == 0 &&
+        const bool ok = std::fabs(vm - vx) < tol && onCurve && vHi - vLo < 0.01f * pv.voc && iMaxSs <= 1.1f * pv.isc && tOver <= 0.05 && trips == 0 && psuTrips == 0 &&
                         !mppt.isPsuLatched() && !converter.disabled() && (r != 5.f || vm < 0.6f * pv.voc);
         printf("== STEP %2.0f ohm: Vout %.2f V (%.2f..%.2f) Iout %.3f A; crossing %.2f V %.3f A; curve V(Iout) %.2f V,"
                " I(Vout) %.3f A; Iout max %.3f A (2nd half %.3f), %.0f ms above 1.1 Isc; setpoint %.2f V, %zu backoffs,"

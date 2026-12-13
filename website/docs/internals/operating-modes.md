@@ -75,13 +75,18 @@ resistance:
      └──────────┴──────────○ −
 ```
 
-The firmware regulates Vout to the curve's voltage at the filtered Iout. `k` sets the diode's steepness, and this
-curve has exactly one maximum. [Simulation](../development/simulation.md#pv-source) gives the curve equation.
+The firmware regulates Vout to the curve's voltage at the filtered Iout. Where the curve is steeper than the load
+line (|dV/dI| > V/I: left of the maximum power point, and at a [shading](#partial-shade) knee), that voltage loop
+limit-cycles, so the Iout limiter follows the curve's current at the measured Vout instead, and the voltage setpoint
+heads for 5 % of Voc above Vout. `k` sets the diode's steepness, and this curve has exactly one maximum.
+[Simulation](../development/simulation.md#pv-source) gives the curve equation.
 
 - The setpoint moves along the curve, slew-limited by `pvemu_slew` (V/s) and capped at min(Voc, Vout max), where
   Vout max is `limits.conf::hv_max` in a boost (`lv_max` in a buck). In a boost it is also held at Vin + 0.5 V or
   above, so a boost can only emulate the part of the curve above Vin.
-- The Iout limiter is capped at 1.1 × Isc (with [partial shade](#partial-shade), at 1.1 × the string's Isc).
+- The Iout limiter is capped at Isc (with [partial shade](#partial-shade), at the string's Isc). A load step still
+  overshoots it for the sensing delay: in the host simulator a step from 8 to 5 ohm drew 1.5 × Isc for about 40 ms,
+  while the duty was unchanged.
 - In buck topology the same ratio limit as in PSU mode applies: no start while the setpoint is at or above about
   Vin / 1.18.
 - `pv off` goes to manual mode, not MPPT, since an emulator is a bench source.
@@ -93,5 +98,6 @@ curve, which would otherwise turn Iout noise into large setpoint steps, and slig
 With `pv 8 40` and `pv shade 1,1,0.4`, the high-voltage peak drops by 0.4 % and moves 0.5 V up.
 
 `pv scale` and a re-issued `pv <isc> <voc>` keep the shading. `converter.conf::pvemu_shade` sets it at boot. The Iout
-limiter follows the string's Isc, 1.1 × Isc × the largest factor. In a boost, a peak below Vin + 0.5 V falls on the
+limiter follows the string's Isc, Isc × the largest factor. A load line that crosses the curve at a bypass knee
+limit-cycles across the knee: in the host simulator, `pv shade 1,1,0.4` into 15 ohm swung Vout between 20 and 24 V. In a boost, a peak below Vin + 0.5 V falls on the
 truncated part of the curve and cannot be emulated.
