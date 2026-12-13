@@ -577,13 +577,32 @@ class WatchGaps(unittest.TestCase):
         [(1.0 + k, f'I ({100 + 1000 * k}) main: V=60/27') for k in range(1, 5000, 50)]
     FAULT = CLEAN[:30] + [(1380.0, 'E (1380000) main: ADC stall 300 ms, shutdown')] + CLEAN[30:]
 
-    def run_verify(self, slept, relay, tap_until=120, end_uptime=None, watch=120, pending=False):
+    def run_verify(self, slept, relay, tap_until=120, end_uptime=None, watch=120, pending=False, end_reply_s=0.0,
+                   end_drops=0):
         clock = Clock(slept)
         tap = M.Tap()
         tap.extend((clock.mono + k, 'V=60.0/27.0 I=1.0/2.0A 54.0W st=MPPT') for k in range(0, tap_until, 3))
         end = [l.replace('uptime: 7 s', f'uptime: {end_uptime or 7 + watch} s') for l in BOOTINFO]
         infos = [[l.replace('rollback=VALID', 'rollback=PENDING_VERIFY') for l in BOOTINFO]] if pending else []
-        con = FakeBootCon(*infos, BOOTINFO, end)
+        con = FakeBootCon(*infos, BOOTINFO, *[[]] * end_drops, end)
+        if end_drops:  # each dropped end request costs ask() its 8 s reply window
+            cmd1 = con.command
+
+            def dropping(*a, **k):
+                r = cmd1(*a, **k)
+                if r == []:
+                    clock.sleep(8.0)
+                return r
+            con.command = dropping
+        if end_reply_s:  # the end bootinfo reply comes back `end_reply_s` after it was sent
+            cmd0 = con.command
+
+            def slow(*a, **k):
+                r = cmd0(*a, **k)
+                if r is end:
+                    clock.sleep(end_reply_s)
+                return r
+            con.command = slow
         args = NS(cur='fry', valid_timeout=90, watch=watch, relay_log='pv/fugu_console.log')
         with patch.object(M.time, 'monotonic', lambda: clock.mono), patch.object(M.time, 'time', lambda: clock.wall), \
                 patch.object(M.time, 'sleep', clock.sleep), contextlib.redirect_stdout(io.StringIO()) as out:
@@ -636,6 +655,22 @@ class WatchGaps(unittest.TestCase):
         ok, text, _ = self.run_verify(4800, lambda: holed, end_uptime=4930)
         self.assertFalse(ok)
         self.assertIn('UNVERIFIED: the relay log has no line for 300 s', text)
+
+    def test_slow_end_reply_is_no_restart(self):
+        # 2026-12-13 fry: VALID at uptime 21 s, end bootinfo answered at 142 s, but returned ~8 s later
+        ok, text, out = self.run_verify(0, lambda: self.fail('relay log read without a gap'), end_reply_s=8.0)
+        self.assertTrue(ok, text)  # old code: 127 + 5 < 7 + 128 -> "device restarted during the watch"
+        self.assertNotIn('device restarted', out)
+
+    def test_restart_behind_retried_end_request(self):
+        # three dropped end requests (24 s): a restart 20 s into the watch must still be caught
+        ok, text, out = self.run_verify(0, lambda: self.fail('relay log read without a gap'), end_drops=3,
+                                        end_uptime=120 - 20 + 24)
+        self.assertFalse(ok, text)
+        self.assertIn('device restarted during the watch', out)
+        ok, text, out = self.run_verify(0, lambda: self.fail('relay log read without a gap'), end_drops=3,
+                                        end_uptime=7 + 120 + 24)
+        self.assertTrue(ok, text)
 
     def test_restart_while_host_slept(self):
         # restarted ~1000 s before the end of an 80 min sleep: uptime 1000 > 7 + 120 monotonic s

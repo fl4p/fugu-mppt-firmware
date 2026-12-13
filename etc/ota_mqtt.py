@@ -284,11 +284,14 @@ def fmt_status(s):
             f"st={s['st']}") if s else 'no status line'
 
 
-def ask(con, cmd, parse, budget):
+def ask(con, cmd, parse, budget, sent=None):
     """Repeat `cmd` until `parse(reply)` is truthy or `budget` s pass (a busy console, e.g. one
-    blocked in another client's `sleep`, answers late or drops the command)."""
+    blocked in another client's `sleep`, answers late or drops the command). `sent`: a list that gets
+    the (wall, monotonic) time of the last request sent, the one the accepted reply answers at the latest."""
     deadline = time.monotonic() + budget
     while True:
+        if sent is not None:
+            sent[:] = [time.time(), time.monotonic()]
         if out := parse(con.command(cmd, timeout=8)):
             return out
         if time.monotonic() > deadline:
@@ -819,8 +822,9 @@ def verify(args, con, tap, image, t_ota, log=None, relay=None):
             return False, f'UNVERIFIED: the relay log has no line for {g:.0f} s of the new boot (device link down?)'
     else:
         faults = boot_faults([x for x in tap if x[0] > t_ota], boot_t)
-    end = parse_bootinfo(ask(con, 'bootinfo', lambda r: r if parse_bootinfo(r) else None, 30) or [])
-    if not end or end['uptime'] + 5 < up0 + max(time.time() - w0, time.monotonic() - t0):
+    sent = []  # the reply cannot predate the request it answers
+    end = parse_bootinfo(ask(con, 'bootinfo', lambda r: r if parse_bootinfo(r) else None, 30, sent) or [])
+    if not end or end['uptime'] + 5 < up0 + max(sent[0] - w0, sent[1] - t0):
         faults.append(f'device restarted during the watch (uptime {end and end["uptime"]} s)')
     for f in faults:
         print(f'  ❌ {f}')
