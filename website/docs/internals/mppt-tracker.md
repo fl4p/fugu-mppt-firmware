@@ -378,7 +378,7 @@ The tracker keeps its own MPP record. It resets the record (`Reset maxPower <rec
 
 - The record is 5 min old.
 - The current power is below 85 % of the recorded MPP and the record is more than 30 s old.
-- In slow mode, the period's mean Vin is more than 2 % away from the slow-mode Vin average (see
+- In slow mode above 50 W, the period's mean Vin is more than 2 % away from the slow-mode Vin average (see
   [Slow-mode Vin band](#slow-mode-vin-band)).
 
 A period whose power exceeds the record by 0.5 % replaces it, which includes the first period after a reset.
@@ -403,7 +403,7 @@ all of these hold:
 
 Slow mode ends on a new MPP record (a 0.5 % gain, or the first period after a reset), on a takeover, when power
 falls to 0.5 W or below, and 45 s after the last reversal. Moving one way for that long means the MPP has moved.
-A Vin move of more than 2 % from the slow-mode Vin average also ends it, through the record reset.
+Above 50 W, a Vin move of more than 2 % from the slow-mode Vin average also ends it, through the record reset.
 
 The MPP record reset is evaluated before the entry, so the tracker does not enter slow mode in the same period in
 which the record is about to be reset. The 5-minute record reset also ends slow mode: the record is at least 30 s
@@ -443,6 +443,11 @@ and it re-enters slow mode after 30 s without a new MPP record.
 On a converter with a 55 V MPP the band is 1.1 V. A walk at 2 counts/s (about 0.055 V/s there) leaves it after
 about 33 s. In steady light the limit cycle stays inside it; a slow wander of the current reading can still move the
 operating point across it.
+
+The band is armed only above 50 W (`Tracker::VinSlowBandMinP`, 100 × the 0.5 W slow-mode threshold). At lower
+power the absolute threshold dominates: the slow limit cycle swings 3–6 % of Vin and would trip the band every few
+minutes in steady light. The average still follows Vin below 50 W, and the 5-minute record age, the 5 % rule and the
+peak scan catch a walk there.
 
 ### Plant moving against the step
 

@@ -732,8 +732,10 @@ The partial-charge ceiling works as follows:
   has to run to serve the loads, and the pin keeps the pack current at zero.
 
 `status` reports `PARTIAL HOLD (load-following)`, the ceiling, and the age of
-the last full charge. The periodic re-sweep and the stuck watchdog treat the
-hold like termination.
+the last full charge. The stuck watchdog treats the hold like termination. Sweeps
+and peak scans keep running while the converter tracks below the load; they wait
+only while the Vout limiter holds the pin (see
+[sweep gating](mppt-tracker.md#when-the-tracker-does-not-sweep)).
 
 The configuration must satisfy `0 < recharge_dod < partial_charge`. Otherwise,
 the release band would reach below 0 % SoC. Without `bat_c`, the ceiling is
