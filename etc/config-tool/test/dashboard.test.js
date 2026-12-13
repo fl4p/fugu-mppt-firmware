@@ -56,7 +56,7 @@ test('no MQTT URL: no client is created, BLE-only enable sequence works without 
   assert.equal(Dash.devices.get('fbuck').lastTs, 0);
   dev.tele.notify(rec.slice(cut));
   Dash.flush();
-  assert.equal(text(window, 'fbuck', '.pv'), '123.5');
+  assert.equal(text(window, 'fbuck', '.pv'), '123');
   assert.equal(text(window, 'fbuck', '.vin'), '40.5 V');
   assert.equal(text(window, 'fbuck', '.duty'), '1234');
   assert.equal(card(window, 'fbuck').querySelector('.badge.ble').dataset.state, 'on');
@@ -158,7 +158,7 @@ test('the status line updates the live values and the age without telemetry; nan
   const dev = Dash.devices.get('flat');
   assert.equal(dev.tele.P, 408.5); assert.equal(dev.tele.Ui, 62.4); assert.equal(dev.tele.Uo, 27.71); assert.equal(dev.tele.I, 14.3);
   assert.equal(dev.tele.state, 4);
-  assert.equal(text(window, 'flat', '.pv'), '408.5');
+  assert.equal(text(window, 'flat', '.pv'), '409');
   assert.equal(text(window, 'flat', '.age'), 'now');
   assert.equal(dev.intervals.a.length, 0, 'a status line is not a telemetry interval');
   log(client, 'flat', ['V=65.8/25.75 I=0.09/ 0.23A   6.1W 32℃37℃ 1471sps  0㎅/s DCM(H|L|Lm)= 393| 347| 597 st=SWEEP,1 lag=849㎲ N=2500 rssi=-44']);
@@ -252,10 +252,10 @@ test('pv/tele message renders KPIs; kWh above 1000 Wh; mode name; lease despite 
   ], st));
   client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 300.0 }, ts: c.get() + 20 }], st));
   Dash.flush();
-  assert.equal(text(window, 'fry', '.pv'), '300.0');
-  assert.equal(text(window, 'fry', '.peak'), 'peak today 401.5 W · 1.53 kWh');
+  assert.equal(text(window, 'fry', '.pv'), '300');
+  assert.equal(text(window, 'fry', '.peak'), 'peak today 402 W · 1.53 kWh');
   assert.equal(text(window, 'fry', '.mode'), 'MPPT');
-  assert.equal(text(window, 'fry', '.vout'), '27.10 V');
+  assert.equal(text(window, 'fry', '.vout'), '27.1 V');
   assert.match(text(window, 'fry', '.rate'), /^MQTT relay /);
   const more = card(window, 'fry').querySelector('details.more');
   assert.equal(more.open, false);
@@ -268,12 +268,12 @@ test('pv/tele message renders KPIs; kWh above 1000 Wh; mode name; lease despite 
   ], st));
   Dash.flush();
   assert.equal(more.querySelector('.info').textContent, '');
-  assert.equal(text(window, 'fry', '.ntc'), '48.2 °C');
+  assert.equal(text(window, 'fry', '.ntc'), '48 °C');
   more.open = true;
   await settle(5);
   Dash.flush();
   const info = more.querySelector('.info').textContent;
-  assert.match(info, /MCU 41\.3 °C/);
+  assert.match(info, /MCU 41 °C/);
   assert.match(info, /lag 2\.3 ms/);
   assert.match(info, /Ro 210 mΩ · Rc 15 mΩ(?! · Rb)/);
   assert.match(info, /heap 100 KB/);
@@ -991,7 +991,7 @@ test('snapshot: restored cards are stale with the age and the saved curve; first
   const c = card(b.window, 'fry');
   assert.ok(c.classList.contains('stale'));
   assert.equal(text(b.window, 'fry', '.age'), '12 min ago');
-  assert.equal(text(b.window, 'fry', '.pv'), '187.5');
+  assert.equal(text(b.window, 'fry', '.pv'), '188');
   assert.match(c.querySelector('svg.chart path.curve').getAttribute('d'), /^M[\d. ]+L[\d. ]+L[\d. ]+$/);
   assert.equal(c.querySelector('svg.chart circle.live').getAttribute('visibility'), 'hidden');
   assert.equal(c.querySelector('.badge.ble').dataset.state, 'off');
@@ -1001,7 +1001,7 @@ test('snapshot: restored cards are stale with the age and the saved curve; first
   // a live point with the same device timestamp as the last saved one is accepted
   b.Dash.ingestTele('fry', mqttMsg([{ fields: { P: 201.0, Ui: 38 }, ts: lastTs }]), 'test');
   b.Dash.flush();
-  assert.equal(text(b.window, 'fry', '.pv'), '201.0');
+  assert.equal(text(b.window, 'fry', '.pv'), '201');
   assert.equal(c.classList.contains('stale'), false);
   assert.equal(text(b.window, 'fry', '.age'), 'now');
   clock(b.window, b.window.Date.now() + 2_400); b.Dash.tick(); b.Dash.flush();
@@ -1109,4 +1109,23 @@ test('no auto-connect with a user but no stored password; a hint is shown instea
   await settle();
   assert.equal(Dash.client, null);
   assert.match(window.document.getElementById('banners').textContent, /password/);
+});
+
+test('KPI formats: power, Vout and MPP at 3 significant digits, whole-degree temperatures, quiet Disconnect', async () => {
+  const { window, Dash } = await loadDash({ storage: { 'mqtt-url': 'ws://broker.test:1885' } });
+  const s = (x) => { Dash.ingest(Dash.getDevice('s'), { fields: { P: x, Uo: x, ntc_temp: 31.6 }, ts: 0 }, 'test'); Dash.flush();
+    return [text(window, 's', '.pv'), text(window, 's', '.vout'), text(window, 's', '.ntc')]; };
+  assert.deepEqual(s(0), ['0', '0 V', '32 °C']);
+  assert.deepEqual(s(1.234), ['1.23', '1.23 V', '32 °C']);
+  assert.deepEqual(s(9.996), ['10.0', '10.0 V', '32 °C']);
+  assert.deepEqual(s(27.14), ['27.1', '27.1 V', '32 °C']);
+  assert.deepEqual(s(99.96), ['100', '100 V', '32 °C']);
+  assert.deepEqual(s(1234.4), ['1234', '1234 V', '32 °C']);
+  const b = window.document.getElementById('mqtt-connect');
+  window._mqttClients[0].emit('connect');
+  assert.equal(b.textContent, 'Disconnect');
+  assert.equal(b.classList.contains('primary'), false);
+  b.click();
+  assert.equal(b.textContent, 'Connect');
+  assert.equal(b.classList.contains('primary'), true);
 });

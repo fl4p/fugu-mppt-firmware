@@ -162,7 +162,7 @@ test('BLE enable sequence asks for status; charging colour class; more info carr
   assert.match(info, /ceiling 80 % · last full 3\.2 h ago/);
   assert.doesNotMatch(info, /holiday/, 'holiday state sits in the switch row');
   assert.equal(more.querySelector('.holiday').textContent, 'holiday offautoonoffquiet days 0/3');
-  assert.match(info, /pack 12\.0\.\.13\.5 °C/);
+  assert.match(info, /pack 12\.\.14 °C/);
   Dash.devices.get('fbuck').chg = Dash.parseChargerStatus(CHARGING);
   Dash.flush(); Dash.ingest(Dash.devices.get('fbuck'), { fields: { P: 1 }, ts: 0 }, 'test'); Dash.flush();
   assert.equal(card(window, 'fbuck').querySelector('.cstate').className, 'cstate s-charging');

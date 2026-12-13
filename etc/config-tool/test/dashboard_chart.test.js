@@ -57,7 +57,7 @@ test('chart: empty state, curve path, MPP ring, live dot, caption, refresh', asy
   const mpp = svg.querySelector('path.mpp');
   assert.equal(mpp.getAttribute('visibility'), 'visible');
   assert.equal(svg.querySelector('circle.live').getAttribute('visibility'), 'hidden');
-  assert.match(caption(), /^sweep \d\d?:\d\d( [AP]M)? · MPP 200\.0 W @ 36\.0 V$/);
+  assert.match(caption(), /^sweep \d\d?:\d\d( [AP]M)? · MPP 200 W @ 36\.0 V$/);
 
   // a live point inside the domain moves only the dot
   client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 180, Ui: 37 }, ts: Date.now() }]));
@@ -467,7 +467,7 @@ test('chart: a flagged sweep draws the curve dimmed and says so; the verdict lin
   Dash.flush();
   assert.equal(svg.querySelector('path.curve').classList.contains('flagged'), true);
   assert.equal(svg.querySelector('path.mpp').getAttribute('visibility'), 'visible');
-  assert.match(caption(), /MPP 780\.0 W @ 64\.5 V · sky changed during sweep$/);
+  assert.match(caption(), /MPP 780 W @ 64\.5 V · sky changed during sweep$/);
 
   log(client, 'fry', [`sc: t=${t + 60} n=2 mpp=470.0,58.0 sweeping=0 flag=0 land=468.0`, 'sc: 70.0 100.0 58.0 470.0', 'sc: end']);
   Dash.flush();

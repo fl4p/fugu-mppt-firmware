@@ -911,6 +911,7 @@ function mqttConnect(url, user, pass, retrying){
   client = c;
   setStatus(retrying || "connecting…");
   $("mqtt-connect").textContent = "Disconnect";
+  $("mqtt-connect").classList.remove("primary");
   // up: CONNACK seen once; a later drop never brings the connect advice. refused: a CONNACK refusal.
   // upAt, lastAt: CONNACK and the last packet received; lost: the drop of a session that worked.
   const a = WssHint.addr(url), every = ", retrying every " + Math.round(MQTT_RECONNECT_MS / 1000) + " s…";
@@ -975,6 +976,7 @@ function mqttDisconnect(keepHint){
   const c = client;
   client = null; clientUp = false;
   $("mqtt-connect").textContent = "Connect";
+  $("mqtt-connect").classList.add("primary");
   if (!keepHint && wssFail){ wssFail = null; WssHint.disarm(); banners(); }
   resume = null;
   if (c){ try { c.end(true); } catch(_){} setStatus("disconnected from " + WssHint.addr(clientUrl)); }
@@ -1504,6 +1506,9 @@ function createCard(dev){
 
 const q = (dev, sel) => dev.el.querySelector(sel);
 const fmt = (x, d = 1) => Number.isFinite(x) ? x.toFixed(d) : "–";
+// 3 significant digits, no exponent; integers from 100 up
+const sig3 = (x) => { if (!Number.isFinite(x)) return "–"; const a = Math.abs(x);
+  return a < 0.005 ? "0" : fmt(x, a >= 99.95 ? 0 : a >= 9.995 ? 1 : 2); };
 
 function fmtAge(ms){
   const s = Math.round(ms / 1000);
@@ -1547,7 +1552,7 @@ function renderAge(dev){
 
 function renderMore(dev, L){
   const t = dev.tele, kb = (x) => fmt(x / 1024, 0) + " KB", f = [];
-  if (Number.isFinite(t.mcuT)) f.push("MCU " + fmt(t.mcuT, 1) + " °C");
+  if (Number.isFinite(t.mcuT)) f.push("MCU " + fmt(t.mcuT, 0) + " °C");
   if (Number.isFinite(t.lag)) f.push("lag " + fmt(t.lag / 1000, 1) + " ms");
   if (Number.isFinite(t.heap)) f.push("heap " + kb(t.heap));
   if (Number.isFinite(t.heapMin)) f.push("heap_min " + kb(t.heapMin));
@@ -1636,7 +1641,7 @@ function chgMore(c){
   if (Number.isFinite(c.ibat)) f.push("ibat " + fmt(c.ibat, 2) + " A" + (c.ibatOk ? "" : " stale"));
   if (Number.isFinite(c.ceiling)) f.push("ceiling " + fmt(c.ceiling, 0) + " %" + (Number.isFinite(c.lastFullH)
     ? " · last full " + fmt(c.lastFullH + (now() - (+c.at || 0)) / 3600000, 1) + " h ago" : ""));
-  if (Number.isFinite(c.packTempMin)) f.push("pack " + fmt(c.packTempMin, 1) + ".." + fmt(c.packTempMax, 1) + " °C");
+  if (Number.isFinite(c.packTempMin)) f.push("pack " + fmt(c.packTempMin, 0) + ".." + fmt(c.packTempMax, 0) + " °C");
   return f;
 }
 
@@ -1677,13 +1682,13 @@ function renderCard(dev){
   }
   q(dev, ".mode").textContent = t.state === 0 && t.stName ? t.stName : t.state !== undefined ? (MODES[t.state] || ("state " + t.state)) : "";
   // KPIs
-  q(dev, ".pv").textContent = fmt(t.P, 1);
-  q(dev, ".peak").textContent = "peak today " + fmt(t.Pmax, 1) + " W · " + fmtEnergy(t.Etoday);
+  q(dev, ".pv").textContent = sig3(t.P);
+  q(dev, ".peak").textContent = "peak today " + sig3(t.Pmax) + " W · " + fmtEnergy(t.Etoday);
   q(dev, ".vin").textContent = fmt(t.Ui, 1) + " V";
-  q(dev, ".vout").textContent = fmt(t.Uo, 2) + " V";
+  q(dev, ".vout").textContent = sig3(t.Uo) + " V";
   q(dev, ".iout").textContent = fmt(t.I, 2) + " A";
   q(dev, ".duty").textContent = Number.isFinite(t.duty) ? String(t.duty) : "–";
-  q(dev, ".ntc").textContent = Number.isFinite(t.ntcT) ? fmt(t.ntcT, 1) + " °C" : "–";
+  q(dev, ".ntc").textContent = Number.isFinite(t.ntcT) ? fmt(t.ntcT, 0) + " °C" : "–";
   renderChg(dev);
   // rate line
   const parts = [];
@@ -1967,7 +1972,7 @@ function renderCaption(dev){
   if (c){
     if (c.t > 0) parts.push("sweep " + fmtSweepTime(c.t) + (dev.curveRestored ? " (saved)" : ""));
     else if (dev.curveRestored) parts.push("saved sweep");
-    if (c.mpp.P > 0) parts.push("MPP " + c.mpp.P.toFixed(1) + " W @ " + c.mpp.V.toFixed(1) + " V");
+    if (c.mpp.P > 0) parts.push("MPP " + sig3(c.mpp.P) + " W @ " + c.mpp.V.toFixed(1) + " V");
     if (c.sweeping) parts.push("sweeping");
     else if (c.flag) parts.push("sky changed during sweep");
   } else if (dev.curveNone) parts.push("no sweep recorded");

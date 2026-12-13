@@ -131,7 +131,7 @@ Then do one or both of the following:
   appears as a card.
 - Click **+ Add BLE device** and pick a converter in the browser's chooser. Repeat for each converter.
 
-While a broker session is up, the header hides the URL, user and password fields and shows only **Disconnect** and
+While a broker session is up, the header hides the URL, user and password fields and shows only a plain **Disconnect** button and
 the status; hover the status for the broker URL and user. The fields return when the session drops or you disconnect.
 Without Web Bluetooth (another browser, an `http://` page or a file opened from disk), **+ Add BLE device** opens a
 dialog that explains why.
