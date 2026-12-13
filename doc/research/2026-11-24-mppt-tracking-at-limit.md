@@ -520,6 +520,25 @@ branch, per instruction; `cv-hold-partial-sun` FAILs on the fix for this reason.
 sustained limiter (`limSustained`, as the noise fingerprint uses) or on the time since the last CV tick, instead of the
 instantaneous mode.
 
+### Fix: 60 s free of a sustained limit
+
+The partial hold now blocks sweeps and scans while any limiter is active and for 60 s after the last sustained limit
+released (`_limitFreeMs`, set where a sustained or past-the-limit hold hands back; touches under 250 ms do not reset
+it). Rerun on pgx93, all 228 scenarios against the branch before this change: result lines differ only in the three
+partial scenarios.
+
+| Scenario | main | fix (instant CV term) | fix (60 s free) |
+|---|---|---|---|
+| shade: harvest in shade window, wrong peak | 49.5 %, 906 s | 97.9 %, 62 s | 97.8 %, 64 s |
+| shade: after hold end | 91.8 % | 99.5 % | 99.8 % |
+| sun: sweeps / scans in the hold | 0 / 0 | 1 / 30 (aborted) | 0 / 0, result lines identical to main, PASS |
+| steps: sweeps / scans (verdicts) | 0 / 0 | 1 / 24 (2) | 1 / 6 (6, no moves) |
+| steps: ibat max, time > 1 A, Ah charged | 13.0 A, 764 s, 1.129 Ah | 12.8 A, 771 s, 1.152 Ah | 12.9 A, 775 s, 1.166 Ah |
+
+In `-steps` the extra charge (+0.04 Ah over 45 min) is within what the load steps themselves cause. A scan that
+probes a hump worth more than the load hits the Vout limiter and ends there; the hold cannot use that power anyway.
+The noise fingerprint's mode 2 records a sustained CC limiter in a partial hold again, as on main.
+
 Other side effects checked in the code:
 
 - Load-following steps only with Vout authority (duty above the minimum), so the sweep's low-duty start does not
