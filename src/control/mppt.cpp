@@ -243,7 +243,6 @@ void MpptController::update() {
             ctrlState._limiting = false;
             ctrlState.limIdx = 15;
             if (limSustained || ctrlState._limReal) {
-                _limitFreeMs = nowMs;
                 controlMode = MpptControlMode::MPPT;
                 controlValue = limitingControlValue;
                 _limitPert = 0;

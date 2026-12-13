@@ -445,8 +445,8 @@ about 33 s. In steady light the limit cycle stays inside it; a slow wander of th
 operating point across it.
 
 The band is armed only above 50 W (`Tracker::VinSlowBandMinP`, 100 × the 0.5 W slow-mode threshold). At lower
-power the absolute threshold dominates: the slow limit cycle swings 3–6 % of Vin and would trip the band every few
-minutes in steady light. The average still follows Vin below 50 W, and the 5-minute record age, the 5 % rule and the
+power the absolute threshold dominates and the slow limit cycle can swing wider than the band, which then trips in
+steady light. The average still follows Vin below 50 W, and the 5-minute record age, the 5 % rule and the
 peak scan catch a walk there.
 
 ### Plant moving against the step

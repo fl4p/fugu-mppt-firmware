@@ -522,9 +522,10 @@ instantaneous mode.
 
 ### Fix: 60 s free of a sustained limit
 
-The partial hold now blocks sweeps and scans while any limiter is active and for 60 s after the last sustained limit
-released (`_limitFreeMs`, set where a sustained or past-the-limit hold hands back; touches under 250 ms do not reset
-it). Rerun on pgx93, all 228 scenarios against the branch before this change: result lines differ only in the three
+The partial hold now blocks sweeps and scans for 60 s after the last tick with a limit other than a touch
+(`_limitFreeMs`, stamped each such tick before the gate; touches under 250 ms that are not past their limit do not
+stamp it). A first version stamped the release instead; the review (below) found that a touch's release tick then
+aborted a running scan and that `startSweep()` / `releaseCvFloorLatch()` clear the limit without a release. Rerun on pgx93, all 228 scenarios against the branch before this change: result lines differ only in the three
 partial scenarios.
 
 | Scenario | main | fix (instant CV term) | fix (60 s free) |
@@ -545,8 +546,8 @@ Other side effects checked in the code:
   step the pin; at most 0.02 V per BMS frame during the rest of the sweep.
 - Holiday statistics: the sweep adds seconds of discharge at the house load per 30 min; negligible.
 - Ah trim, authority logic (`lf_tasks.cpp`), `capResweep`: still `chargeHold()`, unchanged.
-- The decision-noise fingerprint mode 2 (`limSustained && batteryFull`) no longer records a sustained CC limiter in a
-  partial hold (a CV one still counts).
+- The decision-noise fingerprint mode 2 (`limSustained && batteryFull`): with the instantaneous gate it no longer
+  recorded a sustained CC limiter in a partial hold; the 60 s gate below restores it.
 - Termination and cold: `fullHold()` is the old condition without `_partialHold`; host test
   `test_partial_cold_full_hold` (charger-term-test) checks term/cold → full hold, partial alone → not; on-target
   asserts added to `test/test_charger.cpp` (not run here).

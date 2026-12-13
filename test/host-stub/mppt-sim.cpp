@@ -4925,6 +4925,9 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
     if (sun) need(sweepT.empty() && scanT.empty(), "sweep or scan with the Vout limiter holding");
     if (sun) need(ibN > 0 && std::fabs(ibS / ibN) <= 0.5, "mean pack current off the hold target by > 0.5 A");
     if (shade) need(win[1].eG > 0 && win[1].ePv >= 0.9 * win[1].eG, "shade window harvest < 90 % (stays on the plateau)");
+    // the load steps alone charge 1.13 Ah with no sweep or scan in the hold
+    if (steps) need(!scanT.empty() && nScanV >= scanT.size(), "no scan, or a scan aborted (gate flapping)");
+    if (steps) need(ahIn <= 1.25, "more than 1.25 Ah charged in the hold");
     printf("== PARTIAL %s: %s%s%s\n", name.c_str(), ok ? "PASS" : "FAIL", ok ? "" : ": ", why.c_str());
     return ok ? 0 : 1;
 }

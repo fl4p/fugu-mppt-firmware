@@ -230,7 +230,7 @@ public:
 private:
     bool _sweeping = false; // global scan
     uint32_t _limitSinceMs = 0; // start of the current limit condition
-    uint32_t _limitFreeMs = 0; // release of the last sustained limit
+    uint32_t _limitFreeMs = 0; // last tick with a limit other than a touch
     float _limitPert = 0; // duty counts the current limit condition has taken
     float _vOutSlow = NAN; // [V] Vout EWM (kVOutSlowS), follows at once while sweeping
 
