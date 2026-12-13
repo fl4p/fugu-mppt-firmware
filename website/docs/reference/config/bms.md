@@ -78,10 +78,12 @@ The client scans passively for the configured address for up to 10 s, then conne
 - An OTA over Wi-Fi releases the Bluetooth stack, and the client disconnects first. The link returns with the
   reboot.
 - The [setup access point](portal.md#heap-and-bluetooth) keeps Bluetooth on while the charger uses the client.
-- While the BLE console's [pairing window](ble.md#pairing-window) is open (after each boot, and after `ble pair`)
-  and new bonds need a passkey (a bond exists, or `ble_security=passkey`), the link receives no replies: the
-  Bluetooth stack drops notifications on unencrypted links then. The client
-  reconnects every 30 s, and the charger runs on its fallback until the window closes.
+- While the BLE console's [pairing window](ble.md#pairing-window) is open (after each boot for `pair_window_s`,
+  and after `ble pair`) and new bonds need the passkey, the link receives no replies: the Bluetooth stack drops
+  notifications on unencrypted links then. New bonds need the passkey with `ble_security=passkey`, and with
+  `justworks` once a first bond was made (see [Bond policy](ble.md#bond-policy)). The client drops the silent link
+  after 30 s and retries with the usual backoff. The charger's cell data expires 180 s after the last sample, so it
+  runs on its fallback until samples resume after the window.
 
 A lost link delivers nothing, so the charger's [stale-data fallback](../../internals/bms-feeds.md#stale-data-and-fallback)
 takes over after 180 s. The BMS client and the [BLE advert fallback](../../internals/bms-feeds.md#ble-advert-fallback)

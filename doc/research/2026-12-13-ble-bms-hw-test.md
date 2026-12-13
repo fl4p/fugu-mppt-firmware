@@ -21,18 +21,21 @@ against the caravan ANT BMS `20:A1:11:02:23:45` (ANT-20PHB0TB120A, sw 20PHUB00-2
 
 ## Defect: no notifications while the console's pairing window is open
 
-After a `restart` with `bms_source=ble` the client connected 5 times but received 0 bytes (40 request timeouts,
-reconnect every 30 s) until uptime ~302 s, when the boot pairing window (300 s) closed; the next link delivered at
+After a `restart` with `bms_source=ble` the client connected 5 times but received 0 bytes (40 request timeouts;
+each link dropped after 30 s without a sample, then 5–20 s retry backoff) until uptime ~302 s, when the boot pairing window (300 s) closed; the next link delivered at
 once.
 
 Mechanism: NimBLE drops every received notification and indication on an unencrypted link while the host-wide
 `ble_hs_cfg.sm_sec_lvl >= 2` (`components/bt/host/nimble/nimble/nimble/host/src/ble_att_svr.c:3199` notify,
 `:3408` indicate). The console's `secApply()` (`src/ble/console_ble.cpp`) sets `sm_sec_lvl` to 4 while the pairing
-window is open and new bonds need a passkey (a bond stored, or `ble_security=passkey`), to `BLE_SM_LVL` (0 in our
-builds) for the first Just Works bond, and to 1 when the window is closed, because NimBLE's pairing-request checks
-(`ble_sm.c:2026`, `:2033`, `:2120`) read the same field. With `ble_security=none` it stays 0. A BMS link is
-unencrypted, so on a device with a bond (bench139c: 2) the BMS feed is blind for 300 s after every boot and during
-every `ble pair` window. The first test run worked only because the window had
+window is open, new bonds need a passkey (`ble_security=passkey`, or the first-bond latch is set: a bond exists,
+the NVS flag `ble_bonded` survived the bonds, or the store is unreadable) and a passkey is usable (`pkReady()`: a
+code, not locked out by failed attempts); to `BLE_SM_LVL` (0 in our builds) for the first Just Works bond; and to 1
+when the window is closed or no passkey is usable. NimBLE's pairing-request checks (`ble_sm.c:2026`, `:2033`,
+`:2120`) read the same field. With `ble_security=none` it stays 0. A BMS link is unencrypted, so on bench139c
+(latch set, 2 bonds) the BMS feed is blind during the boot window (`pair_window_s`, default 300 s, 0 = none) and
+during every `ble pair` window. The cell data the charger holds expires 180 s after the last sample, so the fallback
+starts then; after the window closes, samples resume with the next successful link (retry backoff up to 120 s). The first test run worked only because the window had
 closed long before (uptime 823 s).
 
 ## Heap
@@ -50,15 +53,22 @@ MQTT, bytes, free / min-ever:
 | BLE_BMS, connected (same boot) | ~860 s | 15244 / 4600 | 8732 / 428 |
 | BLE_BMS, connected + feeding, after `restart` | 390 s | 15088 / 9900 | 7324 / 2136 |
 
-- The build option costs ~9.5 KB of free heap with the service off; DMA-capable memory falls by the same ~9.5 KB
-  (on the S3 it is part of internal RAM, so this is one loss, not two). Static DIRAM grew 5.7 KB (fleet build
-  size report), so ~4 KB more is allocated at runtime by the NimBLE host and controller (second connection,
-  `CTRL_BLE_MAX_ACT` 3 → 5, scan).
-- The live link adds no measurable heap beyond the idle image.
-- Min-ever after the OTA boot (DMA 428 B) includes the OTA download; after a plain restart it was 2136 B at 390 s.
-  For comparison, littlefs writes failed on bench139c at a 1.5 KB min-ever (BMS_ADV soak, 12-10).
-- fry/flat (fleet) run at 13–15 KB min-ever today; another ~9.5 KB would leave them at a few KB. As built, the
-  option is not usable on the fleet image.
+- Free heap with the service off, matched rows (193 vs 211 s, 752 vs 771 s): INTERNAL −9.7 KB and −7.9 KB
+  (9736 B, 7904 B), DMA −11.3 KB and −9.5 KB (11296 B, 9464 B). DMA-capable memory is part of internal RAM on the
+  S3, so the two columns must not be added; they need not change by the same amount either (internal regions
+  without DMA capability exist).
+- Static DIRAM of these two bench builds differs by 5824 B (size report of `build/b139-base` vs `b139-bms`), so
+  roughly 2–4 KB of the INTERNAL loss is allocated at runtime. Which component allocates it (NimBLE host
+  connection pools, controller with `CTRL_BLE_MAX_ACT` 3 → 5 and scan) was not traced.
+- The connection cost is not isolated: between the service-off and connected snapshots of one boot INTERNAL free
+  fell 1576 B and DMA free rose 1236 B, within the movement of asynchronous snapshots. Repeated matched off/on
+  readings are needed.
+- The lowest DMA min-ever, 428 B, occurred in the boot after the OTA (the minimum restarts at each boot, so it is
+  not the download itself); its cause is not identified. After a plain restart it was 2136 B at 390 s. For
+  comparison, littlefs writes failed on bench139c at a 1.5 KB min-ever (BMS_ADV soak, 12-10).
+- fry/flat (fleet) run at 13–15 KB min-ever today. Subtracting a bench free-heap loss from fleet minima assumes
+  matching workloads, so this does not prove the option fails there; it shows no demonstrated headroom. Holding it
+  off the fleet image until a matched fleet-config measurement is justified.
 
 ## Open
 
