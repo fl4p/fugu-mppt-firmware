@@ -82,6 +82,8 @@
 //     wx-low, wx-mid    steady light rising slowly, MPP 2 -> 20 W in 30 min / 55 -> 110 W in 10 min, sensor noise
 //     wx-calfail        wx-mid with +-1.3 V bus ripple, every calibration fails: off 4 s per failure, the restart keeps the old zeros,
 //                       calibrations keep the 30 min cadence ("== CALFAIL")
+//     wx-steady-20, wx-steady-60  steady light, MPP 20 / 60 W on fry's string, wx-low's sensor noise, 1 h after 120 s
+//                       ("== MAXRESET": slow mode's MPP record resets per hour; the Vin band is armed above 50 W)
 //     wx-low-slow       wx-low with power-sensor filter length 60 (slow sensor profile; SIM_ADC_HZ=200 for ADS-like rates)
 //     wx-sweep-fall, wx-sweep-rise, wx-sweep-shade   cloud edge during a sweep (-shade: two peaks)
 //     wx-sweep-gust, wx-sweep-learn[-off], wx-sweep-scan, wx-sweep-return[-low]   sweep verdict: one re-sweep (one maximum,
@@ -372,6 +374,7 @@ static uint32_t g_bfLowI; // "Low current ..., disable backflow": the reverse-cu
 static double g_eventT = -1;
 static std::vector<double> g_slowDownT; // "Slow mode, duty" log times (slow-mode entries)
 static std::vector<std::pair<double, std::string>> g_scanBegin; // "scan: floor" lines (time, text)
+static std::vector<double> g_maxResetT; // tracker "Reset maxPower" log times
 static std::vector<std::pair<double, char>> g_scanT; // scan verdict log times; m = moved, l = light changed, - = stayed
 static char g_scanEnd = 0; // last "scan: P" line: m, l, -; 0 = consumed
 static float g_scanBestV = 0;
@@ -530,6 +533,7 @@ static void logHook(char lvl, const char *tag, const char *msg) {
     if (strstr(msg, "disable backflow")) ++g_bfLowI;
     if (!strcmp(tag, "uart")) mcLog(msg);
     if (!strncmp(msg, "Slow mode, duty", 15)) g_slowDownT.push_back(tNow());
+    if (!strncmp(msg, "Reset maxPower", 14)) g_maxResetT.push_back(tNow());
     if (!strncmp(msg, "sweep verified", 14)) g_verdict += 'v';
     if (!strncmp(msg, "sweep flagged", 13)) g_verdict += strstr(msg, "scan now") ? 'F' : 'f';
     if (!strncmp(msg, "sweep return:", 13) && strstr(msg, "down")) g_verdict += 'p';
@@ -1950,6 +1954,12 @@ static int runWx(const std::string &name, Wx &wx) {
                loss[TRACK], lossSlow, 100 * slowDvMax);
     }
     {
+        size_t n = 0;
+        for (double t: g_maxResetT) n += t >= wx.statsFrom;
+        printf("== MAXRESET %-18s %zu tracker MPP record resets in %.0f s (%.1f per hour)\n", name.c_str(), n, tStat,
+               tStat > 0 ? (double) n * 3600 / tStat : 0.0);
+    }
+    {
         const double c0 = fa.eG > 0 ? 100 / fa.eG : 0;
         printf("== ENERGY %-18s whole %.0f s: harvest %.3f %% of GMPP (%.3f of %.3f Wh), %.3f %% of cap-limited | from %.0f s:"
                " harvest %.3f %% of GMPP, %.3f %% of cap-limited, out %.3f Wh | mode s: off %.1f sweep %.1f scan %.1f limit %.1f"
@@ -2226,6 +2236,13 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
         wx.vocLog = 2.6f, wx.T = low ? 1860 : 1260;
         if (sc == "wx-calfail") wx.T = 2400, wx.maxCals = 3; // boot + 1800 s (+1 spare)
         for (float t = 0; t <= wx.T; t += 10) wx.cloud.emplace_back(t, g0 * std::pow(r, std::clamp(t - 60, 0.f, tr) / tr));
+    } else if (sc == "wx-steady-20" || sc == "wx-steady-60") {
+        // steady light, MPP 20 / 60 W on fry's string with wx-low's sensor noise, 1 h
+        fry(615), wx.vocLog = 2.6f;
+        const float p = sc == "wx-steady-20" ? 20.f : 60.f;
+        float g = p / wx.pClear;
+        for (int i = 0; i < 6; ++i) g = p / wx.pClear * wx.voc / (wx.voc + wx.vocLog * std::log(g));
+        wx.cloud = {{0, g}}, wx.vbat = 26.1f, wx.statsFrom = 120, wx.T = 3720;
     } else if (sc.rfind("wx-sun-", 0) == 0 || sc.rfind("wx-ramp-", 0) == 0 || sc.rfind("wx-wob-", 0) == 0 ||
                sc == "wx-dusk-land-fry") {
         // steady sun, MPP SIM_P W; fry: Vin ~64 V at 70 W, flat: ~55 V
@@ -4649,6 +4666,7 @@ static struct TopBus {
     bool gapCellsOnly = false; // the gaps drop the cell frames only, ibat keeps coming
     double mqttS = 10; // unit 2's BMS frames from this long after a reset [s]
     double mqtt1 = 0; // unit 1's BMS frames from this time [s]
+    float q0 = 240.f; // BMS remaining charge [Ah] at sim start (seed1; the RTC's bmsRef is 240)
     bool seed1 = false; // unit 1 booted from a soft reset with a kept latch (rtc1/q1), BMS charge fed
     ChargerRtc rtc1{};
     CoulombCounter::Rtc q1{};
@@ -4712,7 +4730,7 @@ static void topTick() {
     T.bms.poll(t, T.ibat, T.vcell);
     if (t >= T.mqtt1) {
         if (T.seed1 && T.bms.dueI)
-            mppt.charger.batSt.coulombCounter.setBmsCharge(240.f + (float) T.ah, wallClockTicks(), (uint64_t) ((t + 1000) * 1e6), 1.f);
+            mppt.charger.batSt.coulombCounter.setBmsCharge(T.q0 + (float) T.ah, wallClockTicks(), (uint64_t) ((t + 1000) * 1e6), 1.f);
         T.bms.deliver(mppt.charger);
     }
     // unit 2: up BOOT_S after a reset, BMS frames from MQTT_S. Sweeps at boot as MpptController::begin() does (not
@@ -4769,6 +4787,144 @@ static const char *topState(const BatteryCharger *c) {
     if (!c) return "down";
     return stalePaused(*c) ? "paused" : c->balanceRunning() ? "bal" : c->termCond.cvHold() ? "hold" : (bool) c->termCond
            ? "term" : "bulk";
+}
+
+// partial hold on the bus (cv-hold-partial-*): fry 2026-12-12 15:00..16:40. Unit 1 alone (flat sat in CV at 0 W),
+// charger.conf as on fry (bat_c 245, holiday ceiling 60 % set from the console, recharge_dod 0.15), retained after a
+// soft reset 51 h after the last full (BMS ref, no termination), 97.6 Ah since full: the charger enters the partial
+// hold through its own logic on the first BMS frames. 8s pack at ~3.29 V per cell, fry's 6-substring string.
+//   cv-hold-partial-shade  house load 10 A (~265 W, field 9.9..10.4 A), string 220 W clear; three substrings
+//     0.78 -> 0.13 from 1200 s over 360 s: the ~70 V peak falls 170 -> ~30 W, a ~32 V hump stays at ~105 W. Holiday
+//     off at 2315 s (the field's hold end, 1115 s after the shade onset), run to 2400 s.
+//   cv-hold-partial-sun    house load 4 A, string 600 W: the Vout limiter holds the pack at the hold target
+//   cv-hold-partial-steps  house load 2 A + 400 W on 120 s / off 120 s from 300 s, string 400 W: the bus flips
+//     between the Vout limiter (PV above the load) and MPPT (PV below), 3000 s
+//   "== PARTIAL" lines: sweeps and scans started in the hold, harvest of the reachable GMPP per window, wrong-peak
+//   time, pack current and Vout pin in the hold. SIM_BASE_A SIM_PV_W SIM_T SIM_LOAD SIM_HOLD_END
+static int runPartialHold(const std::string &name, const std::string &sc) {
+    const bool shade = sc == "cv-hold-partial-shade", sun = sc == "cv-hold-partial-sun", steps = sc == "cv-hold-partial-steps";
+    if (!shade && !sun && !steps) {
+        printf("unknown scenario %s\n", sc.c_str());
+        return 1;
+    }
+    static TopBus top;
+    g_top = &top;
+    auto &T = top;
+    topOfCharge(T.pack, -180.f);
+    T.bal = false, T.boot2 = 1e9, T.seed1 = true;
+    T.bms.phaseI = 1.3f, T.bms.phaseC = 5.1f, T.bms.qV = 0.001f;
+    T.q0 = 240.f - 97.6f; // 97.6 Ah since full, ceiling 98 Ah
+    double tEnd = shade ? 2400 : steps ? 3000 : 2400, holdEnd = shade ? 2315 : -1;
+    const double shadeAt = 1200, shadeLen = 360;
+    T.base = shade ? 10.f : sun ? 4.f : 2.f, T.pv = shade ? 220.f : sun ? 600.f : 400.f;
+    if (steps) T.load[0] = 400, T.load[1] = 120, T.load[2] = 120, T.load[3] = 300;
+    if (const char *e = getenv("SIM_BASE_A")) T.base = atof(e);
+    if (const char *e = getenv("SIM_PV_W")) T.pv = atof(e);
+    if (const char *e = getenv("SIM_T")) tEnd = atof(e);
+    if (const char *e = getenv("SIM_LOAD")) sscanf(e, "%f,%f,%f,%f", T.load, T.load + 1, T.load + 2, T.load + 3);
+    if (const char *e = getenv("SIM_HOLD_END")) holdEnd = atof(e);
+    const float R = T.rBus + LfpPack::N * T.pack.r0;
+    Wx wx;
+    wx.voc = 80, wx.k = 0.86f, wx.pClear = T.pv, wx.n = 6, wx.vd = 0.45f, wx.vbat = T.pack.emf(), wx.rbat = R;
+    if (shade)
+        for (int i = 3; i < 6; ++i)
+            wx.sub[i] = {{0, 0.78f}, {(float) shadeAt, 0.78f}, {(float) (shadeAt + shadeLen), 0.13f}};
+    g_vconv.setPvExact(true);
+    wx.init();
+    wx.apply(0);
+    {
+        g_hostRtcUs = (uint64_t) ((tNow() + 1000) * 1e6);
+        const uint64_t saved = g_hostRtcUs - wallClockUs() - 10'000'000ULL;
+        auto &r = T.rtc1;
+        r.magic = ChargerRtc::MAGIC, r.fullAgeS = 51 * 3600, r.bmsRef = 240.f, r.override_ = 1, r.sum = r.checksum();
+        r.bmsOff = 0, r.offSum = r.offChecksum();
+        r.rtcLo = (uint32_t) saved, r.rtcHi = (uint32_t) (saved >> 32), r.termSum = ~r.termChecksum();
+        T.q1.ah = T.q0, T.q1.off = 0, T.q1.t = saved, T.q1.sum = T.q1.checksum();
+        mppt.charger.attachRtc(&T.rtc1, &T.q1);
+    }
+    mppt.charger.beginMqtt(ConfFile{{"cell_voltages_max_topic", "bms"}});
+    g_topPrevSense = g_simSenseHook, g_simSenseHook = topSense;
+    T.last = tNow(), g_tickHook = topTick;
+    g_verbose = getenv("SIM_V") != nullptr;
+    const double trEvery = getenv("SIM_TR") ? atof(getenv("SIM_TR")) : 60;
+    printf("# %s: unit PV %.0f W, base load %.1f A, load %.0f W %.0f/%.0f s from %.0f s, shade %s, holiday off at %.0f s,"
+           " %.0f s\n", name.c_str(), T.pv, T.base, T.load[0], T.load[1], T.load[2], T.load[3], shade ? "1200+360 s" : "none",
+           holdEnd, tEnd);
+    struct Win { double t0, t1, ePv, eG, wrong; } win[3] = {{300, shade ? shadeAt : tEnd}, {shadeAt, holdEnd}, {holdEnd, tEnd}};
+    const int nWin = shade ? 3 : 1;
+    double holdAt = -1, nextG = 0, ibS = 0, ibN = 0, ahIn = 0, pinPath = 0, tIb1 = 0;
+    float pG = 0, vG = 0, ibMax = -99, ibMin = 99, pinMin = 99, pinMax = 0, pinLast = NAN;
+    std::vector<double> sweepT, scanT;
+    bool wasSw = false, wasScan = false;
+    const size_t trips0 = g_trips.size(), scans0 = g_scanT.size();
+    for (double nextTr = 0; tNow() < tEnd;) {
+        const double tb = tNow();
+        if (holdEnd >= 0 && tb >= holdEnd && tb < holdEnd + 0.02) {
+            mppt.charger.setHolidayOverride(2);
+            printf("%9.2f >>> holiday off (partial hold %d)\n", tb, (int) mppt.charger.partialHold());
+        }
+        wx.apply(tb);
+        run(0.02, 0);
+        const double dt = tNow() - tb;
+        if (tb >= nextG) {
+            Peak pk[6];
+            float valley[6];
+            const int n = pvPeaks(pk, valley);
+            pG = 0;
+            for (int i = 0; i < n; ++i) if (pk[i].p > pG) pG = pk[i].p, vG = pk[i].v;
+            nextG = tb + 1;
+        }
+        const float vin = g_vconv.getVin(), pPv = vin * g_vconv.pvCurrent(vin);
+        for (int k = 0; k < nWin; ++k)
+            if (tb >= win[k].t0 && tb < win[k].t1)
+                win[k].ePv += pPv * dt, win[k].eG += pG * dt, win[k].wrong += std::fabs(vin - vG) > 5 && pPv < 0.9f * pG ? dt : 0;
+        const bool ph = mppt.charger.partialHold(), sw = mppt.isSweeping(), scn = SCAN_ACTIVE();
+        if (ph && holdAt < 0) holdAt = tb, printf("%9.2f >>> partial hold\n", tb);
+        if (ph && sw && !wasSw) sweepT.push_back(tb), printf("%9.2f >>> sweep in the partial hold\n", tb);
+        if (ph && scn && !wasScan) scanT.push_back(tb);
+        wasSw = sw, wasScan = scn;
+        if (ph && tb >= 300) {
+            ibS += T.ibat * dt, ibN += dt, ibMax = std::max(ibMax, T.ibat), ibMin = std::min(ibMin, T.ibat);
+            ahIn += std::max(0.f, T.ibat) * dt / 3600, tIb1 += T.ibat > 1 ? dt : 0;
+            const float pin = mppt.charger.Vout_max();
+            pinMin = std::min(pinMin, pin), pinMax = std::max(pinMax, pin);
+            if (!std::isnan(pinLast)) pinPath += std::fabs(pin - pinLast);
+            pinLast = pin;
+        }
+        if (tb >= nextTr) {
+            printf("%8.0f cell %.3f ibat %6.1f bus %6.3f load %4.1f | Vin %5.1f Ppv %6.1f GMPP %5.1f V %6.1f W | out %5.1f A"
+                   " Vmax %6.3f %-11s %s\n", tb, T.vcell, T.ibat, g_vconv.getVout(), T.iload, vin, pPv, vG, pG,
+                   g_vconv.getIoutAvg(), mppt.charger.Vout_max(), modeStr(), ph ? "partial" : topState(&mppt.charger));
+            nextTr += trEvery;
+        }
+    }
+    g_tickHook = nullptr, g_simSenseHook = g_topPrevSense;
+    size_t nMoved = 0, nScanV = 0;
+    for (size_t i = scans0; i < g_scanT.size(); ++i) ++nScanV, nMoved += g_scanT[i].second == 'm';
+    std::string st, ss;
+    for (double t: sweepT) st += (st.empty() ? "" : " ") + std::to_string((int) t);
+    for (double t: scanT) ss += (ss.empty() ? "" : " ") + std::to_string((int) t);
+    printf("\n== PARTIAL %s: hold from %.0f s, %zu sweeps in the hold [%s], %zu scans in the hold [%s], %zu scan verdicts"
+           " (%zu moved), trips %zu [%s]\n", name.c_str(), holdAt, sweepT.size(), st.c_str(), scanT.size(), ss.c_str(), nScanV,
+           nMoved, g_trips.size() - trips0, tripCauses(trips0).c_str());
+    static const char *wn[] = {"before the shade", "shade, in the hold", "after the hold"};
+    for (int k = 0; k < nWin; ++k)
+        printf("== PARTIAL %s: %.0f..%.0f s (%s): harvest %.1f %% of GMPP (%.2f of %.2f Wh), wrong peak %.0f s\n",
+               name.c_str(), win[k].t0, win[k].t1, nWin > 1 ? wn[k] : "from 300 s", win[k].eG > 0 ? 100 * win[k].ePv / win[k].eG : 0.,
+               win[k].ePv / 3600, win[k].eG / 3600, win[k].wrong);
+    printf("== PARTIAL %s: in the hold from 300 s: ibat mean %.2f A min %.1f max %.1f, %.0f s above 1 A, %.3f Ah charged;"
+           " Vout pin %.3f..%.3f V, path %.2f V; end %s, %.2f Ah since full\n", name.c_str(), ibN > 0 ? ibS / ibN : NAN, ibMin,
+           ibMax, tIb1, ahIn, pinMin, pinMax, pinPath, mppt.charger.partialHold() ? "partial" : topState(&mppt.charger),
+           mppt.charger.batSt.coulombCounter.deficit());
+    bool ok = holdAt >= 0 && holdAt < 60;
+    std::string why = ok ? "" : "no partial hold within 60 s";
+    auto need = [&](bool c, const char *w) { if (!c) ok = false, why += why.empty() ? w : std::string(", ") + w; };
+    need(g_trips.size() == trips0, "trips");
+    if (sun) need(sweepT.empty() && scanT.empty(), "sweep or scan with the Vout limiter holding");
+    if (sun) need(ibN > 0 && std::fabs(ibS / ibN) <= 0.5, "mean pack current off the hold target by > 0.5 A");
+    if (shade) need(win[1].eG > 0 && win[1].ePv >= 0.9 * win[1].eG, "shade window harvest < 90 % (stays on the plateau)");
+    printf("== PARTIAL %s: %s%s%s\n", name.c_str(), ok ? "PASS" : "FAIL", ok ? "" : ": ", why.c_str());
+    return ok ? 0 : 1;
 }
 
 static int runCvHold(const std::string &name, const std::string &sc) {
@@ -5528,6 +5684,9 @@ static int simMain(int argc, char **argv) {
             c += ",charger.conf:cv_hold_max_s=180,charger.conf:balance_interval=0,charger.conf:bat_c=245";
         if (sc == "cv-hold-stale-full") c += ",charger.conf:vout_offset_max=1.0";
         if (sc == "cv-hold-stale-dod") c += ",charger.conf:recharge_dod=0.05";
+        if (sc.rfind("cv-hold-partial-", 0) == 0) // fry 2026-12-12: holiday ceiling 60 %, 6 substrings learned
+            c += ",charger.conf:bat_c=245,charger.conf:balance_interval=0,charger.conf:recharge_dod=0.15,"
+                 "charger.conf:holiday_charge=0.6,charger.conf:holiday_ibat=7,tracker.conf:pv_substrings=6";
         if (const char *e = getenv("SIM_CONF")) c = c + "," + e;
         setenv("SIM_CONF", c.c_str(), 1);
     }
@@ -5575,7 +5734,7 @@ static int simMain(int argc, char **argv) {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
-    if (sc == "wx-low" || sc == "wx-mid" || sc == "wx-low-slow")
+    if (sc == "wx-low" || sc == "wx-mid" || sc == "wx-low-slow" || sc.rfind("wx-steady-", 0) == 0)
         ov = {{"noise_iout", sc != "wx-mid" ? "0.02" : "0.04"}, {"noise_vout", "0.03"}};
     if (sc == "wx-calfail")
         ov = {{"noise_iout", "0.04"}, {"noise_vout", "0.03"}, {"vbat_ac_amp", "1.3"}, {"vbat_ac_freq", "100"}};
@@ -5698,7 +5857,7 @@ static int simMain(int argc, char **argv) {
                : sc.rfind("psu-boost-cold", 0) == 0 ? runPsuBoostCold(name) : runPsuBoostDark(name);
     if (pvemuBuck) return runPvemuBuck(name);
     if (mcBoost) return runMcBoost(name);
-    if (cvHold) return runCvHold(name, sc);
+    if (cvHold) return sc.rfind("cv-hold-partial-", 0) == 0 ? runPartialHold(name, sc) : runCvHold(name, sc);
     if (sc.rfind("shade", 0) == 0) g_vconv.setPvShade(0.68f);
 
     if (sc == "sanity") {
