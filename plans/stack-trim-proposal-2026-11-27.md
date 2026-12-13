@@ -125,3 +125,10 @@ bench139c); the havan console log shows `Hostname: fry` at 18:57 UTC.
 All above the margins (4000 / 2500 / 1500 / 700). For comparison fry on 1541 (12-08, 13.6 h, untrimmed): internal
 min-ever 9.96 KB, DMA 2.2 KB; other changes landed in between, so not all of the gain is the trim. A teleflush cut
 (1 KB) is still possible.
+
+## teleflush 2026-12-13
+
+bench139c (vconv + HA_BMS, fleet options), 2.5 h per half, readings every 30 min, constant within each half:
+teleflush STKFREE 1652 B with pmini=1 (2444 B used; 12-08 1692 B with 857 send-failure log lines), 2640 B with
+pmini=0 (1456 B used). Cut to 3584: pmini=0 leaves ~2.1 KB, pmini=1 ~1.1 KB (floor 0.8 KB). 3072 would leave
+pmini=1 ~0.6 KB, below the floor. Not exercised: a bad_alloc unwinding through pack(); not yet measured on 3584.

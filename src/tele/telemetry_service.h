@@ -46,7 +46,7 @@ protected:
 #ifdef CONFIG_FUGU_WITH_TELE_BINARY
         g_symtab.forceResend();
 #endif
-        if (xTaskCreatePinnedToCore(flushTask, "teleflush", 4096, this, 1, &_flushTask, 0) != pdPASS) {
+        if (xTaskCreatePinnedToCore(flushTask, "teleflush", 3584, this, 1, &_flushTask, 0) != pdPASS) {
             _flushTask = nullptr;
             return false;
         }
