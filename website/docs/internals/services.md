@@ -97,7 +97,10 @@ The build options of the network services (`FUGU_WITH_FTP`, `FUGU_WITH_HTTP_CONF
   keeps those dependencies out of the MQTT code, and `svc restart mqtt` re-subscribes. A second hook, `tickHook`,
   publishes the Home Assistant power value at most every 3 s. Without a `mqtt.conf` the service runs idle.
 - **tele**: `onStart()` loads `tele.conf` and creates a flush task on core 0. `onTick()` only produces points; the
-  flush task compresses and sends them. `onStop()` deletes the task.
+  flush task compresses and sends them. `onStop()` asks the task to stop, waits up to 1 s for it to park between
+  two flushes and deletes it there, so no encode or send is cut off with its heap still allocated. The flush task
+  takes the pmini and tamp scratch memory from RTC fast RAM first, which is not DMA-capable and otherwise unused,
+  leaving DMA memory to Wi-Fi and lwIP.
 - **telnet**: the connected client is also a log sink; `onStop()` drops the sink before the server stops.
 - **ha**: `onStart()` validates `ha.conf`, builds the subscription and starts a task on core 0 that connects,
   authenticates, subscribes and feeds the charger. `onStop()` sets a stop flag and waits up to 8 s for the task to

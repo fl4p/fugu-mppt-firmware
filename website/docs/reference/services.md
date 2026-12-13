@@ -234,7 +234,7 @@ The following table lists each service's conf file, network dependency, and hook
 | Name | Conf | Network | `onStart` | `onStop` | `onTick` |
 |---|---|---|---|---|---|
 | `mqtt` | `mqtt.conf` | yes | release a leftover client, read conf (no `mqtt.conf`: stay idle, still `Running`), run the `preStart` hook (charger BMS subscriptions + `onConnected`), subscribe the command topic if `cmd_input=1`, then `init()` (fails if the client cannot be created or started) | `close()` | every 3 s, the `tickHook` (Home Assistant power publish); the MQTT client runs its own task |
-| `tele` | `tele.conf` | yes (disabled by default) | require Wi-Fi (UDP is connectionless), re-read `tele.conf` and the wire format, spawn the flush task (fails if it cannot be created) | delete the flush task | produce InfluxDB points (the flush task sends them) |
+| `tele` | `tele.conf` | yes (disabled by default) | require Wi-Fi (UDP is connectionless), re-read `tele.conf` and the wire format, spawn the flush task (fails if it cannot be created) | stop the flush task between two flushes, then delete it | produce InfluxDB points (the flush task sends them) |
 | `ftp` | `ftp.conf` | yes | require Wi-Fi, resolve credentials, listen on port 21 with passive data ports from `pasv_port` (default 50009) | close the listener and sessions | poll sockets with a zero-timeout `select()`, one command and one chunk per session |
 | `http` | `http.conf` | yes | require Wi-Fi, resolve credentials, listen on `port` (default 80) | close the listener and clients | poll sockets with a zero-timeout `select()`, one chunk per connection |
 | `portal` | `portal.conf` | no | read `ap_after` | close the access point, its servers and the log buffer | open or close the [setup access point](config/portal.md#access-point), serve the wizard and answer DNS |
@@ -288,7 +288,7 @@ firmware's littlefs partition.
 - `svc` or `svc list`: table of name, state, log level, enabled flag and a live detail from
   `statusDetail()`: `connected` for `mqtt`, `scope` and `ble` (`ble` adds `tele stream`), `connected` or
   `handshake` for `tlscon`, the client address for `telnet`, the client addresses of `ftp`, the client
-  count of `http`, `<n> on AP` for an open `portal`, the UDP target for `tele`, `ok` for a found `lcd`, the lock state for `bsync`, `vedirect <n> blocks`, `off` or `refused: rx 0x..` for `extport`, and the
+  count of `http`, `<n> on AP` for an open `portal`, the UDP target for `tele` (with pmini, also the encode count, slowest encode and the largest internal and DMA heap drop during an encode), `ok` for a found `lcd`, the lock state for `bsync`, `vedirect <n> blocks`, `off` or `refused: rx 0x..` for `extport`, and the
   link phase for `ha` (`live <HA version>`, or the phase with the last error), and the link state for `bms` (`idle`,
   `scanning`, `found`, `connecting`, `setup`, `connected`).
 - `svc on <name>`: persist `enabled = 1` and start.

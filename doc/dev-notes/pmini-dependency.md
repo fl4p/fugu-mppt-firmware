@@ -1,3 +1,5 @@
+*this document is an LLM generated placeholder*
+
 # Standalone pmini dependency
 
 The generic MTP2 implementations now live in the existing standalone pmini
@@ -90,3 +92,47 @@ growing it by doubling. Output is byte-identical (golden test; the saved fry/fla
 1536 bytes; the native replay keeps its sizes).
 `third_party/pmini.lock.json` carries the new hashes and a `local_changes` note; the same
 commit still has to land in fl4p/pmini, after which the lock's revision moves to it.
+
+## Heap on target 2026-12-13 (bench139c)
+
+Question: why internal free heap kept falling with pmini on (12-08: min-ever 7.6 → 4.9 → 1.96 KB, DMA 232 B,
+282 tcpip alloc failures).
+
+Evidence, 12-08 run (Influx `heap`/`heap_min` of bench139c, havan console log):
+
+- No steady leak or growing container: the free baseline was flat (19.3 KB, then 13.9 KB for 1.4 h).
+- It stepped down twice, exactly at the two `svc restart tele` (19:59:03 UTC −3.0 KB, 20:00:18 −2.4 KB).
+  `onStop()` `vTaskDelete`d the flush task wherever it was, including mid-encode, and its heap stayed allocated.
+- Points sampled during an encode (their `heap_min` is the local monitor minimum) show ~4.5 KB own use, as on
+  the host. The 10 KB "max heap drop" adds other tasks' allocations during the 130–190 ms encode.
+- The failed allocations were tcpip pbufs needing DMA-capable memory (caps 0x80c). Meanwhile ~7.7 KB of RTC fast
+  RAM (INTERNAL − DMA free) sat unused: it is last in malloc's order, so the encoder took DMA DRAM.
+
+Host: 600 batches of an mppt-shaped sparse stream through `TelePacketEncoder::pack()` return every allocation
+after each batch (live bytes constant, 43–45 allocations per pack, peak 5.4 KB on 64-bit), now a check in
+`pmini-heap-test.cpp`. The `pointsQ` blocks never shrink after a backlog, but the 12-08 baseline showed no such
+step, so that stays a latent item.
+
+Fix (5629de14, aac97c40, 9bbac4a1): the flush task parks between flushes and is deleted there (forced after 1 s);
+`HeapRtcScope` makes `operator new` on that task prefer RTC fast RAM during the pmini pack and the tamp
+compression; `svc list` shows the encode stats with the DMA drop. A diagnostic build counted the allocations
+inside the encode window: pmini 0 B in DMA memory (8.7 KB gross in RTC RAM), other tasks up to 13 KB of DMA,
+largest single 1700 B by `wifi`.
+
+A/B on bench139c (vconv + HA_BMS, fleet options, tele enabled=1 binary=1, fresh boot per half; INTERNAL /
+DMA min-ever in bytes, free INTERNAL/DMA ~15.9/8.2 KB throughout):
+
+| run | image | 30 min | 60 min | 90 min | 120 min | 150 min | alloc failed |
+|---|---|---|---|---|---|---|---|
+| A pmini=1 | 1680-gaac97c40 | 3248 / 1940 | 3112 / 1804 | 2900 / 1592 | 2768 / 1592 | 2224 / 1048 | 0 |
+| B pmini=0 (tamp) | 1680-gaac97c40 | 652 / 72 | 652 / 72 | 652 / 72 | 652 / 72 | 652 / 72 | 66 (tcpip, DMA) |
+| C pmini=0, tamp in RTC RAM | 1681-g9bbac4a1 | 1312 / 732 | 1312 / 732 | | | | 1 (wifi 1700 B) |
+
+Gate (min-ever ≥ 10 KB, DMA ≥ 4 KB, no trend, no alloc failure, ≤ 3 KB worse than pmini=0): A has no free-heap
+trend, no alloc failure and is better than B, but fails the absolute min-ever limits; B fails them too, and its
+DMA min-ever was 844 B at 43 s uptime, so this bench config (BLE, HA client, vconv) cannot meet them with
+telemetry on. pmini encode max 188–223 ms (12-08: 131–170 ms; RTC RAM is slower). Three `svc restart tele`
+moved the baseline by −20 B (12-08: −2.4 to −3.0 KB each). teleflush STKFREE: 1652 B with pmini, 2640 B without.
+
+Not verified: fry/flat, a run longer than 2.5 h, the forced-delete path, the bad_alloc path inside pack(), C beyond
+1 h.
