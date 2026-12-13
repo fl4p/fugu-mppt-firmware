@@ -807,8 +807,8 @@ before it, as the charger pairs them; the pair-rate noise is this divided by 12 
 
 | | windows | raw (std) | less 1.5 mOhm x ibat | sim |
 |---|---|---|---|---|
-| quiet | 106 | 2.0 mV | 1.4 mV (p90 2.8) | 1.2 mV, no bus |
-| loaded | 62 | 8.3 mV | 2.9 mV (p90 7.2) | 4.1 mV, spiky bus |
+| quiet | 116 | 2.0 mV | 1.4 mV (p90 2.8) | 1.2 mV, no bus |
+| loaded | 52 | 8.3 mV | 2.9 mV (p90 7.2) | 4.1 mV, spiky bus |
 
 - 1.5 mOhm (R_OHM) removes the most jitter of 1.5/3/5 mOhm, so the charger's ohmic term matches the pack.
 - What is left under load is about twice the quiet level and close to the sim's spiky-bus case. The sim's frame
