@@ -103,6 +103,14 @@ fitted part numbers, ratings and ages are not recorded, and neither record menti
 the schematic commit is unchanged. The digests' export conflicts are the Q5/Q6/Q7 pin-numbering defect, not the
 capacitors.)
 
+**fry as fitted (Fab, 2026-12-13).** fry's input bank is 2x Rubycon ZLH 470 uF 100 V plus one 560 uF 100 V (make
+and position not stated), now recorded in `fry.yaml` (`cin`); the ceramics are not attested and are taken at their
+schematic values. That gives fry 1.523 mF nominal, and its fit of 1.37-1.40 mF reads -10..-8 %, inside the +-20 %
+band; with the BMS current correction of item 2 (x1.08) it is 1.48-1.51 mF, -3..-1 %. fry's excess below is
+therefore the schematic value, not the estimate. flat's bank is still unattested; against the schematic it reads
+-49..-58 % (-45..-53 % with x1.09), and the ratio between the boards drops from ~3x against equal banks to ~1.9x
+against these nominals. The analysis below was written against the schematic value for both boards.
+
 Against the 0.963 mF nominal: fry reads +42..+46 % (1.37-1.40 mF), flat -49..-58 % (0.41-0.49 mF). Aluminium
 electrolytics are commonly specified at +-20 % (the fitted parts' tolerance is not recorded); both readings lie
 outside that band, in opposite directions. Ordinary electrolytic wear-out (electrolyte dry-out) only lowers
@@ -134,8 +142,8 @@ not attested). Candidate explanations, none tested, roughly ordered by how well 
    bias are not excluded.
 5. Vin gain: C scales with 1/gain^2; `hv_v_gain` 0.9914 (fry) vs 0.9960 (flat) is < 1 %.
 
-Next steps: repeat at dusk; measure the bulk caps (C11, C12) of one board off-line (LCR, board unpowered), and read
-their part numbers. That tests the bulk capacitance but would not by itself
+Next steps: read flat's fitted bulk caps (part numbers, count) and measure them off-line (LCR, board unpowered);
+repeat at dusk. That tests the bulk capacitance but would not by itself
 locate every in-system bias; a synchronized higher-rate capture of Vin and Iout during a probe would test the
 measurement chain.
 
