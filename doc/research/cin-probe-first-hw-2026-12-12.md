@@ -111,6 +111,13 @@ therefore the schematic value, not the estimate. flat's bank is still unattested
 -49..-58 % (-45..-53 % with x1.09), and the ratio between the boards drops from ~3x against equal banks to ~1.9x
 against these nominals. The analysis below was written against the schematic value for both boards.
 
+**flat as fitted (Fab, 2026-12-13).** flat's bulk is 2x Rubycon ZLH 470 uF 100 V (C11, C12), the schematic count and
+value, now in `flat.yaml` (`cin`); ceramics at schematic values. Its bank stays 0.963 mF nominal and the fit stays
+-49..-58 % (-45..-53 % with x1.09), outside the +-20 % band. With the bank's design confirmed, flat's shortfall
+points at the parts or their connection, or at a flat-specific bias in the estimate (items 3-4), not at the design
+value. One bulk cap open or lost entirely (a 470 uF + ceramics bank, 0.493 mF) would match the reading (0.41-0.49
+mF, 0.45-0.53 with x1.09); that is a hypothesis, untested.
+
 Against the 0.963 mF nominal: fry reads +42..+46 % (1.37-1.40 mF), flat -49..-58 % (0.41-0.49 mF). Aluminium
 electrolytics are commonly specified at +-20 % (the fitted parts' tolerance is not recorded); both readings lie
 outside that band, in opposite directions. Ordinary electrolytic wear-out (electrolyte dry-out) only lowers
@@ -142,7 +149,7 @@ not attested). Candidate explanations, none tested, roughly ordered by how well 
    bias are not excluded.
 5. Vin gain: C scales with 1/gain^2; `hv_v_gain` 0.9914 (fry) vs 0.9960 (flat) is < 1 %.
 
-Next steps: read flat's fitted bulk caps (part numbers, count) and measure them off-line (LCR, board unpowered);
+Next steps: measure flat's C11 and C12 off-line (LCR, board unpowered) and inspect their joints and leads;
 repeat at dusk. That tests the bulk capacitance but would not by itself
 locate every in-system bias; a synchronized higher-rate capture of Vin and Iout during a probe would test the
 measurement chain.
