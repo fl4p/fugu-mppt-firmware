@@ -112,3 +112,16 @@ Verdict: FAIL on both, for the version/uptime criterion only (re-OTA to 1672, SW
 is above its threshold. The 1660 run's day of uptime is lost; repeat the reading after ~24 h on 1672, with a
 daytime (switching) window. fry's console connect did not confirm the hostname from the log topic (it saw only
 bench139c); the havan console log shows `Hostname: fry` at 18:57 UTC.
+
+## Fleet reading 2026-12-13 (closes the trim)
+
+11:02 UTC, 1672-gb58c5d57, ~17.5 h up incl. the morning's conversion, no fault since power-on.
+
+| Device | loopRt | loopTask | esp_timer | Tmr Svc | teleflush | INTERNAL min-ever | DMA min-ever |
+|---|---|---|---|---|---|---|---|
+| fry | 4384 | 2968 | 2016 | 848 | 2644 | 14.6 KB | 6.8 KB |
+| flat | 4292 | 3156 | 2016 | 848 | 2648 | 13.1 KB | 5.3 KB |
+
+All above the margins (4000 / 2500 / 1500 / 700). For comparison fry on 1541 (12-08, 13.6 h, untrimmed): internal
+min-ever 9.96 KB, DMA 2.2 KB; other changes landed in between, so not all of the gain is the trim. A teleflush cut
+(1 KB) is still possible.
