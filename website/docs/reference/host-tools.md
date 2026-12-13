@@ -188,7 +188,10 @@ For each device it:
 3. Serves the image over HTTP, sends `ota <url>`, and follows the download (retrying a failed one with backoff)
    and the reboot into the new image.
 4. With verification on (the default), waits for `rollback=VALID`, watches the new boot's log for faults, and
-   diffs the `--check` outputs.
+   diffs the `--check` outputs. When the console log it receives has a gap since the new boot (no line for 60 s,
+   or this host was asleep), it reads the log on the relay host instead (`--relay-log`); a gap there too makes the
+   result UNVERIFIED. A device uptime that grew less than the wall-clock time since `rollback=VALID` counts as a
+   restart.
 
 It exits with 0 when updated, already current or a dry run passed, 1 when an OTA or verification failed or was
 refused, and 2 on an error before `ota` was sent: no broker, MQTT connect failed, wrong hostname or project, no
@@ -211,7 +214,7 @@ refused, and 2 on an error before `ota` was sent: no broker, MQTT connect failed
 | `--no-verify`               | Skip the `rollback=VALID` wait (`--valid-timeout`, 90 s) and log watch (`--watch`, 120 s) |
 | `--retries N`               | Retries after a failed download, default 2 (`--retry-backoff`, default `30,90` s). A broker link lost after `ota` was sent is not retried (see `--relink-timeout`) |
 | `--relink-timeout S`        | A link lost after `ota` was sent: reconnect for about S s (default 900) and judge the result from `bootinfo`; no reply in time is recorded as `lost` |
-| `--relay-log PATH`          | Console log on the relay host that the boot-log watch reads after such a loss, from the `ota` command on. Unreadable or without that command: the result is UNVERIFIED |
+| `--relay-log PATH`          | Console log on the relay host that the boot-log watch reads after such a loss, or after a gap in the received log, from the `ota` command on. Unreadable or without that command: the result is UNVERIFIED |
 | `--yes`                     | Accept the guard prompts                                                   |
 | `--allow-driver-change`     | Push across a gate-driver change or an unverified driver                   |
 | `--allow-stale-tools`       | Run although this checkout's OTA tooling is older than `origin/main`        |

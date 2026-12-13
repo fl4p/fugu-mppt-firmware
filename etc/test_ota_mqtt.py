@@ -557,6 +557,93 @@ class LostLink(unittest.TestCase):
             self.assertIn('UNVERIFIED', text)
 
 
+class Clock:
+    """monotonic/time/sleep for verify(); `slept` s of host sleep pass during the first sleep() (macOS: monotonic
+    stands still then, the wall clock does not)."""
+
+    def __init__(self, slept=0.0):
+        self.mono, self.wall, self.slept = 1000.0, 5000.0, slept
+
+    def sleep(self, s):
+        self.mono += s
+        self.wall += s + self.slept
+        self.slept = 0.0
+
+
+class WatchGaps(unittest.TestCase):
+    """A tap with a hole (this host asleep, link down) must not pass as a clean boot log (2026-12-12: the Mac
+    slept 80 min in the middle of a watch)."""
+    CLEAN = [(0.0, 'I (16944) ota: OTA Succeed, Rebooting...'), (1.0, 'I (100) main: boot')] + \
+        [(1.0 + k, f'I ({100 + 1000 * k}) main: V=60/27') for k in range(1, 5000, 50)]
+    FAULT = CLEAN[:30] + [(1380.0, 'E (1380000) main: ADC stall 300 ms, shutdown')] + CLEAN[30:]
+
+    def run_verify(self, slept, relay, tap_until=120, end_uptime=None, watch=120, pending=False):
+        clock = Clock(slept)
+        tap = M.Tap()
+        tap.extend((clock.mono + k, 'V=60.0/27.0 I=1.0/2.0A 54.0W st=MPPT') for k in range(0, tap_until, 3))
+        end = [l.replace('uptime: 7 s', f'uptime: {end_uptime or 7 + watch} s') for l in BOOTINFO]
+        infos = [[l.replace('rollback=VALID', 'rollback=PENDING_VERIFY') for l in BOOTINFO]] if pending else []
+        con = FakeBootCon(*infos, BOOTINFO, end)
+        args = NS(cur='fry', valid_timeout=90, watch=watch, relay_log='pv/fugu_console.log')
+        with patch.object(M.time, 'monotonic', lambda: clock.mono), patch.object(M.time, 'time', lambda: clock.wall), \
+                patch.object(M.time, 'sleep', clock.sleep), contextlib.redirect_stdout(io.StringIO()) as out:
+            ok, text = M.verify(args, con, tap, NEW_IMAGE, 0.0, None, relay)
+        return ok, text, out.getvalue()
+
+    def test_no_gap_judges_the_tap(self):
+        ok, text, out = self.run_verify(0, lambda: self.fail('relay log read without a gap'))
+        self.assertTrue(ok, text)
+        self.assertNotIn('relay host', out)
+
+    def test_host_sleep_reads_the_relay_log(self):
+        ok, text, out = self.run_verify(4800, lambda: self.FAULT, end_uptime=4930)
+        self.assertFalse(ok, text)  # old code: the tap had no hole in monotonic time and passed it
+        self.assertIn('this host slept 4800 s', out)
+        self.assertIn('1 fault line', text)
+        ok, text, _ = self.run_verify(4800, lambda: self.CLEAN, end_uptime=4930)
+        self.assertTrue(ok, text)
+
+    def test_host_sleep_without_relay_log_is_unverified(self):
+        ok, text, _ = self.run_verify(4800, lambda: None, end_uptime=4930)
+        self.assertFalse(ok)
+        self.assertIn('UNVERIFIED: boot log incomplete (this host slept 4800 s)', text)
+
+    def test_link_gap_reads_the_relay_log(self):
+        ok, text, out = self.run_verify(0, lambda: self.FAULT, tap_until=30)  # silent for the last 93 s
+        self.assertIn('no console line for 93 s', out)
+        self.assertFalse(ok, text)
+        self.assertIn('1 fault line', text)
+
+    def test_host_sleep_before_valid_reads_the_relay_log(self):
+        # asleep while waiting for rollback=VALID, i.e. right after the boot
+        ok, text, out = self.run_verify(4800, lambda: self.FAULT, pending=True)
+        self.assertIn('this host slept 4800 s', out)
+        self.assertFalse(ok, text)
+        self.assertIn('1 fault line', text)
+
+    def test_no_relay_is_unverified(self):
+        ok, text, _ = self.run_verify(4800, None, end_uptime=4930)
+        self.assertFalse(ok)
+        self.assertIn('UNVERIFIED: boot log incomplete (this host slept 4800 s), no relay log', text)
+
+    def test_relay_log_ending_before_the_slept_watch_is_unverified(self):
+        ok, text, _ = self.run_verify(4800, lambda: self.CLEAN[:12], end_uptime=4930)  # reaches uptime ~500 s
+        self.assertFalse(ok)
+        self.assertIn('UNVERIFIED: the relay log reaches uptime', text)
+
+    def test_relay_log_with_a_hole_is_unverified(self):
+        holed = self.CLEAN[:20] + self.CLEAN[25:]  # the device link was down: 300 s missing on the relay too
+        ok, text, _ = self.run_verify(4800, lambda: holed, end_uptime=4930)
+        self.assertFalse(ok)
+        self.assertIn('UNVERIFIED: the relay log has no line for 300 s', text)
+
+    def test_restart_while_host_slept(self):
+        # restarted ~1000 s before the end of an 80 min sleep: uptime 1000 > 7 + 120 monotonic s
+        ok, text, out = self.run_verify(4800, lambda: self.CLEAN, end_uptime=1000)
+        self.assertFalse(ok, text)
+        self.assertIn('device restarted during the watch', out)
+
+
 class RtcLayout(unittest.TestCase):
     """rtc_layout_check must say UNVERIFIED, not 'unchanged', when it cannot compare."""
     SYMS = {'g_rtc_state': ('.rtc.data', 0x50000000, 56)}

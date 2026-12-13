@@ -71,6 +71,7 @@ RE_FAULT = re.compile(r'ADC stall|Never got a sample|ina22x.*timeout|timeout!|Lo
                       r'mppt: (PSU escalated )?backoff \d+s \[(?!sweep-no-mpp\]|term-restored\]|stale-full\])|PSU latch|'
                       r'Guru Meditation|panic|abort\(\)|Backtrace:|assert failed|Rebooting|'
                       r'reset reason: (?!SW\b)', re.I)
+LOG_GAP = 60  # s without a console line before a log counts as incomplete (status line every 3 s, 24 s with the converter off)
 RE_LOGTS = re.compile(r'^[EWIDV] \((\d+)\) ')
 RE_LOGPFX = re.compile(r'^([EWI]) \(\d+\) ')
 OTA_BUDGET = 330.0  # firmware OTA watchdog (300 s) + margin
@@ -756,11 +757,19 @@ def log_reach(lines):
     return None if t is None else ms / 1000 + lines[-1][0] - t
 
 
-def verify(args, con, tap, image, t_ota, log=None):
+def line_gap(lines, t0=None, t1=None):
+    """Longest stretch of [t0, t1] (default: the first and last line's time) without a line in (t, line)s."""
+    t0, t1 = lines[0][0] if t0 is None else t0, lines[-1][0] if t1 is None else t1
+    ts = [t0] + [t for t, _ in lines if t0 < t < t1] + [t1]
+    return max(b - a for a, b in zip(ts, ts[1:]))
+
+
+def verify(args, con, tap, image, t_ota, log=None, relay=None):
     """Wait for rollback=VALID on the image's version, then watch the log. Returns (ok, text). `log`: a
     callable returning the (t, line)s since `ota` from another source, for a link lost during the OTA (the
-    tap then misses the boot)."""
+    tap then misses the boot); `relay`: the same, used when the tap has a gap since the new boot."""
     deadline, info, boot_t = time.monotonic() + args.valid_timeout, None, None
+    w_in, m_in = time.time(), time.monotonic()
     while time.monotonic() < deadline:
         info = parse_bootinfo(con.command('bootinfo', timeout=6)) or info
         if info and boot_t is None:
@@ -775,29 +784,43 @@ def verify(args, con, tap, image, t_ota, log=None):
     else:
         return False, f"still {info.get('rollback') if info else 'silent'} after {args.valid_timeout:.0f} s"
     print(f"{args.cur}: rollback=VALID after uptime {info['uptime']} s")
-    t0, up0 = time.monotonic(), info['uptime']
+    t0, w0, up0 = time.monotonic(), time.time(), info['uptime']
     if args.watch > 0:
         print(f'watching the log for {args.watch:.0f} s ...')
         time.sleep(args.watch)
+    # monotonic stops while this host sleeps (macOS), and the link is down then: the tap misses those lines
+    watched = max(args.watch, time.time() - w0, time.monotonic() - t0)
+    nb = new_boot([x for x in tap if x[0] > t_ota])
+    slept = time.time() - w_in - (time.monotonic() - m_in)
+    gap = line_gap(tap, nb[0][0] if nb else t0, time.monotonic())
+    why = 'the link was down during the OTA'
+    if not log and (slept > 10 or gap > LOG_GAP):
+        why = f'this host slept {slept:.0f} s' if slept > 10 else f'no console line for {gap:.0f} s'
+        if not relay:
+            return False, f'UNVERIFIED: boot log incomplete ({why}), no relay log'
+        print(f'{why} since the new boot: reading the boot log on the relay host')
+        log = relay
     if log:
         try:
             lines = log()
         except Exception as e:
-            lines, why = None, f'{type(e).__name__}: {e}'
+            lines, err = None, f'{type(e).__name__}: {e}'
         else:
-            why = 'no `ota` command in it'
+            err = 'no `ota` command in it'
         if lines is None:
-            return False, f'UNVERIFIED: boot log missed while the link was down, relay log unreadable ({why})'
+            return False, f'UNVERIFIED: boot log incomplete ({why}), relay log unreadable ({err})'
         faults = boot_faults(lines)
         print(f'boot log from {args.relay_log} on the relay host ({len(lines)} lines since `ota`)')
         cov = log_reach(lines)
-        if cov is not None and cov < up0 + args.watch - 30:
+        if cov is not None and cov < up0 + watched - 30:
             return False, (f'UNVERIFIED: the relay log reaches uptime {cov:.0f} s, the watch ended at '
-                           f'{up0 + args.watch:.0f} s (log writer stalled?)')
+                           f'{up0 + watched:.0f} s (log writer stalled?)')
+        if (rb := new_boot(lines)) and (g := line_gap(rb)) > LOG_GAP:
+            return False, f'UNVERIFIED: the relay log has no line for {g:.0f} s of the new boot (device link down?)'
     else:
         faults = boot_faults([x for x in tap if x[0] > t_ota], boot_t)
     end = parse_bootinfo(ask(con, 'bootinfo', lambda r: r if parse_bootinfo(r) else None, 30) or [])
-    if not end or end['uptime'] + 5 < up0 + (time.monotonic() - t0):
+    if not end or end['uptime'] + 5 < up0 + max(time.time() - w0, time.monotonic() - t0):
         faults.append(f'device restarted during the watch (uptime {end and end["uptime"]} s)')
     for f in faults:
         print(f'  ❌ {f}')
@@ -919,7 +942,7 @@ def ota_device(args, name, image, server, gw, locks):
         archive_elf(name, 'ota-mqtt', image['version'], snap=args.snap)
         if args.verify:
             try:
-                vok, vtext = verify(args, con, tap, image, t_ota, log)
+                vok, vtext = verify(args, con, tap, image, t_ota, log, lambda u=url: relay_log(args, name, u))
             except ConnectionError as e:
                 vok, vtext = False, f'MQTT link lost during verify ({e}): check bootinfo'
             print(f"{name}: power before {fmt_status(st_before)}")
