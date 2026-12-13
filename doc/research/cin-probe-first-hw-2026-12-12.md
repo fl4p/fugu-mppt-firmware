@@ -89,20 +89,34 @@ are themselves rough. More independent repetitions are needed before quoting cal
 
 ## Comparison with the as-built input capacitance
 
-The prior estimate was ~0.94 mF (2 x 470 uF). The as-built records (`~/dev/pv/ee/dcdc-tools/boards/fry.yaml`,
-`flat.yaml`, `*.netlist.md`) are not on havan, so the as-built capacitor values could not be checked here; this
-comparison is open.
+The prior estimate was ~0.94 mF (2 x 470 uF).
 
-Against the 0.94 mF prior: fry reads +46 % (1.37 mF), flat -52 % (0.45 mF, mean of its runs). The two boards are
-recorded as the same Fugu2 revision, so a 3x difference is not explained by the nominal design. Candidate
-explanations, none tested, roughly ordered by how well the data so far constrain them:
+**As-built input capacitance (added 2026-12-13, from the Mac).** Both boards are recorded as Fugu2 tag
+`12vPSUoff-ina226-to220` (5a4b582); `~/dev/pv/ee/dcdc-tools/boards/fry.netlist.md` and `flat.netlist.md` list the
+same capacitors on `Solar+`-`BuckGND`: C11 and C12 470 uF electrolytic (radial D16/D18 mm), C21 and C22 10 uF
+100 V X7S (2220), C9, C16 and C27 1 uF 100 V X7S (0805): 0.963 mF nominal, less in operation (the ceramics lose
+part of their value under DC bias; that share is 2.4 %). C10 (470 uF) sits on `BflowS`, the battery side of the
+back-flow switch, so it is not part of the input capacitance. Both records have `parts_attested: false`: the
+fitted part numbers, ratings and ages are not recorded, and neither record mentions a capacitor deviation.
+(`kicad_netlist.py check` reports both digests STALE only because the yaml records were edited after the digest;
+the schematic commit is unchanged. The digests' export conflicts are the Q5/Q7 pin-numbering defect, not the
+capacitors.)
 
-1. Different as-built input capacitors (part, count, or a degraded electrolytic on flat). Not constrained by this
-   data.
+Against the 0.963 mF nominal: fry reads +42..+46 % (1.37-1.40 mF), flat -49..-58 % (0.41-0.49 mF). Aluminium
+electrolytics are commonly specified at +-20 % (the fitted parts' tolerance is not recorded); both readings lie
+outside that band, in opposite directions. Electrolytics lose capacitance as they age, so a degraded part could
+explain a low reading on flat but not fry's high one: fry's excess needs a bias in the estimate or capacitance
+outside the board's input (fitted parts larger than the schematic values are not excluded either, since parts are
+not attested). Candidate explanations, none tested, roughly ordered by how well the data so far constrain them:
+
+1. Different as-built input capacitors (part, count, or a degraded electrolytic on flat). The records give the
+   design values only; an off-line measurement is needed.
 2. P calibration. The fit returns eta*C from the output power (`P` = INA226 Iout x Vout on both), so C scales 1:1
-   with P's scale. flat's `ina226_resistor` is 1.0 mOhm (recorded shunt deviation; the BMS cross-check that
-   supports ~1 mOhm was not reproduced here), fry's 0.5 mOhm (both read from the devices' logged `sensor.conf`).
-   A 2x P error on flat would put it at ~0.9 mF but would also halve its reported energy.
+   with P's scale. flat's `ina226_resistor` is 1.0 mOhm (recorded shunt deviation), fry's 0.5 mOhm (both read from
+   the devices' logged `sensor.conf`). The BMS cross-check recorded in `flat.yaml` (2026-11-20..11-30, 1-min
+   current steps, not reproduced here) gives a median battery/device current ratio of 1.09 for flat and 1.08 for
+   fry: both devices read about 8-9 % low against the BMS, the same within ~1 %. If that holds at 5-20 W, both C
+   values are ~8 % low by the same factor, and a P scale error does not explain the 3x ratio between the boards.
 3. Measurement chain. Telemetry P is the product of 5-sample running medians of Iout and Vout (the member is named
    `med3` but is a `RunningMedian5`), after the notch/comb ripple filter (`ripple_filter=both` on both devices);
    the long EWM filters do not feed telemetry. flat samples at 1474 sps with `ina226_conv_time_us=332`, fry at
@@ -118,8 +132,8 @@ explanations, none tested, roughly ordered by how well the data so far constrain
    bias are not excluded.
 5. Vin gain: C scales with 1/gain^2; `hv_v_gain` 0.9914 (fry) vs 0.9960 (flat) is < 1 %.
 
-Next steps: read the board records on the Mac for the as-built Cin of each board; repeat at dusk; measure the
-bulk caps of one board off-line (LCR, board unpowered). That tests the bulk capacitance but would not by itself
+Next steps: repeat at dusk; measure the bulk caps (C11, C12) of one board off-line (LCR, board unpowered), and read
+their part numbers. That tests the bulk capacitance but would not by itself
 locate every in-system bias; a synchronized higher-rate capture of Vin and Iout during a probe would test the
 measurement chain.
 
