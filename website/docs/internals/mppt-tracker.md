@@ -739,6 +739,9 @@ A scan starts in these cases:
 - with `scan_interval` above 60, also 60 s after a scan that stayed (also one rejected as "light changed") but whose
   best probe came within 6 % of the reference: under clouds the ratio between two maxima changes, and a probe taken in
   a cloud can miss a maximum that wins in the sun;
+- with `scan_interval` above 60, also 60 s after a scan that stayed and started while the operating point was off the
+  reference (the trigger condition below, whatever made the scan due): a shadow still spreading can leave a lower
+  maximum half grown at the first scan. The re-scan starts at the new reference, so it does not repeat;
 - with `scan_trigger=1`, also when for 15 s without interruption $V_{in}$ is more than half a substring share away
   from the voltage after the last scan, or the power is below 70 % or above 140 % of the power then. The power must
   also have stayed within ±10 % for the last 5 s, and the last scan must be at least 60 s ago.

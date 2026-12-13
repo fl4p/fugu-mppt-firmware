@@ -52,8 +52,9 @@ struct PeakScan {
     float vc[6]{}, pc[6]{};
     // return pass: probe Vin and the down-pass power there (ascending), probe index of the best, largest probe/down - 1;
     // a scan: its near probes in rv/rp 0 (start point, before), 1, 2; rv[0] NAN: none; rb the one to move to (0: none)
-    bool ret = false, heat = false, up = false, rt = false; // heat: this scan's upward probes used Vin / m0 (heatCut);
-                                                              // up: in rising light; rt: its one close retry is due
+    bool ret = false, heat = false, up = false, rt = false, trg = false; // heat: this scan's upward probes used Vin / m0
+                                                              // (heatCut); up: in rising light; rt: its one close retry is due;
+                                                              // trg: started off the reference (Vin or power moved): again in 60 s
     uint8_t nr = 0, rb = 0;
     float rv[7]{}, rp[7]{}, rDev = 0, rBest = 0, rLand = 0;
     float voc = NAN, iEnv = 0, kVmp = kVmpFallback; // Voc at the sweep start, max PV-side current seen [W/V], Vmpp / Voc
@@ -261,6 +262,7 @@ struct PeakScan {
             // riseK above pLo the light rose, iEnv may miss the current of brighter substrings (shade on the others):
             // no current bound, down to pMin / 5
             const bool rise = pw > riseK * pLo;
+            trg = !force && now - tOff > 15000;
             if (!due || pw < (rise ? 0.2f : 1.f) * pMin || !begin(vin, pw, d, vMin, now, per, rise, vs0)) return NAN;
         }
         const float vt = phase == Near ? rv[k] : phase == Probe || phase == Go ? (ret ? rv[k] : vc[k]) : v0;
@@ -409,14 +411,15 @@ struct PeakScan {
             if (move) {
                 k = (uint8_t) best, phase = Go, pRef = pc[best], vRef = vc[best], pLo = std::max(pLo, pRef), rb = 0;
             } else if (rb && steady) {
-                nearGo(now, g > 1 - 2 * margin);
+                nearGo(now, g > 1 - 2 * margin || trg);
             } else {
                 phase = Idle, pRef = p, vRef = vin, ended = steady ? 1 : 3;
                 // a probe within 2 margins (clouds change the ratio): again in 60 s, in rising light still as such once
                 const bool again = g > 1 - 2 * margin;
                 if (up && steady && (!again || rt)) pLo = std::max(pLo, p);
                 rt = up && steady && again && !rt;
-                if (again && interval > 60) tLast = now - (interval - 60) * 1000u;
+                // started on a change that may still go on (shade spreading): once more in 60 s
+                if ((again || trg) && interval > 60) tLast = now - (interval - 60) * 1000u;
             }
         } else {
             phase = Idle, vRef = vin, ended = ret ? 6 : 2, rLand = p, ret = false;

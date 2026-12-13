@@ -590,3 +590,31 @@ Host tests: full `host-tests.sh` on pgx93 (`offload hold`), 49 PASS, 3 XFAIL (kn
 
 No hardware run. The fix firmware was not built for the target (fleet build left to `etc/fleet-build.sh`). The sim's
 PV-limited hold uses one unit; a two-unit hold with both converting was not simulated.
+
+### On top of ea0414ec: gate for every hold, retry after an off-reference scan (2026-12-13)
+
+A parallel fix, ea0414ec (`sweepHold()`, sweeps in a partial hold, scans in any hold unless the mode is CV that tick),
+went to both units as 1693 the same afternoon. The branch was rebased onto it: its naming and its scans in any hold
+stay; sweeps in a partial hold and scans in any hold now wait until 60 s pass without a limit other than a touch.
+
+Shade onset sweep on ea0414ec's `wx-hold-shade` (`SIM_HS_S0` 200..320 s, step 10; pgx93, same harness):
+
+| Firmware | PASS | Wrong peak after the shade |
+|---|---|---|
+| ea0414ec (per-tick gate) | 7 / 13 | 64 s, or 308-328 s at onsets 210-230 and 270-290 |
+| 60 s gate only | 0 / 13 | 318-324 s |
+| 60 s gate + off-reference retry | 13 / 13 | 83-89 s |
+
+ea0414ec's passes come from its flapping: a scan starts and aborts every 60 s while the Vout limiter holds, and the
+onset decides whether one lands after the 60 s shade ramp. With the 60 s gate the first scan after the shade sees the
+low maximum half grown (x0.76-0.94, below the 0.94 re-scan threshold) and the next one comes 300 s later.
+
+Retry: a scan that stays and started while the operating point had been off its reference for 15 s (the trigger's
+condition, whatever made the scan due, e.g. an overdue periodic scan once a hold's limit ends) re-scans once 60 s
+later; the re-scan starts at the new reference, so it does not chain. Full suite (231 scenarios) against the gate
+alone: result lines change in wx-shade-cloud (97.0 -> 97.3 %, wrong peak 103 -> 69 s, 9 -> 13 scans),
+wx-shade-learn (unchanged harvest, 93 vs 91 s), wx-morning-shade-a/-b (identical harvest and wrong peak),
+cv-hold-partial-shade (97.8 -> 96.5 %, 64 -> 106 s), wx-hold-shade (fail -> pass) and wx-sweep-learn-off, whose
+expected event string gains the retry scan (pLps -> pLpss). Against ea0414ec: cv-hold-partial-sun and -steps pass
+(fail on ea0414ec), wx-hold-shade-low 84.1 -> 96.0 %, band floor scenarios as above.
+

@@ -2332,9 +2332,9 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
         wx.cloud = {{0, 0.04f}, {40, 0.04f}, {45, 0.3f}, {62, 0.3f}, {90, 1}};
         wx.sweepAt = wx.statsFrom = 60, wx.T = 240;
         const bool off = sc == "wx-sweep-learn-off";
-        // -off: the scan trigger (power off its reference while the light still rises) probes once
+        // -off: the scan trigger (power off its reference while the light still rises) probes, and once more 60 s later
         // -off learns without waiting for the return pass: with the comb's delay between its two probes
-        wx.verdict = off ? "pLps" : "ppf", wx.sweeps = 1;
+        wx.verdict = off ? "pLpss" : "ppf", wx.sweeps = 1;
     } else if (sc.rfind("wx-ovl-", 0) == 0) {
         wx.ovl = true, wx.statsFrom = 5;
         if (sc == "wx-ovl-shade" || sc == "wx-ovl-shade-temp" || sc == "wx-ovl-shade-hold") {
