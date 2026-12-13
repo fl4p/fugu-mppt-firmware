@@ -89,68 +89,75 @@ are themselves rough. More independent repetitions are needed before quoting cal
 
 ## Comparison with the as-built input capacitance
 
-The prior estimate was ~0.94 mF (2 x 470 uF).
+The prior estimate was ~0.94 mF (2 x 470 uF). Updated 2026-12-13 with the fitted bulk capacitors as stated by Fab;
+the comparison below supersedes the first version (schematic values for both boards).
 
-**As-built input capacitance (added 2026-12-13, from the Mac).** Both boards are recorded as Fugu2 tag
-`12vPSUoff-ina226-to220` (5a4b582); `~/dev/pv/ee/dcdc-tools/boards/fry.netlist.md` and `flat.netlist.md` list the
-same capacitors on `Solar+`-`BuckGND`: C11 and C12 470 uF electrolytic (radial D16/D18 mm), C21 and C22 10 uF
-100 V X7S (2220), C9, C16 and C27 1 uF 100 V X7S (0805), C17 and C18 220 nF 100 V X7S (0603): 0.963 mF nominal
-(963.4 uF), less in operation (the ceramics lose part of their value under DC bias; that share is 2.4 %). C10
-(470 uF) sits on `BflowS`, the converter output side of the back-flow FETs (`Bat+` is the other side), so it is not
-part of the input capacitance. Both records have `parts_attested: false`: the
-fitted part numbers, ratings and ages are not recorded, and neither record mentions a capacitor deviation.
-(`kicad_netlist.py check` reports both digests STALE only because the yaml records were edited after the digest;
-the schematic commit is unchanged. The digests' export conflicts are the Q5/Q6/Q7 pin-numbering defect, not the
-capacitors.)
+**Bank inventory.** Both boards are recorded as Fugu2 tag `12vPSUoff-ina226-to220` (5a4b582).
+`~/dev/pv/ee/dcdc-tools/boards/fry.netlist.md` and `flat.netlist.md` list on `Solar+`-`BuckGND`: C11 and C12 470 uF
+electrolytic (radial D16/D18 mm), C21 and C22 10 uF 100 V X7S (2220), C9, C16 and C27 1 uF 100 V X7S (0805), C17
+and C18 220 nF 100 V X7S (0603). C10 (470 uF) sits on `BflowS`, the converter output side of the back-flow FETs
+(`Bat+` is the other side), so it is not input capacitance. The fitted bulk parts (Fab, 2026-12-13, now the `cin`
+blocks of `fry.yaml` and `flat.yaml`):
 
-**fry as fitted (Fab, 2026-12-13).** fry's input bank is 2x Rubycon ZLH 470 uF 100 V plus one 560 uF 100 V (make
-and position not stated), now recorded in `fry.yaml` (`cin`); the ceramics are not attested and are taken at their
-schematic values. That gives fry 1.523 mF nominal, and its fit of 1.37-1.40 mF reads -10..-8 %, inside the +-20 %
-band; with the BMS current correction of item 2 (x1.08) it is 1.48-1.51 mF, -3..-1 %. fry's excess below is
-therefore the schematic value, not the estimate. flat's bank is still unattested; against the schematic it reads
--49..-58 % (-45..-53 % with x1.09), and the ratio between the boards drops from ~3x against equal banks to ~1.9x
-against these nominals. The analysis below was written against the schematic value for both boards.
+| Board | Bulk as fitted                                                        | Nominal bank |
+|-------|-----------------------------------------------------------------------|--------------|
+| fry   | 2x Rubycon ZLH 470 uF 100 V + 1x 560 uF 100 V (make, position unknown) | 1.523 mF     |
+| flat  | 2x Rubycon ZLH 470 uF 100 V (C11, C12, as in the schematic)          | 0.963 mF     |
 
-**flat as fitted (Fab, 2026-12-13).** flat's bulk is 2x Rubycon ZLH 470 uF 100 V (C11, C12), the schematic count and
-value, now in `flat.yaml` (`cin`); ceramics at schematic values. Its bank stays 0.963 mF nominal and the fit stays
--49..-58 % (-45..-53 % with x1.09), outside the +-20 % band. With the bank's design confirmed, flat's shortfall
-points at the parts or their connection, or at a flat-specific bias in the estimate (items 3-4), not at the design
-value. One bulk cap open or lost entirely (a 470 uF + ceramics bank, 0.493 mF) would match the reading (0.41-0.49
-mF, 0.45-0.53 with x1.09); that is a hypothesis, untested.
+The ceramics are not attested and are taken at schematic values (23.4 uF, 2.4 % of flat's bank, less under DC
+bias). Both records keep `parts_attested: false`: other part numbers and the parts' ages are not recorded. The
+digests' export conflicts are the Q5/Q6/Q7 pin-numbering defect, not the capacitors.
 
-Against the 0.963 mF nominal: fry reads +42..+46 % (1.37-1.40 mF), flat -49..-58 % (0.41-0.49 mF). Aluminium
-electrolytics are commonly specified at +-20 % (the fitted parts' tolerance is not recorded); both readings lie
-outside that band, in opposite directions. Ordinary electrolytic wear-out (electrolyte dry-out) only lowers
-capacitance (long voltage-free storage can raise it, Wurth SN019, but nothing records such storage here), so a
-degraded part could explain a low reading on flat but not fry's high one: fry's excess needs a bias in the estimate or capacitance
-outside the board's input (fitted parts larger than the schematic values are not excluded either, since parts are
-not attested). Candidate explanations, none tested, roughly ordered by how well the data so far constrain them:
+**Deviation from the nominal bank.** Item 2 below gives the conditional BMS correction (x1.08 fry, x1.09 flat):
 
-1. Different as-built input capacitors (part, count, or a degraded electrolytic on flat). The records give the
-   design values only; an off-line measurement is needed.
+| Board | Fit (mF)  | Raw          | BMS-corrected fit (mF) | Corrected    |
+|-------|-----------|--------------|------------------------|--------------|
+| fry   | 1.37-1.40 | -10 .. -8 %  | 1.48-1.51              | -3 .. -1 %   |
+| flat  | 0.41-0.49 | -57 .. -49 % | 0.45-0.53              | -54 .. -45 % |
+
+Rubycon specifies ZLH capacitance at +-20 % (20 C, 120 Hz); the 560 uF part's tolerance is unknown, so no
+whole-bank tolerance band is established. fry's fit is compatible with its nominal bank and plausible tolerances.
+That agreement removes the apparent excess of the first comparison (+42..+46 % against the schematic's 0.963 mF);
+it does not show that the estimate is unbiased, since a shared bias of a few percent could hide inside the parts'
+tolerance. flat reads about half its nominal bank, well outside the ZLH tolerance. Raw fry/flat is 2.8-3.4x; divided
+by the nominal-bank ratio (1.58x) it is 1.8-2.2x, so one or both boards still disagree with their banks by that
+factor.
+
+**Candidate explanations for flat**, none tested:
+
+1. A fault in flat's bank. Ordinary electrolytic wear-out (electrolyte dry-out) lowers capacitance (long
+   voltage-free storage can raise it, Wurth SN019; nothing records such storage here). One bulk cap open or lost
+   entirely leaves 470 uF + ceramics = 0.493 mF; with one ZLH at +-20 % that spans 0.40-0.59 mF, which covers both
+   the raw and the corrected fit. Compatible, not identified: an off-line measurement is needed.
 2. P calibration. The fit returns eta*C from the output power (`P` = INA226 Iout x Vout on both), so C scales 1:1
    with P's scale. flat's `ina226_resistor` is 1.0 mOhm (recorded shunt deviation), fry's 0.5 mOhm (both read from
    the devices' logged `sensor.conf`). The BMS cross-check recorded in `flat.yaml` (2026-11-20..11-30, 1-min
    current steps, not reproduced here) gives a median battery/device current ratio of 1.09 for flat and 1.08 for
-   fry: both devices read about 7.4-8.3 % low against the BMS (an 8-9 % upward correction), the same within ~1 %. If that holds at 5-20 W, both C
-   values are ~8 % low by the same factor, and a P scale error does not explain the 3x ratio between the boards.
+   fry: both devices read about 7.4-8.3 % low against the BMS (an 8-9 % upward correction), the same within ~1 %.
+   Those ratios come from larger current steps and are not validated at 5-20 W. If they hold there, a P scale error
+   moves both boards by the same factor and does not explain flat's shortfall.
 3. Measurement chain. Telemetry P is the product of 5-sample running medians of Iout and Vout (the member is named
    `med3` but is a `RunningMedian5`), after the notch/comb ripple filter (`ripple_filter=both` on both devices);
    the long EWM filters do not feed telemetry. flat samples at 1474 sps with `ina226_conv_time_us=332`, fry at
    512 sps with the default 1100 us; the median alone delays a ramp by 2 samples of its channel, so roughly 3x
    longer on fry (~1.4 vs ~3.9 ms if every sampler tick fed the channel; per channel it is longer). The
    `*_filt_len` settings (flat: 20 for Vin, 60 for the output channels; fry: 20) feed filters that telemetry
-   does not use. These differences can bias the two devices differently, but nothing here shows they produce a
-   3x difference; a fitted constant tau cannot represent every such distortion. The tool's assumption that the
-   20 ms telemetry sees the cap energy in DCM was not checked per device.
-4. Efficiency and other dynamic effects. The fit estimates eta*C with eta = 0.97 assumed. A constant efficiency
-   cannot reconcile both boards with the prior: it would need eta ~1.41 on fry (impossible) and ~0.46 on flat.
-   Direction-dependent losses, other stored energy in the connected system, and the baseline/drift model's
-   bias are not excluded.
+   does not use. These differences can bias the two devices differently, but nothing here shows a 2x effect; a
+   fitted constant tau cannot represent every such distortion. The tool's assumption that the 20 ms telemetry
+   sees the cap energy in DCM was not checked per device. A bias shared by both boards, combined with different
+   real capacitances, is also not excluded.
+4. Efficiency and other dynamic effects. The fit estimates eta*C with eta = 0.97 assumed. Against the nominal
+   banks the implied efficiency is 0.87-0.89 on fry (0.94-0.96 with x1.08), plausible, and 0.41-0.49 on flat
+   (0.45-0.54 with x1.09), implausible for a converter at 5-20 W. Direction-dependent losses, other stored energy
+   in the connected system, and the baseline/drift model's bias are not excluded.
 5. Vin gain: C scales with 1/gain^2; `hv_v_gain` 0.9914 (fry) vs 0.9960 (flat) is < 1 %.
 
-Next steps: measure flat's C11 and C12 off-line (LCR, board unpowered) and inspect their joints and leads;
-repeat at dusk. That tests the bulk capacitance but would not by itself
+**Use as an ageing monitor.** One board agreeing within tolerance does not validate cin-probe as a capacitor
+ageing monitor. That needs an independent baseline (LCR) per board and shown stability against efficiency,
+calibration and measurement-chain changes.
+
+Next steps: measure flat's C11 and C12 off-line (LCR, board unpowered, each capacitor isolated from the parallel
+bank) and inspect their joints and leads; repeat at dusk. That tests the bulk capacitance but would not by itself
 locate every in-system bias; a synchronized higher-rate capture of Vin and Iout during a probe would test the
 measurement chain.
 
