@@ -2390,7 +2390,7 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
         const bool low = sc == "wx-hold-shade-low";
         fry6(210), wx.voc = 76.4f, wx.k = 0.84f, wx.vbat = 26.4f, wx.vcell = 3.30f, wx.iload = 5;
         wx.bmsAt = 1, wx.holdAh = 168.2f; // 111.8 Ah below the 280 Ah full: at the 112 Ah ceiling
-        const double s0 = low ? 900 : 240;
+        const double s0 = getenv("SIM_HS_S0") ? atof(getenv("SIM_HS_S0")) : low ? 900 : 240; // shade onset [s]
         const float sh[3] = {low ? 0.30f : 0.32f, low ? 0.25f : 0.28f, low ? 0.20f : 0.24f};
         for (int i = 0; i < 3; ++i) wx.sub[3 + i] = {{s0, 1}, {s0 + 60, sh[i]}};
         wx.preFrom = 60, wx.preTo = s0, wx.statsFrom = s0 + 60, wx.T = low ? 1800 : 1200;

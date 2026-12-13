@@ -108,14 +108,16 @@ void MpptController::update() {
     // periodic sweep / scan
     // Skip while the battery is full / output-voltage-limited (CV): there's no MPP to find,
     // and ramping duty from 0 would just dump a charge pulse into a full pack (recharge-after-full).
-    // A partial hold takes the pulse: it blocks only until 60 s pass without a sustained limit (PV below the load).
     // Also wait out any pending backoff — a scheduled re-sweep firing into an active trip
     // timer would stall under the same livelock that startCondition() guards against.
     // A limiter's touch (D term on a reading jump, under 250 ms, not past its limit) is no CV hold.
     const bool limTouch = ctrlState._limiting && !ctrlState._limReal && (uint32_t) (nowUs / 1000) - _limitSinceMs <= 250;
-    // a partial hold follows the load: shade can leave it PV-limited, so it sweeps; any hold scans unless limited
+    // a charge hold can be PV-limited (shade below the load): a partial hold sweeps, any hold scans, 60 s after the
+    // last limit other than a touch (a holding limiter hands back to MPPT between its takeovers)
+    if (ctrlState._limiting && !limTouch) _limitFreeMs = (uint32_t) (nowUs / 1000);
     const bool cvHeld = ctrlState.mode == MpptControlMode::CV && !limTouch;
-    bool batteryFull = charger.sweepHold() || cvHeld;
+    const bool limFree = (uint32_t) (nowUs / 1000) - _limitFreeMs >= 60000;
+    bool batteryFull = charger.sweepHold() || cvHeld || (charger.partialHold() && !limFree);
     // the sweep start runs from flash: let a flash op finish first
     // P&O cannot see the MPP in low light (power steps below its thresholds) and drifts toward Vout:
     // re-sweep once power has doubled since a low-power sweep's MPP (< 5 % of p_max)
@@ -414,7 +416,8 @@ void MpptController::update() {
     );
 
     if (controlMode == MpptControlMode::None && !_sweeping && !targetDutyCycle && !_svPhase && !g_app.psuMode() &&
-        !cvHeld && !charger.staleFull() && !converter.disabled() && !converter.boost()) {
+        !cvHeld && !charger.staleFull() && (limFree || !charger.chargeHold()) && !converter.disabled() &&
+        !converter.boost()) {
         const uint16_t d = converter.getCtrlOnPwmCnt();
         // 5 % above the Vin floor, less where the last sweep ran (its end Vin / Vout)
         const float vf = vinFloor(true), vMin = std::max(vf, std::min(1.05f * vf, _sweepVr * sensors.Vout->ewm.avg.get()));
