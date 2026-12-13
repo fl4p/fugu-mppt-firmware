@@ -448,3 +448,125 @@ reboot in daylight; `reset reason: SW` lines are `bootinfo` prints, and uptime r
 7657c00b is still not validated for its target case. No counted case needed the new floor band: fry's move
 used a probe above the old floor, and flat's peak was below the Vin floor. The real afternoon shade case of the
 day (fry 16:04) was decided by the partial hold blocking scans. The watch continues.
+
+## Partial hold scans and slow band floor, 2026-12-13
+
+Branch `hold-scan` (not pushed, not on hardware). Two changes:
+
+1. `Charger::fullHold()` (termination, stale-full, cold, CV hold, stale pause) gates sweeps, peak scans and the sweep
+   verdict in `MpptController::update()` (`batteryFull`). `chargeHold()` = `fullHold()` or the partial hold, unchanged
+   for the stuck watchdog, the Vout-authority check (`lf_tasks.cpp`) and the sweep-cap re-sweep.
+2. `Tracker`: the slow-mode Vin band (2 %) is armed only above `VinSlowBandMinP` = 100 × `SlowStep` = 50 W.
+
+### Field details used (havan console log 12-12, read-only)
+
+- fry status at 16:02–16:21: `PARTIAL HOLD (load-following)`, ceiling 60 % (holiday on), Cbat 245 Ah, 97.95 →
+  100.30 Ah since full, ibat −3.4 A (16:02) to −7 to −8 A (16:07–16:21), so a house load of ~10 A. Vout_max wound up
+  27.58 → 28.75 → 29.00 V as load-following stepped the pin up against the discharge.
+- flat sat in `CV` at 0 W through the window (its Vout offset), so fry alone carried the load.
+- fry's mode alternated `CV` and `MPPT` in the hold while PV covered the load (12-11 15:58 status lines).
+- The 16:22:35 `hold end` came from the holiday ceiling going away (`holiday off (auto)` on the next status, no
+  `partial hold` line): `_updateHoliday()` clears `_partialHold` silently. The periodic sweep fired in the same tick.
+- 16:22 sweep: 105.1 W at 30.9 V (curve falls monotonically from 29.4 V, 103 W), plateau 24–30 W from ~45 to 75 V.
+
+### Sim setup (`cv-hold-partial-*`, shared-bus fixture, fry board plant)
+
+Unit 1 alone (unit 2 down: flat produced nothing), 8s pack at ~3.29 V/cell (`topOfCharge(-180)`), BMS frames as in the
+cv-hold fixture. charger.conf as on fry: `bat_c=245`, `holiday_charge=0.6`, `holiday_ibat=7`, `recharge_dod=0.15`,
+`balance_interval=0`; tracker.conf `pv_substrings=6`. The charger enters the partial hold by its own logic: a retained
+RTC block (full 51 h ago, BMS reference, holiday override on, no termination tag) and 97.6 Ah since full put it in the
+hold on the first BMS frames (36 s). No gate is bypassed.
+
+- `-shade`: 10 A house load, fry's 6-substring string at 220 W clear. Three substrings 0.78 → 0.13 from 1200 s over
+  360 s: the ~70 V peak falls from ~170 W to ~30 W, a hump at 33 V stays at 105.7 W. Holiday off at 2315 s (1115 s
+  after the onset, as 16:04 → 16:22:35).
+- `-sun`: 4 A load, 600 W string: the Vout limiter holds the pack at the hold target.
+- `-steps`: 2 A + 400 W on 120 s / off 120 s from 300 s, 400 W string: limiter ↔ MPPT every 120 s.
+
+Results on pgx93 (`offload build-sim`, both binaries from the same harness commit e990db4f, main = its firmware,
+fix = d561ece8):
+
+| Scenario | Metric | main | fix |
+|---|---|---|---|
+| shade | harvest 1200–2315 s (shade, in hold) | 49.5 % (17.18 of 34.69 Wh) | 97.9 % (33.96 Wh) |
+| shade | wrong-peak time in that window | 906 s | 62 s |
+| shade | sweeps / scan starts in the hold | 0 / 0 | 1 (1799 s) / 9, scan moved to the hump at ~1451 s |
+| shade | harvest 2315–2400 s | 91.8 % (sweep at hold end) | 99.5 % |
+| shade | ibat in hold, mean (min..max) | −5.78 A (−8.9..−3.1) | −4.62 A (−10.0..−3.0) |
+| sun | sweeps / scan starts in the hold | 0 / 0 | 1 (1799 s) / 30 (0 verdicts) |
+| sun | ibat in hold, mean (min..max) | −0.21 A (−0.5..−0.1) | −0.20 A (−4.0..+2.1) |
+| sun | Ah charged in hold, Vout pin range, pin path | 0.000 Ah, 26.303 V, 0.00 V | 0.006 Ah, 26.302..26.325 V, 0.04 V |
+| steps | sweeps / scan starts in the hold | 0 / 0 | 1 / 24 (2 verdicts, 0 moves) |
+| steps | ibat min..max, time > 1 A, Ah charged | −15.9..13.0 A, 764 s, 1.129 Ah | −17.6..12.8 A, 771 s, 1.152 Ah |
+| steps | Vout pin range, path | 26.300..26.642 V, 7.62 V | 26.300..26.710 V, 7.70 V |
+
+The shade gain, 16.8 Wh over the 1115 s window, matches the field estimate (10–16 Wh). The sim's hump is constant
+at 105.7 W while the field's fell with the sun.
+
+### Finding: the CV term does not hold the gate while the limiter holds
+
+In `-sun` the control mode alternates CV and MPPT while the Vout limiter holds the pin (the field shows the same
+alternation). `batteryFull` reads the mode each tick, so in the MPPT ticks the gate is open:
+
+- The periodic sweep starts when due (every `sweep_interval`, 30 min): converter off for a few seconds (the pack
+  carries the 4 A load, ibat −4.0 A), then the Vout limit ends the sweep with a short +2.1 A pulse (0.006 Ah).
+- The peak scan starts about every 60 s and aborts in its reference phase within ~65 ms (`scan: aborted at 79.4V
+  in ref`), no probe, duty restored.
+
+Main in the same hold: none of this. The battery effect is small (a 60 % pack, mAh), but the stated rationale
+("the CV term still blocks while the Vout limiter holds") is only true per tick. With fry's afternoons in partial
+hold mostly CV, the fix would add a sweep every 30 min and a scan attempt every minute there. Not fixed on the
+branch, per instruction; `cv-hold-partial-sun` FAILs on the fix for this reason. Options: gate the partial hold on a
+sustained limiter (`limSustained`, as the noise fingerprint uses) or on the time since the last CV tick, instead of the
+instantaneous mode.
+
+Other side effects checked in the code:
+
+- Load-following steps only with Vout authority (duty above the minimum), so the sweep's low-duty start does not
+  step the pin; at most 0.02 V per BMS frame during the rest of the sweep.
+- Holiday statistics: the sweep adds seconds of discharge at the house load per 30 min; negligible.
+- Ah trim, authority logic (`lf_tasks.cpp`), `capResweep`: still `chargeHold()`, unchanged.
+- The decision-noise fingerprint mode 2 (`limSustained && batteryFull`) no longer records a sustained CC limiter in a
+  partial hold (a CV one still counts).
+- Termination and cold: `fullHold()` is the old condition without `_partialHold`; host test
+  `test_partial_cold_full_hold` (charger-term-test) checks term/cold → full hold, partial alone → not; on-target
+  asserts added to `test/test_charger.cpp` (not run here).
+
+### Slow-mode Vin band floor
+
+- `tracker-window-test`: new 20 W case (same toy plant as the 500 W battery step): no slow-mode exit in 60 s of steady
+  light and the record survives the battery step. It fails against origin/main's `tracker.h` (slow mode ends on the
+  step).
+- Sim, `Reset maxPower` per hour (new `== MAXRESET` line):
+
+| Scenario | main | fix | Harvest main → fix |
+|---|---|---|---|
+| wx-steady-20 (20 W, 1 h) | 11.0/h | 11.0/h | identical |
+| wx-steady-60 (60 W, 1 h) | 12.0/h | 12.0/h | identical |
+| wx-low (2 → 20 W rising) | 6 (11.6/h) | 5 (9.7/h) | 95.8 → 97.9 % |
+| wx-shade-rise | 1 | 0 | 98.9 → 98.8 % |
+| wx-dusk | 28 | 28 (other times) | 98.2 → 98.4 % |
+| wx-edge-a / wx-edge-b | 8 / 13 | 8 / 13 | identical (all lines) |
+
+- The sim does not reproduce fry's 2–4 V low-power limit cycle: in wx-steady-20 slow mode holds Vin within the band
+  and every reset is the 5-minute age rule (identical counts). Raising the current-sensor noise (0.06, 0.12 A) or a
+  rising-light ramp at 13 W (wx-ramp-fry, 3 and 6 %/min) gave no band trips on main either. The field flapping
+  (5.3 trips per MPPT hour) is therefore not demonstrated fixed in the sim; only the mechanism is (unit test).
+
+### Regression (all 228 default scenarios, pgx93, main vs fix)
+
+Exit codes unchanged except the new partial scenarios (`-shade`: main FAIL, fix PASS; `-sun`: main PASS, fix FAIL,
+see the finding). `==` result lines differ only in:
+
+- wx-shade-rise, wx-dusk, wx-low: band (change 2), at < 50 W.
+- cv-hold-recloud, cv-hold-recloud-early: band (change 2) during the 5 % cloud (~35 W). A build with change 1 alone
+  reproduces main's lines exactly (local, recloud-early). Re-entry peak +4.8 → +3.1 mV and +12.2 → +6.9 mV over
+  cv_eoc, back at cv_eoc 141 → 127 s and 137 → 119 s after the event; checks pass on both.
+- cv-hold-partial-shade, -sun, -steps: change 1 (above).
+
+Host tests: full `host-tests.sh` on pgx93 (`offload hold`), 49 PASS, 3 XFAIL (known-bad references), 0 FAIL.
+
+### Not verified
+
+No hardware run. The fix firmware was not built for the target (fleet build left to `etc/fleet-build.sh`). The sim's
+PV-limited hold uses one unit; a two-unit hold with both converting was not simulated.

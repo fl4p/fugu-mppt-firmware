@@ -733,8 +733,8 @@ The partial-charge ceiling works as follows:
 
 `status` reports `PARTIAL HOLD (load-following)`, the ceiling, and the age of
 the last full charge. The stuck watchdog treats the hold like termination. Sweeps
-and peak scans keep running while the converter tracks below the load; they wait
-only while the Vout limiter holds the pin (see
+and peak scans keep running while the converter tracks below the load; the Vout
+limiter holding the pin blocks them while it is in control (see
 [sweep gating](mppt-tracker.md#when-the-tracker-does-not-sweep)).
 
 The configuration must satisfy `0 < recharge_dod < partial_charge`. Otherwise,

@@ -83,7 +83,8 @@
 //     wx-calfail        wx-mid with +-1.3 V bus ripple, every calibration fails: off 4 s per failure, the restart keeps the old zeros,
 //                       calibrations keep the 30 min cadence ("== CALFAIL")
 //     wx-steady-20, wx-steady-60  steady light, MPP 20 / 60 W on fry's string, wx-low's sensor noise, 1 h after 120 s
-//                       ("== MAXRESET": slow mode's MPP record resets per hour; the Vin band is armed above 50 W)
+//                       ("== MAXRESET": slow mode's MPP record resets per hour; the Vin band is armed above 50 W);
+//                       SIM_NOISE_IOUT=A replaces the 0.02 A current-sensor noise
 //     wx-low-slow       wx-low with power-sensor filter length 60 (slow sensor profile; SIM_ADC_HZ=200 for ADS-like rates)
 //     wx-sweep-fall, wx-sweep-rise, wx-sweep-shade   cloud edge during a sweep (-shade: two peaks)
 //     wx-sweep-gust, wx-sweep-learn[-off], wx-sweep-scan, wx-sweep-return[-low]   sweep verdict: one re-sweep (one maximum,
@@ -290,6 +291,7 @@
 //     SIM_TR  SIM_PACK_RP=x (scales the pack's polarization, lfp_pack.h topOfCharge())
 //     SIM_CLOUD=t,len,light,ramp_s  (cv-hold-* but -day: one cloud on both units, light 0..1, linear edges)
 //     SIM_IBAT_NOISE=A (alternating +-A on the BMS ibat frames)  SIM_CELL_DT=s[,s..][@t] (cell frame intervals from t)
+//   cv-hold-partial-shade, -sun, -steps: the charger's partial hold on this fixture ("== PARTIAL"), see runPartialHold
 //
 #include <algorithm>
 #include <cmath>
@@ -5736,6 +5738,7 @@ static int simMain(int argc, char **argv) {
     }
     if (sc == "wx-low" || sc == "wx-mid" || sc == "wx-low-slow" || sc.rfind("wx-steady-", 0) == 0)
         ov = {{"noise_iout", sc != "wx-mid" ? "0.02" : "0.04"}, {"noise_vout", "0.03"}};
+    if (const char *e = getenv("SIM_NOISE_IOUT"); e && sc.rfind("wx-steady-", 0) == 0) ov[0].second = e;
     if (sc == "wx-calfail")
         ov = {{"noise_iout", "0.04"}, {"noise_vout", "0.03"}, {"vbat_ac_amp", "1.3"}, {"vbat_ac_freq", "100"}};
     if (sc == "wx-low-slow") { // filter length 60 on the power sensors (buck_bench, boost_*)
