@@ -42,7 +42,7 @@ flash MpptController::protect(bool)::{lambda()#9}::operator()() const <- MpptCon
 flash MpptController::protectLf(bool)::{lambda()#1}::operator()() const <- MpptController::protectLf(bool)
 flash MpptController::protectLf(bool)::{lambda()#2}::operator()() const <- MpptController::protectLf(bool)
 flash MpptController::protectLf(bool)::{lambda()#3}::operator()() const <- MpptController::protectLf(bool)
-flash MpptController::pvAdvanceSetpoint(float, float, float) <- MpptController::update()
+flash MpptController::pvAdvanceSetpoint(float, float, float, float) <- MpptController::update()
 flash MpptController::sweepJudge(float, float, bool) <- MpptController::update()
 flash MpptController::sweepVerdict(unsigned long, float, bool) <- MpptController::update()
 flash MpptController::update()::{lambda()#1}::operator()() const <- MpptController::update()
