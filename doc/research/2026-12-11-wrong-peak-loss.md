@@ -351,3 +351,23 @@ Review 12-12 (Codex): no firmware defect found in the log line or (a); log line 
 n <= 6, no RT float formatting (deferred logger). Corrected here: the per-case range of (a)'s recovery, the Wh
 cost on wx-cloud, the candidate spacing bound. Not verified: RT latency and stack high-water of the log line on
 hardware.
+
+## Daily morning check, from 2026-12-13
+
+`wrong-peak-1211/daily.py --date D` applies the method above to one morning (06-11 UTC) and adds the 1672
+`scan: floor` lines: per device the scans with an `F` probe, the best floor-probe ratio, scans that moved to it, the
+other-hump episodes with their mechanism, and a verdict: WRONG-PEAK (other-hump loss ≥ 1 Wh, exit 1), FLOOR-MOVE
+(fix acted), NO-TEST (morning did not exercise the fix), UNVERIFIED (no telemetry, sweep curve or scan, exit 2).
+With fewer than 3 same-hump sweeps that day the curve bias of this study is used.
+
+Calibration:
+
+| day | fry | flat |
+|---|---|---|
+| 12-07 (pre-fix) | WRONG-PEAK, 7.2 Wh; 08:39 at 73.8 V vs MPP 33.9 V, never probed | WRONG-PEAK, 1.6 Wh; 07:57 at 65.9 V vs 28.8 V |
+| 12-08 (pre-fix) | WRONG-PEAK, 4.0 Wh; 08:44 at 70.7 V vs 33.9 V, never probed | WRONG-PEAK, 1.3 Wh (scan found and moved) |
+| 12-13 (1672) | NO-TEST: 18 `F` probes, best ×0.638, 0.1 Wh other hump | NO-TEST: 40 `F` probes, best ×0.868 |
+| 12-13 + one injected moving floor scan | FLOOR-MOVE | NO-TEST |
+
+12-13 was cloudy with no low hump: the high plateau was the MPP all morning, sweeps verified within −1/+8/+1 %.
+A glob that skipped single-digit log rotations made the first 12-07 run report UNVERIFIED (0 log events), not OK.
