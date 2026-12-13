@@ -26,6 +26,7 @@
 #endif
 #include "viz/led.h"
 #include "ble/console_ble_service.h"
+#include "ble/bms_ble_service.h"
 #include "sys/network_shim.h"
 #ifdef CONFIG_FUGU_WITH_NETW
 #include "tele/telemetry.h"
@@ -384,6 +385,10 @@ static void registerServices() {
 #endif
 #ifdef CONFIG_FUGU_WITH_BLE
     g_services.registerService(&bleConsoleService);
+#endif
+#ifdef CONFIG_FUGU_WITH_BLE_BMS
+    g_services.registerService(&bmsBleService); // after ble: runs on its stack
+    if (mppt.charger.params.bmsSource == BatChargerParams::BmsBle) mppt.charger.beginBms(true, false);
 #endif
 #ifdef HAVE_BSYNC
     g_services.registerService(&bsyncService); // no requiresNetwork: sniffs beacons w/o association

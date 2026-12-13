@@ -57,6 +57,7 @@ extern volatile uint8_t g_rtLogTest;
 #include "converter/buck.h"
 #include "control/mppt.h"
 #include "ble/console_ble.h"
+#include "ble/bms_ble.h"
 #include "conf/setup_code.h"
 #ifdef CONFIG_FUGU_WITH_MEASURE_COIL
 #include "selftest/measure_coil.h"
@@ -1143,6 +1144,15 @@ static void cmdBle(cmd *c) {
     if (const char *err = bleCommand(cc.getArg(0).getValue().c_str(), cc.getArg(1).getValue().c_str()))
         CMD_FAIL_RETURN("ble: %s", err);
 }
+
+#ifdef CONFIG_FUGU_WITH_BLE_BMS
+// bms [status | scan [s]]: the BLE BMS client
+static void cmdBms(cmd *c) {
+    Command cc(c);
+    if (const char *err = bmsBleCommand(cc.getArg(0).getValue().c_str(), cc.getArg(1).getValue().c_str()))
+        CMD_FAIL_RETURN("bms: %s", err);
+}
+#endif
 
 // setup-code [new]: the pairing code, written to the UART/USB console only (never logged); new rotates it
 static void cmdSetupCode(cmd *c) {
@@ -3257,6 +3267,9 @@ void setupCli() {
     cli.addBoundlessCmd("ota-ble", bfGuarded<cmdOtaBle>);
     cli.addBoundlessCmd("ble", cmdBle);
     cli.addBoundlessCmd("setup-code", cmdSetupCode);
+#endif
+#ifdef CONFIG_FUGU_WITH_BLE_BMS
+    cli.addBoundlessCmd("bms", cmdBms);
 #endif
 #if defined(CONFIG_FUGU_WITH_NETW) || defined(CONFIG_FUGU_WITH_BLE_TELE)
     cli.addSingleArgCmd("set-time", cmdSetTime);

@@ -50,7 +50,7 @@ struct BatChargerParams {
     float bat_temp_min = 0.f; // [°C] no charging below (Li plating)
     float bat_temp_derate = 45.f; // [°C] charge current derates linearly from here ...
     float bat_temp_max = 55.f; // [°C] ... to zero here
-    enum : uint8_t { BmsMqtt, BmsHa };
+    enum : uint8_t { BmsMqtt, BmsHa, BmsBle };
     uint8_t bmsSource = BmsMqtt; // bms_source: which link feeds the BMS values
 
     // True when Vbat_max was set explicitly via `vset` (not from config or auto-detect). The
@@ -185,11 +185,14 @@ struct BatChargerParams {
         assert_throw(bat_temp_min < bat_temp_derate && bat_temp_derate < bat_temp_max,
                      "need bat_temp_min < bat_temp_derate < bat_temp_max");
         const auto src = chargerConf.getString("bms_source", "mqtt");
-        assert_throw(src == "mqtt" || src == "ha", "bms_source must be mqtt or ha");
+        assert_throw(src == "mqtt" || src == "ha" || src == "ble", "bms_source must be mqtt, ha or ble");
 #if !CONFIG_FUGU_WITH_HA_BMS
         assert_throw(src != "ha", "bms_source=ha needs a build with CONFIG_FUGU_WITH_HA_BMS");
 #endif
-        bmsSource = src == "ha" ? BmsHa : BmsMqtt;
+#if !CONFIG_FUGU_WITH_BLE_BMS
+        assert_throw(src != "ble", "bms_source=ble needs a build with CONFIG_FUGU_WITH_BLE_BMS");
+#endif
+        bmsSource = src == "ha" ? BmsHa : src == "ble" ? BmsBle : BmsMqtt;
     }
 };
 
@@ -1671,7 +1674,7 @@ public:
     }
 
 
-    // BMS values from MQTT or Home Assistant. False: value ignored.
+    // BMS values from MQTT, Home Assistant or the BLE client. False: value ignored.
     bool bmsVcellHigh(float v) {
         if (!std::isfinite(v) || v <= 0) return false;
         BmsFeedLock l;

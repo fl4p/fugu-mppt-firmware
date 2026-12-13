@@ -5,13 +5,14 @@ sidebar_position: 3
 
 # BMS integration
 
-The charger subscribes to battery data a BMS publishes over MQTT and regulates on the highest cell voltage instead of
-the pack voltage divided by the cell count.
+The charger takes battery data from a BMS and regulates on the highest cell voltage instead of the pack voltage divided
+by the cell count.
 
-The firmware reads the BMS from MQTT topics or, in builds with `CONFIG_FUGU_WITH_HA_BMS`, from
-[Home Assistant entities](#home-assistant). A BMS on BLE, CAN bus, or RS485 connects through a bridge that publishes
-plain numbers to MQTT or Home Assistant, for example [batmon-ha](https://github.com/fl4p/batmon-ha) for Bluetooth
-BMSes.
+The firmware reads the BMS from MQTT topics, in builds with `CONFIG_FUGU_WITH_HA_BMS` from
+[Home Assistant entities](#home-assistant), and in builds with `CONFIG_FUGU_WITH_BLE_BMS` from a
+[Bluetooth BMS](#bluetooth-bms) it connects to itself. Any other BMS on BLE, CAN bus or RS485 connects through a
+bridge that publishes plain numbers to MQTT or Home Assistant, for example
+[batmon-ha](https://github.com/fl4p/batmon-ha) for Bluetooth BMSes.
 
 ## Benefits
 
@@ -92,6 +93,42 @@ A steady value goes to the charger again every 10 s while any of the entities re
 [Updates](../../reference/config/ha.md#updates).
 The converter's own values reach Home Assistant over MQTT, see [Telemetry & Home Assistant](../telemetry/index.md).
 
+## Bluetooth BMS
+
+In builds with `CONFIG_FUGU_WITH_BLE_BMS`, the converter connects to one BMS over Bluetooth (service `bms`) and
+polls it, by default every 2 s. The charger uses the values when `charger.conf` has `bms_source=ble`. The client
+supports JBD (Xiaoxiang), JK (JK02), Daly and ANT boards from 2021 on, see
+[Protocols](../../reference/config/bms.md#protocols), and needs the `ble` service running.
+
+To connect a BMS:
+
+1. Start Bluetooth and look for the BMS:
+
+   ```
+   svc on ble
+   bms scan
+   ```
+
+   `bms scan` lists nearby devices with their addresses and the protocols whose GATT service they advertise.
+
+2. Set the protocol and the address from the scan, select the BLE source and restart:
+
+   ```
+   set-config bms.conf type jk
+   set-config bms.conf address c8:47:8c:12:34:56
+   set-config charger.conf bms_source ble
+   svc on bms
+   restart
+   ```
+
+Most BMS boards accept one connection at a time. While the converter holds the link, batmon-ha or a phone app cannot
+reach the BMS, and no other charger gets its values. For several chargers on one battery, use a bridge and the MQTT
+topics instead.
+
+`bms` shows the link and the last sample, and `status` shows the values the charger uses. A lost link delivers
+nothing, so the [stale-data fallback](#stale-data-and-fallback) applies as for MQTT. See
+[`bms.conf`](../../reference/config/bms.md) for the keys and the connection behaviour.
+
 ## BLE advert fallback
 
 In builds with `CONFIG_FUGU_WITH_BMS_ADV`, the charger can take the BMS values from BLE advertisements while the
@@ -110,8 +147,9 @@ svc rs ble
 
 While `bms_adv_key` is set, the converter scans passively for 50 ms every second. It uses the frames only when:
 
-- a BMS cell source is configured in [`mqtt.conf`](../../reference/config/mqtt.md) or
-  [`ha.conf`](../../reference/config/ha.md), so the frames stand in for an existing feed;
+- a BMS cell source is configured in [`mqtt.conf`](../../reference/config/mqtt.md),
+  [`ha.conf`](../../reference/config/ha.md) or [`bms.conf`](../../reference/config/bms.md), so the frames stand
+  in for an existing feed;
 - that feed has delivered no value for 30 s.
 
 The charger returns to the feed with the feed's first new value of any kind. `ble` shows the scan counters and whether the

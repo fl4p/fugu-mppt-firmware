@@ -13,6 +13,7 @@
 #include "http_conf.h"
 #include "app_state.h"
 #include "ble/console_ble.h"
+#include "ble/bms_ble.h"
 #include "conf/setup_code.h"
 #include "console/console.h"
 #include "console/logging.h"
@@ -47,7 +48,7 @@ static unsigned heapFree() { return heap_caps_get_free_size(MALLOC_CAP_INTERNAL)
 // BLE stays off until the next restart; never with a BLE client connected (it would be cut off)
 static bool releaseBle(const char *why) {
     const unsigned h = heapFree();
-    if (bleConsoleReleased() || bleConsoleConnected() || !bleConsoleRelease()) return false;
+    if (bleConsoleReleased() || bleConsoleConnected() || bmsBleFeeding() || !bleConsoleRelease()) return false;
     ESP_LOGI(TAG, "BLE released (%s), free heap %u -> %u", why, h, heapFree());
     return true;
 }
@@ -198,7 +199,7 @@ void PortalService::onTick() {
             bool ok = heapFree() >= HEAP_AP || (asked && releaseBle("AP start") && heapFree() >= HEAP_AP);
             if (!ok)
                 ESP_LOGW(TAG, "AP not opened: free heap %u < %u%s", heapFree(), HEAP_AP,
-                         bleConsoleConnected() ? ", BLE client connected" : "");
+                         bleConsoleConnected() ? ", BLE client connected" : bmsBleFeeding() ? ", BLE BMS in use" : "");
             s_retry = ok && apStart() ? 10000 : std::min<uint32_t>(s_retry * 2, 320000);
         }
         return;

@@ -37,6 +37,7 @@
 #include "tele/tele_adv.h"    // advertising telemetry broadcast (CONFIG_FUGU_WITH_BLE_ADV)
 #include "improv_ble.h"
 #include "bms_adv.h"
+#include "bms_ble.h"
 #include "conf/setup_code.h"
 
 // The wrapper logs the passkey (the setup code) with log_i on every passkey pairing; through ESP_LOG
@@ -378,6 +379,11 @@ static int cccdPick(int, ble_store_value *v, void *arg) {
 // peer delete a bond. A full CCCD table drops a stored subscription (another peer's first) instead.
 class StoreCallbacks : public BLEDeviceCallbacks {
     int onStoreStatus(ble_store_status_event *e, void *arg) override {
+        if ((e->event_code == BLE_STORE_EVENT_FULL && bmsBleOwnsConn(e->full.conn_handle))
+            || (e->event_code == BLE_STORE_EVENT_OVERFLOW && (e->overflow.obj_type == BLE_STORE_OBJ_TYPE_OUR_SEC
+                                                              || e->overflow.obj_type == BLE_STORE_OBJ_TYPE_PEER_SEC)
+                && bmsBleIsPeer(e->overflow.value->sec.peer_addr.val)))
+            return BLE_HS_ESTORE_CAP; // a BMS that pairs evicts no console bond
         if (e->event_code == BLE_STORE_EVENT_FULL && linkEncRequired) {
             ESP_LOGW(TAG, "pairing refused: bond table full (`ble unpair`)");
             return BLE_HS_ESTORE_CAP;
@@ -402,7 +408,21 @@ class StoreCallbacks : public BLEDeviceCallbacks {
 
 static StoreCallbacks storeCallbacks;
 
+// conn handle of the link-state events linkGapEvent handles, NONE for others
+static uint16_t linkEventConn(const ble_gap_event *e) {
+    switch (e->type) {
+        case BLE_GAP_EVENT_ENC_CHANGE: return e->enc_change.conn_handle;
+        case BLE_GAP_EVENT_PASSKEY_ACTION: return e->passkey.conn_handle;
+        case BLE_GAP_EVENT_PARING_COMPLETE: return e->pairing_complete.conn_handle;
+        case BLE_GAP_EVENT_DISCONNECT: return e->disconnect.conn.conn_handle;
+        case BLE_GAP_EVENT_PHY_UPDATE_COMPLETE: return e->phy_updated.conn_handle;
+        case BLE_GAP_EVENT_CONN_UPDATE: return e->conn_update.conn_handle;
+        default: return BLE_HS_CONN_HANDLE_NONE;
+    }
+}
+
 static int linkGapEvent(ble_gap_event *e, void *) {
+    if (bmsBleOwnsConn(linkEventConn(e))) return 0; // the BMS link (bms_ble.cpp)
     if (e->type == BLE_GAP_EVENT_ENC_CHANGE && e->enc_change.status == 0) {
         connEnc = true;
         encAudit(e->enc_change.conn_handle);
@@ -891,6 +911,7 @@ bool bleConsoleRelease() {
         ESP_LOGW(TAG, "client did not disconnect, BLE kept");
         return false;
     }
+    bmsBleStop(); // deinit() needs every link closed
     otaBleRequestAbort();
     teleBleSetStreaming(false);
     bleConsoleEnd();
@@ -904,6 +925,8 @@ bool bleConsoleRelease() {
 }
 
 bool bleConsoleReleased() { return bleGone; }
+
+bool bleStackUp() { return bleInited && !bleGone; }
 
 bool bleConsoleConnected() {
     if (!deviceConnected || !bleServer) return false;
@@ -1070,6 +1093,8 @@ bool bleConsoleConnected() { return false; }
 bool bleConsoleRelease() { return false; }
 
 bool bleConsoleReleased() { return false; }
+
+bool bleStackUp() { return false; }
 
 bool bleOtaRebootDue() { return false; }
 

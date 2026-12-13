@@ -15,6 +15,7 @@
 
 #include "service.h"
 #include "console_ble.h"
+#include "bms_ble.h"
 #include "tele/tele_ble.h"
 #include "util.h"
 #include "sys/qemu.h"
@@ -63,7 +64,11 @@ protected:
     // Free the tele stream synchronously: bleConsoleEnd()'s disconnect only *requests* the stop,
     // and a stopped service never ticks again to consume it (runs on the net loop, so it's safe).
     void onStop() override { teleBleSetStreaming(false); bleConsoleEnd(); }
-    void onTick() override { bleConsoleLoop(wallClockMs()); }
+    void onTick() override {
+        const time_ms now = wallClockMs();
+        bleConsoleLoop(now);
+        bmsBleScanReport(now);
+    }
 };
 
 inline BleConsoleService bleConsoleService;

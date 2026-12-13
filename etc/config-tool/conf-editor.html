@@ -1001,7 +1001,7 @@ const META = {
 // vout_max means slightly different things per file
 const FILE_META = {
   "charger.conf":  {
-    bms_source:{unit:"",desc:"Where the BMS values come from: mqtt (mqtt.conf topics) or ha (Home Assistant entities, ha.conf; needs a build with CONFIG_FUGU_WITH_HA_BMS). The other link's BMS settings are not used",type:"enum",opts:["mqtt","ha"]},
+    bms_source:{unit:"",desc:"Where the BMS values come from: mqtt (mqtt.conf topics), ha (Home Assistant entities, ha.conf; needs a build with CONFIG_FUGU_WITH_HA_BMS) or ble (a BMS polled over Bluetooth, bms.conf; needs CONFIG_FUGU_WITH_BLE_BMS). The other links' BMS settings are not used",type:"enum",opts:["mqtt","ha","ble"]},
     iout_max:{unit:"A",desc:"This converter's output-current limit in bulk (not the battery current: with several chargers on one pack the limits add up; see ibat_pack_max). Also capped by limits.conf lv_i_max (buck) / hv_i_max (boost). Old name ibat_max",type:"float"},
     ibat_pack_max:{unit:"A",desc:"Total pack charge current of all chargers on the BMS, from the BMS battery current (mqtt.conf ibat_topic, fresh frames): above it every charger backs off its output current. Without fresh BMS current each falls back to iout_max. Unset = off; must be >= 1 (each charger keeps at least 0.25 A)",type:"float"},
     ibat_max:{unit:"A",desc:"Old name of iout_max, still read with a warning: rename it to iout_max. Both set fails setup",type:"float",deprecated:true},
@@ -1020,6 +1020,11 @@ const FILE_META = {
     bat_capacity_entity:{unit:"",desc:"Entity of the pack capacity (Ah or mAh); read with charger.conf bat_c=auto",type:"string"},
     cell_voltages_delta_entity:{unit:"",desc:"Entity of the cell-voltage spread (V or mV); top-balancing early finish",type:"string"},
     bat_temp_entity:{unit:"",desc:"Up to 4 comma-separated pack temperature entities (°C, °F or K)",type:"string"},
+  },
+  "bms.conf":      {
+    type:{unit:"",desc:"Protocol of the BMS: jbd (JBD, Xiaoxiang), jk (JK02), daly (A5), daly2 (Modbus D2) or ant (2021+ boards). Required",type:"enum",opts:["jbd","jk","daly","daly2","ant"]},
+    address:{unit:"",desc:"Bluetooth address of the BMS, aa:bb:cc:dd:ee:ff as `bms scan` prints it. Required",type:"string"},
+    poll_s:{unit:"s",desc:"Poll interval, 1..60 (default 2)",type:"int"},
   },
   "extport.conf":  {
     mode:{unit:"",desc:"Port mode: off (port idle), or vedirect (VE.Direct text block once a second, 19200 8N1); any other value fails the service start. CONFIG_FUGU_WITH_EXTPORT builds only",type:"enum",opts:["off","vedirect"]},
@@ -1088,21 +1093,22 @@ const APPLY = {
   "sync.conf":{"":"bsync", wired_role:"reboot", wired_phase_deg:"reboot", wired_phase_ns:"reboot"},
   "tele.conf":{"":"tele", ble:"live", adv_ms:"ble", idle_interval_ms:"reboot"},
   "ftp.conf":{"":"ftp", ftp_user:"ftp http", ftp_pass:"ftp http"},
-  "telnet.conf":"telnet", "lcd.conf":"lcd", "extport.conf":"extport", "ha.conf":"ha",
+  "telnet.conf":"telnet", "lcd.conf":"lcd", "extport.conf":"extport", "ha.conf":"ha", "bms.conf":"bms",
 };
 // <name>.conf of these services: enabled/log_level are pushed as `svc on|off|log`, which writes and applies
-const SERVICES = ["mqtt","tele","ftp","http","portal","telnet","tlscon","lcd","scope","ble","bsync","extport","ha"];
+const SERVICES = ["mqtt","tele","ftp","http","portal","telnet","tlscon","lcd","scope","ble","bsync","extport","ha","bms"];
 const SVC_CONF = {bsync:"sync"};   // services whose conf is not <name>.conf
 const svcConf = name => (SVC_CONF[name]||name)+".conf";
 const svcOfConf = base => SERVICES.find(n => svcConf(n)===base);
 const LINK_SVC = {mqtt:"mqtt", ble:"ble"};   // service an editor transport runs through
 // enabledDefault of each service's constructor (service.h:51), for a conf without `enabled`
-const SVC_ON_DEFAULT = {mqtt:1, tele:0, ftp:1, http:1, telnet:0, tlscon:0, lcd:0, scope:1, ble:0, bsync:0, extport:0, ha:0};
+const SVC_ON_DEFAULT = {mqtt:1, tele:0, ftp:1, http:1, telnet:0, tlscon:0, lcd:0, scope:1, ble:0, bsync:0, extport:0, ha:0, bms:0};
 // what switching a service off cuts, for the review sheet
 const SVC_OFF_WARN = {
   mqtt:"Its console closes, and a charger that gets its BMS data over MQTT loses it and falls back to its stale-cell voltage cap.",
   ble:"Its Bluetooth console closes.", telnet:"Its telnet console closes.", tlscon:"Its TLS console closes.",
   ha:"A charger with charger.conf bms_source=ha loses its BMS data and falls back to its stale-cell voltage cap.",
+  bms:"A charger with charger.conf bms_source=ble loses its BMS data and falls back to its stale-cell voltage cap.",
 };
 // extra words for a key's "takes effect" hint
 const APPLY_NOTE = {"ftp.conf:ftp_user":"ignored while ftp_user is stored in NVS", "ftp.conf:ftp_pass":"ignored while ftp_pass is stored in NVS",
@@ -1254,6 +1260,7 @@ const FILE_KEYS = {
     "pair_window_s"],
   "pprof.conf":["sprofiler_hz"],
   "wifi.conf":["improv_offline_s","switch_delay"],
+  "bms.conf":["address","enabled","log_level","poll_s","type"],
   "extport.conf":["enabled","log_level","mode","pid","rx_pin","tx_pin"],
   "ha.conf":["bat_capacity_entity","bat_charge_entity","bat_temp_entity","bat_voltage_entity",
     "cell_voltages_delta_entity","cell_voltages_max_entity","enabled","ibat_entity","log_level",
@@ -1284,8 +1291,8 @@ const TYPE_KEYS = {
   long: new Set(["adc_freq","adv_ms","ap_after","balance_hold_s","binary","ble","ble_passkey",
     "cv_hold_max_s","esp32adc1_avg","esp32adc1_sr","fpwm_gate_hold","holiday_days","i2c_freq",
     "i2c_hs_freq","i2c_scl","idle_adv_ms","idle_cpu_mhz","idle_interval_ms","improv_offline_s",
-    "ina226_conv_time_us","max_age","pair_window_s","pasv_port","pid","pmini","port","pwm_clk",
-    "pwm_freq","rx_pin","scan_interval","sprofiler_hz","sun_seed","sweep_interval",
+    "ina226_conv_time_us","max_age","pair_window_s","pasv_port","pid","pmini","poll_s","port",
+    "pwm_clk","pwm_freq","rx_pin","scan_interval","sprofiler_hz","sun_seed","sweep_interval",
     "switch_delay","tail_hold_s","tx_pin"]),
   float: new Set(["L0","balance_delta","balance_interval","bat_c","bat_temp_derate",
     "bat_temp_max","bat_temp_min","bf_pump","boot_refresh_ns","bw","c_in","cloud_depth",
@@ -1306,14 +1313,14 @@ const TYPE_KEYS = {
     "target_duty_cycle","temp_derate","temp_max","v_bat","vbat_ac_amp","vbat_ac_freq","vin_min",
     "vout_max","vout_max_fallback","vout_offset_max","wire_dr_min","wire_p_derate","wire_p_trip",
     "wire_p_warn","wire_r_max","wired_phase_deg","wired_phase_ns"]),
-  string: new Set(["adc","bat_c","bat_capacity_entity","bat_capacity_topic","bat_charge_entity",
-    "bat_charge_topic","bat_temp_entity","bat_temp_topic","bat_voltage_entity",
-    "bat_voltage_topic","ble_security","bms_adv_key","bms_source","broker_uri","bssid","ca_file",
-    "cell_voltages_delta_entity","cell_voltages_delta_topic","cell_voltages_max_entity",
-    "cell_voltages_max_topic","ftp_pass","ftp_user","ibat_entity","ibat_topic","influxdb_host",
-    "iout_lim_topic","log_level","mcu","mode","password","psk","psk_id","pvemu_shade",
-    "pwm_driver_logic","rect_offset_drv","ripple_filter","token","topo","url","username",
-    "vout_max","wired_role"]),
+  string: new Set(["adc","address","bat_c","bat_capacity_entity","bat_capacity_topic",
+    "bat_charge_entity","bat_charge_topic","bat_temp_entity","bat_temp_topic",
+    "bat_voltage_entity","bat_voltage_topic","ble_security","bms_adv_key","bms_source",
+    "broker_uri","bssid","ca_file","cell_voltages_delta_entity","cell_voltages_delta_topic",
+    "cell_voltages_max_entity","cell_voltages_max_topic","ftp_pass","ftp_user","ibat_entity",
+    "ibat_topic","influxdb_host","iout_lim_topic","log_level","mcu","mode","password","psk",
+    "psk_id","pvemu_shade","pwm_driver_logic","rect_offset_drv","ripple_filter","token","topo",
+    "type","url","username","vout_max","wired_role"]),
 };
 // SCRAPER:END TYPE_KEYS
 const CHAN_SUFFIX_TYPE = { adc:"string", ch:"byte", rh:"float", rl:"float", factor:"float", midpoint:"float", filt_len:"long", gain:"float", offset:"float" };
@@ -1383,6 +1390,8 @@ const DEFAULTS = {
   "sprofiler_hz":"0",
   // wifi.conf
   "improv_offline_s":"600","switch_delay":"30",
+  // bms.conf
+  "address":"\"\"","poll_s":"2","type":"\"\"",
   // extport.conf
   "pid":"0xA056","rx_pin":"-1","tx_pin":"-1",
   // ha.conf

@@ -13,6 +13,7 @@
 
 #include "bms_adv_frame.h"
 #include "bms_adv_own.h"
+#include "bms_ble.h"
 #include "conf/conf.h"
 #include "console/logging.h"
 #include "control/mppt.h"
@@ -41,7 +42,10 @@ static time_ms retryMs = 0;
 static int lastRc = 0;
 static bms_adv::Owner own;
 
+static bool scanning; // the running discovery is ours
+
 static int gapEvent(ble_gap_event *ev, void *) {
+    if (ev->type == BLE_GAP_EVENT_DISC_COMPLETE) scanning = false;
     if (ev->type != BLE_GAP_EVENT_DISC) return 0;
     const uint8_t *f = bms_adv::find(ev->disc.data, ev->disc.length_data);
     if (!f) return 0;
@@ -59,12 +63,13 @@ void bmsAdvInit() {
     keyLen = (uint8_t) bms_adv::parseKey(k.c_str(), key);
     if (!k.empty() && !keyLen) ESP_LOGE(TAG, "ble.conf bms_adv_key: expected 32..64 hex digits");
     if (keyLen && !mppt.charger.hasBmsCellSource())
-        ESP_LOGW(TAG, "no BMS cell source configured (mqtt.conf / ha.conf): frames are not used");
+        ESP_LOGW(TAG, "no BMS cell source configured (mqtt.conf, ha.conf or bms.conf): frames are not used");
     retryMs = 0;
 }
 
-void bmsAdvStop() {
-    if (ble_gap_disc_active()) ble_gap_disc_cancel();
+void bmsAdvStop() { // only our scan: a cancel sends no end event to its owner
+    if (scanning && ble_gap_disc_active()) ble_gap_disc_cancel();
+    scanning = false;
 }
 
 static uint32_t feedGen() { return bmsFeed().gen.load(std::memory_order_relaxed); }
@@ -124,7 +129,7 @@ void bmsAdvTick(time_ms nowMs) {
     const auto t = own.tick(feedGen(), wallClockTicks(), mppt.charger.batSt.haveValidCellVoltage());
     if (t == bms_adv::Owner::FEED_BACK) ESP_LOGI(TAG, "BMS feed delivers again, advert frames unused");
     else if (t == bms_adv::Owner::STOPPED) ESP_LOGW(TAG, "advert frames stopped");
-    if (!ble_gap_disc_active() && nowMs - retryMs >= 5000) {
+    if (!ble_gap_disc_active() && !bmsBleBusy() && nowMs - retryMs >= 5000) { // the BMS client connects
         retryMs = nowMs;
         ble_gap_disc_params p{};
         p.itvl = SCAN_ITVL;
@@ -134,6 +139,7 @@ void bmsAdvTick(time_ms nowMs) {
         uint8_t addrType;
         int rc = ble_hs_id_infer_auto(0, &addrType);
         if (rc == 0) rc = ble_gap_disc(addrType, BLE_HS_FOREVER, &p, gapEvent, nullptr);
+        scanning = rc == 0;
         if (rc && rc != lastRc) ESP_LOGW(TAG, "scan start rc=%d", rc);
         lastRc = rc;
     }

@@ -282,4 +282,4 @@ taken from the BMS `bat_temp_topic`:
 
 | key                 | unit | type  | default    | description                                                    |
 |---------------------|------|-------|------------|----------------------------------------------------------------|
-| `bms_source`        | `mqtt`, `ha` | enum  | mqtt       | Where the BMS values come from: `mqtt` (the `mqtt.conf` topics) or `ha` (Home Assistant entities, [`ha.conf`](ha.md); needs a build with `CONFIG_FUGU_WITH_HA_BMS`, else setup fails). The BMS settings of the other link are not used. See [BMS integration](../../guide/charging/bms-integration.md#home-assistant) |
+| `bms_source`        | `mqtt`, `ha`, `ble` | enum  | mqtt       | Where the BMS values come from: `mqtt` (the `mqtt.conf` topics), `ha` (Home Assistant entities, [`ha.conf`](ha.md); needs a build with `CONFIG_FUGU_WITH_HA_BMS`, else setup fails) or `ble` (a BMS polled over Bluetooth, [`bms.conf`](bms.md); needs `CONFIG_FUGU_WITH_BLE_BMS`, else setup fails). The BMS settings of the other link are not used. See [BMS integration](../../guide/charging/bms-integration.md#home-assistant) |

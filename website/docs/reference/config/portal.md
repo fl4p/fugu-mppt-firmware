@@ -61,10 +61,11 @@ Opening the access point needs 24 KB of free heap, which a device running Blueto
 - When no network is stored, or after `ap_after`, it keeps Bluetooth: Bluetooth is then the setup path or the
   remaining way to reach the device. It logs `AP not opened` and retries later.
 
-Bluetooth also shuts down when the first phone joins the access point. While a Bluetooth client is connected, it
-stays on, and an access point that lacks the heap stays closed until the client disconnects. Once shut down,
-everything on Bluetooth (console, Improv, advertised telemetry, a BMS read from adverts) stays off until the next
-restart, and `svc list` shows `ble` as stopped.
+Bluetooth also shuts down when the first phone joins the access point. It stays on while a Bluetooth client is
+connected, and while the charger takes its BMS values from the [BLE BMS client](bms.md) (`bms_source=ble`); an access
+point that lacks the heap then stays closed. Once shut down, everything on Bluetooth (console, Improv, advertised
+telemetry, a BMS read from adverts or over a connection) stays off until the next restart, and `svc list` shows `ble`
+as stopped.
 
 ## Endpoints
 

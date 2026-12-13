@@ -31,6 +31,7 @@ bool bleConsoleConnected();
 // the next reboot. False (stack kept) if it was never started or a client did not disconnect in 5 s.
 bool bleConsoleRelease();
 bool bleConsoleReleased(); // bleConsoleRelease() succeeded in this boot
+bool bleStackUp(); // the stack is initialised and not released
 // A BLE OTA push released Wi-Fi and then failed; the caller must reboot.
 bool bleOtaRebootDue();
 // Free blocks in NimBLE's small mbuf pool (msys_1), the one notifications are built from.

@@ -91,6 +91,7 @@ Each file has its own reference page:
 | [`scope.conf`](scope.md) | raw ADC streaming service | `svc on\|off` |
 | [`lcd.conf`](lcd.md) | status display service | `svc rs lcd` |
 | [`ble.conf`](ble.md) | BLE/NUS console service, pairing window, bond policy, passkey | reboot |
+| [`bms.conf`](bms.md) | BLE BMS client service (build option) | `svc rs bms` |
 | [`extport.conf`](extport.md) | external comms port service, VE.Direct output (build option) | `svc rs extport` |
 | [`sync.conf`](sync.md) | wired and beacon PWM-clock sync | `svc rs bsync`; wired-sync keys reboot |
 | [`pprof.conf`](pprof.md) | sampling profiler rate | reboot |

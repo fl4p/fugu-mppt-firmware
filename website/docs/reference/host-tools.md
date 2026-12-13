@@ -187,7 +187,7 @@ For each device it:
    `--allow-dirty`, or unless the tree it was built in has no uncommitted firmware inputs.
 3. Serves the image over HTTP, sends `ota <url>`, and follows the download (retrying a failed one with backoff)
    and the reboot into the new image.
-4. With verification on (the default), waits for `rollback=VALID`, watches the new boot's log for faults, and
+4. With verification on (the default), waits for [`rollback=VALID`](../internals/ota.md#rollback-and-boot-watchdog), watches the new boot's log for faults, and
    diffs the `--check` outputs. When the console log it receives has a gap since the new boot (no line for 60 s,
    or this host was asleep), it reads the log on the relay host instead (`--relay-log`); a gap there too makes the
    result UNVERIFIED. A device uptime that grew less than the wall-clock time since `rollback=VALID` counts as a

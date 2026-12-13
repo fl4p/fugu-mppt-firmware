@@ -262,6 +262,15 @@ config FUGU_WITH_BMS_ADV
         ble.conf::bms_adv_key holds the shared key; without it the scan stays off.
         Adds the NimBLE observer role and controller scanning (sdkconfig.d/bms_adv).
 
+config FUGU_WITH_BLE_BMS
+    bool "BMS over a BLE connection (JBD, JK, Daly, ANT)"
+    default n
+    depends on FUGU_WITH_BLE
+    help
+        GATT client that polls one BMS (bms.conf type, address) and feeds the charger with
+        charger.conf bms_source=ble. Runs on the ble service's stack as service `bms`.
+        Adds the NimBLE central and observer roles and a second connection (sdkconfig.d/ble_bms).
+
 config FUGU_WITH_IMPROV
     bool "Improv Wi-Fi provisioning over BLE"
     default y

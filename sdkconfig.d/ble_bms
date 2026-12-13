@@ -1,0 +1,9 @@
+# CONFIG_FUGU_WITH_BLE_BMS: GATT client to one BMS, on top of sdkconfig.d/ble (peripheral only)
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
+CONFIG_BT_NIMBLE_GATT_CLIENT=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_CTRL_BLE_SCAN=y
+# the console link plus the BMS link
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
+# 2 connections + 2 adverts (connectable, BLE_ADV) + a scan
+CONFIG_BT_CTRL_BLE_MAX_ACT=5
