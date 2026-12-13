@@ -46,15 +46,15 @@ static std::unique_ptr<TelePacketEncoder> s_packetEncoder;
 static TelePacketBatch s_packetBatch;
 static std::vector<std::string> s_packetPending;
 static size_t s_packetHead = 0;
-static uint32_t s_encodeMaxUs = 0, s_encodeCalls = 0, s_encodeMaxHeap = 0;
+static uint32_t s_encodeMaxUs = 0, s_encodeCalls = 0, s_encodeMaxHeap = 0, s_encodeMaxDma = 0;
 #endif
 
 std::string teleUdpStats() {
 #ifdef CONFIG_FUGU_WITH_TELE_PMINI
     if (s_encodeCalls) {
-        char b[64];
-        snprintf(b, sizeof b, ", pmini %u batches, max %u us, drop %u B", unsigned(s_encodeCalls),
-                 unsigned(s_encodeMaxUs), unsigned(s_encodeMaxHeap));
+        char b[80];
+        snprintf(b, sizeof b, ", pmini %u batches, max %u us, drop %u B (DMA %u)", unsigned(s_encodeCalls),
+                 unsigned(s_encodeMaxUs), unsigned(s_encodeMaxHeap), unsigned(s_encodeMaxDma));
         return b;
     }
 #endif
@@ -63,9 +63,10 @@ std::string teleUdpStats() {
 
 void teleUdpResetPackets() {
 #ifdef CONFIG_FUGU_WITH_TELE_PMINI
-    if (s_encodeCalls) ESP_LOGI("tele", "pmini encode: %u batches, max %u us, max heap drop %u B",
-                               unsigned(s_encodeCalls), unsigned(s_encodeMaxUs), unsigned(s_encodeMaxHeap));
-    s_encodeCalls = s_encodeMaxUs = s_encodeMaxHeap = 0;
+    if (s_encodeCalls) ESP_LOGI("tele", "pmini encode: %u batches, max %u us, max heap drop %u B (DMA %u)",
+                               unsigned(s_encodeCalls), unsigned(s_encodeMaxUs), unsigned(s_encodeMaxHeap),
+                               unsigned(s_encodeMaxDma));
+    s_encodeCalls = s_encodeMaxUs = s_encodeMaxHeap = s_encodeMaxDma = 0;
     s_packetEncoder.reset();
     s_packetBatch = TelePacketBatch{};
     s_packetPending.clear(); s_packetHead = 0;
@@ -546,6 +547,7 @@ void TelemetryService::flushQueue(const IPAddress &addr) {
             if (!s_packetBatch.raw.empty()) {
                 // drop = free before - lowest free during pack, includes concurrent tasks' allocations
                 const size_t freeBefore = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+                const size_t dmaBefore = heap_caps_get_free_size(MALLOC_CAP_DMA);
                 const bool mon = heap_caps_monitor_local_minimum_free_size_start() == ESP_OK;
                 const auto started = esp_timer_get_time();
                 bool ok;
@@ -556,8 +558,10 @@ void TelemetryService::flushQueue(const IPAddress &addr) {
                 const auto elapsed = uint32_t(esp_timer_get_time() - started);
                 if (mon) {
                     const size_t low = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+                    const size_t dmaLow = heap_caps_get_minimum_free_size(MALLOC_CAP_DMA);
                     heap_caps_monitor_local_minimum_free_size_stop();
                     if (freeBefore > low && freeBefore - low > s_encodeMaxHeap) s_encodeMaxHeap = uint32_t(freeBefore - low);
+                    if (dmaBefore > dmaLow && dmaBefore - dmaLow > s_encodeMaxDma) s_encodeMaxDma = uint32_t(dmaBefore - dmaLow);
                 }
                 ++s_encodeCalls;
                 if (elapsed > s_encodeMaxUs) s_encodeMaxUs = elapsed;

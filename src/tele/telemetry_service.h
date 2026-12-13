@@ -14,6 +14,7 @@
 #include "control/mppt.h"
 #include "telemetry.h"
 #include "tele_core.h"
+#include "sys/heap_diag.h"
 
 void teleUdpResetPackets();
 std::string teleUdpStats();     // telemetry.cpp: pmini encode stats since start, "" without pmini
@@ -60,6 +61,7 @@ protected:
             _stop = true;
             for (int i = 0; i < 50 && !_parked; ++i) vTaskDelay(pdMS_TO_TICKS(20));
             vTaskDelete(_flushTask);
+            if (!_parked) HeapRtcScope::clear();
             _flushTask = nullptr;
             _stop = _parked = false;
         }

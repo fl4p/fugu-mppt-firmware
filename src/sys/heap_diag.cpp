@@ -20,6 +20,8 @@ HeapRtcScope::HeapRtcScope() { s_rtcTask = xTaskGetCurrentTaskHandle(); }
 
 HeapRtcScope::~HeapRtcScope() { s_rtcTask = nullptr; }
 
+void HeapRtcScope::clear() { s_rtcTask = nullptr; }
+
 void *operator new(size_t n) {
     if (!n) n = 1;
     void *p = s_rtcTask && s_rtcTask == xTaskGetCurrentTaskHandle()

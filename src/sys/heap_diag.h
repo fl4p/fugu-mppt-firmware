@@ -8,10 +8,11 @@ void heapDiagBegin();
 
 void heapDiagLf(uint32_t nowMs);
 
-// operator new on the task holding a HeapRtcScope prefers RTC fast RAM, which is not DMA-capable
-// and otherwise idle, so a transient working set there leaves DMA memory to Wi-Fi/lwIP.
-// One scope at a time.
+// operator new on the task holding a HeapRtcScope prefers RTC fast RAM (not DMA-capable, last in
+// malloc's order), so a transient working set there leaves DMA memory to Wi-Fi/lwIP.
+// One scope at a time; clear() ends it for a task deleted inside it.
 struct HeapRtcScope {
     HeapRtcScope();
     ~HeapRtcScope();
+    static void clear();
 };
