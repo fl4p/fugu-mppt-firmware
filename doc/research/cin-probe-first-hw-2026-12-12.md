@@ -161,6 +161,33 @@ bank) and inspect their joints and leads; repeat at dusk. That tests the bulk ca
 locate every in-system bias; a synchronized higher-rate capture of Vin and Iout during a probe would test the
 measurement chain.
 
+## Simulation check (2026-12-13)
+
+mppt-sim at origin/main 8a2baf10 (`test/host-stub/mppt-sim.sh` build), scenario `wx-sun-<board>` with
+`SIM_PLANT=<board>:c_in=<C>`, `SIM_NOISE=<board>` (the measured noise profile, flat at 1468 Hz), `SIM_P` 6 or 18 W,
+`SIM_CIN=60,5,<pass_ms>,6`, telemetry from `SIM_TELE`, fitted with `etc/cin_probe.py fit --csv --start 59 --end 90`
+(eta 0.97, fixed tau = 0 and `--fit-tau`). Raw fit lines: `doc/research/cin-probe/sim-2026-12-13/matrix.txt`.
+
+| Board model | plant C_in | fitted C, tau = 0 (8 runs per row: 6/18 W x 1000/2000 ms; tau-fit within 0.5 %) |
+|-------------|------------|-----------------------------------------------------------------------------|
+| fry         | 1.523 mF   | 1.542-1.547 mF (+1.2..+1.6 %)                                               |
+| fry         | 0.963 mF   | 0.975-0.979 mF (+1.2..+1.7 %)                                               |
+| flat        | 0.963 mF   | 0.971-0.979 mF (+0.8..+1.7 %)                                               |
+| flat        | 0.493 mF   | 0.494-0.500 mF (+0.2..+1.4 %)                                               |
+
+The flat 0.963 mF 6 W rows came from probes started at 75 and 90 s: at 60 s the firmware refused the probe in
+both runs (`cin-probe refused`), and fitting that window, which holds no probe, returned 1.248 mF flagged
+UNRELIABLE. Two flat runs at 18 W / 2000 ms also carried the UNRELIABLE flag (cap term < 2 % of P) yet landed within
+1.6 % of the plant.
+
+In the sim the method recovers the plant capacitance within +0.2..+1.7 % on both board models, at 6 and 18 W and
+both pass lengths, with the boards' measured noise at their capture rates (fry 512 Hz, flat 1468 Hz) and the firmware's filter chain. A flat model with
+the full 0.963 mF bank does not read low. The sim's plant does not model ESR, the panel's own capacitance,
+direction-dependent losses or the real INA226 timing beyond its sample rate, so this clears the fit and the
+firmware's telemetry chain as modelled, not every in-system bias. It moves weight toward a real capacitance
+shortfall on flat (candidate 1) and away from candidates 3-4 as far as the sim covers them; the LCR measurement
+remains the test.
+
 ## Tooling issues found
 
 - `etc/cin_probe.py run --mqtt` with no broker argument evaluated `$MQTT_HOST` when building the parser, before
