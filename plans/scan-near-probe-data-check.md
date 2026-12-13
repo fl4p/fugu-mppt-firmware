@@ -65,6 +65,9 @@ question disagree. The archive is durable and is now the source of truth.
 
 - **12-12 (slow-mode Vin band, 1660):** flat 21 clean ≥300 W, +2V median 0.996, −2V 0.984, both < 1 in 12;
   6 moves (5 at ≥300 W, all +, ≤1.9 %); fry 13 clean, 1 move at 179 W. No walk-off at the 09:05 cloud edge; section in the research note.
+- **12-13 (slow-mode Vin band, partly cloudy, 1672/1693):** flat 53 clean ≥300 W, +2V median 0.987, −2V 0.987, both < 1
+  in 41; 10 moves (6 at ≥300 W, all −, ≤1.8 %); fry 42 clean, 9 moves all < 300 W. No walk-off at ~25 edges per unit;
+  section in the research note.
 
 ## Check (after 3+ clear days of archive)
 
