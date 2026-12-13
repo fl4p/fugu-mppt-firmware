@@ -5,6 +5,8 @@
 function fakeMqtt({ host = 'devA', every = 3000, conf = {} } = {}) {
   const enc = new TextEncoder();
   const status = () => `V=38.2/27.10 I=3.10/4.20A 118.4W 31℃40℃ 99sps  0㎅/s CCM(H|L|Lm)=1200|1100|1100 st=↑MPPT,1 lag=120㎲ N=1000 rssi=-60`;
+  // This fixture stubs the page-local transport. Shared connections use the broker integration test.
+  window.SharedWorker = undefined;
   window.__mqttLog = [];
   window.mqtt = {
     connect(url, opts) {

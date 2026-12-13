@@ -91,6 +91,7 @@
   /* selector tiles two across; the selected card's detail spans the row below all tiles */
   #cards { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; padding-bottom:50px; }
   .card { display:contents; }
+  .card[hidden] { display:none; }
   .tile { order:0; display:block; width:100%; min-width:0; text-align:left; background:var(--panel); border:1px solid var(--line);
           border-radius:9px; padding:16px 20px 0; font-size:15px; }
   .tile > span { display:flex; }
@@ -272,14 +273,16 @@
 </header>
 <dialog id="ble-dlg"><p></p><form method="dialog"><button class="primary">OK</button></form></dialog>
 <main>
-  <div class="heading"><h1>Converters</h1><span class="spacer"></span><div id="fleet">
+  <div class="heading"><div><h1>Converters</h1><label class="micro"><input id="hide-bench" type="checkbox"> Hide bench devices</label></div><span class="spacer"></span><div id="fleet">
     <div class="solar" hidden><b></b><span></span></div><div class="bat" hidden><b></b><span></span></div></div></div>
   <div id="banners"></div>
   <div id="empty">No converters yet. Connect to an MQTT broker or add a BLE device.</div>
+  <div id="bench-empty" class="micro" hidden>All discovered devices are hidden by the bench filter.</div>
   <div id="cards"></div>
 </main>
 
 <script src="https://unpkg.com/mqtt@5.16.1/dist/mqtt.min.js" integrity="sha384-ilRYg/zm2XqUafLvBoGVk40UfNRnvUkYMy+e/JPo4YgsFR6X9Q3jYEkqFQXquX4r" crossorigin="anonymous"></script>
+<script src="shared-mqtt.js"></script>
 <script src="pmini.js"></script>
 <script src="teledec.js"></script>
 <script>
@@ -329,9 +332,9 @@ const NUS_RX   = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
 const NUS_TX   = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 const NUS_TELE = "6e400005-b5a3-f393-e0a9-e50e24dcca9e";
 // url/user/hosts are shared with conf-editor.html; the password keys are the dashboard's own
-const LS = { url:"mqtt-url", user:"mqtt-user", pass:"dash-mqtt-pass", remember:"dash-mqtt-remember",
+const LS = { url:"mqtt-url", user:"mqtt-user", pass:"dash-mqtt-pass", passFor:"dash-mqtt-pass-for", remember:"dash-mqtt-remember",
              hosts:"mqtt-known-hosts", snap:"dash-devices", sel:"dash-sel", tab:"dash-tab", trend:"dash-trend",
-             theme:"dash-theme" };
+             theme:"dash-theme", hideBench:"dash-hide-bench" };
 const MODES = ["N/A", "CV", "CC", "CP", "MPPT", "Sweep"];
 const LEASE_S = 120, RENEW_MS = 60000, LEASE_WAIT_MS = 5000, SILENT_MS = 15000, PROBE_MS = 60000, CURVE_RETRIES = 2;
 const CFG = { curveTimeoutMs:4000, curveDebounceMs:1500, savedCurveMs:30000, bleBackoffMs:[1000, 3000, 9000], bleRetryMs:500,
@@ -513,7 +516,6 @@ function restoreSnaps(){
     renderCard(dev);
   }
   applySel();
-  $("empty").style.display = devices.size ? "none" : "";
 }
 
 function forget(dev){
@@ -524,7 +526,6 @@ function forget(dev){
   if (dev.ble) dev.ble.disconnect();
   removeDevice(dev);
   applySel();
-  $("empty").style.display = devices.size ? "none" : "";
 }
 
 function bleTeleOn(dev){ return !!(dev.ble && dev.ble.state === "on" && dev.ble.tele === "on"); }
@@ -998,14 +999,16 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // retrying: status text for a repeat after the certificate advice, which stays up until it connects or fails.
-function mqttConnect(url, user, pass, retrying){
+function mqttConnect(url, user, pass, retrying, sharedSession){
   mqttDisconnect(!!retrying);
   url = (url || "").trim();
   if (!url) return null;
-  if (!window.mqtt){ setStatus("mqtt.js did not load", true); return null; }
+  const transport = window.SharedMqtt || window.mqtt;
+  if (!transport){ setStatus("mqtt.js did not load", true); return null; }
   clientUrl = url; clientUser = user || "";
   let c;
-  try { c = window.mqtt.connect(url, { username:user || undefined, password:pass || undefined,
+  try { c = transport.connect(url, { username:user || undefined, password:sharedSession ? undefined : pass || undefined,
+                                       sharedSession,
                                        reconnectPeriod:MQTT_RECONNECT_MS, connectTimeout:5000 }); }
   catch(e){ setStatus("cannot connect to " + url + ": " + (e.message || e), true); return null; }
   client = c;
@@ -1040,6 +1043,12 @@ function mqttConnect(url, user, pass, retrying){
   c.on("message", (topic, payload, pkt) => { if (client === c) onMqttMessage(topic, payload, pkt); });
   c.on("error", (e) => {
     if (client !== c) return;
+    if (sharedSession && e.code === "SHARED_SESSION_UNAVAILABLE"){
+      mqttDisconnect();
+      if (user && !pass){ noPass = true; banners(); openBroker(); }
+      else mqttConnect(url, user, pass);
+      return;
+    }
     refused = WssHint.refusedText(e, url) || "";
     // a refused login does not get better by retrying with the same password
     if (WssHint.refusal(e) === "login"){ mqttDisconnect(); setStatus(refused, true); return; }
@@ -1474,8 +1483,11 @@ async function restoreBle(){
 --------------------------------------------------------------------------------------------- */
 // {via, hash}: MQTT while the broker is up and the device was seen there, else BLE, else null.
 function handoffOf(dev){
-  if (client && mqttReady() && dev.mqtt.firstAt)
-    return { via:"mqtt", hash:{ mqtt:clientUrl, user:clientUser, device:dev.host } };
+  if (client && mqttReady() && dev.mqtt.firstAt){
+    const hash = { mqtt:clientUrl, user:clientUser, device:dev.host };
+    if (client.sharedSession) hash.session = client.sharedSession;
+    return { via:"mqtt", hash };
+  }
   const b = dev.ble && dev.ble.device, id = (b && b.id) || dev.bleId, name = (b && b.name) || dev.bleName;
   if (id || name) return { via:"ble", hash:{ ble:id || "", name:name || "", device:dev.host } };
   return null;
@@ -1520,7 +1532,6 @@ function flush(){
   for (const dev of list) if (devices.get(dev.host) === dev){ renderCard(dev); showHandoffCard(dev); }
   applySel();
   renderFleet();
-  $("empty").style.display = devices.size ? "none" : "";
 }
 
 function el(tag, cls, text){
@@ -1535,10 +1546,18 @@ const TABS = [["overview", "Overview"], ["battery", "Battery"], ["diag", "Diagno
 let selWant = lsGet(LS.sel) || "", selHost = "", tab = lsGet(LS.tab);
 if (!TABS.some(x => x[0] === tab)) tab = "overview";
 
-// The wanted card if it exists, else the first one.
+function benchHidden(host){
+  return $("hide-bench").checked && /^(?:fugu-)?(?:bench.*|esp32s3-.+|fbuck|fboost)$/i.test(host);
+}
+
+// Keep the preferred selection for when its tile becomes visible again.
 function applySel(){
-  const first = $("cards").querySelector(".card");
-  const s = devices.has(selWant) ? selWant : first ? first.dataset.host : "";
+  for (const d of devices.values()) if (d.el) d.el.hidden = benchHidden(d.host);
+  const first = $("cards").querySelector(".card:not([hidden])");
+  const wanted = devices.get(selWant);
+  const s = wanted && wanted.el && !wanted.el.hidden ? selWant : first ? first.dataset.host : "";
+  $("empty").style.display = devices.size ? "none" : "";
+  $("bench-empty").hidden = !devices.size || !!first;
   for (const d of devices.values()){
     if (!d.el) continue;
     const on = d.host === s;
@@ -1706,6 +1725,7 @@ function renderFleet(){
   const t = now(), f = $("fleet");
   let P = 0, E = 0, n = 0, bat = null;
   for (const d of devices.values()){
+    if (benchHidden(d.host)) continue;
     const live = !d.restored && t - d.lastAt <= staleAfter(d);
     if (live && Number.isFinite(d.tele.P)){ P += d.tele.P; n++; if (Number.isFinite(d.tele.Etoday)) E += d.tele.Etoday; }
     const c = d.chg;
@@ -2406,7 +2426,10 @@ function connectClicked(){
   if (noPass){ noPass = false; banners(); }
   const url = $("mqtt-url").value.trim(), user = $("mqtt-user").value, pass = $("mqtt-pass").value;
   lsSet(LS.url, url); lsSet(LS.user, user);
-  if ($("mqtt-remember").checked) lsSet(LS.pass, pass); else lsDel(LS.pass);
+  if ($("mqtt-remember").checked){
+    lsSet(LS.pass, pass);
+    lsSet(LS.passFor, JSON.stringify([url, user]));
+  } else { lsDel(LS.pass); lsDel(LS.passFor); }
   if (!url){ setStatus("enter a broker URL", true); return; }
   if (found){ found = null; banners(); }
   mqttConnect(url, user, pass);
@@ -2420,7 +2443,7 @@ function takeHandoff(){
   if (!p.has("mqtt") && !p.has("ble") && !p.has("device")) return null;
   history.replaceState(history.state, "", location.pathname + location.search);
   const url = (p.get("mqtt") || "").trim();
-  return { url:/^wss?:\/\/\S+$/i.test(url) ? url : "", user:p.get("user"), ble:(p.get("ble") || "").trim(),
+  return { url:/^wss?:\/\/\S+$/i.test(url) ? url : "", user:p.get("user"), sharedSession:p.get("session"), ble:(p.get("ble") || "").trim(),
            name:(p.get("name") || "").trim(), device:cleanHost(p.get("device") || "") };
 }
 
@@ -2464,12 +2487,17 @@ function init(){
   $("mqtt-remember").checked = rem;
   const sameHost = (a, b) => { try { return new URL(a).hostname === new URL(b).hostname; } catch (e) { return false; } };
   // a ?mqtt= or #mqtt= link for another host (or, from the editor, another user) must not get the remembered password
-  const passOk = !pUrl || (sameHost(pUrl, lsGet(LS.url) || "") && (!hUrl || $("mqtt-user").value === (lsGet(LS.user) || "")));
+  const user = $("mqtt-user").value, binding = lsGet(LS.passFor);
+  // A shared-session link may refer to a broker the editor just saved in the common fields.
+  // Only reuse a password for that link if the dashboard saved it for this identity itself.
+  let passOk = !pUrl || sameHost(pUrl, lsGet(LS.url) || "");
+  if (binding || (hUrl && handoff.sharedSession)) passOk = binding === JSON.stringify([$("mqtt-url").value, user]);
+  else if (hUrl) passOk = hUrl === lsGet(LS.url) && user === (lsGet(LS.user) || "");
   $("mqtt-pass").value = rem && passOk ? lsGet(LS.pass) || "" : "";
-  if (!rem) lsDel(LS.pass);
+  if (!rem){ lsDel(LS.pass); lsDel(LS.passFor); }
   $("mqtt-remember").onchange = () => {
     lsSet(LS.remember, $("mqtt-remember").checked ? "1" : "0");
-    if (!$("mqtt-remember").checked) lsDel(LS.pass);
+    if (!$("mqtt-remember").checked){ lsDel(LS.pass); lsDel(LS.passFor); }
   };
   $("broker").onclick = openBroker;
   $("broker-off").onclick = () => mqttDisconnect();
@@ -2484,12 +2512,20 @@ function init(){
   $("ble-add").onclick = () => addBle();
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("pagehide", () => saveSnaps());
+  const filter = $("hide-bench");
+  filter.checked = lsGet(LS.hideBench) === "1";
+  filter.onchange = () => {
+    lsSet(LS.hideBench, filter.checked ? "1" : "0");
+    applySel();
+    renderFleet();
+  };
   restoreSnaps();
   banners();
   setInterval(tick, 1000);
   if (!qUrl && $("mqtt-url").value.trim()) {
-    if ($("mqtt-user").value && !$("mqtt-pass").value) { noPass = true; banners(); }
-    else mqttConnect($("mqtt-url").value, $("mqtt-user").value, $("mqtt-pass").value);
+    const session = hUrl && handoff.sharedSession && window.SharedMqtt ? handoff.sharedSession : undefined;
+    if (!session && $("mqtt-user").value && !$("mqtt-pass").value) { noPass = true; banners(); }
+    else mqttConnect($("mqtt-url").value, $("mqtt-user").value, $("mqtt-pass").value, "", session);
   }
   restoreBle();
 }

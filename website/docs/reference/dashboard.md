@@ -21,13 +21,16 @@ panel under the tiles. The detail panel has four tabs, **Overview**, **Battery**
 and the **Configure** wrench. The selected converter and the active tab are remembered in the browser; selecting
 another converter keeps the tab, so two converters can be compared with one click.
 
+Select **Hide bench devices** under **Converters** to hide bench tiles and exclude their readings from the fleet totals.
+It recognizes bench hostnames, including the default `fugu-esp32s3-*` names. This browser remembers the setting. Clear it to see the devices and their latest readings again.
+
 At phone width the tiles stay two across, the tabs move to their own line, and the chart and readings stack.
 
 ## Fleet summary
 
 Next to the page title:
 
-- **Solar**: the summed output power of the converters with fresh data and their summed energy today.
+- **Solar**: the summed output power of the converters with fresh data and their summed energy for the current solar day. The firmware archives the solar day and resets its counter after about 30 minutes below 1.5 W, so the evening value can be zero.
 - **Battery**: the pack power, from the live output voltage times the BMS battery current in the freshest `status`
   reply (positive while charging), with that voltage and current. The current is only as fresh as that reply (every
   5 min, see [Console commands used](#console-commands-used)); its age shows from 1 min on. It is dimmed when the BMS
@@ -153,8 +156,9 @@ dumps are hidden unless **Status lines** and **sc: lines** are ticked.
 
 The wrench next to the tabs opens the [config editor](config-editor.md#opening-from-the-dashboard) in a new tab and
 reads the selected device's config. Over MQTT (when the broker is connected and the device was seen on it) the link
-carries the broker URL, user and hostname, never the password; the editor uses its own stored password for that
-broker and user, or asks for it. Otherwise, over Bluetooth, the link carries the browser's id for the device. The
+opens the editor on the same live MQTT connection when the browser supports shared workers and both tools
+are served from the same origin. Either tab can close while the other continues. If the shared connection is
+unavailable, the editor uses its usual broker login. The link never contains the broker password. Otherwise, over Bluetooth, the link carries the browser's id for the device. The
 firmware accepts one Bluetooth connection at a time, so the dashboard releases its own link first; the Diagnostics
 tab says so and shows **Reconnect BLE** for when you are done in the editor. A device with neither a broker nor a
 Bluetooth device has no wrench.
@@ -266,7 +270,7 @@ no reason.
 Without installing the CA, Chromium browsers can be told to accept the broker's certificate once: open the
 listener's address as a page, `https://<broker>:<wss port>/`, and choose "Advanced" and "Proceed". The page itself
 stays empty or shows an error, because the listener serves no web page, but the browser remembers the choice for that address and
-the dashboard's `wss://` connection then succeeds. Chrome also asks once whether the page may reach devices on the
+the dashboard's `wss://` connection then succeeds. Chromium can restrict this one-time exception to the tab. In that case each tool opens its own connection. Install the broker CA to share the connection across tabs. Chrome also asks once whether the page may reach devices on the
 local network; the broker is one of them, so allow it. Firefox has no such prompt, and its `about:config` setting
 `network.websocket.allowInsecureFromHTTPS` lets the `https` page use a plain `ws://` listener instead.
 
@@ -304,8 +308,9 @@ does not connect on its own then, and never reads a password from the URL.
 The config editor's **Open dashboard** link uses the fragment instead:
 `dashboard.html#mqtt=<ws url>&user=<name>&device=<hostname>` or
 `dashboard.html#ble=<device id>&name=<advertised name>&device=<hostname>`. The page removes the fragment from the
-address at once. For MQTT it fills in the URL and user and connects like a stored broker: with its remembered
-password only when the host and user match the remembered ones, otherwise it asks for the password. For Bluetooth it
+address at once. An MQTT link from a connected editor can also carry a temporary session token in the fragment.
+For MQTT the dashboard joins the editor’s live shared connection when available. It can also
+connect with a matching saved login or ask for the password. For Bluetooth it
 tries the named device with the full set of connect retries (the editor has just released it), and shows a banner
 when the browser has not allowed this page that device yet. It selects the device's tile and scrolls it into view
 once it appears.

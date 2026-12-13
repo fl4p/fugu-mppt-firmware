@@ -1146,3 +1146,38 @@ test('KPI formats: power, Vout and MPP at 3 significant digits, whole-degree tem
   assert.equal(b.textContent, 'Connect');
   assert.equal(b.classList.contains('primary'), true);
 });
+
+test('bench filter persists, follows discovery and excludes hidden readings from fleet power', async () => {
+  const { window, Dash } = await loadDash();
+  const doc = window.document;
+  const filter = doc.getElementById('hide-bench');
+  const power = (host, P) => Dash.ingestTele(host, mqttMsg([{ fields: { P }, ts: Date.now() }]));
+  power('bench139c', 10);
+  Dash.flush();
+  assert.equal(filter.checked, false);
+  card(window, 'bench139c').querySelector('.tile').click();
+  filter.click();
+  assert.equal(card(window, 'bench139c').hidden, true);
+  assert.equal(Dash.selected, '');
+  assert.equal(doc.getElementById('bench-empty').hidden, false);
+  assert.equal(doc.querySelector('#fleet .solar').hidden, true);
+
+  for (const host of ['fugu-esp32s3-1234', 'esp32s3-1234', 'fbuck', 'fboost']) power(host, 15);
+  power('flat', 50);
+  power('bench139c', 20);
+  Dash.flush();
+  assert.equal(Dash.selected, 'flat');
+  assert.equal(doc.getElementById('bench-empty').hidden, true);
+  assert.equal(doc.querySelector('#fleet .solar b').textContent, '50.0W');
+  Dash.saveSnaps();
+  const storage = { ...window.localStorage };
+  filter.click();
+  assert.equal(Dash.selected, 'bench139c');
+  assert.equal(card(window, 'bench139c').hidden, false);
+  assert.equal(doc.querySelector('#fleet .solar b').textContent, '130W');
+
+  const restored = await loadDash({ storage });
+  assert.equal(restored.window.document.getElementById('hide-bench').checked, true);
+  assert.equal(card(restored.window, 'bench139c').hidden, true);
+  assert.equal(restored.Dash.selected, 'flat');
+});

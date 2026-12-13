@@ -153,14 +153,15 @@ once. The device travels in the URL fragment, which the browser does not send to
 | MQTT | `conf-editor.html#mqtt=<ws url>&user=<name>&device=<hostname>` |
 | Bluetooth | `conf-editor.html#ble=<device id>&name=<advertised name>&device=<hostname>` |
 
+A connected dashboard can include a temporary MQTT session token in the fragment.
 The editor removes the fragment from the address as soon as it reads it, before connecting, so reloading the tab or
 using a bookmark of it does not read the device again. The link is a read like any other: with unsaved changes
 loaded, the editor asks first, and nothing is pushed.
 
-- **MQTT**: the URL never contains a password. On an anonymous broker the editor reads at once. Otherwise it uses
-  the password it stored for exactly this broker URL and user (from an earlier scan); without one, the MQTT dialog
-  opens with the URL and user filled in and a **Read `<hostname>`** button. The editor does not use the
-  dashboard's remembered password.
+- **MQTT**: when both tools run on the same origin and the browser supports shared workers, the editor joins
+  the dashboard’s active broker connection. This works even if you chose to keep the broker password in memory.
+  Either tab can close while the other continues. If the shared session is unavailable, the editor uses its
+  usual broker login. The link never contains the broker password.
 - **Bluetooth**: the editor opens the device through `navigator.bluetooth.getDevices()`, the devices this site was
   allowed earlier, without the device chooser. The firmware accepts one Bluetooth connection at a time, so the
   dashboard drops its own link before it opens the editor. If the device is not among the allowed ones, the browser

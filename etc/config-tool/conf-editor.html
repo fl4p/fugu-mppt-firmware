@@ -723,6 +723,7 @@
 </div>
 
 <script src="https://unpkg.com/mqtt@5.16.1/dist/mqtt.min.js" integrity="sha384-ilRYg/zm2XqUafLvBoGVk40UfNRnvUkYMy+e/JPo4YgsFR6X9Q3jYEkqFQXquX4r" crossorigin="anonymous"></script>
+<script src="shared-mqtt.js"></script>
 <!-- optional: sweep-curve parser for the Tests sheet chart; missing → text summary only -->
 <script src="pmini.js"></script>
 <script src="teledec.js"></script>
@@ -2829,10 +2830,12 @@ const WssHint = (() => {
 
 // Open a connection to the broker and resolve when CONNACK fires. A rejection is before CONNACK
 // (preConnack), its message says where it failed (info: WssHint.explain; refused: WssHint.refusal).
-function mqttBrokerConnect(url, username, password){
+function mqttBrokerConnect(url, username, password, sharedSession){
   return new Promise((resolve,reject)=>{
     let c;
-    try { c = mqtt.connect(url, { username:username||undefined, password:password||undefined,
+    try { c = (window.SharedMqtt || window.mqtt).connect(url, {
+                                  username:username||undefined, password:sharedSession ? undefined : password||undefined,
+                                  sharedSession,
                                   reconnectPeriod:0, connectTimeout:5000 }); }
     catch(e){ reject(new Error("Cannot connect to "+url+": "+(e.message||e))); return; }
     let failed = false;
@@ -2840,6 +2843,7 @@ function mqttBrokerConnect(url, username, password){
       if (failed) return;
       failed = true;
       c.off("close", onClose); c.off("error", onErr); try{c.end(true);}catch(_){}
+      if (e && e.code === "SHARED_SESSION_UNAVAILABLE"){ reject(e); return; }
       const info = await WssHint.explain(url, e), err = new Error(info.text);
       err.preConnack = true; err.refused = WssHint.refusal(e); err.info = info;
       reject(err);
@@ -2848,6 +2852,18 @@ function mqttBrokerConnect(url, username, password){
     c.once("connect", ()=>{ c.off("error", onErr); c.off("close", onClose); resolve(c); });
     c.once("error", onErr); c.once("close", onClose);
   });
+}
+
+// Reattach with the live session first. If it has ended, use the regular broker login.
+async function mqttDeviceConnect(cfg){
+  if (cfg.sharedSession && window.SharedMqtt){
+    try { return await mqttBrokerConnect(cfg.url, cfg.user, undefined, cfg.sharedSession); }
+    catch(e){
+      if (e.code !== "SHARED_SESSION_UNAVAILABLE") throw e;
+      if (cfg.user && cfg.pass == null) throw new Error("The shared session has ended. Enter the broker password.");
+    }
+  }
+  return mqttBrokerConnect(cfg.url, cfg.user, cfg.pass);
 }
 
 // Subscribe and live-connect to one device: feed its log payloads into lineListeners
@@ -3078,7 +3094,7 @@ async function mqttConnectAndImport(hostname, cfg){
   let client = mqttScanClient; mqttScanClient = null;
   if (client && !client.connected){ try { client.end(true); } catch(_){} client = null; }
   try {
-    if (!client) client = await mqttBrokerConnect(cfg.url, cfg.user, cfg.pass);
+    if (!client) client = await mqttDeviceConnect(cfg);
     else { client.removeAllListeners("message"); client.unsubscribe(MQTT_DEV_ROOT + "+"); }
     await mqttBindDevice(client, hostname, cfg.url);
     mqttRememberHost(cfg.url, hostname);
@@ -3123,7 +3139,7 @@ async function ensureConnection(link){
     bleTxChar.addEventListener('characteristicvaluechanged', onBleNotify);
     activeWrite = bleWrite;
   } else {
-    const c = await mqttBrokerConnect(h.url, h.user, h.pass);
+    const c = await mqttDeviceConnect(h);
     await mqttBindDevice(c, h.device, h.url);
   }
 }
@@ -5215,7 +5231,9 @@ function parseHandoff(hash){
   if (p.has("mqtt")){
     const url = (p.get("mqtt")||"").trim();
     if (!/^wss?:\/\/\S+$/i.test(url) || !HANDOFF_HOST.test(device)) return {bad:"mqtt"};
-    return { transport:"mqtt", url, user:p.get("user")||"", device };
+    const h = { transport:"mqtt", url, user:p.get("user")||"", device };
+    if (p.get("session")) h.sharedSession = p.get("session");
+    return h;
   }
   if (p.has("ble")){
     const id = (p.get("ble")||"").trim(), name = (p.get("name")||"").trim();
@@ -5240,11 +5258,12 @@ async function handoffMqttRead(device, cfg){
   }
   return r;
 }
-// Anonymous broker or a password stored for exactly this broker and user: read at once; else ask.
+// A live shared session can read without a saved password. Expired sessions use the usual login.
 function handoffMqtt(h){
   const pass = h.user ? mqttStoredPass(h.url, h.user) : "";
-  const cfg = {url:h.url, user:h.user, pass:pass||""};
-  if (pass===null){ mqttModalOpen(Object.assign(cfg, {device:h.device})); return; }
+  const cfg = {url:h.url, user:h.user, pass};
+  if (h.sharedSession && window.SharedMqtt) cfg.sharedSession = h.sharedSession;
+  if (!cfg.sharedSession && pass===null){ mqttModalOpen(Object.assign(cfg, {device:h.device})); return; }
   return handoffMqttRead(h.device, cfg);
 }
 function startOffer(id){
@@ -5300,6 +5319,7 @@ const fmtN = (x, d) => Number.isFinite(x) ? x.toFixed(d) : "–";
 function liveDashHref(t){
   const p = t.transport==="mqtt" ? {mqtt:t.handle.url, user:t.handle.user||"", device:state.deviceName}
           : {ble:t.handle.id||"", name:t.handle.name||"", device:state.deviceName};
+  if (t.transport==="mqtt" && mqttClient && mqttClient.sharedSession) p.session = mqttClient.sharedSession;
   return "dashboard.html#"+new URLSearchParams(p);
 }
 function renderLive(){

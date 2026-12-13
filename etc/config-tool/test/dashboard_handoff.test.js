@@ -2,6 +2,7 @@
 // dashboard's own BLE link first) and the editor's "Open dashboard" fragment (#mqtt= / #ble=).
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const { loadDash, closeAll, settle, until, makeFakeBleDevice, makeFakeBluetooth } = require('./_setup_dash');
 
 test.after(closeAll);
@@ -102,6 +103,49 @@ test('#mqtt= from the editor: prefilled, connects with the remembered password f
   assert.equal(window._mqttClients.length, 1);
   assert.equal(window._mqttClients[0].url, URL_);
   assert.equal(window._mqttClients[0].opts.password, 'secret');
+});
+
+test('expired shared session retries only with a password bound to the handed-off broker and user', async () => {
+  const cases = [
+    { name: 'exact match', bound: [URL_, 'pv'], retry: true },
+    { name: 'same host, different port', bound: ['ws://broker.test:9999', 'pv'] },
+    { name: 'different user', bound: [URL_, 'admin'] },
+    { name: 'editor overwrote the shared URL', bound: ['ws://previous.test:1885', 'pv'] },
+    { name: 'legacy password without a binding' },
+  ];
+  for (const { name, bound, retry } of cases) {
+    const attempts = [];
+    const storage = { 'mqtt-url': URL_, 'mqtt-user': 'pv', 'dash-mqtt-pass': 'saved' };
+    if (bound) storage['dash-mqtt-pass-for'] = JSON.stringify(bound);
+    const { window, Dash } = await loadDash({
+      url: 'http://localhost/dashboard.html#mqtt=' + encodeURIComponent(URL_) + '&user=pv&device=flat&session=expired',
+      storage,
+      beforeParse(w) {
+        w.SharedMqtt = { connect(url, options) {
+          attempts.push({ url, options });
+          if (!options.sharedSession) return w.mqtt.connect(url, options);
+          const client = new EventEmitter();
+          client.end = () => {};
+          queueMicrotask(() => client.emit('error', Object.assign(new Error('expired'), { code: 'SHARED_SESSION_UNAVAILABLE' })));
+          return client;
+        } };
+      },
+    });
+    assert.equal(window.location.hash, '', name);
+    assert.equal(attempts[0].options.sharedSession, 'expired', name);
+    assert.equal(attempts[0].options.password, undefined, name);
+    assert.equal(attempts.length, retry ? 2 : 1, name);
+    if (retry) {
+      assert.equal(attempts[1].url, URL_, name);
+      assert.equal(attempts[1].options.username, 'pv', name);
+      assert.equal(attempts[1].options.password, 'saved', name);
+      assert.equal(attempts[1].options.sharedSession, undefined, name);
+    } else {
+      assert.equal(Dash.client, null, name);
+      assert.equal(window.document.getElementById('mqtt-pass').value, '', name);
+      assert.equal(window.document.getElementById('mqtt-dlg').open, true, name);
+    }
+  }
 });
 
 test('#mqtt= for another host or user: no remembered password, a hint instead of a connect', async () => {

@@ -139,7 +139,7 @@ if [ $dry = 1 ]; then
 fi
 
 # what the site build reads; a retry rebuilds only when origin/main moved these (or deleted/renamed/retyped a file a link may name)
-site=(website etc/config-tool/conf-editor.html etc/config-tool/dashboard.html etc/config-tool/teledec.js
+site=(website etc/config-tool/shared-mqtt.js etc/config-tool/mqtt-worker.js etc/config-tool/conf-editor.html etc/config-tool/dashboard.html etc/config-tool/teledec.js
   etc/config-tool/pmini.js etc/config-tool/fugu-link.js etc/config-tool/setup.html .github/workflows/docs.yml)
 pushed=0
 for try in 1 2 3 4 5; do
