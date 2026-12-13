@@ -11,6 +11,13 @@ const URL = 'ws://broker.test:1885';
 const enc = (s) => Buffer.from(s);
 const card = (window, host) => window.document.querySelector(`.card[data-host="${host}"]`);
 const text = (window, host, sel) => card(window, host).querySelector(sel).textContent;
+// select the card and its Diagnostics tab with clicks; returns the Diagnostics view
+function openDiag(window, Dash, host) {
+  card(window, host).querySelector('.tile').click();
+  card(window, host).querySelector('.tabs button[data-tab="diag"]').click();
+  Dash.flush();
+  return card(window, host).querySelector('.view.diag');
+}
 // page-realm arrays/objects fail deepStrictEqual on prototype; copy into this realm
 const plain = (x) => JSON.parse(JSON.stringify(x));
 const pubs = (client, topic) => [...client._publishes.filter(p => !topic || p.topic === topic).map(p => p.msg)];
@@ -232,8 +239,10 @@ test('alerts become badges: retained ones create no card and no log line, live o
   assert.match(badges[1].title, /^unverified: no fresh wire data \(/);
   assert.equal(badges[1].hidden, true, 'unverified alert: no badge');
   assert.equal(badges[0].hidden, false);
-  const more = card(window, 'flat').querySelector('details.more'); more.open = true; await settle(5); Dash.flush();
+  assert.equal(text(window, 'flat', '.tile .lead'), '⚠ bms: live', 'the leading alert takes the tile footer');
+  const more = openDiag(window, Dash, 'flat');
   assert.match(more.querySelector('.info').textContent, /wire alert unverified: no fresh wire data/);
+  assert.match(more.querySelector('.badge.alert[data-src="bms"]').nextElementSibling.textContent, /^warn: live/, 'reason beside the badge');
   client.emit('message', 'pv/alert/flat/wire', enc('{"lvl":"warn","msg":"Pw 3.2W dR 8.0mOhm","t":1795001000}'));
   Dash.flush();
   assert.equal(card(window, 'flat').querySelectorAll('.badge.alert').length, 2);
@@ -253,14 +262,16 @@ test('pv/tele message renders KPIs; kWh above 1000 Wh; mode name; lease despite 
   client.emit('message', 'pv/tele/fry', mqttMsg([{ fields: { P: 300.0 }, ts: c.get() + 20 }], st));
   Dash.flush();
   assert.equal(text(window, 'fry', '.pv'), '300');
-  assert.equal(text(window, 'fry', '.peak'), 'peak today 402 W · 1.53 kWh');
+  assert.equal(text(window, 'fry', '.peak'), '402 W');
+  assert.equal(text(window, 'fry', '.energy'), '1.53 kWh');
+  assert.equal(text(window, 'fry', '.tile .lead'), 'Energy today 1.53 kWh', 'no alert: energy in the tile footer');
   assert.equal(text(window, 'fry', '.mode'), 'MPPT');
   assert.equal(text(window, 'fry', '.vout'), '27.1 V');
   assert.match(text(window, 'fry', '.rate'), /^MQTT relay /);
-  const more = card(window, 'fry').querySelector('details.more');
-  assert.equal(more.open, false);
+  const more = card(window, 'fry').querySelector('.view.diag');
+  assert.equal(more.hidden, true, 'Overview is the default tab');
   assert.ok(more.querySelector('.rate'));
-  assert.equal(more.querySelector('summary').textContent, 'more info');
+  assert.equal(card(window, 'fry').querySelector('.tabs button[data-tab="diag"]').textContent, 'Diagnostics');
   assert.equal(more.querySelector('.info').textContent, '');
   assert.equal(text(window, 'fry', '.ntc'), '–');
   client.emit('message', 'pv/tele/fry', mqttMsg([
@@ -269,9 +280,8 @@ test('pv/tele message renders KPIs; kWh above 1000 Wh; mode name; lease despite 
   Dash.flush();
   assert.equal(more.querySelector('.info').textContent, '');
   assert.equal(text(window, 'fry', '.ntc'), '48 °C');
-  more.open = true;
-  await settle(5);
-  Dash.flush();
+  assert.equal(openDiag(window, Dash, 'fry'), more);
+  assert.equal(more.hidden, false);
   const info = more.querySelector('.info').textContent;
   assert.match(info, /MCU 41 °C/);
   assert.match(info, /lag 2\.3 ms/);
@@ -313,8 +323,7 @@ test('lease: stream silent for 15 s re-leases in states on and no-reply, at most
   await settle(5);
   Dash.flush();
   assert.match(text(window, 'fry', '.rate'), /lease no reply$/);
-  const more = card(window, 'fry').querySelector('details.more');
-  more.open = true; await settle(5); Dash.flush();
+  const more = openDiag(window, Dash, 'fry');
   assert.match(more.querySelector('.info').textContent, /lease no reply/);
 });
 
@@ -388,8 +397,7 @@ test('lease: firmware without tele-mqtt is treated as relay-fed; other reasons s
   assert.match(card(window, 'old').querySelector('.badge.mqtt').title, /relay-fed/);
   assert.equal(card(window, 'busy').querySelector('.badge.mqtt').title, 'low heap');
   assert.equal(Dash.devices.get('old').mqtt.lease.state, 'relay');
-  const more = card(window, 'old').querySelector('details.more');
-  more.open = true; await settle(5); Dash.flush();
+  const more = openDiag(window, Dash, 'old');
   assert.match(more.querySelector('.info').textContent, /lease relay-fed/);
   // stream silent for 15 s: relay and disabled never re-lease, low heap retries at 60 s
   c.add(16000); Dash.tick();
@@ -418,8 +426,7 @@ test('lease: disabled is not retried without telemetry; Command not found while 
   assert.equal(lpubs(client, 'pv/log/off/cmd').length, 1);
   Dash.flush();
   assert.equal(card(window, 'off').querySelector('.badge.mqtt').title, 'disabled');
-  const more = card(window, 'off').querySelector('details.more');
-  more.open = true; await settle(5); Dash.flush();
+  const more = openDiag(window, Dash, 'off');
   assert.match(more.querySelector('.info').textContent, /lease refused: disabled/);
   // relay-fed device: stream flowing, then 'Command not found'
   client.emit('message', 'pv/tele/rl', mqttMsg([{ fields: { P: 1 }, ts: c.get() }]));
@@ -776,40 +783,51 @@ test('Connect button stores settings and toggles to Disconnect', async () => {
 });
 
 const consoleShown = (window, host) =>
-  window.getComputedStyle(card(window, host).querySelector('form.console')).display !== 'none';
+  card(window, host).classList.contains('sel') && !card(window, host).querySelector('.view.console').hidden;
+const tabBtn = (window, host, t) => card(window, host).querySelector(`.tabs button[data-tab="${t}"]`);
 
-test('console input and log tail are hidden by default; the toggle shows both', async () => {
+test('console: log tail and command line sit in the Console tab, hidden until it is chosen', async () => {
   const { window, Dash, client } = await withBroker();
   log(client, 'flat', ['I (1) main: hello']);
   Dash.flush();
-  const t = window.document.getElementById('console-toggle');
-  assert.equal(t.checked, false);
+  const c = card(window, 'flat');
+  assert.ok(c.querySelector('.view.console form.console'));
+  assert.ok(c.querySelector('.view.console .log'));
   assert.equal(consoleShown(window, 'flat'), false);
-  assert.equal(window.getComputedStyle(card(window, 'flat').querySelector('.log')).display, 'none');
-  t.checked = true; t.dispatchEvent(new window.Event('change'));
-  assert.notEqual(window.getComputedStyle(card(window, 'flat').querySelector('.log')).display, 'none');
+  tabBtn(window, 'flat', 'console').click();
+  assert.equal(consoleShown(window, 'flat'), true);
+  assert.equal(c.querySelector('.view.overview').hidden, true);
+  assert.equal(tabBtn(window, 'flat', 'console').getAttribute('aria-pressed'), 'true');
 });
 
-test('console toggle shows the input on every card and persists across reloads', async () => {
+test('selection and tab: one selected card, the tab kept when switching cards and across reloads', async () => {
   const { window, Dash, client } = await withBroker();
   log(client, 'flat', ['I (1) main: hello']);
   log(client, 'fry', ['I (1) main: hello']);
   Dash.flush();
-  const t = window.document.getElementById('console-toggle');
-  t.checked = true; t.dispatchEvent(new window.Event('change'));
-  assert.equal(consoleShown(window, 'flat'), true);
-  assert.equal(consoleShown(window, 'fry'), true);
-  assert.equal(window.localStorage.getItem('dash-console'), '1');
+  assert.equal(Dash.selected, 'flat', 'the first card is selected');
+  assert.equal(card(window, 'flat').querySelector('.tile').getAttribute('aria-pressed'), 'true');
+  assert.equal(card(window, 'fry').classList.contains('sel'), false);
+  tabBtn(window, 'flat', 'console').click();
+  card(window, 'fry').querySelector('.tile').click();
+  assert.equal(Dash.selected, 'fry');
+  assert.equal(card(window, 'flat').classList.contains('sel'), false);
+  assert.equal(consoleShown(window, 'fry'), true, 'the tab follows to the other card');
+  assert.equal(window.localStorage.getItem('dash-tab'), 'console');
+  assert.equal(window.localStorage.getItem('dash-sel'), 'fry');
 
-  const r = await withBroker({ 'dash-console': window.localStorage.getItem('dash-console') });
+  const r = await withBroker({ 'dash-tab': 'console', 'dash-sel': 'fry' });
   log(r.client, 'flat', ['I (1) main: hello']);
   r.Dash.flush();
-  assert.equal(r.window.document.getElementById('console-toggle').checked, true);
-  assert.equal(consoleShown(r.window, 'flat'), true);
+  assert.equal(r.Dash.selected, 'flat', 'the saved card is not there yet');
+  log(r.client, 'fry', ['I (1) main: hello']);
+  r.Dash.flush();
+  assert.equal(r.Dash.selected, 'fry');
+  assert.equal(consoleShown(r.window, 'fry'), true);
 
-  t.checked = false; t.dispatchEvent(new window.Event('change'));
+  tabBtn(window, 'fry', 'overview').click();
   assert.equal(consoleShown(window, 'fry'), false);
-  assert.equal(window.localStorage.getItem('dash-console'), '0');
+  assert.equal(window.localStorage.getItem('dash-tab'), 'overview');
 });
 
 test('BLE: a failed connect attempt (gatt.disconnect fires gattserverdisconnected) runs one enable sequence', async () => {
@@ -931,8 +949,7 @@ test('more info shows decoder error and resync counters', async () => {
   dev.tele.notify(Uint8Array.of(0x00, 0x13, 0x7E, 0x02, 0x00, 0x09));   // garbage, then a record with a bad frame
   cl.emit('message', 'pv/tele/fbuck', Buffer.from([0, 0x02, 0x03, 0x41]));
   Dash.flush();
-  const more = card(window, 'fbuck').querySelector('details.more');
-  more.open = true; await settle(5); Dash.flush();
+  const more = openDiag(window, Dash, 'fbuck');
   const info = more.querySelector('.info').textContent;
   assert.match(info, /BLE decode errors 1 · resyncs 1/);
   assert.match(info, /MQTT decode errors 1/);
@@ -1057,7 +1074,7 @@ test('snapshot: forget (with confirm) removes the entry and the card', async () 
   const { window, Dash } = await loadDash({ storage: { 'dash-devices': JSON.stringify({
     fry: { host: 'fry', seen: 2, tele: { P: 1 }, lastAt: 2 }, flat: { host: 'flat', seen: 1, tele: { P: 2 }, lastAt: 1 } }) } });
   Dash.flush();
-  const btn = card(window, 'fry').querySelector('.top button.forget');
+  const btn = card(window, 'fry').querySelector('.diag button.forget');
   window.confirm = () => false;
   btn.click();
   assert.ok(card(window, 'fry'));

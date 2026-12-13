@@ -6,186 +6,278 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fugu MPPT dashboard</title>
 <link rel="icon" href="data:,">
+<script>
+  // theme before first paint: dash-theme = light | dark, else the system preference
+  (function(){
+    const m = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    const set = () => { let p = null; try { p = localStorage.getItem("dash-theme"); } catch(_){}
+      document.documentElement.dataset.theme = p === "light" || p === "dark" ? p : m && m.matches ? "dark" : "light"; };
+    set();
+    if (m && m.addEventListener) m.addEventListener("change", set);
+    window.dashTheme = set;
+  })();
+</script>
 <style>
-  :root {
-    --bg:#0e1116; --panel:#161b22; --panel2:#1c232c; --line:#2a3340;
-    --fg:#d7dde3; --muted:#8b96a3; --accent:#4493f8; --accent2:#2ea043;
-    --unit:#d29922; --warn:#f0883e;
-    color-scheme:dark;
-  }
-  * { box-sizing:border-box; scrollbar-color:#3a4654 transparent; scrollbar-width:thin; }
-  ::-webkit-scrollbar { width:7px; height:7px; }
-  ::-webkit-scrollbar-thumb { background:#3a4654; border-radius:4px; }
-  ::-webkit-scrollbar-thumb:hover { background:#4c5a6b; }
-  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background:transparent; }
-  body { margin:0; font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-         background:var(--bg); color:var(--fg); }
-  header { padding:12px 20px; border-bottom:1px solid var(--line); display:flex; gap:10px;
-           align-items:center; flex-wrap:wrap; }
-  header h1 { font-size:16px; margin:0 8px 0 0; font-weight:600; }
-  header .spacer { flex:1; }
-  header input { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px;
-                 padding:6px 9px; font-size:13px; }
-  header input:focus { outline:none; border-color:var(--accent); }
-  #mqtt-url { width:230px; } #mqtt-user, #mqtt-pass { width:110px; }
-  #mqtt-remember-l, #console-l { color:var(--muted); font-size:12px; }
-  header input[type=checkbox] { padding:0; margin:0 3px 0 0; vertical-align:middle; }
+  :root { color-scheme:light;
+    --bg:#f5f5ee; --panel:#fbfcf6; --line:#c9cfc5; --line2:#dfe3d9; --fg:#172a27; --muted:#52635d;
+    --accent:#006e52; --accent-bg:#dce5d8; --hover:#e5ebe0; --primary:#1b503d;
+    --ok:#16775a; --info:#1f6fb2; --hold:#8a6500; --warn:#a14d0c;
+    --head:#172d29; --head-fg:#f8faf2; --head-line:#53675d; --head-hover:#30483e; --lime:#d8f78f;
+    --plot:#172e29; --plot-fg:#f0f5e9; --plot-muted:#c6d1c5; --plot-line:#3b5147; --plot-btn:#657669; --plot-hover:#30483e;
+    --log:#192e29; --vin:#007258; --pw:#a36a2e; --mono:ui-monospace,Menlo,Consolas,monospace; }
+  :root[data-theme=dark] { color-scheme:dark;
+    --bg:#0e1412; --panel:#151c1a; --line:#2e3a36; --line2:#232d2a; --fg:#dde6df; --muted:#8fa199;
+    --accent:#4cc79a; --accent-bg:#1f3a30; --hover:#1d2925; --primary:#1f6b4f;
+    --ok:#3fb27f; --info:#5aa7f0; --hold:#d6a531; --warn:#f0883e;
+    --head:#0a0f0e; --head-fg:#e9efe6; --head-line:#2e3d37; --head-hover:#1c2a25;
+    --plot:#111b18; --plot-fg:#e6eee3; --plot-muted:#9fb1a5; --plot-line:#263832; --plot-btn:#3d5249; --plot-hover:#1f2f29;
+    --log:#0a100e; --vin:#4cc79a; --pw:#d49a5f; }
+  [hidden] { display:none !important; }
+  * { box-sizing:border-box; scrollbar-color:var(--line) transparent; scrollbar-width:thin; }
+  input[type=checkbox] { accent-color:var(--accent); }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+  button, input { font:inherit; color:inherit; }
+  button { background:transparent; border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer; font-size:13px; }
+  button:hover { background:var(--hover); }
+  button:focus-visible, summary:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  button.primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  input:not([type=checkbox]) { background:var(--panel); border:1px solid var(--line); border-radius:5px; padding:7px 9px; width:100%; min-width:0; }
+  input:focus { outline:none; border-color:var(--accent); }
+  h1, h2, h3, p { margin:0; }
+  .spacer { flex:1; }
+  .wrap, main { max-width:1184px; margin:auto; padding:0 32px; }
+  header { background:var(--head); color:var(--head-fg); }
+  header .wrap { min-height:60px; display:flex; align-items:center; gap:12px; }
+  .logo { display:flex; align-items:center; gap:3px; transform:skew(-19deg); }
+  .logo i { background:var(--lime); width:5px; height:20px; } .logo i:last-child { height:12px; }
+  .brand { font-size:23px; font-weight:750; letter-spacing:-1.6px; }
+  .appname { border-left:1px solid var(--head-line); padding-left:14px; color:#c4cfc5; font-size:13px; }
+  header .hbtn { color:inherit; border-color:var(--head-line); white-space:nowrap; }
+  header .hbtn:hover { background:var(--head-hover); }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:7px; background:#89918e; vertical-align:middle; }
+  #broker[data-st=up] .dot { background:#a5db7d; } #broker[data-st=wait] .dot { background:#e8c55a; } #broker[data-st=err] .dot { background:#ff8a65; }
+  dialog { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:10px; padding:22px; width:min(440px, 92vw); }
+  dialog::backdrop { background:#142c2599; }
+  dialog h2 { font-size:21px; letter-spacing:-.6px; }
+  dialog .row { display:flex; align-items:center; gap:10px; }
+  dialog label { display:block; margin:12px 0; font-size:13px; color:var(--muted); }
+  dialog label input:not([type=checkbox]) { margin-top:4px; color:var(--fg); }
+  #ble-dlg form { text-align:right; margin:14px 0 0; }
+  header:not(.mqtt-up) #broker-off { display:none; }
+  header .hbtn.quiet { border-color:transparent; opacity:.75; }
+  header.mqtt-up #broker { cursor:default; }
+  header.mqtt-up #broker:hover { background:none; }
+  header.mqtt-up .cred, header.mqtt-up .cred input { display:none; }
+  .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin-top:12px; }
   #mqtt-status { color:var(--muted); font-size:12px; }
   #mqtt-status.err { color:var(--warn); }
-  #ble-dlg { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:8px; max-width:420px; }
-  #ble-dlg::backdrop { background:rgba(0,0,0,.5); }
-  #ble-dlg form { text-align:right; margin:0; }
-  header.mqtt-up #mqtt-url, header.mqtt-up #mqtt-user, header.mqtt-up #mqtt-pass, header.mqtt-up #mqtt-remember-l { display:none; }
-  button { background:var(--panel2); color:var(--fg); border:1px solid var(--line); border-radius:6px;
-           padding:6px 12px; cursor:pointer; font-size:13px; }
-  button:hover { border-color:var(--accent); }
-  button.primary { background:var(--accent2); border-color:var(--accent2); color:#fff; }
-  button:disabled { opacity:.45; cursor:not-allowed; }
-  #banners { padding:0 20px; }
-  .banner { margin-top:10px; padding:8px 12px; border:1px solid var(--warn); border-radius:6px;
-            color:var(--warn); font-size:13px; }
-  .banner.found { border-color:var(--accent2); color:inherit; }
-  .banner button { margin-left:8px; }
-  .banner.wss-hint { border-color:var(--line); color:var(--fg); background:var(--panel); }
-  .banner.wss-hint p { margin:0 0 6px; }
-  .banner.wss-hint p.note { color:var(--muted); font-size:12px; }
-  .banner.wss-hint p:last-child { margin-bottom:0; }
-  .banner.wss-hint button { margin:2px 0 0; }
-  #empty { color:var(--muted); text-align:center; margin:60px 20px; }
-  #cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); gap:14px; padding:16px 20px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px;
-          display:flex; flex-direction:column; gap:6px; min-width:0; container-type:inline-size; }
-  .card .top { display:flex; gap:8px; align-items:center; }
-  .card .host { font-weight:600; font-size:15px; }
-  .card .top .spacer { flex:1; }
-  .badge { font-size:11px; border:1px solid var(--line); border-radius:20px; padding:1px 8px; color:var(--muted); }
+  .heading { display:flex; align-items:baseline; margin:30px 0 18px; }
+  h1 { font-size:clamp(30px,4vw,44px); font-weight:560; letter-spacing:-2.2px; line-height:1.15; }
+  .micro { font-size:12px; color:var(--muted); }
+  #fleet { display:flex; gap:26px; text-align:right; }
+  #fleet > div[hidden] { display:none; }
+  #fleet b { display:block; font:500 26px var(--mono); letter-spacing:-1px; }
+  #fleet b small { font-size:14px; margin-left:3px; color:var(--muted); }
+  #fleet span { font-size:12px; color:var(--muted); white-space:nowrap; }
+  #fleet .stale b { opacity:.5; }
+  .banner { margin-bottom:12px; padding:9px 13px; border:1px solid var(--warn); border-radius:7px; color:var(--warn); font-size:13px; background:var(--panel); }
+  .banner.found { border-color:var(--accent); color:inherit; }
+  .banner button { margin-left:8px; padding:3px 10px; }
+  .banner.wss-hint { border-color:var(--line); color:var(--fg); }
+  .banner.wss-hint p { margin:0 0 6px; } .banner.wss-hint p.note { color:var(--muted); font-size:12px; }
+  .banner.wss-hint p:last-child { margin-bottom:0; } .banner.wss-hint button { margin:2px 0 0; }
+  #empty { color:var(--muted); text-align:center; margin:50px 20px; }
+  /* selector tiles two across; the selected card's detail spans the row below all tiles */
+  #cards { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; padding-bottom:50px; }
+  .card { display:contents; }
+  .tile { order:0; display:block; width:100%; min-width:0; text-align:left; background:var(--panel); border:1px solid var(--line);
+          border-radius:9px; padding:16px 20px 0; font-size:15px; }
+  .tile > span { display:flex; }
+  .tile:hover { background:var(--panel); border-color:var(--muted); }
+  .card.sel .tile { border:2px solid var(--accent); padding:15px 19px 0; }
+  .tile .thead { align-items:baseline; gap:10px; }
+  .host { font-weight:660; font-size:22px; letter-spacing:-.8px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .card.sel .tile .host { color:var(--accent); }
+  .agew { margin-left:auto; font:12px var(--mono); color:var(--muted); white-space:nowrap; }
+  .card.stale .agew { color:var(--warn); }
+  .tile .tvals { align-items:center; gap:16px; margin:6px 0 10px; }
+  .p { font:clamp(34px,4vw,50px)/1.25 var(--mono); letter-spacing:-2.5px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .p small { font:20px system-ui; letter-spacing:0; color:var(--muted); margin-left:6px; }
+  .card.stale .tile .p { color:var(--muted); }
+  .card.stale .tile .tstat { opacity:.65; }
+  .tile .tstat { display:flex; flex-direction:column; font-size:13px; line-height:1.55; min-width:0; }
+  .tstat > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tfoot { border-top:1px solid var(--line); padding:9px 0; justify-content:space-between; align-items:center; gap:8px; font-size:12px; }
+  .lead { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .lead.alert { color:var(--warn); font-weight:600; }
+  .arrow { font-size:18px; line-height:1; }
+  .cstate.s-terminated, .bstate.s-terminated { color:var(--info); }
+  .cstate.s-charging, .bstate.s-charging { color:var(--ok); }
+  .cstate.s-hold, .cstate.s-cvhold, .bstate.s-hold, .bstate.s-cvhold { color:var(--hold); }
+  .cstate.s-blocked, .cstate.paused, .bstate.s-blocked, .bstate.paused { color:var(--warn); }
+  .cstate.s-idle, .bstate.s-idle { color:var(--muted); }
+  .cstate.stale, .bstate.stale, .chg.stale, .rows .dim { opacity:.55; }
+  /* detail panel of the selected card */
+  .detail { order:1; grid-column:1 / -1; border-top:1px solid var(--line); margin-top:14px; min-width:0; }
+  .card:not(.sel) .detail { display:none; }
+  .dbar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:14px 0; }
+  .dhost { font-size:23px; letter-spacing:-1px; }
+  .tabs { display:flex; gap:3px; flex-wrap:wrap; margin-left:12px; }
+  .tabs button { border:0; color:var(--muted); }
+  .tabs button[aria-pressed=true] { background:var(--accent-bg); color:var(--fg); }
+  button.cfg { padding:8px 11px; line-height:0; }
+  .dnote { font-size:13px; color:var(--warn); margin-bottom:12px; }
+  .layout { display:grid; grid-template-columns:minmax(0,1.9fr) minmax(260px,1fr); gap:18px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:18px 20px; min-width:0; }
+  h3 { font-size:18px; letter-spacing:-.5px; font-weight:600; }
+  .rows { margin:10px 0 0; }
+  .rows > div, .info > span { display:flex; justify-content:space-between; align-items:baseline; gap:14px; border-bottom:1px solid var(--line2); padding:7px 0; font-size:13px; }
+  .rows > div:last-child, .info > span:last-child { border:0; }
+  .rows dt { color:var(--muted); }
+  .rows dd { margin:0; text-align:right; font-family:var(--mono); font-variant-numeric:tabular-nums; }
+  .info { display:flex; flex-direction:column; font-family:var(--mono); font-variant-numeric:tabular-nums; }
+  details.trend { margin-top:16px; padding:14px 20px; }
+  details.trend summary { cursor:pointer; font-size:16px; }
+  .modes { margin-top:12px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .modes .bar { display:flex; height:8px; border-radius:3px; overflow:hidden; background:var(--line); margin:4px 0; }
+  .modes .leg { display:flex; flex-wrap:wrap; gap:0 12px; }
+  .modes .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:4px; }
+  .modes.stale { opacity:.55; }
+  .battery .layout, .diag .layout { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .bstate { margin-top:8px; font-weight:600; }
+  .nochg { margin-top:8px; color:var(--muted); font-size:13px; }
+  .holiday .seg { display:flex; align-items:center; gap:4px; margin-top:12px; font-size:13px; color:var(--muted); }
+  .holiday .seg button { padding:4px 12px; }
+  .holiday .seg span { margin-right:6px; }
+  .holiday button[aria-pressed="true"] { background:var(--accent-bg); border-color:var(--accent); color:var(--fg); }
+  .hstate.on { color:var(--hold); }
+  .lrow { display:flex; align-items:baseline; gap:10px; padding:7px 0; border-bottom:1px solid var(--line2); font-size:13px; }
+  .why { color:var(--muted); overflow-wrap:anywhere; }
+  .badge { font-size:11px; border:1px solid var(--line); border-radius:20px; padding:1px 8px; color:var(--muted); white-space:nowrap; }
   .badge[data-state="on"] { color:var(--fg); border-color:var(--fg); }
   .badge[data-state="refused"] { color:var(--warn); border-color:var(--warn); }
-  .badge[data-state="pending"] { color:var(--accent); border-color:var(--accent); }
-  .card .top .alerts { display:contents; }
-  .badge.alert[data-state="ok"] { color:var(--accent2); border-color:var(--accent2); }
-  .badge.alert[data-state="warn"] { color:var(--unit); border-color:var(--unit); }
+  .badge[data-state="pending"] { color:var(--info); border-color:var(--info); }
+  .badge.alert[data-state="ok"] { color:var(--ok); border-color:var(--ok); }
+  .badge.alert[data-state="warn"] { color:var(--hold); border-color:var(--hold); }
   .badge.alert[data-state="derate"], .badge.alert[data-state="trip"] { color:var(--warn); border-color:var(--warn); }
-  .card .mode { font-size:12px; color:var(--muted); }
-  .card .age { font-size:12px; color:var(--muted); }
-  .card.stale .kpis { opacity:.45; }
-  .card.stale .age { color:var(--warn); }
-  .kpis { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:12px; }
-  .kpis .p { font-size:34px; font-weight:600; line-height:1.1; font-variant-numeric:tabular-nums; }
-  .kpis .p small { font-size:16px; color:var(--muted); font-weight:400; margin-left:4px; }
-  .kpis .peak { font-size:13px; color:var(--muted); margin-left:auto; white-space:nowrap; }
-  @container (max-width:380px) { .kpis .peak { flex-basis:100%; margin-left:0; } }
-  .kpis .small { flex-basis:100%; font-size:12px; color:var(--muted); display:flex; gap:12px; flex-wrap:wrap;
-                 font-variant-numeric:tabular-nums; }
-  .kpis .small b { color:var(--fg); font-weight:500; }
-  .card .cstate { font-size:12px; }
-  .card .s-terminated { color:var(--accent); }
-  .card .s-charging { color:var(--accent2); }
-  .card .s-hold, .card .s-cvhold { color:var(--unit); }
-  .card .s-blocked, .card .cstate.paused { color:var(--warn); }
-  .card .s-idle { color:var(--muted); }
-  .more .chg { color:var(--muted); font-variant-numeric:tabular-nums; }
-  .more .chg .dim, .more .chg.stale, .card.stale .more .chg, .card .cstate.stale { opacity:.5; }
-  .more .holiday { display:flex; align-items:center; gap:4px; margin:2px 0; }
-  .more .holiday button { padding:0 6px; font-size:11px; }
-  .more .holiday .hstate.on { color:var(--unit); }
-  .more .holiday .quiet { margin-left:6px; }
-  .more .holiday button[aria-pressed="true"] { border-color:var(--accent); color:var(--fg); }
-  .kpis .modes { flex-basis:100%; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
-  .card:not(.stale) .kpis .modes.stale { opacity:.5; }
-  .modes .bar { display:flex; height:8px; border-radius:3px; overflow:hidden; background:var(--line); margin:2px 0; }
-  .modes .leg { display:flex; flex-wrap:wrap; gap:0 10px; }
-  .modes .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:3px; }
-  .card .rate { font-size:11px; color:var(--muted); }
-  .card details.more { font-size:11px; color:var(--muted); }
-  .card details.more summary { cursor:pointer; }
-  .card details.more .info { display:flex; gap:4px 12px; flex-wrap:wrap; font-variant-numeric:tabular-nums; }
-  .card .reconnect { align-self:flex-start; font-size:12px; padding:3px 10px; }
-  .card button.forget { padding:0 6px; font-size:13px; line-height:1.2; color:var(--muted); background:none; border-color:transparent; }
-  .card button.forget:hover { color:var(--warn); border-color:var(--warn); }
-  .card button.cfg { padding:1px 5px; font-size:12px; line-height:0; color:var(--muted); background:none; border-color:transparent; }
-  .card button.cfg:hover { color:var(--fg); border-color:var(--line); }
-  .card .handoff { font-size:12px; color:var(--muted); }
-  .logwrap { display:flex; flex-direction:column; gap:4px; }
-  .logbar { display:flex; gap:8px; align-items:center; font-size:11px; color:var(--muted); }
-  .logbar .spacer { flex:1; }
-  .log { height:180px; overflow:auto; background:#0a0d12; border:1px solid var(--line);
-         border-radius:6px; padding:4px 6px; font-family:ui-monospace,Menlo,monospace; font-size:10px; }
-  .log div { white-space:pre; line-height:1.35; color:var(--muted); }
-  .log .sent { color:var(--accent); }
-  .log .ok { color:var(--accent2); }
-  .log .err { color:var(--warn); }
-  .log .alert { color:var(--warn); }
+  .rate { font-size:12px; color:var(--muted); margin-top:8px; font-family:var(--mono); }
+  .noalert { font-size:13px; color:var(--muted); padding:7px 0; }
+  .handoff { font-size:13px; color:var(--muted); margin-top:10px; }
+  .diag .info { margin-top:10px; }
+  /* console */
+  .logbar { display:flex; gap:12px; align-items:center; font-size:12px; color:var(--muted); margin:10px 0 6px; }
+  .logbar label { white-space:nowrap; }
+  .log { height:360px; overflow:auto; background:var(--log); border-radius:6px; padding:8px 10px; font:11px var(--mono); }
+  .log div { white-space:pre; line-height:1.4; color:#b9c8bf; }
+  .log .sent { color:#7cc0ff; } .log .ok { color:#8fd694; } .log .err, .log .alert { color:#f5a15c; }
   .card:not(.show-sc) .log .sc { display:none; }
   .card:not(.show-st) .log .st { display:none; }
-  .logbar label { white-space:nowrap; }
-  form.console { display:flex; gap:6px; }
-  body:not(.show-console) form.console, body:not(.show-console) .logbar, body:not(.show-console) .log { display:none; }
-  form.console input { flex:1; min-width:0; background:var(--bg); color:var(--fg); border:1px solid var(--line);
-    border-radius:6px; padding:4px 8px; font-family:ui-monospace,Menlo,monospace; font-size:11px; }
-  form.console input:focus { outline:none; border-color:var(--accent); }
-  /* P-vs-Vin chart: dark chart tokens, series-1 blue for the curve, slot-2 orange for "now" */
-  .chartwrap { --series-1:#3987e5; --series-2:#d95926; --series-3:#199e70; --grid:#2a3340; --axis:#3a4552; --surface:var(--panel); }
-  .chartbar, .vinbar, .chartkeys { display:flex; gap:10px; align-items:center; font-size:11px; color:var(--muted);
-                         flex-wrap:nowrap; min-width:0; white-space:nowrap; }
-  .chartbar .caption, .vinbar .vincap { color:var(--fg); min-width:0; overflow:hidden; text-overflow:ellipsis; }
-  .chartbar .spacer, .vinbar .spacer { flex:1; }
-  .chartkeys { justify-content:center; }
-  .chartkeys .key { display:inline-flex; align-items:center; gap:4px; }
+  form.console { display:flex; margin-top:8px; }
+  form.console input { font-family:var(--mono); font-size:12px; }
+  /* P-vs-Vin chart: sweep solid, live bins dashed, MPP diamond, operating point dot */
+  .plot { background:var(--plot); color:var(--plot-fg); border-radius:9px; padding:18px 22px; min-width:0;
+          --series-1:var(--lime); --series-2:#89cfc0; --grid:var(--plot-line); --axis:var(--plot-btn); --surface:var(--plot); }
+  .plot button { border-color:var(--plot-btn); color:inherit; font-size:12px; padding:4px 10px; }
+  .plot button:hover { background:var(--plot-hover); }
+  .chartbar, .chartkeys, .vinbar { display:flex; gap:10px; align-items:center; min-width:0; }
+  .chartbar { flex-wrap:wrap; }
+  .chartbar .caption { order:9; flex-basis:100%; font-size:12px; color:var(--plot-muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chartkeys { flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--plot-muted); }
+  .chartkeys .key { display:inline-flex; align-items:center; gap:5px; }
   .chartkeys .key i { display:inline-block; }
-  .chartkeys .k-line i { width:14px; height:2px; background:var(--series-1); border-radius:1px; }
-  .chartkeys .k-recon i { width:14px; height:2px;
-    background:repeating-linear-gradient(90deg, var(--series-2) 0 4px, transparent 4px 7px); opacity:.7; }
-  .chartkeys .k-star i { width:12px; height:12px; background:var(--series-1);
-    clip-path:polygon(50% 0,62.6% 32.7%,97.6% 34.5%,70.4% 56.6%,79.4% 90.5%,50% 71.4%,20.6% 90.5%,29.6% 56.6%,2.4% 34.5%,37.4% 32.7%); }
-  .chartkeys .k-dot i { width:8px; height:8px; background:var(--series-2); border-radius:50%; }
-  .chartbar button.refresh, .chartbar button.sweep { padding:1px 8px; font-size:12px; flex:none; }
+  .chartkeys .k-line i { width:18px; height:2px; background:var(--series-1); }
+  .chartkeys .k-recon i { width:18px; height:2px; background:repeating-linear-gradient(90deg, var(--series-2) 0 4px, transparent 4px 7px); }
+  .chartkeys .k-mpp i { width:10px; height:10px; background:var(--series-1); transform:rotate(45deg) scale(.8); }
+  .chartkeys .k-dot i { width:9px; height:9px; background:#fff; border-radius:50%; }
   svg.chart, svg.vinchart { width:100%; height:auto; display:block; }
-  svg.chart .grid line, svg.vinchart .grid line { stroke:var(--grid); stroke-width:1; }
-  svg.chart .base, svg.vinchart .base { stroke:var(--axis); stroke-width:1; }
-  svg.chart text, svg.vinchart text { fill:var(--muted); font-size:9px; font-variant-numeric:tabular-nums; }
-  svg.chart text.empty { font-size:11px; }
-  svg.chart path.curve { fill:none; stroke:var(--series-1); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
-  svg.chart path.curve.flagged { stroke-opacity:.45; stroke-dasharray:5 3; }
-  svg.chart path.curve.saved { stroke-opacity:.35; }
-  svg.chart path.recon { fill:none; stroke:var(--series-2); stroke-opacity:.7; stroke-width:1.5; stroke-dasharray:4 3; stroke-linejoin:round; }
-  svg.chart path.recon.stale { stroke-opacity:.3; }
+  svg.chart { margin:10px 0 6px; }
+  svg.chart .grid line { stroke:var(--grid); stroke-dasharray:2 4; }
+  svg.chart .base { stroke:var(--axis); }
+  svg.chart text { fill:var(--plot-muted); font:11px var(--mono); }
+  svg.chart text.empty { font-size:13px; }
+  svg.chart path.curve { fill:none; stroke:var(--series-1); stroke-width:3; stroke-linejoin:round; stroke-linecap:round; }
+  svg.chart path.curve.flagged { stroke-opacity:.45; stroke-dasharray:6 4; }
+  svg.chart path.curve.saved { stroke-opacity:.45; }
+  svg.chart path.recon { fill:none; stroke:var(--series-2); stroke-width:2.5; stroke-dasharray:5 4; stroke-linejoin:round; }
+  svg.chart path.recon.stale { stroke-opacity:.35; }
   svg.chart path.mpp { fill:var(--series-1); }
   svg.chart path.mpp-halo { fill:none; stroke:var(--surface); stroke-width:3; stroke-linejoin:round; }
-  svg.chart circle.live { fill:var(--series-2); stroke:var(--surface); stroke-width:2; }
-  svg.chart .hover line { stroke:var(--muted); stroke-width:1; }
-  svg.chart .hover text { fill:var(--fg); font-size:10px; }
-  svg.chart .hover circle { fill:var(--fg); stroke:var(--surface); stroke-width:2; }
-  .vinwrap { margin-top:6px; }
-  .vinwrap .vinv { color:var(--fg); font-variant-numeric:tabular-nums; }
-  svg.vinchart path.vin { fill:none; stroke:var(--series-3); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; }
-  svg.vinchart path.pw { fill:none; stroke:var(--series-1); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; }
+  svg.chart circle.live { fill:#fff; stroke:var(--surface); stroke-width:2; }
+  svg.chart .hover line { stroke:var(--plot-muted); }
+  svg.chart .hover text { fill:var(--plot-fg); }
+  svg.chart .hover circle { fill:var(--plot-fg); stroke:var(--surface); stroke-width:2; }
+  .vinwrap { margin-top:16px; }
+  .vinbar { font-size:12px; color:var(--muted); flex-wrap:wrap; }
+  .vinbar .vinv { color:var(--fg); font-family:var(--mono); }
   .vinbar .key { display:inline-flex; align-items:center; gap:4px; }
-  .vinbar .key i { display:inline-block; width:12px; height:2px; border-radius:1px; }
-  .vinbar .k-vin i { background:var(--series-3); }
-  .vinbar button.ptog { padding:0 6px; font-size:11px; flex:none; display:inline-flex; align-items:center; gap:4px; }
-  .vinbar button.ptog i { display:inline-block; width:12px; height:2px; border-radius:1px; background:var(--series-1); }
+  .vinbar .key i, .vinbar button.ptog i { display:inline-block; width:14px; height:2px; background:var(--vin); }
+  .vinbar button.ptog { padding:2px 8px; font-size:12px; display:inline-flex; align-items:center; gap:5px; }
+  .vinbar button.ptog i { background:repeating-linear-gradient(90deg, var(--pw) 0 4px, transparent 4px 6px); }
   .vinbar button.ptog[aria-pressed="false"] { opacity:.5; }
-  .vinbar button.ptog[aria-pressed="false"] i { background:var(--muted); }
+  svg.vinchart { max-width:480px; margin-top:4px; }
+  svg.vinchart .grid line { stroke:var(--line2); }
+  svg.vinchart .base { stroke:var(--line); }
+  svg.vinchart text { fill:var(--muted); font-size:7.5px; font-variant-numeric:tabular-nums; }
+  svg.vinchart path.vin { fill:none; stroke:var(--vin); stroke-width:1.5; stroke-linejoin:round; }
+  svg.vinchart path.pw { fill:none; stroke:var(--pw); stroke-width:1.5; stroke-dasharray:4 2; stroke-linejoin:round; }
+  @media (max-width:720px) {
+    .wrap, main { padding:0 14px; }
+    header .wrap { gap:7px; }
+    header .hbtn { padding:6px 9px; }
+    .appname, .long { display:none; }
+    .heading { margin:22px 0 12px; }
+    .heading { flex-wrap:wrap; }
+    #fleet { width:100%; justify-content:space-between; text-align:left; margin-top:8px; }
+    #fleet span { font-size:11px; }
+    #cards { gap:9px; }
+    .tile { padding:10px 12px 0; } .card.sel .tile { padding:9px 11px 0; }
+    .tile .thead, .tile .tvals { display:block; }
+    .agew { display:block; font-size:10px; }
+    .host { display:block; font-size:20px; }
+    .tile .tvals { margin:4px 0 8px; }
+    .p { font-size:30px; letter-spacing:-1.5px; } .p small { font-size:16px; }
+    .tile .tstat { display:flex; font-size:12px; margin-top:4px; }
+    .tfoot { font-size:11px; min-height:40px; }
+    .layout, .battery .layout, .diag .layout { grid-template-columns:1fr; }
+    .dbar { gap:8px; }
+    .tabs { order:3; flex-basis:100%; margin-left:0; }
+    .tabs button { padding:8px 9px; }
+    .plot, .panel { padding:14px 16px; }
+    svg.chart text { font-size:14px; }
+    .chartbar h3 { flex-basis:100%; }
+    .log { height:300px; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>Fugu dashboard</h1>
-  <input id="mqtt-url" placeholder="ws://&lt;broker&gt;:&lt;port&gt;" autocomplete="off" spellcheck="false">
-  <input id="mqtt-user" placeholder="user" autocomplete="username">
-  <input id="mqtt-pass" placeholder="password" type="password" autocomplete="current-password">
-  <label id="mqtt-remember-l" title="store the password in this browser's localStorage"><input id="mqtt-remember" type="checkbox"> remember</label>
-  <button id="mqtt-connect" class="primary">Connect</button>
-  <span id="mqtt-status"></span>
-  <span class="spacer"></span>
-  <label id="console-l" title="show the log tail and a console command line on each card"><input id="console-toggle" type="checkbox"> log &amp; console</label>
-  <button id="ble-add">+ Add BLE device</button>
+  <div class="wrap">
+    <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><b class="brand">fugu</b>
+    <span class="appname">MPPT dashboard</span>
+    <span class="spacer"></span>
+    <button id="broker" class="hbtn" title="MQTT broker connection"><span class="dot"></span><span id="broker-t">Broker offline</span></button>
+    <button id="broker-off" class="hbtn quiet">Disconnect</button>
+    <button id="ble-add" class="hbtn">+ <span class="long">Add </span>BLE<span class="long"> device</span></button>
+    <button id="theme" class="hbtn" aria-label="Colour theme"></button>
+  </div>
+  <dialog id="mqtt-dlg">
+    <div class="row"><h2>MQTT broker</h2><span class="spacer"></span><button id="mqtt-close" aria-label="Close">×</button></div>
+    <label class="cred">Broker WebSocket URL<input id="mqtt-url" placeholder="ws://&lt;broker&gt;:&lt;port&gt;" autocomplete="off" spellcheck="false"></label>
+    <label class="cred">User<input id="mqtt-user" autocomplete="username"></label>
+    <label class="cred">Password<input id="mqtt-pass" type="password" autocomplete="current-password"></label>
+    <label id="mqtt-remember-l" class="cred" title="store the password in this browser's localStorage"><input id="mqtt-remember" type="checkbox"> Remember password</label>
+    <div class="actions"><button id="mqtt-connect" class="primary">Connect</button><span id="mqtt-status"></span></div>
+  </dialog>
 </header>
 <dialog id="ble-dlg"><p></p><form method="dialog"><button class="primary">OK</button></form></dialog>
-<div id="banners"></div>
-<div id="empty">No converters yet. Connect to an MQTT broker or add a BLE device.</div>
-<main id="cards"></main>
+<main>
+  <div class="heading"><h1>Converters</h1><span class="spacer"></span><div id="fleet">
+    <div class="solar" hidden><b></b><span></span></div><div class="bat" hidden><b></b><span></span></div></div></div>
+  <div id="banners"></div>
+  <div id="empty">No converters yet. Connect to an MQTT broker or add a BLE device.</div>
+  <div id="cards"></div>
+</main>
 
 <script src="https://unpkg.com/mqtt@5.16.1/dist/mqtt.min.js" integrity="sha384-ilRYg/zm2XqUafLvBoGVk40UfNRnvUkYMy+e/JPo4YgsFR6X9Q3jYEkqFQXquX4r" crossorigin="anonymous"></script>
 <script src="pmini.js"></script>
@@ -238,7 +330,8 @@ const NUS_TX   = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 const NUS_TELE = "6e400005-b5a3-f393-e0a9-e50e24dcca9e";
 // url/user/hosts are shared with conf-editor.html; the password keys are the dashboard's own
 const LS = { url:"mqtt-url", user:"mqtt-user", pass:"dash-mqtt-pass", remember:"dash-mqtt-remember",
-             hosts:"mqtt-known-hosts", console:"dash-console", snap:"dash-devices" };
+             hosts:"mqtt-known-hosts", snap:"dash-devices", sel:"dash-sel", tab:"dash-tab", trend:"dash-trend",
+             theme:"dash-theme" };
 const MODES = ["N/A", "CV", "CC", "CP", "MPPT", "Sweep"];
 const LEASE_S = 120, RENEW_MS = 60000, LEASE_WAIT_MS = 5000, SILENT_MS = 15000, PROBE_MS = 60000, CURVE_RETRIES = 2;
 const CFG = { curveTimeoutMs:4000, curveDebounceMs:1500, savedCurveMs:30000, bleBackoffMs:[1000, 3000, 9000], bleRetryMs:500,
@@ -419,6 +512,7 @@ function restoreSnaps(){
     devices.set(s.host, dev);
     renderCard(dev);
   }
+  applySel();
   $("empty").style.display = devices.size ? "none" : "";
 }
 
@@ -429,6 +523,7 @@ function forget(dev){
   lsSet(LS.snap, JSON.stringify(all));
   if (dev.ble) dev.ble.disconnect();
   removeDevice(dev);
+  applySel();
   $("empty").style.display = devices.size ? "none" : "";
 }
 
@@ -874,6 +969,11 @@ function setStatus(text, isErr){
   // broker inputs only while no session is up
   document.querySelector("header").classList.toggle("mqtt-up", clientUp);
   s.title = clientUp ? clientUrl + (clientUser ? " as " + clientUser : "") : "";
+  const b = $("broker");
+  b.dataset.st = clientUp ? "up" : isErr ? "err" : client ? "wait" : "off";
+  $("broker-t").textContent = clientUp ? "Broker online" : isErr ? "Broker error" : client ? "Connecting…" : "Broker offline";
+  b.title = clientUp ? s.title : text || "MQTT broker connection";
+  if (clientUp) closeDlg($("mqtt-dlg"));
 }
 
 // A connect that failed before its first CONNACK: {url, x: WssHint.explain(), again} for the banner.
@@ -1263,6 +1363,7 @@ function attachBle(link, host){
   const old = link.dev;
   let dev = devices.get(host);
   if (old && old.host !== host){
+    if (selWant === old.host){ selWant = host; lsSet(LS.sel, host); }
     if (dev){
       for (const e of old.log.a) dev.log.push(e);
       dev.logNew = dev.log.a.slice(-LOG_SHOW); dev.logReset = true;
@@ -1327,7 +1428,7 @@ async function addBle(){
   if (why){
     const d = $("ble-dlg");
     d.querySelector("p").textContent = why;
-    if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
+    openDlg(d);
     return null;
   }
   let d;
@@ -1417,6 +1518,8 @@ function flush(){
   lastRender = performance.now();
   const list = [...dirty]; dirty.clear();
   for (const dev of list) if (devices.get(dev.host) === dev){ renderCard(dev); showHandoffCard(dev); }
+  applySel();
+  renderFleet();
   $("empty").style.display = devices.size ? "none" : "";
 }
 
@@ -1427,65 +1530,144 @@ function el(tag, cls, text){
   return e;
 }
 
+/* One selected card owns the detail panel; the active tab is shared by all cards. Both persist. */
+const TABS = [["overview", "Overview"], ["battery", "Battery"], ["diag", "Diagnostics"], ["console", "Console"]];
+let selWant = lsGet(LS.sel) || "", selHost = "", tab = lsGet(LS.tab);
+if (!TABS.some(x => x[0] === tab)) tab = "overview";
+
+// The wanted card if it exists, else the first one.
+function applySel(){
+  const first = $("cards").querySelector(".card");
+  const s = devices.has(selWant) ? selWant : first ? first.dataset.host : "";
+  for (const d of devices.values()){
+    if (!d.el) continue;
+    const on = d.host === s;
+    if (on && !d.el.classList.contains("sel")) scheduleRender(d);
+    d.el.classList.toggle("sel", on);
+    q(d, ".tile").setAttribute("aria-pressed", String(on));
+    q(d, ".arrow").textContent = on ? "↓" : "↗";
+    for (const v of d.el.querySelectorAll(".view")) v.hidden = v.dataset.view !== tab;
+    for (const b of d.el.querySelectorAll(".tabs button")) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
+  }
+  selHost = s;
+}
+
+function select(host, t){
+  if (host && devices.has(host)){ selWant = host; lsSet(LS.sel, host); }
+  if (t && TABS.some(x => x[0] === t)){ tab = t; lsSet(LS.tab, t); }
+  applySel();
+  const d = devices.get(selHost);
+  if (d){ scheduleRender(d); if (tab === "console") logPin(q(d, ".log")); }
+}
+
+function rowEl(label, cls){
+  const r = el("div");
+  r.append(el("dt", null, label), el("dd", cls, "–"));
+  return r;
+}
+function panel(cls, title){
+  const s = el("section", "panel " + cls);
+  if (title) s.append(el("h3", null, title));
+  return s;
+}
+
 function createCard(dev){
   const c = el("section", "card");
   c.dataset.host = dev.host;
-  const top = el("div", "top");
-  top.append(el("span", "host"), el("span", "badge ble", "BLE"), el("span", "badge mqtt", "MQTT"),
-             el("span", "alerts"), el("span", "spacer"), el("span", "cstate"), el("span", "mode"), el("span", "age"));
+  // selector tile
+  const tile = el("button", "tile");
+  tile.type = "button";
+  tile.onclick = () => select(dev.host);
+  const head = el("span", "thead"), agew = el("span", "agew");
+  agew.append(el("span", "lv"), el("span", "age"));
+  head.append(el("span", "host"), agew);
+  const vals = el("span", "tvals"), p = el("span", "p"), st = el("span", "tstat");
+  p.append(el("span", "pv", "–"), el("small", null, "W"));
+  st.append(el("span", "cstate"), el("span", "mode"));
+  vals.append(p, st);
+  const foot = el("span", "tfoot"), arrow = el("span", "arrow");
+  arrow.setAttribute("aria-hidden", "true");
+  foot.append(el("span", "lead"), arrow);
+  tile.append(head, vals, foot);
+  // detail: toolbar with tabs and Configure, one view per tab
+  const det = el("div", "detail"), bar = el("div", "dbar"), nav = el("nav", "tabs");
+  nav.setAttribute("aria-label", "Converter views");
+  for (const [k, lab] of TABS){
+    const b = el("button", null, lab);
+    b.type = "button"; b.dataset.tab = k;
+    b.onclick = () => select(null, k);
+    nav.append(b);
+  }
   const cb = el("button", "cfg");
   cb.setAttribute("aria-label", "Configure");
-  const wr = svgEl("svg", { viewBox:"0 0 24 24", width:"14", height:"14", fill:"none", stroke:"currentColor",
-    "stroke-width":"2", "stroke-linecap":"round", "stroke-linejoin":"round", "aria-hidden":"true" });
+  const wr = svgEl("svg", { viewBox:"0 0 24 24", width:"16", height:"16", fill:"none", stroke:"currentColor",
+    "stroke-width":"1.8", "stroke-linecap":"round", "stroke-linejoin":"round", "aria-hidden":"true" });
   wr.append(svgEl("path", { d:"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" }));
   cb.append(wr);
   cb.onclick = () => configure(dev);
-  const fb = el("button", "forget", "×");
-  fb.title = "forget this device";
-  fb.onclick = () => forget(dev);
-  top.append(cb, fb);
-  const k = el("div", "kpis");
-  const p = el("div", "p"); p.append(el("span", "pv", "–"), el("small", null, "W"));
-  const small = el("div", "small");
-  for (const [cls, lab] of [["vin","Vin"],["vout","Vout"],["iout","I"],["duty","duty"],["ntc","T"]]){
-    const s = el("span", null, lab + " "); s.append(el("b", cls, "–")); small.append(s);
-  }
-  const chg = el("div", "chg"); chg.hidden = true;
-  const modes = el("div", "modes"); modes.hidden = true;
-  k.append(p, el("div", "peak"), small, modes);
-  const hol = el("div", "holiday"); hol.hidden = true;
-  hol.append(el("span", "hstate"));
+  bar.append(el("h2", "dhost"), nav, el("span", "spacer"), cb);
+  const note = el("p", "dnote"); note.hidden = true;
+  const view = (k) => { const v = el("div", "view " + k); v.dataset.view = k; v.hidden = k !== tab; return v; };
+  // Overview
+  const ov = view("overview"), lay = el("div", "layout"), op = panel("op", "Operating point"), dl = el("dl", "rows");
+  for (const [lab, cls] of [["Input voltage", "vin"], ["Output voltage", "vout"], ["Output current", "iout"], ["Duty (count)", "duty"],
+    ["Board temperature", "ntc"], ["Peak today", "peak"], ["Energy today", "energy"]]) dl.append(rowEl(lab, cls));
+  op.append(dl);
+  lay.append(createChart(dev), op);
+  const tr = el("details", "trend panel"), modes = el("div", "modes");
+  tr.open = lsGet(LS.trend) === "1";
+  tr.ontoggle = () => lsSet(LS.trend, tr.open ? "1" : "0");
+  modes.hidden = true;
+  tr.append(el("summary", null, "Mode time & input trend"), modes, createVinChart());
+  ov.append(lay, tr);
+  // Battery: charger status and the holiday switch
+  const bt = view("battery"), bl = el("div", "layout"), cp = panel("chgp", "Charger"), chg = el("dl", "rows chg");
+  chg.hidden = true;
+  cp.append(el("p", "bstate"), el("p", "nochg", "No charger status yet."), chg, el("p", "micro chgage"));
+  const hol = panel("holiday", "Holiday mode"), hd = el("dl", "rows"), seg = el("div", "seg");
+  hol.hidden = true;
+  hd.append(rowEl("State", "hstate"), rowEl("Quiet days", "quiet"));
+  seg.append(el("span", null, "Mode"));
   for (const m of HOLIDAY_MODES){
     const b = el("button", null, m);
     b.type = "button"; b.dataset.mode = m; b.title = HOLIDAY_TITLES[m];
     b.onclick = () => setHoliday(dev, m);
-    hol.append(b);
+    seg.append(b);
   }
-  hol.append(el("span", "quiet"));
-  const more = el("details", "more");
-  more.append(el("summary", null, "more info"), el("div", "rate"), chg, hol, el("div", "info"));
-  more.ontoggle = () => scheduleRender(dev);
+  hol.append(hd, seg);
+  bl.append(cp, hol); bt.append(bl);
+  // Diagnostics: links, counters, alerts, device actions
+  const dg = view("diag"), dgl = el("div", "layout"), lk = panel("links", "Links"), al = panel("alertp", "Alerts & device");
+  const lrow = (cls, lab) => { const r = el("div", "lrow"); r.append(el("span", "badge " + cls, lab), el("span", "why")); return r; };
+  lk.append(lrow("ble", "BLE"), lrow("mqtt", "MQTT"), el("div", "rate"), el("div", "info"));
   const rc = el("button", "reconnect", "Reconnect BLE");
   rc.style.display = "none";
   rc.onclick = () => { dev.handoff = false; if (dev.ble) dev.ble.reconnect(); };
-  const ho = el("div", "handoff", "Bluetooth link released for the config editor (one connection at a time). "
+  const ho = el("p", "handoff", "Bluetooth link released for the config editor (one connection at a time). "
     + "Close it there, then press Reconnect BLE.");
   ho.hidden = true;
-  const lw = el("div", "logwrap");
-  const bar = el("div", "logbar");
+  const fb = el("button", "forget", "Forget device…");
+  fb.title = "remove this card and its saved values";
+  fb.onclick = () => forget(dev);
+  const acts = el("div", "actions"); acts.append(rc, fb);
+  al.append(el("div", "alerts"), el("p", "noalert", "No alerts."), ho, acts);
+  dgl.append(lk, al); dg.append(dgl);
+  // Console
+  const cv = view("console"), lw = panel("logwrap", "Device console"), lbar = el("div", "logbar");
   const toggle = (cls, text) => {
-    const lab = el("label"); const cb = el("input", cls + "-toggle"); cb.type = "checkbox";
-    cb.onchange = () => { c.classList.toggle("show-" + cls, cb.checked); logPin(log); };
-    lab.append(cb, document.createTextNode(" " + text));
+    const lab = el("label"), x = el("input", cls + "-toggle"); x.type = "checkbox";
+    x.onchange = () => { c.classList.toggle("show-" + cls, x.checked); logPin(log); };
+    lab.append(x, document.createTextNode(" " + text));
     return lab;
   };
-  bar.append(el("span", null, "log"), el("span", "spacer"), toggle("st", "status lines"), toggle("sc", "sc: lines"));
+  lbar.append(toggle("st", "Status lines"), toggle("sc", "sc: lines"));
   const log = el("div", "log");
   log.stick = true;
   log.onscroll = () => { if (log.clientHeight) log.stick = log.scrollHeight - log.clientHeight - log.scrollTop < 4; };
   new ResizeObserver(() => logPin(log)).observe(log);
   const form = el("form", "console");
   const inp = el("input"); inp.placeholder = "console command"; inp.spellcheck = false; inp.autocomplete = "off";
+  inp.setAttribute("aria-label", "Console command");
   form.append(inp);
   form.onsubmit = (e) => { e.preventDefault(); const v = inp.value; inp.value = ""; consoleSend(dev, v); };
   inp.onkeydown = (e) => {
@@ -1496,8 +1678,9 @@ function createCard(dev){
     dev.histIdx = clamp(dev.histIdx + (e.key === "ArrowUp" ? -1 : 1), 0, h.length);
     inp.value = dev.histIdx < h.length ? h[dev.histIdx] : "";
   };
-  lw.append(bar, log, form);
-  c.append(top, k, more, ho, rc, createChart(dev), lw);
+  lw.append(lbar, log, form); cv.append(lw);
+  det.append(bar, note, ov, bt, dg, cv);
+  c.append(tile, det);
   $("cards").append(c);
   dev.el = c;
   dev.logReset = true;
@@ -1516,6 +1699,33 @@ function fmtAge(ms){
   if (s < 60) return s + " s ago";
   if (s < 3600) return Math.round(s / 60) + " min ago";
   return (s / 3600).toFixed(1) + " h ago";
+}
+
+// Solar: sum over live devices. Battery: pack voltage (live Vout) x BMS current from the freshest `status`.
+function renderFleet(){
+  const t = now(), f = $("fleet");
+  let P = 0, E = 0, n = 0, bat = null;
+  for (const d of devices.values()){
+    const live = !d.restored && t - d.lastAt <= staleAfter(d);
+    if (live && Number.isFinite(d.tele.P)){ P += d.tele.P; n++; if (Number.isFinite(d.tele.Etoday)) E += d.tele.Etoday; }
+    const c = d.chg;
+    if (c && Number.isFinite(c.ibat) && !d.chgRestored && Number.isFinite(d.tele.Uo) && (!bat || +c.at > +bat.c.at)) bat = { c, V:d.tele.Uo };
+  }
+  const s = f.querySelector(".solar"), b = f.querySelector(".bat");
+  const big = (e, v) => { const x = e.querySelector("b"); x.replaceChildren(v, el("small", null, "W")); };
+  s.hidden = !n;
+  if (n){
+    big(s, sig3(P));
+    s.querySelector("span").textContent = "solar · " + fmtEnergy(E) + " today";
+  }
+  b.hidden = !bat;
+  if (bat){
+    const { c, V } = bat, age = t - (+c.at || 0) + (c.ibatAgeS || 0) * 1000, W = V * c.ibat;
+    big(b, (W >= 0.005 ? "+" : "") + sig3(W));
+    b.querySelector("span").textContent = "battery · " + sig3(V) + " V · " + (c.ibat > 0 ? "+" : "") + fmt(c.ibat, 1) + " A"
+      + (c.ibatOk ? "" : " stale") + (age > 60000 ? " · " + fmtAge(age) : "");
+    b.classList.toggle("stale", !c.ibatOk || age > 2 * CFG.chargerMs);
+  }
 }
 
 function staleAfter(dev){
@@ -1537,17 +1747,23 @@ function rateOf(dev, src){
 
 function leaseLeft(L){ return Math.max(0, L.left - Math.round((now() - (L.leftAt || L.at)) / 1000)); }
 
+// state and reason of a link or alert badge; the reason also as text beside it
 function badge(e, state, title){
   e.dataset.state = state; e.title = title;
+  const w = e.nextElementSibling;
+  if (w && w.classList.contains("why")) w.textContent = title;
 }
 
 function renderAge(dev){
   if (!dev.el) return;
-  const age = q(dev, ".age");
-  if (!dev.lastAt){ age.textContent = "no data"; dev.el.classList.remove("stale"); return; }
-  const a = now() - dev.lastAt;
+  const age = q(dev, ".age"), lv = q(dev, ".lv"), note = q(dev, ".dnote");
+  if (!dev.lastAt){ age.textContent = "no data"; lv.textContent = ""; note.hidden = true; dev.el.classList.remove("stale"); return; }
+  const a = now() - dev.lastAt, stale = dev.restored || a > staleAfter(dev);
   age.textContent = fmtAge(a);
-  dev.el.classList.toggle("stale", dev.restored || a > staleAfter(dev));
+  lv.textContent = stale ? "Stale · " : "Live · ";
+  dev.el.classList.toggle("stale", stale);
+  note.hidden = !stale;
+  if (stale) note.textContent = (dev.restored ? "Saved readings from " : "No new data since ") + fmtSweepTime(dev.lastAt / 1000) + ".";
 }
 
 function renderMore(dev, L){
@@ -1567,43 +1783,58 @@ function renderMore(dev, L){
   const b = dev.ble;
   if (b && b.stream){ const s = b.stream.stats; f.push("BLE decode errors " + s.errors + " · resyncs " + s.resyncs); }
   if (dev.mqtt.teleSeen) f.push("MQTT decode errors " + dev.mqtt.errors);
-  f.push(...chgMore(dev.chg));
   for (const [src, a] of dev.alerts) if (a.lvl === "unverified") f.push(src + " alert unverified" + (a.msg ? ": " + a.msg : ""));
-  const info = q(dev, "details.more .info");
-  info.replaceChildren(...f.map(x => el("span", null, x)));
+  q(dev, ".diag .info").replaceChildren(...f.map(x => el("span", null, x)));
 }
 
 function renderChg(dev){
-  const c = dev.chg, e = q(dev, ".chg"), h = q(dev, ".cstate");
-  if (!c){ e.hidden = true; q(dev, ".modes").hidden = true; renderHoliday(dev, c); h.textContent = ""; h.className = "cstate"; return; }
+  const c = dev.chg, e = q(dev, ".chg"), h = q(dev, ".cstate"), bs = q(dev, ".bstate");
+  q(dev, ".nochg").hidden = !!c;
+  if (!c){
+    e.hidden = true; q(dev, ".modes").hidden = true; renderHoliday(dev, c);
+    h.textContent = bs.textContent = q(dev, ".chgage").textContent = ""; h.className = "cstate"; bs.className = "bstate";
+    return;
+  }
   const age = now() - (+c.at || 0), stale = !!dev.chgRestored || age > 2 * CFG.chargerMs;
   let title = "charger status " + fmtAge(age) + (dev.chgRestored ? " (saved)" : ""), word = c.state;
   // the firmware says "charging" for "not terminated"; without input power that is idle
   if (word === "charging" && Number.isFinite(dev.tele.P) && dev.tele.P < CFG.chargingMinW){ word = "idle"; title += " · not terminated, no input power"; }
-  h.textContent = (word === "cvhold" ? "cv hold" : word) + (c.sub ? " " + c.sub : "") + (c.detail ? " (" + c.detail + ")" : "") + (c.off ? ", off (" + c.off + ")" : "");
+  h.textContent = bs.textContent = (word === "cvhold" ? "cv hold" : word) + (c.sub ? " " + c.sub : "") + (c.detail ? " (" + c.detail + ")" : "") + (c.off ? ", off (" + c.off + ")" : "");
   h.className = "cstate s-" + word + (/^paused/.test(c.sub || "") || c.off ? " paused" : "") + (stale ? " stale" : "");
-  h.title = e.title = title;
+  bs.className = h.className.replace("cstate", "bstate");
+  h.title = bs.title = title;
+  q(dev, ".chgage").textContent = title;
   e.classList.toggle("stale", stale);
-  const out = [];
-  const add = (text, dim) => { if (out.length) out.push(document.createTextNode(" · ")); out.push(dim ? el("span", "dim", text) : document.createTextNode(text)); };
-  if (Number.isFinite(c.voutMax)) add("cap " + fmt(c.voutMax, 2) + " V");
-  if (Number.isFinite(c.vcell)) add("cell " + fmt(c.vcell, 3) + " V" + (c.vcellOk ? "" : " stale"), !c.vcellOk);
-  if (Number.isFinite(c.dod)) add("DoD " + fmt(c.dod, 0) + " % / " + fmt(c.dodRecharge, 0) + " %");
-  e.hidden = !out.length;
-  e.replaceChildren(...out);
+  const rows = [], add = (lab, v, dim) => rows.push([lab, v, !!dim]);
+  if (Number.isFinite(c.voutMax)) add("Output cap", fmt(c.voutMax, 2) + " V");
+  if (Number.isFinite(c.vbatMax)) add("Vbat_max", fmt(c.vbatMax, 2) + " V");
+  if (Number.isFinite(c.ioutLim)) add("Iout_lim", fmt(c.ioutLim, 1) + " A");
+  if (Number.isFinite(c.vcell)) add("Highest cell", fmt(c.vcell, 3) + " V" + (c.vcellOk ? "" : " stale"), !c.vcellOk);
+  if (Number.isFinite(c.ibat)) add("Battery current", fmt(c.ibat, 2) + " A" + (c.ibatOk ? "" : " stale"), !c.ibatOk);
+  if (Number.isFinite(c.dod)) add("DoD / recharge at", fmt(c.dod, 0) + " % / " + fmt(c.dodRecharge, 0) + " %");
+  if (Number.isFinite(c.ceiling)) add("Charge ceiling", fmt(c.ceiling, 0) + " %");
+  if (Number.isFinite(c.lastFullH)) add("Last full", fmt(c.lastFullH + (now() - (+c.at || 0)) / 3600000, 1) + " h ago"
+    + (Number.isFinite(c.fullEveryD) ? ", every " + fmt(c.fullEveryD, 1) + " d" : ""));
+  if (Number.isFinite(c.packTempMin)) add("Pack temperature", fmt(c.packTempMin, 0) + ".." + fmt(c.packTempMax, 0) + " °C");
+  e.hidden = !rows.length;
+  const key = JSON.stringify(rows);
+  if (key !== dev.chgKey){
+    dev.chgKey = key;
+    e.replaceChildren(...rows.map(([l, v, dim]) => { const r = rowEl(l); if (dim) r.className = "dim"; r.lastChild.textContent = v; return r; }));
+  }
   renderHoliday(dev, c);
   renderModes(dev, stale, age);
 }
 
 // shown when the device reports holiday mode (charger.conf holiday_charge > 0)
 function renderHoliday(dev, c){
-  const e = q(dev, ".more .holiday");
+  const e = q(dev, ".holiday");
   e.hidden = !(c && c.holidayMode);
   if (e.hidden) return;
-  const st = e.querySelector(".hstate");
-  st.textContent = "holiday " + c.holiday;
-  st.classList.toggle("on", c.holiday === "ON");
-  e.querySelector(".quiet").textContent = Number.isFinite(c.quietDays) ? "quiet days " + c.quietDays + "/" + c.quietNeed : "";
+  const st = e.querySelector(".hstate"), on = c.holiday === "ON";
+  st.textContent = on ? "on" : "off";
+  st.classList.toggle("on", on);
+  e.querySelector(".quiet").textContent = Number.isFinite(c.quietDays) ? c.quietDays + " / " + c.quietNeed : "–";
   for (const b of e.querySelectorAll("button")){
     b.setAttribute("aria-pressed", String(b.dataset.mode === c.holidayMode));
     b.disabled = !!dev.holReq || !canSend(dev);
@@ -1634,30 +1865,21 @@ function renderModes(dev, stale, age){
   e.hidden = false;
 }
 
-function chgMore(c){
-  const f = [];
-  if (!c) return f;
-  if (Number.isFinite(c.vbatMax)) f.push("Vbat_max " + fmt(c.vbatMax, 2) + " V · Iout_lim " + fmt(c.ioutLim, 1) + " A");
-  if (Number.isFinite(c.ibat)) f.push("ibat " + fmt(c.ibat, 2) + " A" + (c.ibatOk ? "" : " stale"));
-  if (Number.isFinite(c.ceiling)) f.push("ceiling " + fmt(c.ceiling, 0) + " %" + (Number.isFinite(c.lastFullH)
-    ? " · last full " + fmt(c.lastFullH + (now() - (+c.at || 0)) / 3600000, 1) + " h ago" : ""));
-  if (Number.isFinite(c.packTempMin)) f.push("pack " + fmt(c.packTempMin, 0) + ".." + fmt(c.packTempMax, 0) + " °C");
-  return f;
-}
+const ALERT_RANK = { warn:1, derate:2, trip:3 };
 
 function renderCard(dev){
   if (!dev.el) createCard(dev);
   const t = dev.tele;
-  q(dev, ".host").textContent = dev.host;
+  q(dev, ".host").textContent = q(dev, ".dhost").textContent = dev.host;
   // badges
-  const b = dev.ble;
-  q(dev, ".badge.ble").hidden = !b; // no link ever attached: no badge
-  if (!b) badge(q(dev, ".badge.ble"), "off", "no BLE link");
-  else if (b.state === "on" && b.tele === "on") badge(q(dev, ".badge.ble"), "on", "connected, telemetry on (" + b.name + ")");
-  else if (b.state === "on" && b.tele === "refused") badge(q(dev, ".badge.ble"), "refused", b.teleReason);
-  else if (b.state === "on") badge(q(dev, ".badge.ble"), "pending", "connected, enabling telemetry");
-  else if (b.state === "connecting" || b.state === "reconnecting") badge(q(dev, ".badge.ble"), "pending", b.reason || b.state);
-  else badge(q(dev, ".badge.ble"), "off", b.reason || "disconnected");
+  const b = dev.ble, bb = q(dev, ".badge.ble");
+  bb.hidden = bb.parentElement.hidden = !b; // no link ever attached: no badge
+  if (!b) badge(bb, "off", "no BLE link");
+  else if (b.state === "on" && b.tele === "on") badge(bb, "on", "connected, telemetry on (" + b.name + ")");
+  else if (b.state === "on" && b.tele === "refused") badge(bb, "refused", b.teleReason);
+  else if (b.state === "on") badge(bb, "pending", "connected, enabling telemetry");
+  else if (b.state === "connecting" || b.state === "reconnecting") badge(bb, "pending", b.reason || b.state);
+  else badge(bb, "off", b.reason || "disconnected");
   q(dev, ".reconnect").style.display = b && b.state === "off" ? "" : "none";
   if (b && b.state !== "off") dev.handoff = false;
   q(dev, ".handoff").hidden = !(dev.handoff && b && b.state === "off");
@@ -1673,17 +1895,32 @@ function renderCard(dev){
   else if (L.state === "relay") badge(mb, "on", L.reason);
   else if (L.state === "pending") badge(mb, "pending", "leasing telemetry");
   else badge(mb, "on", dev.mqtt.teleSeen ? "telemetry (relay)" : "log only");
+  // alerts: listed in Diagnostics, the most severe one leads the tile footer
   const ab = q(dev, ".alerts");
+  let lead = null;
   for (const [src, a] of dev.alerts){
-    let e = [...ab.children].find(x => x.dataset.src === src);
-    if (!e){ e = el("span", "badge alert", src); e.dataset.src = src; ab.append(e); }
+    let e = [...ab.querySelectorAll(".badge.alert")].find(x => x.dataset.src === src);
+    if (!e){ const r = el("div", "lrow"); e = el("span", "badge alert", src); e.dataset.src = src; r.append(e, el("span", "why")); ab.append(r); }
     badge(e, a.lvl, a.lvl + (a.msg ? ": " + a.msg : "") + (a.t ? " (" + new Date(a.t * 1000).toLocaleString() + ")" : ""));
-    e.hidden = a.lvl === "unverified"; // no data for the check: listed under more info
+    e.hidden = e.parentElement.hidden = a.lvl === "unverified"; // no data for the check: listed with the counters
+    const r = ALERT_RANK[a.lvl] || 0;
+    if (r && (!lead || r > lead.r)) lead = { r, src, a };
+  }
+  q(dev, ".noalert").hidden = [...ab.children].some(x => !x.hidden);
+  const ld = q(dev, ".lead");
+  if (lead){
+    ld.className = "lead alert"; ld.title = lead.a.lvl + (lead.a.msg ? ": " + lead.a.msg : "");
+    ld.textContent = "⚠ " + lead.src + (lead.a.msg ? ": " + lead.a.msg : "");
+  } else {
+    ld.className = "lead"; ld.title = "";
+    if (Number.isFinite(t.Etoday)) ld.replaceChildren("Energy today ", el("b", null, fmtEnergy(t.Etoday)));
+    else ld.textContent = "";
   }
   q(dev, ".mode").textContent = t.state === 0 && t.stName ? t.stName : t.state !== undefined ? (MODES[t.state] || ("state " + t.state)) : "";
-  // KPIs
+  // operating point
   q(dev, ".pv").textContent = sig3(t.P);
-  q(dev, ".peak").textContent = "peak today " + sig3(t.Pmax) + " W · " + fmtEnergy(t.Etoday);
+  q(dev, ".peak").textContent = Number.isFinite(t.Pmax) ? sig3(t.Pmax) + " W" : "–";
+  q(dev, ".energy").textContent = fmtEnergy(t.Etoday);
   q(dev, ".vin").textContent = fmt(t.Ui, 1) + " V";
   q(dev, ".vout").textContent = sig3(t.Uo) + " V";
   q(dev, ".iout").textContent = fmt(t.I, 2) + " A";
@@ -1703,7 +1940,7 @@ function renderCard(dev){
         + (L.state === "refused" ? " · lease refused" : L.state === "no-reply" ? " · lease no reply" : ""));
   }
   q(dev, ".rate").textContent = parts.join("  |  ");
-  if (q(dev, "details.more").open) renderMore(dev, L);
+  if (dev.host === selHost && tab === "diag") renderMore(dev, L);
   renderAge(dev);
   renderChart(dev);
   renderVin(dev);
@@ -1715,7 +1952,7 @@ function renderCard(dev){
    P-vs-Vin chart: last sweep curve, MPP ring, live operating point, binned live curve
 --------------------------------------------------------------------------------------------- */
 const SVGNS = "http://www.w3.org/2000/svg";
-const CH = { w:320, h:170, l:34, r:10, t:12, b:22 };
+const CH = { w:560, h:250, l:54, r:24, t:18, b:28 };
 
 function svgEl(tag, attrs, cls){
   const e = document.createElementNS(SVGNS, tag);
@@ -1741,34 +1978,34 @@ function niceTicks(lo, hi, n){
   return { lo:a, hi:b, ticks, step };
 }
 
-const STAR = "M0 -7L1.76 -2.43L6.66 -2.16L2.85 0.93L4.11 5.66L0 3L-4.11 5.66L-2.85 0.93L-6.66 -2.16L-1.76 -2.43Z";
+const MPP_MARK = "M0 -7L7 0L0 7L-7 0Z";
 
 function createChart(dev){
-  const w = el("div", "chartwrap");
+  const w = el("div", "plot chartwrap");
   const bar = el("div", "chartbar");
-  const keys = [["k-line", "last sweep"], ["k-recon", "live"], ["k-star", "MPP"], ["k-dot", "now"]].map(([c, t]) => {
+  const keys = [["k-line", "last sweep"], ["k-recon", "live curve"], ["k-mpp", "MPP"], ["k-dot", "now"]].map(([c, t]) => {
     const s = el("span", "key " + c); s.append(el("i"), document.createTextNode(t)); return s;
   });
-  const sb = el("button", "sweep", "sweep");
+  const sb = el("button", "sweep", "Run sweep");
   sb.title = "run a global sweep now (the curve is fetched when it ends)";
   sb.onclick = () => { send(dev, "sweep").catch(e => pushLog(dev, "err", e.message)); scheduleRender(dev); };
-  const rb = el("button", "refresh", "↻");
+  const rb = el("button", "refresh", "↻ Refresh");
   rb.title = "fetch the last sweep curve";
   rb.onclick = () => { if (requestCurve(dev)) dev.pTop = 1; scheduleRender(dev); };
-  bar.append(el("span", "caption"), el("span", "spacer"), sb, rb);
+  bar.append(el("h3", null, "Power vs. input voltage"), el("span", "spacer"), sb, rb, el("span", "caption"));
   const kb = el("div", "chartkeys"); kb.append(...keys);
   const svg = svgEl("svg", { viewBox:`0 0 ${CH.w} ${CH.h}`, role:"img", "aria-label":"power over input voltage" }, "chart");
   svg.append(svgEl("g", {}, "grid"), svgEl("line", {}, "base"), svgEl("g", {}, "ylab"), svgEl("g", {}, "xlab"),
              svgEl("path", { d:"" }, "curve"), svgEl("path", { d:"" }, "recon"), svgEl("path", { d:"" }, "recon stale"),
-             svgEl("path", { d:STAR }, "mpp-halo"), svgEl("path", { d:STAR }, "mpp"), svgEl("circle", { r:4 }, "live"));
+             svgEl("path", { d:MPP_MARK }, "mpp-halo"), svgEl("path", { d:MPP_MARK }, "mpp"), svgEl("circle", { r:5 }, "live"));
   const empty = svgEl("text", { x:CH.w / 2, y:CH.h / 2, "text-anchor":"middle" }, "empty");
   const hov = svgEl("g", { visibility:"hidden" }, "hover");
-  hov.append(svgEl("line", { y1:CH.t, y2:CH.h - CH.b }), svgEl("circle", { r:3 }),
-             svgEl("text", { x:CH.w - CH.r, y:CH.t - 2, "text-anchor":"end" }));
+  hov.append(svgEl("line", { y1:CH.t, y2:CH.h - CH.b }), svgEl("circle", { r:4 }),
+             svgEl("text", { x:CH.w - CH.r, y:CH.t - 4, "text-anchor":"end" }));
   svg.append(empty, hov);
   svg.addEventListener("pointermove", (e) => chartHover(dev, svg, e));
   svg.addEventListener("pointerleave", () => show(hov, false));
-  w.append(bar, svg, kb, createVinChart());
+  w.append(bar, svg, kb);
   return w;
 }
 
@@ -1933,12 +2170,12 @@ function renderChart(dev){
     grid.replaceChildren(); yl.replaceChildren(); xl.replaceChildren();
     for (const v of yd.ticks){
       if (v > 0) grid.append(svgEl("line", { x1:CH.l, x2:CH.w - CH.r, y1:Y(v), y2:Y(v) }));
-      const tx = svgEl("text", { x:CH.l - 4, y:Y(v) + 3, "text-anchor":"end" });
+      const tx = svgEl("text", { x:CH.l - 8, y:Y(v) + 4, "text-anchor":"end" });
       tx.textContent = v === yd.hi ? v + " W" : String(v);
       yl.append(tx);
     }
     for (const v of xd.ticks){
-      const tx = svgEl("text", { x:X(v), y:CH.h - CH.b + 12, "text-anchor":"middle" });
+      const tx = svgEl("text", { x:X(v), y:CH.h - CH.b + 18, "text-anchor":"middle" });
       tx.textContent = v === xd.hi ? v + " V" : String(v);
       xl.append(tx);
     }
@@ -2039,6 +2276,7 @@ async function consoleSend(dev, cmd){
 --------------------------------------------------------------------------------------------- */
 function tick(){
   const t = now();
+  renderFleet();
   for (const dev of devices.values()){
     renderAge(dev);
     if (dev.recon.size && reconAge(dev, t)) scheduleRender(dev);
@@ -2158,8 +2396,9 @@ function banners(){
   if (location.protocol === "https:" && /^ws:\/\//i.test($("mqtt-url").value.trim()))
     out.push("An https page cannot open ws:// connections: use a wss:// broker URL.");
   const box = $("banners");
-  const fb = foundBanner(), wb = wssBanner();
-  box.replaceChildren(...out.map(t => el("div", "banner", t)), ...(wb ? [wb] : []), ...(fb ? [fb] : []));
+  const fb = foundBanner(), wb = wssBanner(), bs = out.map(t => el("div", "banner", t));
+  if (noPass){ const b = el("button", null, "Broker…"); b.onclick = openBroker; bs[0].append(b); }
+  box.replaceChildren(...bs, ...(wb ? [wb] : []), ...(fb ? [fb] : []));
 }
 
 function connectClicked(){
@@ -2185,11 +2424,32 @@ function takeHandoff(){
            name:(p.get("name") || "").trim(), device:cleanHost(p.get("device") || "") };
 }
 
-// Scroll the handed-over device's card into view once it exists.
+// Select the handed-over device's card and scroll it into view once it exists.
 function showHandoffCard(dev){
   if (!handoff || !handoff.device || dev.host !== handoff.device || !dev.el) return;
   handoff.device = "";
-  if (dev.el.scrollIntoView) dev.el.scrollIntoView({ block:"nearest" });
+  select(dev.host);
+  const t = q(dev, ".tile");
+  if (t.scrollIntoView) t.scrollIntoView({ block:"nearest" });
+}
+
+function openDlg(d){ if (typeof d.showModal === "function"){ if (!d.open) d.showModal(); } else d.setAttribute("open", ""); }
+function closeDlg(d){ if (typeof d.close === "function") d.close(); else d.removeAttribute("open"); }
+function openBroker(){ if (!clientUp) openDlg($("mqtt-dlg")); }
+
+// auto (the system's preference) -> light -> dark
+const THEMES = [["auto", "◐", "Auto"], ["light", "☀", "Light"], ["dark", "☾", "Dark"]];
+function themeNow(){ const p = lsGet(LS.theme); return THEMES.find(x => x[0] === p) || THEMES[0]; }
+function themeButton(){
+  const [k, g, lab] = themeNow(), b = $("theme");
+  b.replaceChildren(g, el("span", "long", " " + lab));
+  b.title = "Colour theme: " + lab + (k === "auto" ? " (follows the system)" : "") + ". Click to change.";
+}
+function cycleTheme(){
+  const nx = THEMES[(THEMES.indexOf(themeNow()) + 1) % THEMES.length][0];
+  if (nx === "auto") lsDel(LS.theme); else lsSet(LS.theme, nx);
+  if (window.dashTheme) window.dashTheme();
+  themeButton();
 }
 
 function init(){
@@ -2211,10 +2471,14 @@ function init(){
     lsSet(LS.remember, $("mqtt-remember").checked ? "1" : "0");
     if (!$("mqtt-remember").checked) lsDel(LS.pass);
   };
-  const ct = $("console-toggle");
-  ct.checked = lsGet(LS.console) === "1";
-  document.body.classList.toggle("show-console", ct.checked);
-  ct.onchange = () => { document.body.classList.toggle("show-console", ct.checked); lsSet(LS.console, ct.checked ? "1" : "0"); };
+  $("broker").onclick = openBroker;
+  $("broker-off").onclick = () => mqttDisconnect();
+  $("mqtt-close").onclick = () => closeDlg($("mqtt-dlg"));
+  $("mqtt-dlg").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type !== "checkbox" && !client) connectClicked();
+  });
+  $("theme").onclick = cycleTheme;
+  themeButton();
   $("mqtt-url").addEventListener("input", banners);
   $("mqtt-connect").onclick = connectClicked;
   $("ble-add").onclick = () => addBle();
@@ -2235,8 +2499,8 @@ window.Dash = {
   getDevice, ingest, ingestTele, onLine, onMqttMessage, send, sendCommand, requestCurve, requestChargerStatus, setHoliday,
   parseChargerStatus, lease, tick, niceTicks,
   attachBle, LIM, saveSnaps, forget, probeWs, wsCandidates, parseBroker, discoverBroker, connectClicked,
-  flush, mqttConnect, mqttDisconnect, addBle, linkBle, restoreBle, consoleSend, staleAfter, handoffOf, configure,
-  get client(){ return client; },
+  flush, mqttConnect, mqttDisconnect, addBle, linkBle, restoreBle, consoleSend, staleAfter, handoffOf, configure, select,
+  get client(){ return client; }, get selected(){ return selHost; }, get tab(){ return tab; },
 };
 
 init();

@@ -515,3 +515,18 @@ test('dashboard: ?mqtt= prefill does not connect; the #mqtt= handoff connects an
   await until(() => banner(w), 2000, 'banner');
   assert.equal(clients(w), 1);
 });
+
+test('dashboard: connected, the broker button opens no dialog and a header Disconnect ends the session', async () => {
+  const { window: w } = await dash(['connect']);
+  await until(() => dstatus(w) === 'connected', 2000, 'connected');
+  const dlg = w.document.getElementById('mqtt-dlg'), off = w.document.getElementById('broker-off');
+  w.document.getElementById('broker').click();
+  assert.equal(dlg.open, false, 'no dialog while connected');
+  assert.match(w.document.getElementById('broker').title, /broker\.example:8884/);
+  assert.notEqual(w.getComputedStyle(off).display, 'none');
+  off.click();
+  assert.match(dstatus(w), /^disconnected from/);
+  assert.equal(w.getComputedStyle(off).display, 'none');
+  w.document.getElementById('broker').click();
+  assert.equal(dlg.open, true, 'offline: the button opens the connection form');
+});

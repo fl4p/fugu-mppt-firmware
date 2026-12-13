@@ -33,7 +33,7 @@ test('chart: empty state, curve path, MPP ring, live dot, caption, refresh', asy
   Dash.flush();
   const svg = card(window, 'fry').querySelector('svg.chart');
   const caption = () => card(window, 'fry').querySelector('.chartbar .caption').textContent;
-  assert.equal(svg.getAttribute('viewBox'), '0 0 320 170');
+  assert.equal(svg.getAttribute('viewBox'), '0 0 560 250');
   assert.equal(svg.querySelector('text.empty').textContent, 'no sweep curve yet');
   assert.equal(svg.querySelector('text.empty').getAttribute('visibility'), 'visible');
   log(client, 'fry', ['sc: none']);

@@ -8,6 +8,11 @@ test.after(closeAll);
 const URL = 'ws://broker.test:1885';
 const card = (window, host) => window.document.querySelector(`.card[data-host="${host}"]`);
 const plain = (x) => JSON.parse(JSON.stringify(x));
+// [label, value] of each row of a Battery tab list
+const rows = (e) => [...e.children].map(r => [r.firstChild.textContent, r.lastChild.textContent]);
+const TERM_ROWS = [['Output cap', '26.80 V'], ['Vbat_max', '29.00 V'], ['Iout_lim', '39.0 A'], ['Highest cell', '3.341 V'],
+  ['Battery current', '1.48 A'], ['DoD / recharge at', '0 % / 15 %'], ['Charge ceiling', '80 %'], ['Last full', '3.2 h ago, every 7.0 d'],
+  ['Pack temperature', '12..14 °C']];
 const cmds = (client, host) => client._publishes.filter(p => p.topic === `pv/log/${host}/cmd`).map(p => p.msg);
 const nStatus = (client, host) => cmds(client, host).filter(m => m === 'status').length;
 const log = (client, host, lines) => client.emit('message', `pv/log/${host}`, Buffer.from(lines.map(l => l + '\n').join('')));
@@ -92,13 +97,15 @@ test('status after the first lease and after a broker reconnect; reply renders t
   log(client, 'fry', TERMINATED);
   await settle();
   Dash.flush();
-  const e = card(window, 'fry').querySelector('.chg'), h = card(window, 'fry').querySelector('.top .cstate');
+  const e = card(window, 'fry').querySelector('.chg'), h = card(window, 'fry').querySelector('.tile .cstate');
   assert.equal(e.hidden, false);
-  assert.equal(e.textContent, 'cap 26.80 V · cell 3.341 V · DoD 0 % / 15 %');
+  assert.deepEqual(plain(rows(e)), TERM_ROWS);
   assert.equal(h.textContent, 'terminated (float)');
   assert.equal(h.className, 'cstate s-terminated');
-  assert.equal(h.nextElementSibling.className, 'mode', 'state sits left of the mode');
-  assert.equal(e.parentElement.className, 'more', 'cap/cell line sits in more info');
+  assert.equal(h.nextElementSibling.className, 'mode', 'state sits next to the mode in the tile');
+  assert.equal(e.closest('.view').dataset.view, 'battery', 'charger rows sit in the Battery tab');
+  assert.equal(card(window, 'fry').querySelector('.bstate').textContent, 'terminated (float)');
+  assert.equal(card(window, 'fry').querySelector('.nochg').hidden, true);
   assert.equal(e.classList.contains('stale'), false);
   // reconnect re-requests
   client.emit('connect');
@@ -107,11 +114,11 @@ test('status after the first lease and after a broker reconnect; reply renders t
     '  holiday ON (on)  quiet days 3/3 (gaps 0)  today: discharging 0.0h, mean 0.10/2.30A', 'OK: status']);
   await settle();
   Dash.flush();
-  assert.equal(e.textContent, 'cell 3.402 V stale');
-  assert.equal(card(window, 'fry').querySelector('.more .holiday .hstate').textContent, 'holiday ON');
+  assert.deepEqual(plain(rows(e)), [['Highest cell', '3.402 V stale'], ['Battery current', '0.00 A stale']]);
+  assert.equal(card(window, 'fry').querySelector('.battery .holiday .hstate').textContent, 'on');
   assert.equal(h.textContent, 'hold (load-following)');
   assert.equal(h.className, 'cstate s-hold');
-  assert.equal(e.querySelector('.dim').textContent, 'cell 3.402 V stale');
+  assert.deepEqual([...e.querySelectorAll('.dim dd')].map(d => d.textContent), ['3.402 V stale', '0.00 A stale']);
 });
 
 test('status: every CFG.chargerMs from the tick, single in flight, one retry on a timeout, none without a link', async () => {
@@ -154,15 +161,17 @@ test('BLE enable sequence asks for status; charging colour class; more info carr
   await until(() => Dash.devices.get('fbuck') && Dash.devices.get('fbuck').chg, 3000, 'status reply');
   assert.ok(dev.writes.includes('status'));
   Dash.flush();
-  const more = card(window, 'fbuck').querySelector('details.more');
-  more.open = true; await settle(5); Dash.flush();
-  const info = more.querySelector('.info').textContent;
-  assert.match(info, /Vbat_max 29\.00 V · Iout_lim 39\.0 A/);
-  assert.match(info, /ibat 1\.48 A/);
-  assert.match(info, /ceiling 80 % · last full 3\.2 h ago/);
-  assert.doesNotMatch(info, /holiday/, 'holiday state sits in the switch row');
-  assert.equal(more.querySelector('.holiday').textContent, 'holiday offautoonoffquiet days 0/3');
-  assert.match(info, /pack 12\.\.14 °C/);
+  const bat = card(window, 'fbuck').querySelector('.view.battery');
+  const r = Object.fromEntries(rows(bat.querySelector('.chg')));
+  assert.equal(r.Vbat_max, '29.00 V');
+  assert.equal(r.Iout_lim, '39.0 A');
+  assert.equal(r['Battery current'], '1.48 A');
+  assert.equal(r['Charge ceiling'], '80 %');
+  assert.equal(r['Last full'], '3.2 h ago, every 7.0 d');
+  assert.ok(!Object.keys(r).some(k => /holiday/i.test(k)), 'holiday state sits in its own panel');
+  assert.deepEqual(plain(rows(bat.querySelector('.holiday .rows'))), [['State', 'off'], ['Quiet days', '0 / 3']]);
+  assert.deepEqual([...bat.querySelectorAll('.holiday button')].map(b => b.textContent), ['auto', 'on', 'off']);
+  assert.equal(r['Pack temperature'], '12..14 °C');
   Dash.devices.get('fbuck').chg = Dash.parseChargerStatus(CHARGING);
   Dash.flush(); Dash.ingest(Dash.devices.get('fbuck'), { fields: { P: 1 }, ts: 0 }, 'test'); Dash.flush();
   assert.equal(card(window, 'fbuck').querySelector('.cstate').className, 'cstate s-charging');
@@ -219,7 +228,7 @@ test('snapshot: dev.chg round trip, restored as stale until a fresh reply', asyn
   b.Dash.flush();
   const e = card(b.window, 'fry').querySelector('.chg');
   assert.equal(e.hidden, false);
-  assert.equal(e.textContent, 'cap 26.80 V · cell 3.341 V · DoD 0 % / 15 %');
+  assert.deepEqual(plain(rows(e)), TERM_ROWS);
   assert.equal(e.classList.contains('stale'), true);
   assert.equal(card(b.window, 'fry').querySelector('.cstate').className, 'cstate s-terminated stale');
   assert.equal(b.Dash.devices.get('bad').chg, null);
@@ -234,7 +243,7 @@ test('snapshot: dev.chg round trip, restored as stale until a fresh reply', asyn
   assert.equal(await q2, true);
   b.Dash.flush();
   assert.equal(e.classList.contains('stale'), false);
-  assert.match(e.textContent, /^cap 28\.40 V/);
+  assert.deepEqual(plain(rows(e)[0]), ['Output cap', '28.40 V']);
 });
 
 test('mode time: parsed from the status reply', async () => {
@@ -283,7 +292,7 @@ test('holiday switch: hidden without holiday mode, sends the mode, applies the r
   log(client, 'fry', ['x']);
   const dev = Dash.devices.get('fry');
   Dash.flush();
-  const hol = card(window, 'fry').querySelector('.more .holiday');
+  const hol = card(window, 'fry').querySelector('.battery .holiday');
   assert.equal(hol.hidden, true, 'no status yet');
   const show = (lines) => { dev.chg = Dash.parseChargerStatus(lines); log(client, 'fry', ['y']); Dash.flush(); };
   show(CHARGING);
@@ -314,4 +323,32 @@ test('holiday switch: hidden without holiday mode, sends the mode, applies the r
   assert.ok(dev.logNew.some(e => e.cls === 'err' && /holiday_charge first/.test(e.text)));
   assert.equal(await Dash.setHoliday(dev, 'bogus'), false);
   assert.equal(cmds(client, 'fry').filter(m => m.startsWith('holiday')).length, 2);
+});
+
+test('fleet summary: solar sums live converters, battery = live Vout x freshest BMS current, age and stale marks', async () => {
+  const { window, Dash } = await loadDash({ mqtt: false });
+  let t = 1_763_400_000_000;
+  window.Date.now = () => t;
+  const f = window.document.getElementById('fleet'), sol = f.querySelector('.solar'), bat = f.querySelector('.bat');
+  Dash.flush();
+  assert.equal(sol.hidden, true); assert.equal(bat.hidden, true);
+  const a = Dash.getDevice('a'), b = Dash.getDevice('b');
+  Dash.ingest(a, { fields: { P: 412, Uo: 27.1, E_today: 3400 }, ts: t }, 'test');
+  Dash.ingest(b, { fields: { P: 0.4, Uo: 26.8, E_today: 2100 }, ts: t }, 'test');
+  Dash.flush();
+  assert.equal(sol.textContent, '412Wsolar · 5.50 kWh today');
+  assert.equal(bat.hidden, true, 'no BMS current yet');
+  a.chg = Dash.parseChargerStatus(['Charger: charging',
+    '  BMS vcell_high=3.380V (ok, 1s ago)  ibat=14.80A (ok, 0s ago)  ahSinceFull=0.49Ah (bms)  vout_avg=27.10V']);
+  Dash.flush();
+  assert.equal(bat.hidden, false);
+  assert.equal(bat.textContent, '+401Wbattery · 27.1 V · +14.8 A');
+  assert.equal(bat.classList.contains('stale'), false);
+  t += 120000; Dash.tick();
+  assert.match(bat.textContent, / · 2 min ago$/);
+  b.chg = Dash.parseChargerStatus(['Charger: PARTIAL HOLD',
+    '  BMS vcell_high=3.340V (stale/na, 300s ago)  ibat=-3.70A (stale/na, 300s ago)  ahSinceFull=0.49Ah (bms)  vout_avg=26.80V']);
+  Dash.flush();
+  assert.match(bat.textContent, /^-99\.2Wbattery · 26\.8 V · -3\.7 A stale · 5 min ago$/, 'freshest reply wins');
+  assert.equal(bat.classList.contains('stale'), true);
 });
