@@ -611,7 +611,10 @@ low maximum half grown (x0.76-0.94, below the 0.94 re-scan threshold) and the ne
 
 Retry: a scan that stays and started while the operating point had been off its reference for 15 s (the trigger's
 condition, whatever made the scan due, e.g. an overdue periodic scan once a hold's limit ends) re-scans once 60 s
-later; the re-scan starts at the new reference, so it does not chain. Full suite (231 scenarios) against the gate
+later; the re-scan starts at the new reference, so it chains only while Vin or power keep changing (a `nearGo` move
+that takes the point off its reference re-arms it too). Worst case is one scan per minute (60/h vs 12/h nominal),
+the cadence `scan_trigger` already allows. All numbers in this section are from pgx93; the Mac build differs (libm),
+e.g. wx-shade-cloud there reads 96.76 % and 168 s wrong peak with the retry. Full suite (231 scenarios) against the gate
 alone: result lines change in wx-shade-cloud (97.0 -> 97.3 %, wrong peak 103 -> 69 s, 9 -> 13 scans),
 wx-shade-learn (unchanged harvest, 93 vs 91 s), wx-morning-shade-a/-b (identical harvest and wrong peak),
 cv-hold-partial-shade (97.8 -> 96.5 %, 64 -> 106 s), wx-hold-shade (fail -> pass) and wx-sweep-learn-off, whose
