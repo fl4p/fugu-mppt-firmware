@@ -612,6 +612,7 @@ class BatteryCharger {
     float _cvIbat = NAN; // [A] CV hold: pack-current target
     std::atomic<float> _joinIlim{NAN}; // [A] terminated and joined: output-current limit holding ibat ~0 (NAN = none)
     std::atomic<float> _capIlim{NAN}; // [A] ibat_pack_max: output-current limit (NAN = none)
+    std::atomic<float> _lateIlim{NAN}; // [A] bulk with a late cell frame: output-current limit (NAN = none)
     uint32_t _capIbT = 0; // its last ibat frame
     bool _capCut = false; // that frame cut the limit proportionally
     uint32_t _joinIbT = 0; // its last ibat frame
@@ -1378,6 +1379,8 @@ public:
         bool balancingMode = false;
 
         bool batDataOk = batSt.haveValidCellVoltage() and std::isfinite(params.Cbat);
+        const bool lateI = std::isfinite(_lateIlim.load(RLX)); // the late current cap held the bus down
+        if (!batDataOk || !cellLateCap()) _lateIlim.store(NAN, RLX);
         bool nowTerm = bool(termCond) || termCond.stalePaused(); // a stale pause holds float as a latch does
         if (!nowTerm) _termJoin = false;
         auto nowUs = wallClockUs();
@@ -1626,7 +1629,7 @@ public:
                 _staleCap = (!nowTerm && std::isfinite(params.Cbat) && batSt.vcell_high > 0 &&
                              batSt.vcell_high < params.cv_min + STALE_HOLD_CELL_MARGIN &&
                              std::isfinite(batSt.vout_avg.get()) && bus > 0 && age < t0 + span)
-                                ? fmaxf(floorV, fminf(from, bus + STALE_HOLD_HEADROOM))
+                                ? fmaxf(floorV, lateI && from < params.Vbat_max ? from : fminf(from, bus + STALE_HOLD_HEADROOM))
                                 : NAN;
             }
             float to = floorV;
@@ -1650,13 +1653,17 @@ public:
             // ride the falling-edge glide if it's still ramping, otherwise jump
             const float prev = vpack_pin;
             vpack_pin = _floatGlide.active() ? _floatGlide.value(nowUs) : params.Vbat_max;
-            // a late cell frame: cap at the averaged bus voltage instead of charging blind until the cells expire
+            // a late cell frame: cap at the averaged bus voltage instead of charging blind until the cells expire,
+            // and halve the output current (a Vout reading that drops under the cap defeats the voltage cap). The
+            // voltage cap then holds: the bus the halved current lowers is no reference
             if (cellLateCap()) {
-                const float bus = fminf(batSt.vout_avg.get(), voutNow) + 0.1f; // the bus itself overcharges at the knee
+                float bus = fminf(batSt.vout_avg.get(), voutNow) + 0.1f; // the bus itself overcharges at the knee
+                if (lateI && prev < vpack_pin) bus = prev; // a released pin (sweep, mode change) recaps from the bus
+                else if (ioutNow > 0.f) _lateIlim.store(fmaxf(0.5f * fminf(ioutNow, Iout_max()), IOUT_LIM_FLOOR), RLX);
                 if (bus > 0.1f) {
                     if (!(prev < vpack_pin))
-                        ESP_LOGW("charger", "cell frame late (%u s): holding %.2fV",
-                                 (unsigned) coarseTicksToSec(batSt.cellAgeTicks()), bus);
+                        ESP_LOGW("charger", "cell frame late (%u s): holding %.2fV, %.1fA",
+                                 (unsigned) coarseTicksToSec(batSt.cellAgeTicks()), bus, _lateIlim.load(RLX));
                     vpack_pin = fminf(fminf(vpack_pin, bus), std::isfinite(prev) ? prev : vpack_pin);
                 }
             }
@@ -1956,6 +1963,7 @@ public:
         if (const float v = _cvIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
         if (const float v = _capIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
         if (const float v = _joinIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
+        if (const float v = _lateIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
         lim = fminf(lim, _pLim.load(RLX));
 #if CONFIG_FUGU_WITH_WIRE_GUARD
         const float wireCap = wireGuard.ioutCap();

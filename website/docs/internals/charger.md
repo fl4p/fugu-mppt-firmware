@@ -100,6 +100,13 @@ the bus voltage itself at the knee can charge the highest cell past `cv_ceiling`
 tapers. A late frame can therefore stop the converter until the next frame arrives or the data
 turns stale.
 
+The voltage cap relies on the converter's own Vout reading. A reading that drops once the cap
+limits the converter follows the cap down and keeps the current flowing. The late frame therefore
+also limits the output current to half of its value when the frame went late (at least 0.25 A).
+The voltage cap then holds its value instead of following the bus, which the lower current pulls
+down; a sweep or mode change that releases it caps again from the bus. If the data turns stale, the [stale cell data](#stale-cell-data) ramp starts from that held
+value. The current limit ends with the next frame or when the data turns stale.
+
 ### Stale near full
 
 Without cell feedback, a Vout reading that is low by more than

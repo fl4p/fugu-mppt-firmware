@@ -265,6 +265,8 @@
 //     cv-hold-stale-knee  cv-hold-pair's pack near the top, no BMS frames for 1000 s from 30 s (bulk at the knee): the
 //                      cell stays below cv_ceiling (3.70 V when bulk runs blind until the cells expire); unit 1's
 //                      Vout_max stays below Vbat_max from gap + 60 s until the cells expire; charging resumes after it
+//     cv-hold-stale-knee-cverr  the same, unit 2's Vout reading 0.8 V low while its Vout cap limits it; both: unit 2's
+//                      current from gap + 60 s at most 75 % of the 20 s before the gap, at least 1 A
 //     cv-hold-ripple   cv-hold-pair with a sawtooth on unit 1's Vout reading (SIM_RIPPLE p-p, 0.8 V; SIM_RIPPLE_P period,
 //                      1.3 s): the pair checks, unit 1 >= 25 % of the hold current; -solo: unit 2 down, the pair checks
 //     all: no ceiling latch, the plant's highest cell stays below cv_ceiling. Unit 2's output current follows
@@ -4559,7 +4561,7 @@ static int runPvemuBuck(const std::string &name) {
 // Vout sensor error [V]: idle, both units converting, converting alone; linear in 0..2 A own and 0..5 A sibling
 // current, so no step at a threshold
 struct VoutErr {
-    float idle = 0, both = 0, alone = 0;
+    float idle = 0, both = 0, alone = 0, cv = 0; // cv: added while the unit's Vout cap limits it
     [[nodiscard]] float at(float own, float other) const {
         const float s = std::clamp(other / 5.f, 0.f, 1.f), w = std::clamp(own / 2.f, 0.f, 1.f);
         return idle + (alone + (both - alone) * s - idle) * w;
@@ -4575,6 +4577,7 @@ static struct TopBus {
     CoulombCounter::Rtc q2{}; // unit 2's BMS-charge block, kept across its soft resets
     float rBus = 0.02f, pv = 560, tau2 = 0.3f; // cable [Ohm], PV power per unit [W], unit 2 output lag [s]
     float i2 = 0, iload = 0, err1 = 0, vcell = 0, ibat = 0, base = 2; // base: house load [A]
+    bool lim2 = false; // unit 2 held by its Vout cap (last step)
     double ah = 0, wh = 0, tTop = 0; // charge and energy into the pack, time with the cell at the top
     float load[4] = {0, 30, 30, 0}; // W, on s, off s, from t
     float rip = 0, ripP = 1.3f; // unit 1's Vout reading: sawtooth p-p [V], period [s]
@@ -4673,7 +4676,7 @@ static void topTick() {
         T.bms.deliver(*c2);
     }
     T.err1 = T.err[0].at(i1, T.i2) + (T.rip > 0 ? T.rip * (float) (std::fmod(t / T.ripP, 1.0) - 0.5) : 0.f);
-    const float v2 = vbus + T.err[1].at(T.i2, i1);
+    const float v2 = vbus + T.err[1].at(T.i2, i1) + (T.lim2 ? T.err[1].cv : 0.f);
     if (T.st2 == TopBus::WAIT) {
         const bool fresh = c2->batSt.haveValidCellVoltage(), full = fullHoldsOff(*c2);
         const bool waiting = c2->hasBmsCellSource() && (!c2->terminationDecided() || !fresh);
@@ -4684,8 +4687,10 @@ static void topTick() {
     if (T.st2 >= TopBus::SWEEP) {
         float cap = T.pv / vbus;
         if (T.st2 == TopBus::SWEEP) cap *= (float) ((t - T.sweep2) / SWEEP_S);
-        tgt = std::clamp(T.i2 + (c2->Vout_max() - v2) / R, 0.f, std::min(cap, c2->Iout_max()));
-    }
+        const float hi = std::min(cap, c2->Iout_max());
+        tgt = std::clamp(T.i2 + (c2->Vout_max() - v2) / R, 0.f, hi);
+        T.lim2 = tgt < hi - 0.1f;
+    } else T.lim2 = false;
     T.i2 += (tgt - T.i2) * (1.f - expf(-dt / T.tau2));
     if (c2 && t >= T.lf2) {
         T.lf2 = t + lfPeriod * 1e-6;
@@ -4714,7 +4719,8 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         sc != "cv-hold-dawn-full-idle" && sc != "cv-hold-dawn-full-offset" && sc != "cv-hold-stale-full" &&
         sc != "cv-hold-stale-full-offset" && sc != "cv-hold-stale-bulk" && sc != "cv-hold-stale-drain" &&
         sc != "cv-hold-stale-reboot" && sc != "cv-hold-stale-dod" &&
-        sc != "cv-hold-stale-sag" && sc != "cv-hold-stale-knee" && sc != "cv-hold-stale-restore") {
+        sc != "cv-hold-stale-sag" && sc != "cv-hold-stale-knee" && sc != "cv-hold-stale-knee-cverr" &&
+        sc != "cv-hold-stale-restore") {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4762,9 +4768,11 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         topOfCharge(T.pack, -130.f);
         T.bal = false, T.gap[0] = 300, T.gap[1] = 900, tEnd = 1300;
     }
-    const bool knee = sc == "cv-hold-stale-knee";
+    const bool knee = sc == "cv-hold-stale-knee" || sc == "cv-hold-stale-knee-cverr";
     if (knee) T.gap[0] = 30, T.gap[1] = 1000, tEnd = 1200;
-    double kneeVmax = 0, kneeIb = 0, kneeN = 0;
+    if (sc == "cv-hold-stale-knee-cverr") T.err[1].cv = -0.8f; // reads 0.8 V low while its Vout cap limits it
+    double kneeVmax = 0, kneeIb = 0, kneeN = 0, kneeI[2][2] = {}, kneeIn[2] = {};
+    float kneeCell = 0;
     // cv-hold-restore-*: unit 1 (the full controller) soft-reset 10 s ago with a kept latch (full 120 s ago), its boot
     // sweep runs, BMS frames from 25 s: the latch returns while it converts; unit 2 stays down. -race: BMS frames from
     // the start, the latch returns mid-sweep, and an RT update runs inside every shutdown (after the PWM disable, before the
@@ -4987,6 +4995,11 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         staleOff2 |= T.u2 && T.gap[0] >= 0 && tb >= T.gap[0] && tb < T.gap[0] + T.gap[1] && staleFull(*T.u2);
         if (knee && tb >= T.gap[0] + 60 && tb < T.gap[0] + 170) kneeVmax = std::max(kneeVmax, (double) mppt.charger.Vout_max());
         if (knee && tb >= tEnd - 60) kneeIb += T.ibat, ++kneeN;
+        if (knee && tb < T.gap[0] + 170) {
+            const int w = tb >= T.gap[0] + 60 ? 1 : tb >= T.gap[0] - 20 && tb < T.gap[0] ? 0 : -1;
+            if (w >= 0) kneeI[w][0] += T.ibat - T.i2 + T.iload, kneeI[w][1] += T.i2, ++kneeIn[w];
+            if (tb >= T.gap[0]) kneeCell = std::max(kneeCell, T.vcell);
+        }
         if (staleDrain || staleDod || staleSag) {
             const uint8_t st = staleFull(mppt.charger) ? 1 : staleSt ? 2 : 0;
             if (staleSt == 1 && st == 2) ++staleRel, printf("%9.2f >>> unit 1 stale-full released, cell %.3f\n", tb, T.vcell);
@@ -5165,7 +5178,12 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         const double ib = kneeN ? kneeIb / kneeN : NAN;
         printf("== CVHOLD %s: unit 1 Vout_max max %.3f V from gap + 60 to + 170 s (Vbat_max %.3f), mean ibat %.2f A over"
                " the last 60 s\n", name.c_str(), kneeVmax, mppt.charger.params.Vbat_max, ib);
+        auto m = [&](int w, int u) { return kneeIn[w] ? kneeI[w][u] / kneeIn[w] : NAN; };
+        printf("== CVHOLD %s: unit 1/2 current %.1f/%.1f A before the gap, %.1f/%.1f A from gap + 60 to + 170 s, cell max"
+               " %.3f V in the gap\n", name.c_str(), m(0, 0), m(0, 1), m(1, 0), m(1, 1), kneeCell);
         need(kneeVmax < mppt.charger.params.Vbat_max - 0.1f, "late cell frame: bulk cap released");
+        need(m(1, 1) <= 0.75 * m(0, 1), "late cell frame: unit 2's current not cut");
+        need(m(1, 1) >= 1.0, "late cell frame: unit 2 stopped");
         need(ib > 2.0, "no charging after the gap");
     }
     if (staleBulk) {
@@ -5243,7 +5261,7 @@ static int runCvHold(const std::string &name, const std::string &sc) {
         printf("== CVDAY %s: %s%s%s\n", name.c_str(), ok ? "PASS" : "FAIL", ok ? "" : ": ", why.c_str());
         return ok ? 0 : 1;
     }
-    if (gapEnd >= 0 && !staleBulk && sc != "cv-hold-stale-knee") {
+    if (gapEnd >= 0 && !staleBulk && !knee) {
         printf("== CVHOLD %s gap %.0f..%.0f s: paused unit 1 %d, unit 2 %d; both running again at %.0f s\n", name.c_str(),
                T.gap[0], gapEnd, (int) paused[0], (int) paused[1], resumeAt);
         need(paused[0] && paused[1], "no stale pause");
