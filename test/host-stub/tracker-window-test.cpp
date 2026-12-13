@@ -86,6 +86,35 @@ int main() {
         assert(entries == 1 && exits == 0 && k.slowMode);
     }
 
+    {
+        // the same plant at a 20 W MPP (below Tracker::VinSlowBandMinP, where the slow limit cycle swings past the
+        // band): the band is not armed, so neither the limit cycle nor the battery step resets the record
+        Tracker k;
+        float d = 2000, vout = 27;
+        auto vin = [&] { return vout * 4100.f / d; };
+        auto run = [&](int ms) {
+            for (int i = 0; i < ms / 2; ++i) {
+                loopWallClockUs_ += 2000;
+                const float v = vin(), p = 20.f * (1 - 0.002f * (v - 55) * (v - 55));
+                d += 0.2f * k.update(p, (uint16_t) d, v, [] { return 150.f; });
+            }
+        };
+        loopWallClockUs_ += 1'000'000;
+        k.resetDirection(false, vin());
+        run(90'000);
+        int exits = 0;
+        for (int i = 0; i < 60; ++i) {
+            const bool was = k.slowMode;
+            run(1000);
+            exits += was && !k.slowMode;
+        }
+        vout = 26;
+        run(1100);
+        printf("20 W: slow-mode exits in steady light %d, battery step: Vin %.2f V, slow %d, record %.1f W\n", exits, vin(),
+               k.slowMode, k.maxPowerPoint.power);
+        assert(exits == 0 && k.slowMode && k.maxPowerPoint.power > 0);
+    }
+
     MeanAccumulator a;
     for (unsigned i = 0; i < 200000; ++i) a.add(i & 1 ? 3.f : 5.f);
     printf("MeanAccumulator after 200000 adds: num %u mean %.4f\n", (unsigned) a.num, a.getMean());

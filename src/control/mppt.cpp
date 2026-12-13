@@ -108,6 +108,7 @@ void MpptController::update() {
     // periodic sweep / scan
     // Skip while the battery is full / output-voltage-limited (CV): there's no MPP to find,
     // and ramping duty from 0 would just dump a charge pulse into a full pack (recharge-after-full).
+    // A partial hold takes the pulse: it blocks only while its Vout limiter holds (CV).
     // Also wait out any pending backoff — a scheduled re-sweep firing into an active trip
     // timer would stall under the same livelock that startCondition() guards against.
     // A limiter's touch (D term on a reading jump, under 250 ms, not past its limit) is no CV hold.

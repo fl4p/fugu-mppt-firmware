@@ -1506,12 +1506,25 @@ static void test_bal_partial_hold_suspended() {
     c.termCond.reset();
     frames(c, 3.34f, 0.f, 5, true);
     CHECK(c.partialHold(), "partial hold after a full");
+    CHECK(c.chargeHold() && !c.sweepHold(), "partial hold: a charge hold, no full hold (sweeps and scans allowed)");
     c.balanceNow();
     frames(c, 3.34f, 0.f, 2, true);
     CHECK(!c.partialHold(), "balance due: partial ceiling suspended");
     c.balanceSkip();
     frames(c, 3.34f, 0.f, 2, true);
     CHECK(c.partialHold() && !c.balanceDue(), "skipped: partial hold again");
+}
+
+// a cold pack in a partial hold: the cold block is a full hold (no sweeps or scans), the partial hold alone is not
+static void test_partial_cold_full_hold() {
+    BatteryCharger c; c.params = balParams(); c.params.partial_charge = 0.8f; setWallClockUs(1'000'000ULL);
+    latch(c, true);
+    CHECK(c.sweepHold(), "terminated: full hold");
+    c.termCond.reset();
+    frames(c, 3.34f, 0.f, 5, true);
+    CHECK(c.partialHold() && !c.sweepHold(), "partial hold: no full hold");
+    for (int i = 0; i < 3; ++i) c.batSt.setTemp(0, -5.f), frames(c, 3.34f, 0.f, 1, true);
+    CHECK(c.chargeBlocked() && c.sweepHold(), "cold in the partial hold: full hold (blocked %d)", (int) c.chargeBlocked());
 }
 
 static void test_bal_rtc() {
@@ -2658,6 +2671,7 @@ int main() {
     test_bal_stale_resume_log();
     test_bal_approach_recovery();
     test_bal_partial_hold_suspended();
+    test_partial_cold_full_hold();
     test_bal_rtc();
     test_cloud_dip_does_not_latch();
     test_low_current_above_line_still_latches();

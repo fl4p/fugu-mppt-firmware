@@ -604,6 +604,7 @@ void test_bat_temp_cold_block_and_hysteresis() {
     charger.update(13.3f, 0.0f, true);
     TEST_ASSERT_TRUE(charger.chargeBlocked());
     TEST_ASSERT_TRUE(charger.chargeHold());
+    TEST_ASSERT_TRUE(charger.sweepHold()); // blocks sweeps and scans
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.25f, charger.Iout_max()); // no ibat: idle at the floor, never 0
     charger.batSt.setTemp(0, 1.0f); // inside the 2 °C band: still blocked
     charger.update(13.3f, 0.0f, true);
@@ -775,6 +776,7 @@ void test_partial_hold_cycle() {
     driveEocFeedback(charger, charger.params.cv_min + 0.10f, 12);
     TEST_ASSERT_TRUE(bool(charger.termCond));
     TEST_ASSERT_FALSE(charger.partialHold()); // termination has precedence
+    TEST_ASSERT_TRUE(charger.sweepHold());
     TEST_ASSERT_TRUE(charger.lastFullUs() != 0);
 
     // Discharge 60 Ah: termination releases at 56 Ah, hold is not yet on (deficit > ceiling).
@@ -788,6 +790,7 @@ void test_partial_hold_cycle() {
     driveFrames(charger, 3.33f, 8.0f, 4);
     TEST_ASSERT_TRUE(charger.partialHold());
     TEST_ASSERT_TRUE(charger.chargeHold());
+    TEST_ASSERT_FALSE(charger.sweepHold()); // sweeps and scans stay allowed
     float pin0 = charger.Vout_max();
     driveFrames(charger, 3.33f, 8.0f, 10); // pack still charging: pin steps down
     TEST_ASSERT_TRUE(charger.Vout_max() < pin0 - 0.05f);
