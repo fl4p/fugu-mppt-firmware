@@ -11,6 +11,24 @@
 
 #include "net_guard.h"
 
+#include <cstdlib>
+#include <new>
+
+static TaskHandle_t volatile s_rtcTask = nullptr;
+
+HeapRtcScope::HeapRtcScope() { s_rtcTask = xTaskGetCurrentTaskHandle(); }
+
+HeapRtcScope::~HeapRtcScope() { s_rtcTask = nullptr; }
+
+void *operator new(size_t n) {
+    if (!n) n = 1;
+    void *p = s_rtcTask && s_rtcTask == xTaskGetCurrentTaskHandle()
+                  ? heap_caps_malloc_prefer(n, 2, MALLOC_CAP_RTCRAM, MALLOC_CAP_DEFAULT)
+                  : malloc(n);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+
 // Last failed allocation. Written by the hook on any task/core, read under s_mux by the printer.
 struct AllocFail {
     uint32_t size, caps, freeB;

@@ -7,3 +7,11 @@
 void heapDiagBegin();
 
 void heapDiagLf(uint32_t nowMs);
+
+// operator new on the task holding a HeapRtcScope prefers RTC fast RAM, which is not DMA-capable
+// and otherwise idle, so a transient working set there leaves DMA memory to Wi-Fi/lwIP.
+// One scope at a time.
+struct HeapRtcScope {
+    HeapRtcScope();
+    ~HeapRtcScope();
+};

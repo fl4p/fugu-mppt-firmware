@@ -40,6 +40,7 @@
 #include <esp_timer.h>
 #ifdef CONFIG_FUGU_WITH_TELE_PMINI
 #include "tele_packet.h"
+#include "sys/heap_diag.h"
 #include <memory>
 static std::unique_ptr<TelePacketEncoder> s_packetEncoder;
 static TelePacketBatch s_packetBatch;
@@ -47,6 +48,18 @@ static std::vector<std::string> s_packetPending;
 static size_t s_packetHead = 0;
 static uint32_t s_encodeMaxUs = 0, s_encodeCalls = 0, s_encodeMaxHeap = 0;
 #endif
+
+std::string teleUdpStats() {
+#ifdef CONFIG_FUGU_WITH_TELE_PMINI
+    if (s_encodeCalls) {
+        char b[64];
+        snprintf(b, sizeof b, ", pmini %u batches, max %u us, drop %u B", unsigned(s_encodeCalls),
+                 unsigned(s_encodeMaxUs), unsigned(s_encodeMaxHeap));
+        return b;
+    }
+#endif
+    return {};
+}
 
 void teleUdpResetPackets() {
 #ifdef CONFIG_FUGU_WITH_TELE_PMINI
@@ -501,10 +514,12 @@ static void sendBinaryBatch(const IPAddress &dst, uint16_t port, Compressor &com
 // tamp) never stalls production. SPSC: producer = onTick thread, consumer = this task.
 void TelemetryService::flushTask(void *arg) {
     auto *self = static_cast<TelemetryService *>(arg);
-    for (;;) {
+    while (!self->_stop) {
         self->flushQueue(mppt.tele.influxdbHost);
         vTaskDelay(pdMS_TO_TICKS(20));
     }
+    self->_parked = true;   // holds nothing here; onStop deletes the task
+    for (;;) vTaskSuspend(nullptr);
 }
 
 // Sends AT MOST ONE datagram per call, and ONLY when the batch is full (~MSS). flushTask calls
@@ -533,7 +548,11 @@ void TelemetryService::flushQueue(const IPAddress &addr) {
                 const size_t freeBefore = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
                 const bool mon = heap_caps_monitor_local_minimum_free_size_start() == ESP_OK;
                 const auto started = esp_timer_get_time();
-                const bool ok = s_packetEncoder->pack(s_packetBatch.raw, CONFIG_TCP_MSS, s_packetPending);
+                bool ok;
+                {
+                    HeapRtcScope rtc;
+                    ok = s_packetEncoder->pack(s_packetBatch.raw, CONFIG_TCP_MSS, s_packetPending);
+                }
                 const auto elapsed = uint32_t(esp_timer_get_time() - started);
                 if (mon) {
                     const size_t low = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);

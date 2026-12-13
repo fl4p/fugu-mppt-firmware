@@ -81,6 +81,12 @@ archive: libstdc++.a
 entries:
     new_opnt (noflash)
 
+# replaces libstdc++'s new_op (kept in IRAM by rt_iram.lf)
+[mapping:rt_extra_heap_new]
+archive: libmain.a
+entries:
+    heap_diag:_Znwj (noflash)
+
 # protection and shutdown path: a protection trip must not wait for flash
 [mapping:rt_extra_shutdown]
 archive: libmain.a

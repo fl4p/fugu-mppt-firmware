@@ -16,6 +16,7 @@
 #include "tele_core.h"
 
 void teleUdpResetPackets();
+std::string teleUdpStats();     // telemetry.cpp: pmini encode stats since start, "" without pmini
 void teleUdpLoadCompressor();  // telemetry.cpp: cache the UDP wire's compressor
 
 extern MpptController mppt;
@@ -27,7 +28,7 @@ public:
     // The UDP target it flushes points to, once a host is configured/resolved.
     std::string statusDetail() const override {
         const auto &host = mppt.tele.influxdbHost;
-        return host ? std::string("→ ") + host.toString().c_str() : std::string();
+        return (host ? std::string("→ ") + host.toString().c_str() : std::string()) + teleUdpStats();
     }
 
 protected:
@@ -53,7 +54,15 @@ protected:
     }
     void onStop() override {                            // delete the task -> frees CPU + its stack
         g_teleUdpActive = false;
-        if (_flushTask) { vTaskDelete(_flushTask); _flushTask = nullptr; }
+        if (_flushTask) {
+            // Deleting it mid-encode/send leaked its heap (bench: -2.4..-3 KB per restart): ask, wait
+            // for it to park between flushes, delete it there; force only if stuck (~1 s).
+            _stop = true;
+            for (int i = 0; i < 50 && !_parked; ++i) vTaskDelay(pdMS_TO_TICKS(20));
+            vTaskDelete(_flushTask);
+            _flushTask = nullptr;
+            _stop = _parked = false;
+        }
         teleUdpResetPackets();
     }
     void onTick() override {
@@ -67,6 +76,7 @@ private:
     void flushQueue(const IPAddress &addr);
 
     TaskHandle_t _flushTask = nullptr;
+    volatile bool _stop = false, _parked = false;
 };
 
 inline TelemetryService telemetryService;

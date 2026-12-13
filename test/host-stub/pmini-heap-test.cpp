@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <new>
 
 static size_t live = 0, peak = 0;
@@ -43,7 +44,50 @@ static std::string point(SymbolTable &t, int i) {
     return p.take();
 }
 
+// Shape of MpptController::telemetry(): a few fields per point, extras every 10/20/40 points,
+// and the symbol table's periodic full-table frames.
+static std::string sparsePoint(SymbolTable &t, unsigned n) {
+    BinaryLineProtocol p(t, "mppt"); p.addTag("device", "bench");
+    const float s = std::sin(n * 0.03f) + float(n * 7919 % 100) * 1e-3f;
+    p.addField("I", 3.2f + s, 3); p.addField("Ui", 38.2f + s, 2); p.addField("Uo", 27.1f + 0.01f * s, 2);
+    p.addField("P", 90.0f + 9 * s, 2); p.addField("E", 1234.5f + n * 1e-3f, 1);
+    if (n % 20 == 0) { p.addField("pwm_dir_f", s, 2); p.addField("mppt_state", 2); p.addField("Ro", 12.f + s, 2); }
+    if (n % 40 == 0) {
+        p.addField("mcu_temp", 45.f + s, 1); p.addField("lag", int(n % 300)); p.addField("heap", int(20000 + n % 5000));
+        p.addField("vcell", 3.33f, 3); p.addField("bms_age", int(n % 10)); p.addField("chg", 0);
+    }
+    p.addField("pwm_duty", int(800 + n % 50));
+    if (n % 10 == 0) { p.addField("pwm_ls_duty", int(700 + n % 50)); p.addField("pwm_dcm", false); }
+    p.setTimeMs();
+    return p.take();
+}
+
+// Many batches as telemetry.cpp packs them: every allocation is returned after each batch.
+static void noGrowth() {
+    SymbolTable table;
+    TelePacketEncoder encoder;
+    TelePacketBatch batch;
+    std::vector<std::string> packets;
+    size_t base = 0, worst = 0;
+    for (unsigned b = 0, n = 0; b < 600; ++b) {
+        for (;;) {
+            const std::string pt = sparsePoint(table, n);
+            if (!batch.fits(pt.size())) break;
+            batch.append(pt, 0); ++n;
+        }
+        const size_t before = live; peak = live;
+        assert(encoder.pack(batch.raw, 1440, packets));
+        worst = std::max(worst, peak - before);
+        batch.clear(); packets.clear();
+        if (b == 10) base = live;
+        assert(b <= 10 || live == base);
+    }
+    printf("sparse stream: 600 batches, live after each %zu B, peak %zu B\n", base, worst);
+    assert(worst <= 5632);
+}
+
 int main() {
+    noGrowth();
     SymbolTable table;
     TelePacketEncoder encoder;
     size_t worst = 0;
