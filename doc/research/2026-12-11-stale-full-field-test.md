@@ -48,3 +48,7 @@ Retest sequence (2026-12-13 correction: a restart *while stale* exercises the RT
    `BMS cells stale near full (…, terminated): converter held off`; fry holds off on its normal latch; both near 0 W
    until the unpause, then `stale-full hold-off ended: cells fresh`. Fail: flat converts after the release.
 5. Release the locks; record the log lines here.
+
+Scheduled 2026-12-13: havan Paseo 6e351c2e runs this sequence unattended every 30 min 10:00-14:30 UTC on 12-15..12-21
+once both units report float with fresh cells (gate lock `testb-gate`, done file `~/.cache/testb-restored-latch.done`
+on havan), and records the result here.
