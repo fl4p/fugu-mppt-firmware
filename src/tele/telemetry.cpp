@@ -36,11 +36,11 @@
 #include "ble/improv_ble.h"
 #include "console/console.h"
 #include "console/logging.h"
+#include "sys/heap_diag.h"
 #include <esp_wifi.h>
 #include <esp_timer.h>
 #ifdef CONFIG_FUGU_WITH_TELE_PMINI
 #include "tele_packet.h"
-#include "sys/heap_diag.h"
 #include <memory>
 static std::unique_ptr<TelePacketEncoder> s_packetEncoder;
 static TelePacketBatch s_packetBatch;
@@ -499,7 +499,12 @@ void teleUdpLoadCompressor() {
 static void sendBinaryBatch(const IPAddress &dst, uint16_t port, Compressor &comp, std::string &raw) {
     if (raw.empty()) return;
     std::string out(1, (char) comp.id());    // 1-byte tag so the receiver picks the decompressor
-    if (comp.packet((const uint8_t *) raw.data(), raw.size(), out)) {
+    bool ok;
+    {
+        HeapRtcScope rtc;
+        ok = comp.packet((const uint8_t *) raw.data(), raw.size(), out);
+    }
+    if (ok) {
         if (out.size() > CONFIG_TCP_MSS)
             ESP_LOGW("tele", "binary datagram %u B > MSS (raw %u)", (unsigned) out.size(), (unsigned) raw.size());
         bytesSent.fetch_add((uint32_t) udpSend(out.data(), out.size(), dst, port), std::memory_order_relaxed);
