@@ -237,10 +237,11 @@ common ones:
 | `SIM_TSHIFT` | Weather scenarios: events, result windows and run length that many seconds later; the weather of t = 0 until then |
 | `SIM_V=1` | Print the firmware log in weather and shade runs |
 | `SIM_ADC_HZ` | ADC tick rate (default 450 Hz) |
-| `SIM_CONF` | Conf overrides, for example `coil.conf:L0=80e-6,vconv.conf:plant_c_out=470e-6` |
+| `SIM_CONF` | Conf overrides, for example `coil.conf:L0=80e-6,vconv.conf:plant_c_out=470e-6`; a key replaces the earlier value |
 | `SIM_RING`, `SIM_PLANT` | Board plant preset from `test/host-stub/plant_boards.h` (ringing, diode drop, dead time, losses), and per-field overrides. Weather scenarios default to a preset; `SIM_RING=ideal` selects the lossless `vconv_mock` plant |
 | `SIM_DRV` | Gate-driver timing, `mcpwm` or `ledc` |
 | `SIM_NOISE` | Replay sensor noise recorded on a converter (`test/host-stub/noise/*.fnz`) |
+| `SIM_INA_US` | INA226 conversion time T in µs: output current reads as its mean over [t − 2T, t − T], output voltage over [t − T, t] (continuous shunt and bus conversion, no averaging) |
 | `SIM_PV_EXACT` | Exact PV string model |
 | `SIM_FINE`, `SIM_TTRACE` | Per-tick sensor trace, or one line per tracker decision, between two times |
 | `SIM_PDUMP` | Binary per-tick dump to a file |

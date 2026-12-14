@@ -177,6 +177,8 @@
 //   SIM_TTRACE=t0,t1 /tmp/mppt-sim wx-dusk      # one line per tracker decision (duty, Vin, P, direction, LS) in t0..t1
 //   SIM_PDUMP=<file>  per RT tick float32 t, Iout ewm, Vout ewm, HS count, slow mode, PV power; SIM_HOLD=t: wx runs hold the duty from t [s]
 //   SIM_DC=ta,duty,tb  wx runs: console `dc duty` at ta [s], `mppt` at tb [s]
+//   SIM_INA_US=T  Iout/Vout read as INA226 conversion means (continuous shunt+bus, AVG 1): Iout over [t-2T, t-T],
+//     Vout over [t-T, t]; the plant steps in 10 us pieces (flat 332, fry 1100)
 //   SIM_CIN=t,passes,pass_ms,dv  wx runs: console `cin-probe` at t [s]; SIM_TELE=<file>: t Ui P duty every 20 ms
 //   SIM_KICK=t,counts[,period]  wx runs: the duty jumps by counts at t [s] while tracking (again every period [s]);
 //     with SIM_HOLD=t+1 the P&O stays put there, so only scans and sweeps can bring it back
@@ -450,6 +452,33 @@ static double tNow() { return (double) esp_timer_get_time() * 1e-6; }
 // ---- measured sensor noise (SIM_NOISE) ----
 float (*g_simSenseHook)(uint8_t ch, float x) = nullptr;
 bool g_simAdcMute = false;
+
+// SIM_INA_US=T: INA226 continuous shunt+bus conversion, AVG 1: Iout = mean over [t-2T, t-T], Vout over [t-T, t]
+void (*g_simInaStep)(float) = nullptr;
+float (*g_simInaSense)(uint8_t, float) = nullptr;
+static constexpr float kInaSub = 10e-6f;
+static size_t g_inaM = 0, g_inaHead = 0;
+static std::vector<std::pair<float, float>> g_inaRing(512);
+
+static void inaStep(float dt) {
+    const int n = std::max(1, (int) std::lround(dt / kInaSub));
+    for (int k = 0; k < n; ++k) {
+        g_vconv.stepSeconds(dt / (float) n, 39000);
+        g_inaRing[g_inaHead++ % g_inaRing.size()] = {g_vconv.getIoutSense(), g_vconv.getVoutSense()};
+    }
+}
+
+static float inaSense(uint8_t ch, float x) {
+    if (ch != 1 && ch != 2) return x;
+    const size_t off = ch == 2 ? g_inaM : 0;
+    if (g_inaHead < off + g_inaM) return x;
+    float sum = 0;
+    for (size_t k = 0; k < g_inaM; ++k) {
+        auto &e = g_inaRing[(g_inaHead - 1 - off - k) % g_inaRing.size()];
+        sum += ch == 2 ? e.first : e.second;
+    }
+    return sum / (float) g_inaM;
+}
 static struct {
     float fs[3], lsb[3], iRef = 1, gain = 1, exp = 1;
     uint64_t ofs = 0; // ticks
@@ -845,8 +874,22 @@ static void traceLine(const char *pfx = "") {
 
 static void writeConf(const std::string &dir, const char *file,
                       const std::vector<std::pair<std::string, std::string>> &kv) {
-    std::string p = dir + "/" + file;
-    FILE *f = ::fopen(p.c_str(), "a");
+    // replaces a key instead of appending a duplicate (the firmware's parser warns on those)
+    std::string p = dir + "/" + file, keep;
+    if (FILE *f = ::fopen(p.c_str(), "r")) {
+        char buf[512];
+        while (fgets(buf, sizeof buf, f)) {
+            std::string l = buf, k = l.substr(0, l.find('='));
+            k.erase(0, k.find_first_not_of(" \t"));
+            k.erase(k.find_last_not_of(" \t\r\n") + 1);
+            bool drop = l.find('=') != std::string::npos && l.find('#') > l.find('=');
+            if (drop) drop = std::any_of(kv.begin(), kv.end(), [&](auto &e) { return e.first == k; });
+            if (!drop) keep += l;
+        }
+        fclose(f);
+    }
+    FILE *f = ::fopen(p.c_str(), "w");
+    fputs(keep.c_str(), f);
     for (auto &[k, v]: kv) fprintf(f, "\n%s=%s\n", k.c_str(), v.c_str());
     fclose(f);
 }
@@ -5762,6 +5805,12 @@ static int simMain(int argc, char **argv) {
         setenv("SIM_CONF", c.c_str(), 1);
     }
     if (const char *n = getenv("SIM_NOISE"); n && *n) noiseLoad(n);
+    if (const char *e = getenv("SIM_INA_US"); e && atof(e) > 0) {
+        g_inaM = std::max<size_t>(1, (size_t) std::lround(atof(e) * 1e-6 / kInaSub));
+        if (2 * g_inaM + 1 > g_inaRing.size()) g_inaRing.resize(2 * g_inaM + 1);
+        g_simInaStep = inaStep, g_simInaSense = inaSense;
+        printf("# INA226 aperture %.0f us (Iout/Vout window means, %zu x %.0f us)\n", atof(e), g_inaM, kInaSub * 1e6);
+    }
     if (const char *e = getenv("SIM_VOUT_GLITCH")) {
         static float (*prev)(uint8_t, float) = g_simSenseHook;
         static double t0 = 0, ms = 0, per = 0;

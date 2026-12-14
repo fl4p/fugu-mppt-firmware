@@ -205,6 +205,38 @@ So the sim clears the fit and the firmware's filter chain as modelled, and a fla
 read low. It adds limited evidence for a real capacitance shortfall on flat (candidate 1): candidates 3-4 remain open
 where they depend on what the sim omits. The LCR measurement remains the test.
 
+### Sim gaps closed: flat's filters and INA226 timing (2026-12-14)
+
+Two of the gaps above, closed in mppt-sim and rerun on vup (results are not bit-identical to the Mac runs above):
+
+- `SIM_INA_US=T` reads output current as its mean over [t-2T, t-T] and output voltage over [t-T, t], the INA226's
+  continuous shunt-then-bus conversion without averaging (T = 332 us on flat, 1100 us on fry, from their
+  `sensor.conf`); the plant steps in 10 us pieces for it.
+- flat's output filter lengths: `lv_i_filt_len`, `lv_v_filt_len`, `hv_i_filt_len` = 60 (`hv_v_filt_len` stays 20),
+  as logged by flat.
+
+Fixed tau = 0, probe at 75 s, 5 passes, 6 and 18 W x 1000 and 2000 ms per row. Raw lines:
+`doc/research/cin-probe/sim-2026-12-14/matrix.txt`.
+
+| Model                     | plant C_in | fitted C (mF) | vs plant      |
+|---------------------------|------------|---------------|---------------|
+| flat, sim defaults        | 0.963 mF   | 0.975-0.984   | +1.2..+2.2 %  |
+| flat, INA 332 us          | 0.963 mF   | 0.975-0.994   | +1.2..+3.2 %  |
+| flat, filt_len 60         | 0.963 mF   | 0.972-0.984   | +0.9..+2.2 %  |
+| flat, INA 332 us + 60     | 0.963 mF   | 0.976-0.993   | +1.3..+3.1 %  |
+| fry, INA 1100 us          | 1.523 mF   | 1.551-1.564   | +1.8..+2.7 %  |
+
+`--fit-tau` changes C by at most 0.7 %. The 18 W / 2000 ms flat runs carry the UNRELIABLE flag (cap term < 2 % of P).
+Known-bad check of the aperture model: `SIM_INA_US=20000` (output samples lagging ~10-30 ms) gave flat 0.997 mF with
+fixed tau and a fitted tau of 47.6 +- 8.9 ms (C 0.974), so the model takes effect; even that lag moves C by +3.5 %,
+upward.
+
+With flat's filters and INA timing in the model, flat with its full bank still reads within +3.1 % of the plant, not
+the ~-50 % of the hardware. Output-side measurement timing and filter length are thereby excluded as the cause as far
+as this plant model goes (ideal Vin ADC, no ESR, steady sun). That leaves a real capacitance shortfall on flat
+(candidate 1) and the effects the sim still omits (dawn dynamics, ESR, the panel's own capacitance,
+direction-dependent losses); the LCR measurement of C11/C12 remains the test.
+
 ## Tooling issues found
 
 - `etc/cin_probe.py run --mqtt` with no broker argument evaluated `$MQTT_HOST` when building the parser, before

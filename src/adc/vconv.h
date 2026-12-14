@@ -21,6 +21,8 @@ class ADC_VConv;
 #ifdef FUGU_HOST_SIM
 extern float (*g_simSenseHook)(uint8_t ch, float x); // host sim: measured sensor noise
 extern bool g_simAdcMute; // host sim: the plant runs, no sample is delivered
+extern void (*g_simInaStep)(float dt); // host sim: steps the plant, recording sub-tick output samples
+extern float (*g_simInaSense)(uint8_t ch, float x); // host sim: INA226 conversion-window means
 #endif
 
 static bool adc_vconv_periodic_timer_callback(void *arg);
@@ -74,6 +76,10 @@ public:
             // gross stall can't become a multi-ms catch-up spike).
             if (ticks > kMaxCatchupTicks) ticks = kMaxCatchupTicks;
             const float dt = 1e-6f * (float) (1000000u / std::max<uint32_t>(adcFreq_, 1)); // timer period, whole us
+#ifdef FUGU_HOST_SIM
+            if (g_simInaStep) g_simInaStep(dt * (float) ticks);
+            else
+#endif
             g_vconv.stepSeconds(dt * (float) ticks, 39000);
         }
 #ifdef FUGU_HOST_SIM
@@ -95,6 +101,9 @@ public:
             case 4: x = g_vconv.ntcV;         sigma = noiseNtc_;  break;
             default: x = 0.0f; break;
         }
+#ifdef FUGU_HOST_SIM
+        if (g_simInaSense) x = g_simInaSense(readingChannel_, x);
+#endif
         if (sigma > 0.0f) x += sigma * gaussian01();
 #ifdef FUGU_HOST_SIM
         if (g_simSenseHook) x = g_simSenseHook(readingChannel_, x);

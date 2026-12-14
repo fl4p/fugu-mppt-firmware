@@ -1,0 +1,23 @@
+flat_base_6W_1000 | 0 dup |  | C_in  = 0.976 +- 0.003 mF  (eta*C 0.947, eta 0.9  | tau-fit: C_in  = 0.976 +- 0.004 mF  (eta*C  tau   = 1.20 +- 10.42 ms  (P behin 
+flat_ina_6W_1000 | 0 dup | INA226 aperture 332 us | C_in  = 0.978 +- 0.003 mF  (eta*C 0.949, eta 0.9  | tau-fit: C_in  = 0.980 +- 0.005 mF  (eta*C  tau   = -7.56 +- 12.60 ms  (P behi 
+flat_f60_6W_1000 | 0 dup |  | C_in  = 0.975 +- 0.003 mF  (eta*C 0.946, eta 0.9  | tau-fit: C_in  = 0.977 +- 0.003 mF  (eta*C  tau   = -11.86 +- 10.93 ms  (P beh 
+flat_both_6W_1000 | 0 dup | INA226 aperture 332 us | C_in  = 0.979 +- 0.001 mF  (eta*C 0.950, eta 0.9  | tau-fit: C_in  = 0.979 +- 0.003 mF  (eta*C  tau   = 0.01 +- 2.19 ms  (P behind 
+fry_ina_6W_1000 | 0 dup | INA226 aperture 1100 us | C_in  = 1.551 +- 0.003 mF  (eta*C 1.505, eta 0.9  | tau-fit: C_in  = 1.561 +- 0.005 mF  (eta*C  tau   = 8.17 +- 3.67 ms  (P behind 
+flat_base_6W_2000 | 0 dup |  | C_in  = 0.975 +- 0.002 mF  (eta*C 0.946, eta 0.9  | tau-fit: C_in  = 0.972 +- 0.006 mF  (eta*C  tau   = 3.77 +- 8.12 ms  (P behind 
+flat_ina_6W_2000 | 0 dup | INA226 aperture 332 us | C_in  = 0.975 +- 0.004 mF  (eta*C 0.946, eta 0.9  | tau-fit: C_in  = 0.972 +- 0.007 mF  (eta*C  tau   = 3.97 +- 9.24 ms  (P behind 
+flat_f60_6W_2000 | 0 dup |  | C_in  = 0.972 +- 0.003 mF  (eta*C 0.943, eta 0.9  | tau-fit: C_in  = 0.968 +- 0.005 mF  (eta*C  tau   = 7.40 +- 8.15 ms  (P behind 
+flat_both_6W_2000 | 0 dup | INA226 aperture 332 us | C_in  = 0.976 +- 0.002 mF  (eta*C 0.946, eta 0.9  | tau-fit: C_in  = 0.976 +- 0.003 mF  (eta*C  tau   = 0.75 +- 2.47 ms  (P behind 
+fry_ina_6W_2000 | 0 dup | INA226 aperture 1100 us | C_in  = 1.551 +- 0.005 mF  (eta*C 1.504, eta 0.9  | tau-fit: C_in  = 1.551 +- 0.005 mF  (eta*C  tau   = 3.73 +- 6.94 ms  (P behind 
+flat_base_18W_1000 | 0 dup |  | C_in  = 0.984 +- 0.003 mF  (eta*C 0.954, eta 0.9  | tau-fit: C_in  = 0.984 +- 0.003 mF  (eta*C  tau   = -0.70 +- 1.26 ms  (P behin 
+flat_ina_18W_1000 | 0 dup | INA226 aperture 332 us | C_in  = 0.994 +- 0.003 mF  (eta*C 0.964, eta 0.9  | tau-fit: C_in  = 0.994 +- 0.003 mF  (eta*C  tau   = -0.10 +- 1.38 ms  (P behin 
+flat_f60_18W_1000 | 0 dup |  | C_in  = 0.984 +- 0.002 mF  (eta*C 0.954, eta 0.9  | tau-fit: C_in  = 0.984 +- 0.002 mF  (eta*C  tau   = -0.41 +- 1.16 ms  (P behin 
+flat_both_18W_1000 | 0 dup | INA226 aperture 332 us | C_in  = 0.993 +- 0.002 mF  (eta*C 0.963, eta 0.9  | tau-fit: C_in  = 0.993 +- 0.003 mF  (eta*C  tau   = 0.07 +- 1.21 ms  (P behind 
+fry_ina_18W_1000 | 0 dup | INA226 aperture 1100 us | C_in  = 1.564 +- 0.004 mF  (eta*C 1.517, eta 0.9  | tau-fit: C_in  = 1.565 +- 0.004 mF  (eta*C  tau   = 0.75 +- 1.70 ms  (P behind 
+flat_base_18W_2000 | 0 dup |  | C_in  = 0.976 +- 0.004 mF  (eta*C 0.947, eta 0.9 UNRELIABLE: the cap term is below 2 % of P (high  | tau-fit: C_in  = 0.975 +- 0.004 mF  (eta*C  tau   = 1.19 +- 1.92 ms  (P behind 
+flat_ina_18W_2000 | 0 dup | INA226 aperture 332 us | C_in  = 0.985 +- 0.004 mF  (eta*C 0.955, eta 0.9 UNRELIABLE: the cap term is below 2 % of P (high  | tau-fit: C_in  = 0.984 +- 0.004 mF  (eta*C  tau   = 1.89 +- 1.97 ms  (P behind 
+flat_f60_18W_2000 | 0 dup |  | C_in  = 0.976 +- 0.004 mF  (eta*C 0.947, eta 0.9 UNRELIABLE: the cap term is below 2 % of P (high  | tau-fit: C_in  = 0.976 +- 0.004 mF  (eta*C  tau   = 0.85 +- 1.88 ms  (P behind 
+flat_both_18W_2000 | 0 dup | INA226 aperture 332 us | C_in  = 0.985 +- 0.004 mF  (eta*C 0.955, eta 0.9 UNRELIABLE: the cap term is below 2 % of P (high  | tau-fit: C_in  = 0.985 +- 0.004 mF  (eta*C  tau   = 1.42 +- 1.90 ms  (P behind 
+fry_ina_18W_2000 | 0 dup | INA226 aperture 1100 us | C_in  = 1.562 +- 0.006 mF  (eta*C 1.516, eta 0.9  | tau-fit: C_in  = 1.561 +- 0.006 mF  (eta*C  tau   = 3.28 +- 1.99 ms  (P behind 
+# known-bad: SIM_INA_US=5000/20000, flat 6 W 1000 ms
+flat_ina5000 | C_in = 0.978 +- 0.003 mF | tau-fit C_in = 0.978, tau = -2.20 +- 11.84 ms
+flat_ina20000 | C_in = 0.997 +- 0.004 mF | tau-fit C_in = 0.974, tau = 47.59 +- 8.87 ms
