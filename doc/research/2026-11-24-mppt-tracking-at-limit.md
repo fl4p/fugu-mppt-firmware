@@ -617,6 +617,10 @@ Steady light means the 1-min ΔP stayed ≤ 15 % from 2 min before to 1 min afte
 - The 50 W floor (03ac1ef4) removes fry's < 50 W trips but not its 4 trips at 346–531 W. Those come from a slow leg
   or cycle of 1.4–2.3 V against a band of 1.0–1.25 V.
 
+Slow-mode Vin band, steady light 2026-12-14: flat 0 trips per MPPT hour (4.7 h; two candidates were 5-min age resets
+after replay), fry 0.9/h (4 in 4.5 h, 280–540 W, ~2 V downward legs at unchanged power, 3 within 95 s of a near-only
+scan), flapping no; clear sky, 1728-g80e9ed35 with the 50 W floor, no trip below 50 W, health clean.
+
 ## Scan floor shade case (2026-12-12)
 
 Daily shade watch, UTC daylight 07:30–17:00. Images: fry 1660-ge141e5b9, flat 1629-gb933940d (both contain
