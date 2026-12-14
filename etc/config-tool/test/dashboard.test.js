@@ -1137,7 +1137,16 @@ test('KPI formats: power, Vout and MPP at 3 significant digits, whole-degree tem
   assert.deepEqual(s(9.996), ['10.0', '10.0 V', '32 °C']);
   assert.deepEqual(s(27.14), ['27.1', '27.1 V', '32 °C']);
   assert.deepEqual(s(99.96), ['100', '100 V', '32 °C']);
-  assert.deepEqual(s(1234.4), ['1234', '1234 V', '32 °C']);
+  assert.deepEqual(s(1234.4), ['1.23', '1234 V', '32 °C']);
+  const unit = () => card(window, 's').querySelector('.pv').nextElementSibling.textContent;
+  assert.equal(unit(), 'kW');
+  assert.deepEqual(s(999.4), ['999', '999 V', '32 °C']);
+  assert.equal(unit(), 'W');
+  assert.equal(s(999.6)[0], '1.00');
+  Dash.ingest(Dash.getDevice('s'), { fields: { P: 5, P_max_today: 1210 }, ts: 1_763_400_000_001 }, 'test'); Dash.flush();
+  assert.equal(text(window, 's', '.peak'), '1.21 kW');
+  Dash.ingest(Dash.getDevice('s'), { fields: { P: 5, P_max_today: 402 }, ts: 1_763_400_000_002 }, 'test'); Dash.flush();
+  assert.equal(text(window, 's', '.peak'), '402 W');
   const b = window.document.getElementById('mqtt-connect');
   window._mqttClients[0].emit('connect');
   assert.equal(b.textContent, 'Disconnect');

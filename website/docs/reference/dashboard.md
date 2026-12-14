@@ -49,7 +49,7 @@ Each converter gets a tile, keyed by its hostname:
 | Field | Content |
 |---|---|
 | Header | Hostname and the age of the last data point: "Live · now" (up to 2 s), "Live · 8 s ago", or "Stale · 14 min ago" |
-| Power | Output power at three significant digits |
+| Power | Output power at three significant digits, in kW from 1 kW |
 | Status | Charger state above the control mode |
 | Footer | The most severe alert (trip, derate, then warn) with its message, else the energy of the day |
 
