@@ -18,6 +18,7 @@ void bmsBleStop();                          // disconnect, end scans
 void bmsBleTick(time_ms nowMs);             // connect, poll, deliver (network loop)
 bool bmsBleOwnsConn(uint16_t connHandle);   // the BMS link: GAP listeners of the console ignore its events
 bool bmsBleIsPeer(const uint8_t *addr);     // the BMS address (NimBLE order), connected or connecting
+bool bmsBleLinked();                        // the BMS link is up
 bool bmsBleBusy();                          // scanning or connecting: no other discovery may start
 bool bmsBleFeeding();                       // running and the charger's BMS source
 const char *bmsBleState();                  // short state for `svc list`
@@ -28,6 +29,7 @@ void bmsBleScanReport(time_ms nowMs);       // print finished `bms scan` results
 
 inline bool bmsBleOwnsConn(uint16_t) { return false; }
 inline bool bmsBleIsPeer(const uint8_t *) { return false; }
+inline bool bmsBleLinked() { return false; }
 inline bool bmsBleBusy() { return false; }
 inline bool bmsBleFeeding() { return false; }
 inline void bmsBleStop() {}

@@ -19,7 +19,7 @@ against the caravan ANT BMS `20:A1:11:02:23:45` (ANT-20PHB0TB120A, sw 20PHUB00-2
 | stale path | `svc off bms` at 14:18:38 UTC; 14:21:37 `Cell Voltage n/a, gliding vpPin 27.714V -> 28.400V over 5000ms, then to the fallback` (180 s) |
 | `bms scan 8` | `20:a1:11:02:23:45 -61 dBm ANT-BLE20PHUB svc ffe0 jk ant`, plus fugu-fry, fugu-flat and one unnamed device |
 
-## Defect: no notifications while the console's pairing window is open
+## Defect: no notifications while the console's pairing window is open (fixed 2026-12-14)
 
 After a `restart` with `bms_source=ble` the client connected 5 times but received 0 bytes (40 request timeouts;
 each link dropped after 30 s without a sample, then 5–20 s retry backoff) until uptime ~302 s, when the boot pairing window (300 s) closed; the next link delivered at
@@ -37,6 +37,35 @@ when the window is closed or no passkey is usable. NimBLE's pairing-request chec
 during every `ble pair` window. The cell data the charger holds expires 180 s after the last sample, so the fallback
 starts then; after the window closes, samples resume with the next successful link (retry backoff up to 120 s). The first test run worked only because the window had
 closed long before (uptime 823 s).
+
+### Fix and retest (2026-12-14)
+
+`secApply()` now holds level 4 for the window as before, except while a BMS link is up: then 4 holds only while a
+console link is connected and has not passed `encAudit` (`consoleUp && !auditOk`), else 1. The BMS client calls
+`bleSecApply()` on its connect and disconnect. Builds without BLE BMS behave as before.
+
+- Pairing enforcement: a Pairing Request arrives only on a connected console link, normally before its audit, so it
+  meets level 4. Two exceptions, both refusals (fail closed): a re-pairing on an audited link, and, with the BMS link
+  up, a request that arrives before NimBLE delivers CONNECT (`CONFIG_BT_NIMBLE_DEFER_CONN_EVENTS_UNTIL_CONNECT=y`
+  holds CONNECT, and with it `onConnect`, until the remote version and features are read, but not SMP). Hosts that
+  pair right after connecting (system settings, `bluetoothctl pair`) may need a second try then; ATT-triggered
+  pairing is held until CONNECT and unaffected. Found by an independent review of the first version, which keyed
+  on the console link alone and refused early requests in every build.
+- A BMS asking for pairing during the window now pairs Just Works (as with the window closed); its bond is deleted
+  on ENC_CHANGE as before.
+- Remaining blind case: an unpaired console client that stays connected during the window. Nothing drops a
+  plaintext console link, so a nearby central can hold the BMS feed silent until it disconnects; the charger then
+  runs on its stale-data fallback.
+
+Retest on bench139c (fleet-matched image below with the fix, ANT, batmon stopped 14:21:33–14:28:42 CET, latch set,
+2 bonds, `pair_window_s` 300):
+
+| Check | Result |
+|---|---|
+| boot window, no console client | uptime 100 s, window open 207 s, new bonds passkey: connected, 46 samples, 0 timeouts; `status` `vcell_high` 1 s old |
+| unpaired console client (havan hci0, bleak, no pairing) 14:23:44–14:24:31 | samples stuck at 52, timeouts 7 → 13, BMS link dropped after 30 s and reconnected (error 534) |
+| after that client disconnected | 64 samples 21 s later; 167 at 392 s |
+| early-pairing refusal, passkey pairing with the fix | not tested (no phone or passkey-capable client in range) |
 
 ## Heap
 
@@ -70,10 +99,32 @@ MQTT, bytes, free / min-ever:
   matching workloads, so this does not prove the option fails there; it shows no demonstrated headroom. Holding it
   off the fleet image until a matched fleet-config measurement is justified.
 
+### Fleet-matched config (2026-12-14)
+
+`sdkconfig.defaults;sdkconfig.d/fleet;sdkconfig.d/vconv_s3` (fleet options plus the plant simulator, MCPWM off),
+built from 80e9ed35 plus the fix, with and without `CONFIG_FUGU_WITH_BLE_BMS`; bench139c with `bms_source=mqtt`
+(the fleet image has no HA BMS), `tele` stopped (on fry/flat it runs). Static DIRAM +5744 B, flash +39.9 KB.
+
+| Image, state | uptime | INTERNAL | DMA |
+|---|---|---|---|
+| baseline | 215 s | 33228 / 27908 | 25464 / 20144 |
+| baseline | 792 s | 32948 / 27272 | 25168 / 19508 |
+| BLE_BMS, service off | 215 s | 23800 / 18492 | 16036 / 10728 |
+| BLE_BMS, service off | 798 s | 23356 / 18492 | 15592 / 10728 |
+| BLE_BMS, feeding (`bms_source=ble`, after `restart`) | 392 s | 23300 / 19024 | 15572 / 11260 |
+
+- Free heap with the service off: −9428 B and −9592 B (INTERNAL), the minimum −9416 B and −8780 B. About 5.7 KB of
+  it is static; the rest is allocated at runtime (not traced).
+- The connection costs little: feeding reads within 0.5 KB of the service-off readings.
+- fry/flat show 13–15 KB min-ever with `tele` on; the same cost would leave roughly 4–6 KB, above the 1.5 KB
+  min-ever at which littlefs writes failed on bench139c (12-10) but with a thin margin and no fleet soak. The option
+  stays off the fleet image.
+
 ## Open
 
-- Pairing window vs BMS link (above): needs a design change in the console's pairing policy or an accepted blind
-  window.
+- Pairing window vs BMS link: fixed (above), except an unpaired console client that stays connected. Dropping
+  unaudited console links after a timeout would close it but changes how lazily-pairing clients behave.
+- Passkey pairing with the fix, and the early-request refusal, not yet tested with a phone.
 - Heap: candidates are `CTRL_BLE_MAX_ACT` 5 → 3 (BMS_ADV soak measured ~1.1 KB per step), giving up a separate
   console connection while the BMS link is up, or dropping other features in a BLE BMS build.
 - Not tested: JBD, JK, Daly boards; OTA with the client connected; `bms_source` switching at runtime.

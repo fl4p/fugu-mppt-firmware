@@ -78,16 +78,24 @@ The client scans passively for the configured address for up to 10 s, then conne
 - An OTA over Wi-Fi releases the Bluetooth stack, and the client disconnects first. The link returns with the
   reboot.
 - The [setup access point](portal.md#heap-and-bluetooth) keeps Bluetooth on while the charger uses the client.
-- While the BLE console's [pairing window](ble.md#pairing-window) is open (after each boot for `pair_window_s`,
-  and after `ble pair`) and new bonds need the passkey, the link receives no replies: the Bluetooth stack drops
-  notifications on unencrypted links then. New bonds need the passkey with `ble_security=passkey`, and with
-  `justworks` once a first bond was made (see [Bond policy](ble.md#bond-policy)). The client drops the silent link
-  after 30 s and retries with the usual backoff. The charger's cell data expires 180 s after the last sample, so it
-  runs on its fallback until samples resume after the window.
 
 A lost link delivers nothing, so the charger's [stale-data fallback](../../internals/bms-feeds.md#stale-data-and-fallback)
 takes over after 180 s. The BMS client and the [BLE advert fallback](../../internals/bms-feeds.md#ble-advert-fallback)
 share the radio: the advert scan pauses while the client scans or connects.
+
+### Console pairing
+
+The BMS link shares the Bluetooth stack with the [BLE console](ble.md). While the console's
+[pairing window](ble.md#pairing-window) is open and new bonds need the passkey (`ble_security=passkey`, or
+`justworks` once a first bond was made, see [Bond policy](ble.md#bond-policy)), a console client that is connected
+but has not paired or re-encrypted yet silences the BMS link: the stack drops notifications on unencrypted links
+then. Replies resume once that console client has paired, re-encrypted with its bond, or disconnected.
+
+A console client that stays connected without pairing keeps the BMS link silent. The BMS client then drops the link
+after 30 s and retries with the usual backoff, and the charger's cell data expires 180 s after the last sample.
+
+While the BMS link is up, the console refuses a pairing request that arrives in the first moments of a connection;
+see the [pairing window](ble.md#pairing-window).
 
 ## Delivered values
 

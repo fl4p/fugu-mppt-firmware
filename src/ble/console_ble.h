@@ -57,6 +57,7 @@ bool blePairGated();          // security needs pairing, so the window applies
 uint32_t blePairRemainingS(); // 0 = window closed
 // The connected peer passed the pairing audit; console, Improv and OTA writes count only then.
 bool bleConsoleTrusted();
+void bleSecApply();           // re-evaluate the pairing security level (a BMS link came or went)
 // New random setup code (passkey unless ble_passkey is set); clears the failed-pairing lock. nullptr = OK.
 const char *bleSetupCodeNew();
 // `ble` console command: "" (status) | pair [s] | bonds | unpair <addr|all>. nullptr = OK, else error.

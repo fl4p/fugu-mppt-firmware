@@ -54,6 +54,11 @@ first bond; whether it keeps that bond across its own restarts depends on the pr
 needs a new window after each restart. A host that still holds a bond the device has deleted (after `ble unpair` or an
 NVS erase) must remove the device in its Bluetooth settings and pair again inside a window.
 
+In builds with the [BLE BMS client](bms.md), while its link is up and new bonds need the passkey, a pairing request
+that arrives in the first moments of a connection is refused. Hosts that pair as soon as they connect (pairing from the
+system Bluetooth settings, `bluetoothctl pair`) may need a second attempt; pairing that starts on the first console
+access is not affected.
+
 With `ble_security=none` the window does not apply: any device can connect and run read-only commands, and
 [Improv](#improv) accepts credentials whenever it is offered.
 

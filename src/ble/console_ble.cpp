@@ -260,12 +260,20 @@ static bool ltkOf(const ble_addr_t &a, uint8_t *ltk) {
 
 // Pairing Requests: refused (level 1) with the window closed or no passkey to use; level 4 refuses
 // one without the MITM or SC flag (legacy passkey pairing is crackable offline), and display-only IO
-// turns MITM into passkey entry.
+// turns MITM into passkey entry. Level >= 2 also drops notifications on unencrypted links host-wide,
+// so with a BMS link up 4 holds only while a console link is up and not yet audited. NimBLE defers
+// onConnect past the peer's first Pairing Request, so without a BMS link 4 holds for the whole window.
+static portMUX_TYPE secMux = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool consoleUp = false;
+
 static void secApply() {
     if (!linkEncRequired) return;
+    taskENTER_CRITICAL(&secMux);
     if (!pkMode) ble_hs_cfg.sm_io_cap = bondLatch ? BLE_HS_IO_DISPLAY_ONLY : BLE_HS_IO_NO_INPUT_OUTPUT;
     ble_hs_cfg.sm_sec_lvl = !pairOpen || ((pkMode || bondLatch) && !pkReady()) ? 1
-                            : pkMode || bondLatch ? 4 : MYNEWT_VAL(BLE_SM_LVL);
+                            : !(pkMode || bondLatch) ? MYNEWT_VAL(BLE_SM_LVL)
+                            : (consoleUp && !auditOk) || !bmsBleLinked() ? 4 : 1;
+    taskEXIT_CRITICAL(&secMux);
 }
 
 // on: a bond was kept. off (`ble unpair all`): only once NVS reads back 0 and the store is empty.
@@ -358,6 +366,7 @@ static void encAudit(uint16_t ch) {
     if (fresh && linkEncRequired && !bondLatch) latchSet(true);
     if (fresh) pkUnlock();
     auditOk = true;
+    secApply();
     ESP_LOGI(TAG, "%s %s", s, fresh ? "paired, new bond" : known ? "bonded, encrypted" : "paired, no bond");
 }
 
@@ -642,6 +651,8 @@ class ServerCallbacks : public BLEServerCallbacks {
         connBonds = bondCount();
         linkT = millis();
         linkStep = LINK_IDLE; // linkTick() on the network loop, never from this host callback
+        consoleUp = true;
+        secApply(); // before the peer's first SMP PDU (same host task)
 #endif
         txArmSettle = true; // hold the TX drain until the link speeds up (see TX_SETTLE_MS)
         ESP_LOGI(TAG, "client connected");
@@ -682,6 +693,10 @@ class ServerCallbacks : public BLEServerCallbacks {
             rxHoldN = 0;
             rxHoldOvf = rxSkipLine = false;
         }
+#if defined(CONFIG_BT_NIMBLE_ENABLED)
+        consoleUp = false;
+        secApply();
+#endif
         improvRxReset();
         removeLogCallback(bleLogWrite);
         { std::lock_guard<std::recursive_mutex> lk(txMutex); txBuf.clear(); txHead = 0; }
@@ -1079,6 +1094,12 @@ const char *bleSetupCodeNew() { return "not supported"; }
 #endif
 
 bool bleConsoleTrusted() { return auditOk; }
+
+void bleSecApply() {
+#if defined(CONFIG_BT_NIMBLE_ENABLED)
+    secApply();
+#endif
+}
 
 #else // !CONFIG_FUGU_WITH_BLE — no-op stubs so callers (and the service wrapper) link without the BLE stack
 

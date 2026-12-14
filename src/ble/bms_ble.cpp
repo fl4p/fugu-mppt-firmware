@@ -213,6 +213,7 @@ static int onGap(ble_gap_event *e, void *) {
                 break;
             }
             conn = e->connect.conn_handle;
+            bleSecApply();
             if (st == OFF) { // completed after bmsBleStop()
                 ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
                 break;
@@ -228,6 +229,7 @@ static int onGap(ble_gap_event *e, void *) {
             if (e->disconnect.conn.conn_handle == conn) {
                 lastErr = e->disconnect.reason;
                 conn = BLE_HS_CONN_HANDLE_NONE;
+                bleSecApply();
                 enter(IDLE);
             }
             break;
@@ -305,6 +307,8 @@ void bmsBleStop() {
 }
 
 bool bmsBleOwnsConn(uint16_t h) { return h != BLE_HS_CONN_HANDLE_NONE && h == conn; }
+
+bool bmsBleLinked() { return conn != BLE_HS_CONN_HANDLE_NONE; }
 
 bool bmsBleIsPeer(const uint8_t *a) { return st != OFF && proto && !memcmp(a, peer.val, 6); }
 
