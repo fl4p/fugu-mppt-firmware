@@ -1,0 +1,84 @@
+*this document is an LLM generated placeholder*
+
+# Heap budget for a BLE path to the BMS (plan, 2026-12-14)
+
+## Goal
+
+Free enough internal heap on the fleet image that one extra BLE role fits:
+
+- BMS_ADV (passive scan for batmon adverts) costs ~4.5 KB free heap. On bench139c 2026-12-13, its min-ever fell
+  from 9.6 to 1.6 KB within an hour.
+- BLE_BMS (GATT client to the BMS) costs 8-10 KB free (ANT test 12-13).
+
+Target: recover **≥ 8 KB** of steady free heap. Gate for fleet: min-ever ≥ 10 KB with the BLE feature on, over a
+**≥ 6 h** soak. The 25-minute A/B runs understated the tail every time so far (pmini 12-02, BMS_ADV 12-13).
+
+## Where we stand
+
+fry/flat on 1728-g80e9ed35, 12.5 h uptime (2026-12-14, `bootinfo`):
+
+| | free | min-ever | largest |
+|---|---|---|---|
+| fry | 23.0 KB | 12.2 KB | 13.3 KB |
+| flat | 19.3 KB | 12.0 KB | 13.3 KB |
+
+Already done: stack trim round 1 (b315d8e6, about −5 KB); msys_2 24→12 and MAX_ACT 6→3 (999686ec, +3.8 KB);
+pmini off; telnet Nagle fix.
+Breakdown reference: `plans/heap-breakdown-2026-11-23.md` (BLE ≈ 83 KB heap + 27 KB static, Wi-Fi ≈ 28.5 KB,
+mqtt 17 KB, mdns 5.3 KB, tele 4.6 KB, binary wire +3.9 KB).
+
+Unused stack today (high-water free bytes, `tasks`, fry / flat):
+
+| task | stack | never used | candidate |
+|---|---|---|---|
+| mqtt_task | 8192 | 5560 / 5564 | 7168 (−1.0 KB); a ~6 KB stack overflowed in a transport-error storm |
+| sys_evt | 4096 | 3308 / 3304 | 3072 (−1.0 KB); vprintf_mux logs on the caller's stack, see the logging-stack note |
+| arduino_events | 4096 | 2904 / 2900 | 3072 (−1.0 KB) via `-DARDUINO_NETWORK_EVENT_TASK_STACK_SIZE` |
+| btController | 3584 | 2828 / 2896 | none: IDF refuses less than `ESP_TASK_BT_CONTROLLER_STACK` |
+| teleflush | 4096 | 2648 / 2644 | 3072 (−1.0 KB); pmini=1 used more (1692 left) |
+| mdns | ~4.35 KB | 2216 / 2328 | see lever 2 |
+| nimble_host | 4096 | 1840 / 1852 | 3584 (−0.5 KB) |
+| loopRt, loopTask, esp_timer | trimmed in round 1 | 4.3-4.5 / 3.1 / 2.0 KB | leave: rare paths not exercised |
+
+## Levers, in test order
+
+1. **Stack trim round 2, ~4.5 KB.** The rows above. Keep ≥ 1.5 KB over the lowest high-water mark seen, with the
+   known heavy paths exercised: Wi-Fi teardown/AP loss for mqtt_task and sys_evt; a tele restart with binary=1 for
+   teleflush; BLE console connect plus OTA for nimble_host.
+2. **mDNS, ~5.3 KB.** Users are host-side discovery (`etc/fugu/discover.py` browses `_scope._tcp`; `ota.py` and
+   `fugu_console.py` use it) plus the telnet record. fry/flat are reached by MQTT, fixed DHCP leases and the NAT
+   scan, so mDNS may be dispensable on the fleet. Option: a `tele.conf`/`board.conf` switch, off on fry/flat.
+   **Fab's call**; measure the gain first.
+3. **NimBLE 5.0 support off, unknown gain.** `BT_NIMBLE_50_FEATURE_SUPPORT=y` with `EXT_ADV` off. Variant G ran
+   without it (console worked, crash unrelated); its heap share was never isolated.
+4. **NimBLE event pool, ~1 KB.** `TRANSPORT_EVT_COUNT` 30 × 70 B. A peripheral needs few; a scanner (BMS_ADV) needs
+   more for adv reports. Measure the drop count (`EVT_DISCARD`) under scan.
+5. **Incoming ACL pool, ~2.5 KB.** `TRANSPORT_ACL_FROM_LL_COUNT` 34 × 255 B was raised from 24 on purpose, to
+   hold a BLE OTA credit window (`plans/ota-radio-release-2026-11-23.md`). Going back to 24 means a smaller
+   credit window in `etc/ota_ble.py`. Costs BLE OTA speed; BLE OTA is the fallback path. Test throughput.
+6. **teleflush static buffers, 1.5-3.7 KB** held while the service is off, and the binary wire's +3.9 KB.
+   Only worth it if 1-5 fall short.
+
+Expected total from 1-4 alone: ~10 KB, with mDNS the largest single item.
+
+## Method
+
+- bench139c, a fleet-config image (`sdkconfig.d/fleet` + vconv + HA_BMS), one lever per image; same sequence per
+  run: boot, one `svc off ha`/`svc on ha`, one BLE console connect, then a soak.
+- Short screen: median of 8+ `heap` samples at 30 min, A/B against the unchanged image built the same day.
+- Levers that pass the screen go together into one image: ≥ 6 h soak with the BLE feature (BMS_ADV or BLE_BMS)
+  on, then `tasks` high-water. Gate as above.
+- Then fry/flat (lock, announce, `ota_mqtt.py -n` first). Watch Influx `mppt.heap_min` daily for a week.
+
+## Lessons from 2026-12-13
+
+- Hold the bench lock only while you can answer the channel. A 2 h background wait got the lock force-released
+  and the baseline soak was disturbed. Sample with a monitor that also surfaces channel messages, or post the
+  expected end time and check in.
+- Compare at equal uptime and with the same command sequence; one HA restart alone moved min-ever by ~8 KB.
+
+## Open decisions for Fab
+
+- mDNS on fry/flat: keep, or switch off for ~5 KB?
+- Which BLE BMS path is the target, BMS_ADV (needs ~5 KB) or BLE_BMS (needs ~10 KB)? This decides whether
+  levers 5-6 are needed at all.
