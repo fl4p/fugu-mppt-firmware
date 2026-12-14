@@ -155,3 +155,15 @@ The pre-set stop rule (INTERNAL min-ever < 10240) fired; reverted to pmini=0 at 
 On the S3 RTC fast RAM carries MALLOC_CAP_INTERNAL (`heap/port/esp32s3/memory_layout.c`), so the INTERNAL
 drop is mostly pmini's scratch in the RTC pool it was moved to; the DMA pool, where the 12-08 failures were,
 did not move. A rerun gated on DMA min-ever (and INTERNAL less the RTC pool) is a decision for Fab.
+
+## fry trial 2 2026-12-14..16 (DMA gate)
+
+RTC fast RAM's caps (`memory_layout.c`): RTCRAM at priority 0, DEFAULT|8BIT|INTERNAL at priority 2, never DMA.
+Any plain malloc falls back to it once DIRAM cannot serve; DMA allocations never land there. DIRAM is part of
+INTERNAL, so DMA min-ever >= 4 KB also leaves a non-DMA allocation >= 4 KB: the DMA floor covers both, INTERNAL
+stays only as a backstop (7168 B). Watcher verdict gap moved from INTERNAL to DMA (70763edf).
+
+`pmini 1` + `svc restart tele` on fry at 14:13 UTC (fry up 13.9 h, lows include the first trial: INTERNAL 9172,
+DMA 7472 B; flat on 1738 up 1.2 h: 13364 / 9192 B). havan `pmini-trial.timer` every 30 min to 12-16 14:13 UTC,
+log `~/pv/pmini-trial2.jsonl`. First reading 14:15: fry 8432 / 7472 B (pmini -740 B, DMA -0, 247 batches, max
+pack 166 ms), teleflush stack free 1664 B (pmini=0: ~2660); flat 13240 / 9068 B.
