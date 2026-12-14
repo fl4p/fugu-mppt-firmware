@@ -8,11 +8,14 @@ sidebar_position: 3
 The charger takes battery data from a BMS and regulates on the highest cell voltage instead of the pack voltage divided
 by the cell count.
 
-The firmware reads the BMS from MQTT topics, in builds with `CONFIG_FUGU_WITH_HA_BMS` from
-[Home Assistant entities](#home-assistant), and in builds with `CONFIG_FUGU_WITH_BLE_BMS` from a
-[Bluetooth BMS](#bluetooth-bms) it connects to itself. Any other BMS on BLE, CAN bus or RS485 connects through a
-bridge that publishes plain numbers to MQTT or Home Assistant, for example
-[batmon-ha](https://github.com/fl4p/batmon-ha) for Bluetooth BMSes.
+The firmware reads the BMS from one of three sources:
+
+- [MQTT topics](#topics);
+- [Home Assistant entities](#home-assistant), in builds with `CONFIG_FUGU_WITH_HA_BMS`;
+- a [Bluetooth BMS](#bluetooth-bms) it connects to itself, in builds with `CONFIG_FUGU_WITH_BLE_BMS`.
+
+Any other BMS on BLE, CAN bus or RS485 connects through a bridge that publishes plain numbers to MQTT or Home
+Assistant, for example [batmon-ha](https://github.com/fl4p/batmon-ha) for Bluetooth BMSes.
 
 ## Benefits
 
@@ -47,7 +50,7 @@ example `3.412`:
 | `cell_voltages_max_topic` | highest cell voltage, V | pack-voltage pinning, end-of-charge, termination |
 | `ibat_topic` | battery current, A, positive while charging | termination, recharge counter, `partial_charge` hold, temperature derating, `ibat_pack_max` |
 | `iout_lim_topic` | output-current limit, A (≥ 0) | overrides `charger.conf::iout_max` at runtime (old name `ibat_lim_topic`) |
-| `bat_temp_topic` | pack temperature, °C; up to 4 comma-separated topics | `bat_temp_min` / `bat_temp_derate` / `bat_temp_max` policy |
+| `bat_temp_topic` | pack temperature, °C; up to 4 comma-separated topics | `bat_temp_min`, `bat_temp_derate` and `bat_temp_max` policy |
 | `bat_charge_topic` | BMS remaining charge, Ah (≥ 0) | charge deficit since full, shared by all chargers on the BMS; see [recharge hysteresis](lfp-charging.md#recharge-hysteresis-dod-based-release) |
 | `bat_capacity_topic` | pack capacity, Ah (1..10000) | `charger.conf::bat_c=auto`, see [capacity from the BMS](../../reference/config/charger.md#capacity-from-the-bms) |
 | `bat_voltage_topic` | pack voltage, V | output wiring resistance fit (with `ibat_topic`); see [wire-fault protection](../../reference/config/limits.md#output-wire-fault-protection) |
@@ -58,9 +61,9 @@ A payload that is not a plain number (`unavailable`, `3.4V`) or is out of range 
 
 ## Home Assistant
 
-A build with `CONFIG_FUGU_WITH_HA_BMS=y` reads the same values from Home Assistant entities (service `ha`), used by
-the charger with `charger.conf::bms_source=ha`. Run these commands with your address, token and entities, and set
-the other entity keys of [`ha.conf`](../../reference/config/ha.md) the same way:
+A build with `CONFIG_FUGU_WITH_HA_BMS=y` reads the same values from Home Assistant entities (service `ha`). The
+charger uses them when `charger.conf::bms_source=ha`. Run these commands with your address, token and entities, and
+set the other entity keys of [`ha.conf`](../../reference/config/ha.md) the same way:
 
 ```
 set-config ha.conf url http://<home-assistant-ip>:8123
@@ -83,8 +86,8 @@ restart
 
 In builds with `CONFIG_FUGU_WITH_BLE_BMS`, the converter connects to one BMS over Bluetooth (service `bms`) and
 polls it, by default every 2 s. The charger uses the values when `charger.conf` has `bms_source=ble`. The client
-supports JBD (Xiaoxiang), JK (JK02), Daly and ANT boards from 2021 on, see
-[Protocols](../../reference/config/bms.md#protocols), and needs the `ble` service running.
+supports JBD (Xiaoxiang), JK (JK02), Daly and ANT boards from 2021 on (see
+[Protocols](../../reference/config/bms.md#protocols)). It needs the `ble` service running.
 
 To connect a BMS:
 
@@ -117,12 +120,12 @@ lists the keys and the connection behaviour.
 ## BLE advert fallback
 
 In builds with `CONFIG_FUGU_WITH_BMS_ADV`, the charger can take the BMS values from BLE advertisements while the
-MQTT, Home Assistant or Bluetooth BMS feed is down, for example during a broker or Wi-Fi outage. batmon-ha broadcasts each sample
-of one BMS as a short signed frame from a Bluetooth adapter in radio range of the converters (its `fugu_adv`
-options).
+MQTT, Home Assistant or Bluetooth BMS feed is down, for example during a broker or Wi-Fi outage. batmon-ha
+broadcasts each sample of one BMS as a short signed frame from a Bluetooth adapter in radio range of the converters
+(its `fugu_adv` options).
 
-Both ends need the same key of 32 to 64 hex digits (an even count), for example from `openssl rand -hex 16`: batmon-ha's `fugu_adv_key`
-and the converter's `ble.conf::bms_adv_key`:
+batmon-ha's `fugu_adv_key` and the converter's `ble.conf::bms_adv_key` must hold the same key of 32 to 64 hex digits
+(an even count), for example from `openssl rand -hex 16`. On the converter:
 
 ```
 set-config ble.conf bms_adv_key <hex key>
@@ -136,18 +139,24 @@ rules.
 
 ## Missing BMS data {#stale-data-and-fallback}
 
-BMS data is stale after 180 s without a message. The charger then falls back to the float voltage
-(`charger.conf::vout_max_fallback`, by default cells × `cv_float`) less `vout_offset_max`, regulated on its own Vout
-reading. It glides there; when the data dropped out mid-charge with the highest cell still below `cv_float` + 0.05 V,
-it first holds near the bus voltage and lowers the limit over 10 min. With the pack terminated, in a CV hold, or its
-highest cell within 0.05 V of `cv_eoc`, it turns the converter off. Fresh data ends that hold; without data, a pack
-idle below float voltage for 30 min, or a measured discharge, lets it charge again in short runs. [Stale data and fallback](../../internals/bms-feeds.md#stale-data-and-fallback) lists every case.
+BMS data is stale after 180 s without a message. Depending on the pack's state, the charger then does one of two
+things:
+
+- It falls back to the float voltage (`charger.conf::vout_max_fallback`, by default cells × `cv_float`) less
+  `vout_offset_max`, regulated on its own Vout reading. It glides there; when the data dropped out mid-charge with
+  the highest cell still below `cv_float` + 0.05 V, it first holds near the bus voltage and lowers the limit over
+  10 min.
+- With the pack terminated, in a CV hold, or its highest cell within 0.05 V of `cv_eoc`, it turns the converter off.
+  Fresh data ends that hold; without data, a pack idle below float voltage for 30 min, or a measured discharge, lets
+  it charge again in short runs.
+
+[Stale data and fallback](../../internals/bms-feeds.md#stale-data-and-fallback) lists every case.
 
 :::note
 `vout_max_fallback` must be greater than `vout_offset_max` (default 0.6 V). The firmware rejects a smaller value,
 including `0`, at boot. Setup fails and the converter stays off, with the console available to fix the file. When BMS
-data is missing, the converter holds the fallback voltage, except near full (above). No setting turns the fallback
-off.
+data is missing, the converter holds the fallback voltage, except in the near-full cases above. No setting turns the
+fallback off.
 :::
 
 :::warning

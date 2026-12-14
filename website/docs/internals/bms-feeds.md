@@ -16,15 +16,19 @@ default), Home Assistant entities (`ha`) or a Bluetooth BMS the converter polls 
 
 ## Payloads
 
-All MQTT payloads are a plain decimal number, for example `3.412`. The firmware logs and ignores a payload that is
-not: empty payloads, text such as Home Assistant's `unavailable`, numbers with a unit such as `3.4V`, `nan` or `inf`,
-and payloads of 32 bytes or more. Values out of range are ignored the same way: a cell or pack voltage ≤ 0, and a
-negative current limit, charge or cell spread. Two values are dropped without a log line: a temperature out of range
-(below), and `bat_capacity_topic` unless `charger.conf::bat_c=auto`, where only a value outside 1..10000 Ah is
-logged. An ignored frame on `cell_voltages_max_topic` leaves the last good
-value in use until it goes stale after 180 s (see [Stale data and fallback](#stale-data-and-fallback)).
+All MQTT payloads are a plain decimal number, for example `3.412`. The firmware logs and ignores:
 
-A temperature outside −40…100 °C drops that sensor, and a sensor without a frame for 1 h expires.
+- a payload that is not a plain number: empty payloads, text such as Home Assistant's `unavailable`, numbers with a
+  unit such as `3.4V`, `nan` or `inf`;
+- a payload of 32 bytes or more;
+- a value out of range: a cell or pack voltage ≤ 0, or a negative current limit, charge or cell spread.
+
+Two values are dropped without a log line: a temperature out of range (below), and `bat_capacity_topic` unless
+`charger.conf::bat_c=auto`, where only a value outside 1..10000 Ah is logged. A temperature outside −40…100 °C drops
+that sensor, and a sensor without a frame for 1 h expires.
+
+An ignored frame on `cell_voltages_max_topic` leaves the last good value in use until it goes stale after 180 s (see
+[Stale data and fallback](#stale-data-and-fallback)).
 
 ## Data flow
 
@@ -52,9 +56,9 @@ The charger uses the data in three places:
 ## BLE advert fallback
 
 In builds with `CONFIG_FUGU_WITH_BMS_ADV`, the charger can take the BMS values from BLE advertisements while the
-MQTT, Home Assistant or Bluetooth BMS feed is down. batmon-ha broadcasts each sample of one BMS as a short frame; the frame carries
-the highest cell voltage, battery current, pack voltage, remaining charge, capacity, cell spread and two
-temperatures.
+MQTT, Home Assistant or Bluetooth BMS feed is down. batmon-ha broadcasts each sample of one BMS as a short frame. The
+frame carries the highest cell voltage, battery current, pack voltage, remaining charge, capacity, cell spread and
+two temperatures.
 
 While `ble.conf::bms_adv_key` is set, the converter scans passively for 50 ms every second. It uses the frames only
 when:
@@ -82,8 +86,7 @@ advertisement after 60 s without a sample, so a lost BMS link still ends in
 ## Stale data and fallback
 
 A feed is stale when no message arrived for 180 s. `VCELL_EXPIRATION_TIME_SEC` in `src/charge/charger.h` sets this
-timeout, and the same timeout applies to `ibat`. The following table shows the output voltage limit in each
-situation:
+timeout, and the same timeout applies to `ibat`. The output voltage limit then depends on the situation:
 
 | Situation | Output voltage limit |
 |---|---|
@@ -99,8 +102,10 @@ situation:
 overcharge a full pack. Without cell data the limit applies to the converter's own Vout reading, so a configured BMS
 whose cells are missing or stale lowers it by `vout_offset_max`: a reading that is low by up to that much then still
 keeps the pack at or below float, and a full pack carries the load until the data returns. The effective limit is
-never above `charger.conf::vout_max`. A CV hold at `cv_eoc` pauses with the converter off and resumes on fresh data
-within 600 s ([stale pause](charger.md#stale-pause)). See also [stale cell data](charger.md#stale-cell-data).
+never above `charger.conf::vout_max`.
+
+A CV hold at `cv_eoc` pauses with the converter off and resumes on fresh data within 600 s
+([stale pause](charger.md#stale-pause)). See also [stale cell data](charger.md#stale-cell-data).
 
 Termination, the `partial_charge` hold, and recharge counting need a fresh `ibat` feed. Without it, the temperature
 policy falls back to an output-current limit.
