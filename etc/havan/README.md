@@ -65,6 +65,37 @@ timer `fugu-src-pull.timer` pulls it daily at 03:20 and updates both submodules.
 commands to fry or flat need `--no-lock-guard`: take the lock on the Mac first. The copy from May 2026 that
 it replaced is kept as `fugu_console.py.old-20260522`.
 
+## USB serial console logger
+
+`serial_logger.py` logs a USB-Serial/JTAG console (ESP32-S3) to a rotating file
+(`~/pv/serial/<name>.log`, 5 MB x 5) with UTC millisecond stamps. A partial line is flushed after
+0.5 s, with `##partial` appended, so a panic that stops mid-line still lands. When the port vanishes
+or re-enumerates, it is reopened. Stdlib only.
+
+It never sets DTR/RTS. The S3 resets when RTS is on while DTR is off. Measured on a bench S3 (12-13):
+
+| Access | Resets? |
+|---|---|
+| Logger open/close, SIGTERM, `kill -9`, USB re-enumeration | no |
+| Plain pyserial open/close | no |
+| pyserial with `dtr=False; rts=False` before open | yes |
+| pyserial `s.dtr=False` after open | yes |
+
+So never point miniterm or a pyserial tool that sets one line at a time at a converter's port.
+With no reader attached, the loop latency stayed the same. The first line after a reconnect can be
+two lines run together: the chip drops part of its buffer while nobody reads.
+
+One unit per device, with the port in `~/.config/fugu-serial/<name>.env` as
+`PORT=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_<MAC>-if00`:
+
+```bash
+scp etc/havan/serial_logger.py havan-ts:pv/ && ssh havan-ts 'mkdir -p ~/pv/serial ~/.config/fugu-serial'
+scp etc/havan/fugu-serial-logger@.service havan-ts:/tmp/ && ssh havan-ts 'sudo mv /tmp/fugu-serial-logger@.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now fugu-serial-logger@<name>'
+```
+
+Stop the unit before you flash over that port (esptool needs it exclusively). Tests:
+`.venv/bin/python3 -m pytest etc/test_serial_logger.py`.
+
 ## Plotting
 
 `etc/sweep_surface.py DEVICE [YYYY-MM-DD] [--png] [--open]` draws one UTC day of `sweep` (with `sweep_ascii` where

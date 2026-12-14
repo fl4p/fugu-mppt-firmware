@@ -1,0 +1,14 @@
+[Unit]
+Description=Fugu USB-Serial/JTAG console logger (%i)
+After=local-fs.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=5s
+User=fab
+EnvironmentFile=/home/fab/.config/fugu-serial/%i.env
+ExecStart=/usr/bin/python3 /home/fab/pv/serial_logger.py --port ${PORT} --log /home/fab/pv/serial/%i.log
+
+[Install]
+WantedBy=multi-user.target
