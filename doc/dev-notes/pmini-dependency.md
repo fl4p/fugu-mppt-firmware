@@ -82,17 +82,17 @@ the 2048-byte cap: max heap drop per encode 22.2 KB, min-ever internal 5.2 KB / 
 this refresh with 1536 bytes: 14.4 KB, min-ever 15.0 KB / 7.2 KB. The slowest encode stays
 near 200 ms in both (wall time on the low-priority flush task).
 
-## Local codec change 2026-12-08 (upstream pending)
+## Local codec change 2026-12-08 (upstream 243b5fc, 2026-12-14)
 
-The vendored `native/pmini_codec.{cpp,h}` now differ from revision 522c420: the encoder
+The vendored `native/pmini_codec.{cpp,h}` differed from revision 522c420 until upstream took the change: the encoder
 is heap-allocated with its histogram and dictionary scratch as members (off the caller's
 stack), takes columns on demand through `pminiEncodeColumns` (`pminiEncode` wraps it),
 writes rANS bytes straight into the output and reserves its symbol buffer instead of
 growing it by doubling. Output is byte-identical by the upstream golden test (one 32 x 8 matrix) and a one-off
 comparison of the saved fry/flat corpus in 148 batches of 1536 bytes (not a committed test); the
 committed native replay checks round trips at 2048 bytes (111 batches), not byte identity.
-`third_party/pmini.lock.json` carries the new hashes and a `local_changes` note; the same
-commit still has to land in fl4p/pmini, after which the lock's revision moves to it.
+fl4p/pmini 243b5fc carries the same files (upstream CTest, pytest and the sanitizer run pass);
+`third_party/pmini.lock.json` points at it.
 
 ## Heap on target 2026-12-13 (bench139c)
 

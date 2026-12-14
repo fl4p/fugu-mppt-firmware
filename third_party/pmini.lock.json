@@ -1,6 +1,6 @@
 {
   "project": "pmini",
-  "revision": "522c420edda63b7de4bac28f916ba8c9a2ecc24a",
+  "revision": "243b5fc2646ace62ca57c9a1ab7ca0f8e0f6768b",
   "files": [
     {
       "source": "native/pmini_codec.cpp",
@@ -28,6 +28,5 @@
       "sha256": "b7172de5c3c34a40460872c204894e739a938e60361c12384ca840c63996a2aa"
     }
   ],
-  "repository": "https://github.com/fl4p/pmini",
-  "local_changes": "native/pmini_codec.{cpp,h} carry fugu commit 'pmini: bound encoder working memory' on top of revision; upstream fl4p/pmini needs the same change"
+  "repository": "https://github.com/fl4p/pmini"
 }
