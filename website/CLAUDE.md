@@ -31,6 +31,8 @@ Rules in the root CLAUDE.md ("Documentation site") apply; this file adds the tra
   `TOPICS`/`ALSO` tables of `src/remark/docs-xlink.mjs`: `git grep -n <page-stem>` from the repo root.
 - **Publish from a checkout at origin/main.** The pre-push hook runs `etc/pre-push-tests.sh` from
   the pushing checkout; an older worktree lacks it and the push fails without saying why.
+- **Mac too busy to build** (the load guard blocks `docs-publish.sh`): add `--build-host pgx93`; the
+  site build then runs there over ssh and the guard lets it through.
 - **Config reference pages follow `docs/reference/config/converter.md`:** keys grouped by function
   under short headings, each table next to its explanation, enum values in the unit column, and
   examples whose values come from the code or a profile under `config/`. A table cell that grows

@@ -2,7 +2,10 @@
 # Commit files onto origin/main without touching the shared checkout's index or HEAD, build the docs from
 # that commit in a clean worktree, push by sha and wait for the Docs deploy.
 #
-#   etc/docs-publish.sh -m MSG [-n] [--no-build] [--no-wait] [--force] PATH... [--from SRC=PATH]... [--rm PATH]...
+#   etc/docs-publish.sh -m MSG [-n] [--no-build] [--build-host HOST] [--no-wait] [--force] PATH... [--from SRC=PATH]... [--rm PATH]...
+#
+# --build-host builds on HOST over ssh instead of here (e.g. pgx93 while the Mac is busy): the commit goes there as a
+# one-commit repo (page dates read as now), node_modules are cached per package-lock in HOST's ~/.cache/docs-publish-nm, node from ~/.cache/prepush-node/bin.
 #
 # PATH is repo-relative; its content comes from the working file, or from SRC with --from. Name a path
 # once, as PATH or as a --from target. Use --from when the working file also holds someone else's
@@ -15,7 +18,7 @@
 set -u
 top=$(git rev-parse --show-toplevel) || exit 2
 
-msg="" dry=0 build=1 wait=1 force=0
+msg="" dry=0 build=1 wait=1 force=0 host=""
 paths=() srcs=() rms=()
 abs() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 norm() { local p=$1; while [ "${p#./}" != "$p" ]; do p=${p#./}; done; echo "$p" | tr -s /; }
@@ -24,16 +27,17 @@ while [ $# -gt 0 ]; do
     -m) msg="$2"; shift 2 ;;
     -n|--dry-run) dry=1; shift ;;
     --no-build) build=0; shift ;;
+    --build-host) host="${2:-}"; case "$host" in ""|-*) echo "--build-host needs a host" >&2; exit 2 ;; esac; shift 2 ;;
     --no-wait) wait=0; shift ;;
     --force) force=1; shift ;;
     --from) paths+=("$(norm "${2#*=}")"); srcs+=("$(abs "${2%%=*}")"); shift 2 ;;
     --rm) rms+=("$(norm "$2")"); shift 2 ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 2 ;;
     *) paths+=("$(norm "$1")"); srcs+=("$top/$1"); shift ;;
   esac
 done
-[ -n "$msg" ] && [ $((${#paths[@]} + ${#rms[@]})) -gt 0 ] || { sed -n '2,14p' "$0"; exit 2; }
+[ -n "$msg" ] && [ $((${#paths[@]} + ${#rms[@]})) -gt 0 ] || { sed -n '2,17p' "$0"; exit 2; }
 dup=$(printf '%s\n' ${paths[@]+"${paths[@]}"} ${rms[@]+"${rms[@]}"} | sort | uniq -d | paste -sd ' ' -)
 [ -z "$dup" ] || { echo "path given more than once (as PATH, --from target or --rm): $dup" >&2; exit 2; }
 cd "$top" || exit 2
@@ -113,8 +117,44 @@ mkcommit() { # $1 = parent
   local rc=$?; unset GIT_INDEX_FILE; return $rc
 }
 
+remote_build() { # $1 = commit; build on $host, log to $tmp/build.log
+  git archive --format=tar "$1" | ssh -o BatchMode=yes -- "$host" '
+    set -e
+    d=$(mktemp -d /tmp/docs-publish.XXXX); c="$HOME/.cache/docs-publish-nm"; trap "rm -rf $d $c/*.tmp.$$" EXIT
+    tar -x -C "$d"
+    git -C "$d" init -q
+    git -C "$d" add -A -f
+    git -C "$d" -c user.name=b -c user.email=b@b commit -qm b  # last-update dates
+    [ -d "$HOME/.cache/prepush-node/bin" ] && export PATH="$HOME/.cache/prepush-node/bin:$PATH"
+    cd "$d/website"
+    key=$( (node -v; cat package-lock.json package.json) | sha256sum | cut -c1-16)
+    nm="$c/$key"
+    if [ ! -d "$nm/node_modules" ]; then
+      npm ci --no-audit --no-fund
+      mkdir -p "$nm.tmp.$$" && cp -a node_modules "$nm.tmp.$$/" && mv -T "$nm.tmp.$$" "$nm" 2>/dev/null || rm -rf "$nm.tmp.$$"
+    else
+      cp -al "$nm/node_modules" . 2>/dev/null || { rm -rf node_modules; cp -a "$nm/node_modules" .; }
+      touch "$nm"
+    fi
+    ls -dt "$c"/*/ 2>/dev/null | grep -v "\.tmp\." | tail -n +3 | xargs -r rm -rf  # keep the 2 newest keys
+    npx docusaurus build --out-dir "$d/site"
+  ' > "$tmp/build.log" 2>&1
+  local rc=("${PIPESTATUS[@]}")
+  [ "${rc[1]}" = 0 ] || return "${rc[1]}"
+  return "${rc[0]}"
+}
+
 build_site() { # $1 = commit
   [ $build = 1 ] || return 0
+  if [ -n "$host" ]; then
+    remote_build "$1"
+    local rc=$?
+    cp "$tmp/build.log" /tmp/docs-publish-build.log
+    if [ $rc != 0 ]; then echo "docs build on $host failed (rc=$rc), log: /tmp/docs-publish-build.log" >&2; tail -20 /tmp/docs-publish-build.log >&2; return 1; fi
+    grep -i 'warn' /tmp/docs-publish-build.log | grep -v -e ExperimentalWarning -e trace-warnings -e 'npm warn' | head -10
+    echo "docs build ok on $host ($(git rev-parse --short "$1"))"
+    return 0
+  fi
   git worktree add -q --detach "$tmp/wt" "$1" || return 1
   # a copy, not symlinks: symlinked node_modules resolve back into this checkout and build its sources
   cp -c -R website/node_modules "$tmp/wt/website/" 2>/dev/null || cp -R website/node_modules "$tmp/wt/website/" || return 1
