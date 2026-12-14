@@ -1711,6 +1711,9 @@ const fmt = (x, d = 1) => Number.isFinite(x) ? x.toFixed(d) : "–";
 // 3 significant digits, no exponent; integers from 100 up
 const sig3 = (x) => { if (!Number.isFinite(x)) return "–"; const a = Math.abs(x);
   return a < 0.005 ? "0" : fmt(x, a >= 99.95 ? 0 : a >= 9.995 ? 1 : 2); };
+// power as [3 significant digits, "W" | "kW"]
+const pwr = (x) => Number.isFinite(x) && Math.abs(x) >= 999.5 ? [sig3(x / 1000), "kW"] : [sig3(x), "W"];
+const fmtW = (x) => pwr(x).join(" ");
 
 function fmtAge(ms){
   const s = Math.round(ms / 1000);
@@ -1732,16 +1735,16 @@ function renderFleet(){
     if (c && Number.isFinite(c.ibat) && !d.chgRestored && Number.isFinite(d.tele.Uo) && (!bat || +c.at > +bat.c.at)) bat = { c, V:d.tele.Uo };
   }
   const s = f.querySelector(".solar"), b = f.querySelector(".bat");
-  const big = (e, v) => { const x = e.querySelector("b"); x.replaceChildren(v, el("small", null, "W")); };
+  const big = (e, v, sign) => { const [n, u] = pwr(v); e.querySelector("b").replaceChildren((sign || "") + n, el("small", null, u)); };
   s.hidden = !n;
   if (n){
-    big(s, sig3(P));
+    big(s, P);
     s.querySelector("span").textContent = "solar · " + fmtEnergy(E) + " today";
   }
   b.hidden = !bat;
   if (bat){
     const { c, V } = bat, age = t - (+c.at || 0) + (c.ibatAgeS || 0) * 1000, W = V * c.ibat;
-    big(b, (W >= 0.005 ? "+" : "") + sig3(W));
+    big(b, W, W >= 0.005 ? "+" : "");
     b.querySelector("span").textContent = "battery · " + sig3(V) + " V · " + (c.ibat > 0 ? "+" : "") + fmt(c.ibat, 1) + " A"
       + (c.ibatOk ? "" : " stale") + (age > 60000 ? " · " + fmtAge(age) : "");
     b.classList.toggle("stale", !c.ibatOk || age > 2 * CFG.chargerMs);
@@ -1938,8 +1941,10 @@ function renderCard(dev){
   }
   q(dev, ".mode").textContent = t.state === 0 && t.stName ? t.stName : t.state !== undefined ? (MODES[t.state] || ("state " + t.state)) : "";
   // operating point
-  q(dev, ".pv").textContent = sig3(t.P);
-  q(dev, ".peak").textContent = Number.isFinite(t.Pmax) ? sig3(t.Pmax) + " W" : "–";
+  const [pn, pu] = pwr(t.P);
+  q(dev, ".pv").textContent = pn;
+  q(dev, ".pv").nextElementSibling.textContent = pu;
+  q(dev, ".peak").textContent = Number.isFinite(t.Pmax) ? fmtW(t.Pmax) : "–";
   q(dev, ".energy").textContent = fmtEnergy(t.Etoday);
   q(dev, ".vin").textContent = fmt(t.Ui, 1) + " V";
   q(dev, ".vout").textContent = sig3(t.Uo) + " V";
@@ -2229,7 +2234,7 @@ function renderCaption(dev){
   if (c){
     if (c.t > 0) parts.push("sweep " + fmtSweepTime(c.t) + (dev.curveRestored ? " (saved)" : ""));
     else if (dev.curveRestored) parts.push("saved sweep");
-    if (c.mpp.P > 0) parts.push("MPP " + sig3(c.mpp.P) + " W @ " + c.mpp.V.toFixed(1) + " V");
+    if (c.mpp.P > 0) parts.push("MPP " + fmtW(c.mpp.P) + " @ " + c.mpp.V.toFixed(1) + " V");
     if (c.sweeping) parts.push("sweeping");
     else if (c.flag) parts.push("sky changed during sweep");
   } else if (dev.curveNone) parts.push("no sweep recorded");
