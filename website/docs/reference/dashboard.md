@@ -75,7 +75,7 @@ The **Power vs. input voltage** panel shows the curve of the last MPPT sweep, re
 - **Curve and markers**: the sweep as a solid line, the maximum power point as a diamond, and the live operating
   point as a dot. Hover the chart for the power and voltage of the nearest curve point.
 - **Caption**: sweep time, maximum power point, "sweep in progress" and fetch errors. A sweep that the device flagged
-  because the sky changed during it ([sweep verdict](../internals/mppt-tracker.md#sweep-verdict)) is drawn dimmed and
+  because the sky changed during it ([sweep verdict](../internals/global-sweep.md#sweep-verdict)) is drawn dimmed and
   dashed, and the caption adds "sky changed during sweep".
 - **Fetching**: on connect and again after each sweep ends. **↻ Refresh** fetches it on demand, **Run sweep** starts
   a new global sweep and is disabled while a sweep runs.

@@ -16,7 +16,9 @@ const TOPICS = {
   'internals/rect-cal.md': /\brect-cal\b|rectifier timing calibration/gi,
   'lab/coil-inductance.md': /measure-coil|measure_coil|coil inductance/gi,
   'lab/switch-node-capacitance.md': /switch-node capacitance|node capacitance/gi,
-  'internals/mppt-tracker.md': /global sweep|\bP&O\b|scan_near|peak scan/gi,
+  'internals/global-sweep.md': /global sweep/gi,
+  'internals/perturb-observe.md': /\bP&O\b/gi,
+  'internals/peak-scan.md': /scan_near|peak scan/gi,
   'internals/signal-filters.md': /\bnotch\b|moving median|comb filter/gi,
   'internals/pwm-drivers.md': [/\bMCPWM\b|\bLEDC\b/gi, 6],
   'internals/control-loop.md': /\bloopRT\b|PD controller|VinCTRL|VoutCTRL|IoutCTRL|PowerCTRL/gi,
@@ -48,6 +50,9 @@ const TOPICS = {
 };
 // A link to one of these pages also counts as a link to the target.
 const ALSO = {
+  'internals/global-sweep.md': ['internals/mppt-tracker.md'],
+  'internals/perturb-observe.md': ['internals/mppt-tracker.md'],
+  'internals/peak-scan.md': ['internals/mppt-tracker.md'],
   'development/simulation.md': ['reference/config/vconv.md'],
   'development/sync/beacon-sync.md': ['development/sync/index.md', 'reference/config/sync.md'],
   'development/sync/wired-sync.md': ['development/sync/index.md'],
