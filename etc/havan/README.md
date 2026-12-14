@@ -247,6 +247,7 @@ One reading per call of a trial device (pmini=1) and a control device (pmini=0):
 goes back to `pmini 0` plus `svc restart tele` when its INTERNAL min-ever drops below 10240 B, its DMA min-ever
 below 4096 B, the console log shows a `heap: alloc failed` line of it since `--start`, or 3 calls in a row
 cannot read it (an unreadable console log counts as one). After `--until` it posts a PASS/FAIL verdict on the
-`fugu` channel (lowest min-ever of each device; PASS also needs the trial within 3072 B of the control) and
+`fugu` channel (lowest min-ever of each device; PASS also needs the trial's DMA min-ever within 3072 B of the control's; INTERNAL includes the 8 KB RTC RAM that
+pmini's scratch prefers, DMA does not) and
 writes `~/.cache/pmini-trial.done`; later calls do nothing. `--dry-run --fake FILE` tests the rules without a
 device. Run it from a systemd user timer every 30 min (`pmini-trial.service`/`.timer`, written at install).

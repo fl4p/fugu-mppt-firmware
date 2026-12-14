@@ -97,10 +97,10 @@ def verdict(args, rows):
     if args.trial not in lows or args.control not in lows:
         return False, f"pmini trial verdict: UNVERIFIED, readings missing ({lows})"
     ti, td, tn = lows[args.trial]; ci, cd, cn = lows[args.control]
-    ok = ti >= args.min_int and td >= args.min_dma and ci - ti <= args.max_gap
+    ok = ti >= args.min_int and td >= args.min_dma and cd - td <= args.max_gap
     return ok, (f"pmini trial verdict: {'PASS' if ok else 'FAIL'}. {args.trial} (pmini=1) lowest min-ever "
                 f"INTERNAL {ti} / DMA {td} B over {tn} readings; {args.control} (pmini=0) {ci} / {cd} B over {cn}. "
-                f"Limits: >= {args.min_int} / {args.min_dma}, at most {args.max_gap} B below the control. "
+                f"Limits: >= {args.min_int} / {args.min_dma}, DMA at most {args.max_gap} B below the control. "
                 f"Log: {args.out}")
 
 
@@ -112,7 +112,7 @@ def main():
     ap.add_argument("--until", required=True, help="UTC ISO end of the trial")
     ap.add_argument("--min-int", type=int, default=10240)
     ap.add_argument("--min-dma", type=int, default=4096)
-    ap.add_argument("--max-gap", type=int, default=3072)
+    ap.add_argument("--max-gap", type=int, default=3072, help="DMA: INTERNAL includes RTC RAM, pmini's scratch")
     ap.add_argument("--max-misses", type=int, default=3)
     ap.add_argument("--out", default=f"{HOME}/pv/pmini-trial.jsonl")
     ap.add_argument("--done", default=f"{HOME}/.cache/pmini-trial.done")
