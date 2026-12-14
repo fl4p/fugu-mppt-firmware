@@ -33,7 +33,7 @@ def con(args, dev, *cmds, timeout=150):
 def parse(out):
     """Reading dict; missing keys mean the value was not in the reply."""
     r = {}
-    m = re.search(r"device hostname: (\S+)", out)
+    m = re.search(r"^Hostname: (\S+)", out, re.M) or re.search(r"device hostname: (\S+)", out)
     if m: r["host"] = m.group(1)
     for cap in ("INTERNAL", "DMA"):
         m = re.search(rf"^\s*{cap}\s+(\d+)\s+(\d+)\s+(\d+)", out, re.M)
@@ -133,7 +133,7 @@ def main():
     rc = 0
     cmds = ("hostname", "heap", "svc list", "tasks", "bootinfo", "get-config tele.conf pmini")
     for dev in (args.trial, args.control):
-        out = open(args.fake).read().replace("device hostname: X", f"device hostname: {dev}") if args.fake \
+        out = open(args.fake).read().replace(": X\n", f": {dev}\n") if args.fake \
             else con(args, dev, *cmds)
         r = parse(out)
         r.update(dev=dev, t=t.isoformat(timespec="seconds"), ok=complete(r, dev))
