@@ -652,7 +652,7 @@ class ServerCallbacks : public BLEServerCallbacks {
         linkT = millis();
         linkStep = LINK_IDLE; // linkTick() on the network loop, never from this host callback
         consoleUp = true;
-        secApply(); // before the peer's first SMP PDU (same host task)
+        secApply(); // a Pairing Request may come earlier (deferred CONNECT), see secApply
 #endif
         txArmSettle = true; // hold the TX drain until the link speeds up (see TX_SETTLE_MS)
         ESP_LOGI(TAG, "client connected");

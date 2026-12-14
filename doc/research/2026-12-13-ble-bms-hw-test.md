@@ -25,9 +25,9 @@ After a `restart` with `bms_source=ble` the client connected 5 times but receive
 each link dropped after 30 s without a sample, then 5–20 s retry backoff) until uptime ~302 s, when the boot pairing window (300 s) closed; the next link delivered at
 once.
 
-Mechanism: NimBLE drops every received notification and indication on an unencrypted link while the host-wide
+Mechanism: NimBLE's regular notification and indication handlers drop the value on an unencrypted link while the host-wide
 `ble_hs_cfg.sm_sec_lvl >= 2` (`components/bt/host/nimble/nimble/nimble/host/src/ble_att_svr.c:3199` notify,
-`:3408` indicate). The console's `secApply()` (`src/ble/console_ble.cpp`) sets `sm_sec_lvl` to 4 while the pairing
+`:3408` indicate; the Multiple Handle Value Notification handler at `:3215` has no such check). The console's `secApply()` (`src/ble/console_ble.cpp`) sets `sm_sec_lvl` to 4 while the pairing
 window is open, new bonds need a passkey (`ble_security=passkey`, or the first-bond latch is set: a bond exists,
 the NVS flag `ble_bonded` survived the bonds, or the store is unreadable) and a passkey is usable (`pkReady()`: a
 code, not locked out by failed attempts); to `BLE_SM_LVL` (0 in our builds) for the first Just Works bond; and to 1
@@ -51,11 +51,19 @@ console link is connected and has not passed `encAudit` (`consoleUp && !auditOk`
   pair right after connecting (system settings, `bluetoothctl pair`) may need a second try then; ATT-triggered
   pairing is held until CONNECT and unaffected. Found by an independent review of the first version, which keyed
   on the console link alone and refused early requests in every build.
-- A BMS asking for pairing during the window now pairs Just Works (as with the window closed); its bond is deleted
-  on ENC_CHANGE as before.
-- Remaining blind case: an unpaired console client that stays connected during the window. Nothing drops a
-  plaintext console link, so a nearby central can hold the BMS feed silent until it disconnects; the charger then
-  runs on its stale-data fallback.
+- A BMS that asks for pairing (Security Request, central side) meets the same global checks on its Pairing Response
+  (`ble_sm.c:2223`): with no unaudited console link it sees level 1 instead of 4, so a response without MITM or SC
+  is no longer rejected for that reason; the association method still follows the flags and IO capabilities. Its
+  bond is deleted on ENC_CHANGE (return value unchecked, deletion not verified on hardware).
+- Remaining blind case: an unpaired console client that stays connected while the window is open and a passkey
+  usable. Nothing drops a plaintext console link, so a nearby central can hold the BMS feed silent until it
+  disconnects or the window closes; the BMS client reconnects after `max(30 s, 5 × poll_s)` without a sample, and
+  the charger runs on its stale-data fallback 180 s after the last one.
+- `consoleUp`/`auditOk` describe one console link. With BLE BMS (`MAX_CONNECTIONS=2`) and no BMS link, two console
+  links can coexist (NimBLE clears advertising before it delivers CONNECT, and the advertising recovery can restart
+  it); a disconnect of one then clears `consoleUp` for the other, and a BMS link coming up refuses the other's later
+  Pairing Request (fail closed). Pre-existing with two consoles: one audited link enables console output to every
+  subscriber, as TX has no encryption property. Not reproduced on hardware.
 
 Retest on bench139c (fleet-matched image below with the fix, ANT, batmon stopped 14:21:33–14:28:42 CET, latch set,
 2 bonds, `pair_window_s` 300):
@@ -64,7 +72,7 @@ Retest on bench139c (fleet-matched image below with the fix, ANT, batmon stopped
 |---|---|
 | boot window, no console client | uptime 100 s, window open 207 s, new bonds passkey: connected, 46 samples, 0 timeouts; `status` `vcell_high` 1 s old |
 | unpaired console client (havan hci0, bleak, no pairing) 14:23:44–14:24:31 | samples stuck at 52, timeouts 7 → 13, BMS link dropped after 30 s and reconnected (error 534) |
-| after that client disconnected | 64 samples 21 s later; 167 at 392 s |
+| after that client disconnected | 64 samples at the next reading (21 s after the reported disconnect, readings not timestamped to the sample); 167 at 392 s |
 | early-pairing refusal, passkey pairing with the fix | not tested (no phone or passkey-capable client in range) |
 
 ## Heap
@@ -95,7 +103,7 @@ MQTT, bytes, free / min-ever:
 - The lowest DMA min-ever, 428 B, occurred in the boot after the OTA (the minimum restarts at each boot, so it is
   not the download itself); its cause is not identified. After a plain restart it was 2136 B at 390 s. For
   comparison, littlefs writes failed on bench139c at a 1.5 KB min-ever (BMS_ADV soak, 12-10).
-- fry/flat (fleet) run at 13–15 KB min-ever today. Subtracting a bench free-heap loss from fleet minima assumes
+- fry/flat (fleet) ran at 12.0–12.2 KB min-ever after 12.5 h on 12-14 (`plans/heap-budget-ble-bms-2026-12-14.md`). Subtracting a bench free-heap loss from fleet minima assumes
   matching workloads, so this does not prove the option fails there; it shows no demonstrated headroom. Holding it
   off the fleet image until a matched fleet-config measurement is justified.
 
@@ -103,7 +111,7 @@ MQTT, bytes, free / min-ever:
 
 `sdkconfig.defaults;sdkconfig.d/fleet;sdkconfig.d/vconv_s3` (fleet options plus the plant simulator, MCPWM off),
 built from 80e9ed35 plus the fix, with and without `CONFIG_FUGU_WITH_BLE_BMS`; bench139c with `bms_source=mqtt`
-(the fleet image has no HA BMS), `tele` stopped (on fry/flat it runs). Static DIRAM +5744 B, flash +39.9 KB.
+(the fleet image has no HA BMS), `tele` stopped (on fry/flat it runs). Static DIRAM +5744 B, image +39664 B.
 
 | Image, state | uptime | INTERNAL | DMA |
 |---|---|---|---|
@@ -115,10 +123,12 @@ built from 80e9ed35 plus the fix, with and without `CONFIG_FUGU_WITH_BLE_BMS`; b
 
 - Free heap with the service off: −9428 B and −9592 B (INTERNAL), the minimum −9416 B and −8780 B. About 5.7 KB of
   it is static; the rest is allocated at runtime (not traced).
-- The connection costs little: feeding reads within 0.5 KB of the service-off readings.
-- fry/flat show 13–15 KB min-ever with `tele` on; the same cost would leave roughly 4–6 KB, above the 1.5 KB
-  min-ever at which littlefs writes failed on bench139c (12-10) but with a thin margin and no fleet soak. The option
-  stays off the fleet image.
+- The connection cost is not isolated: the feeding row comes from another boot with another `bms_source`. Its
+  INTERNAL free heap is within 0.5 KB of the service-off rows; its minimum is 532 B higher.
+- fry/flat ran at 12.0 / 12.2 KB INTERNAL min-ever after 12.5 h with `tele` on (12-14, heap-budget plan); fry's DMA
+  min-ever was 8.0 KB that day. Subtracting this bench loss (8.8–9.4 KB) projects 2.6–3.4 KB INTERNAL and nothing
+  left of DMA, assuming the loss transfers to the fleet workload, which is not measured. The fleet gate in that plan
+  (min-ever ≥ 10 KB over ≥ 6 h with the feature on) is not met; the option stays off the fleet image.
 
 ## Open
 

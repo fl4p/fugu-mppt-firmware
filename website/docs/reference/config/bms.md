@@ -91,11 +91,12 @@ The BMS link shares the Bluetooth stack with the [BLE console](ble.md). While th
 but has not paired or re-encrypted yet silences the BMS link: the stack drops notifications on unencrypted links
 then. Replies resume once that console client has paired, re-encrypted with its bond, or disconnected.
 
-A console client that stays connected without pairing keeps the BMS link silent. The BMS client then drops the link
-after 30 s and retries with the usual backoff, and the charger's cell data expires 180 s after the last sample.
+A console client that stays connected without pairing keeps the BMS link silent until it disconnects or the window
+closes. Without a sample, the BMS client reconnects as described above, and the charger's cell data expires 180 s
+after the last sample.
 
-While the BMS link is up, the console refuses a pairing request that arrives in the first moments of a connection;
-see the [pairing window](ble.md#pairing-window).
+While the BMS link is up and new bonds need the passkey, the console refuses a pairing request that arrives in the
+first moments of a connection; see the [pairing window](ble.md#pairing-window).
 
 ## Delivered values
 
