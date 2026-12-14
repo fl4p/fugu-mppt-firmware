@@ -211,7 +211,10 @@ Two of the gaps above, closed in mppt-sim and rerun on vup (results are not bit-
 
 - `SIM_INA_US=T` reads output current as its mean over [t-2T, t-T] and output voltage over [t-T, t], the INA226's
   continuous shunt-then-bus conversion without averaging (T = 332 us on flat, 1100 us on fry, from their
-  `sensor.conf`); the plant steps in 10 us pieces for it.
+  `sensor.conf`); the plant steps in 10 us pieces for it. One sequential ADC cannot convert a pair longer than the
+  sample period, so T is capped at half the ADC tick: fry's 2 x 1100 us does not fit its measured 512 Hz (1953 us),
+  so its windows are 970 us; flat's 2 x 332 us fits its 1468 Hz tick (681 us). The windows are uniform means read
+  at once at the tick, without I2C latency or missed conversions.
 - flat's output filter lengths: `lv_i_filt_len`, `lv_v_filt_len`, `hv_i_filt_len` = 60 (`hv_v_filt_len` stays 20),
   as logged by flat.
 
@@ -224,16 +227,18 @@ Fixed tau = 0, probe at 75 s, 5 passes, 6 and 18 W x 1000 and 2000 ms per row. R
 | flat, INA 332 us          | 0.963 mF   | 0.975-0.994   | +1.2..+3.2 %  |
 | flat, filt_len 60         | 0.963 mF   | 0.972-0.984   | +0.9..+2.2 %  |
 | flat, INA 332 us + 60     | 0.963 mF   | 0.976-0.993   | +1.3..+3.1 %  |
-| fry, INA 1100 us          | 1.523 mF   | 1.551-1.564   | +1.8..+2.7 %  |
+| fry, INA 1100 us (970 us) | 1.523 mF   | 1.552-1.567   | +1.9..+2.9 %  |
 
-`--fit-tau` changes C by at most 0.7 %. The 18 W / 2000 ms flat runs carry the UNRELIABLE flag (cap term < 2 % of P).
-Known-bad check of the aperture model: `SIM_INA_US=20000` (output samples lagging ~10-30 ms) gave flat 0.997 mF with
-fixed tau and a fitted tau of 47.6 +- 8.9 ms (C 0.974), so the model takes effect; even that lag moves C by +3.5 %,
-upward.
+`--fit-tau` changes C by at most 0.7 %. The fry rows were rerun with the tick cap (uncapped: 1.551-1.564 mF). The 18 W / 2000 ms flat runs carry the UNRELIABLE flag (cap term < 2 % of P).
+Known-bad check of the aperture model (run before the tick cap, which leaves flat's 332 us unchanged):
+`SIM_INA_US=20000` (output samples lagging ~10-30 ms) gave flat 0.997 mF with fixed tau, +2.2 % over the matched
+baseline (0.976 mF), and a fitted tau of 47.6 +- 8.9 ms with C 0.974 mF. The model takes effect; the fitted tau is an
+effective P-vs-Vin lag coupled with C, not a measurement of the injected channel delays.
 
 With flat's filters and INA timing in the model, flat with its full bank still reads within +3.1 % of the plant, not
-the ~-50 % of the hardware. Output-side measurement timing and filter length are thereby excluded as the cause as far
-as this plant model goes (ideal Vin ADC, no ESR, steady sun). That leaves a real capacitance shortfall on flat
+the ~-50 % of the hardware. The tested conversion-window model and flat's filter spans are thereby excluded as
+the cause; hardware output-side timing beyond that model (non-rectangular conversion response, I2C read latency,
+missed conversions) and an ideal Vin ADC, no ESR and steady sun remain assumptions. That leaves a real capacitance shortfall on flat
 (candidate 1) and the effects the sim still omits (dawn dynamics, ESR, the panel's own capacitance,
 direction-dependent losses); the LCR measurement of C11/C12 remains the test.
 

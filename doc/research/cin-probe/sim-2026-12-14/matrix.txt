@@ -21,3 +21,18 @@ fry_ina_18W_2000 | 0 dup | INA226 aperture 1100 us | C_in  = 1.562 +- 0.006 mF  
 # known-bad: SIM_INA_US=5000/20000, flat 6 W 1000 ms
 flat_ina5000 | C_in = 0.978 +- 0.003 mF | tau-fit C_in = 0.978, tau = -2.20 +- 11.84 ms
 flat_ina20000 | C_in = 0.997 +- 0.004 mF | tau-fit C_in = 0.974, tau = 47.59 +- 8.87 ms
+# rerun 2026-12-14 with the half-tick cap (fry windows 970 us; flat unchanged):
+fry_ina_6W_1000 | INA226 window 970 us | C_in  = 1.554 +- 0.003 mF  (eta*C 1.507, eta 0.9  | tau-fit: C_in  = 1.564 +- 0.005 mF  (eta*C  tau   = 13.96 +- 4.98 ms  (P behin 
+fry_ina_6W_2000 | INA226 window 970 us | C_in  = 1.552 +- 0.005 mF  (eta*C 1.506, eta 0.9  | tau-fit: C_in  = 1.550 +- 0.005 mF  (eta*C  tau   = 8.39 +- 7.96 ms  (P behind 
+fry_ina_18W_1000 | INA226 window 970 us | C_in  = 1.567 +- 0.004 mF  (eta*C 1.520, eta 0.9  | tau-fit: C_in  = 1.567 +- 0.004 mF  (eta*C  tau   = 1.43 +- 1.83 ms  (P behind 
+fry_ina_18W_2000 | INA226 window 970 us | C_in  = 1.567 +- 0.008 mF  (eta*C 1.520, eta 0.9  | tau-fit: C_in  = 1.565 +- 0.008 mF  (eta*C  tau   = 2.25 +- 2.83 ms  (P behind 
+flat_both_6W_1000 | INA226 window 330 us | C_in  = 0.979 +- 0.001 mF  (eta*C 0.950, eta 0.9  | tau-fit: C_in  = 0.979 +- 0.003 mF  (eta*C  tau   = 0.01 +- 2.19 ms  (P behind 
+# effective settings printed by the sim:
+# noise test/host-stub/noise/flat.fnz: 19 s at 1468 Hz, Iout ref 4.00 A, gain 1.00, exp 1.00
+# INA226 aperture 332 us (Iout/Vout window means, 33 x 10 us)
+# filters ripple 3 notch_q 20.0 depth -15.0 dB despike 0.0 | span vin 20 vout 60 iout 60 iin 60 | settle99 vin 47 vout 138 iout 138 iin 138 ms at 1469 Hz
+# INA226 window 330 us per conversion
+# noise test/host-stub/noise/fry.fnz: 18 s at 512 Hz, Iout ref 2.69 A, gain 1.00, exp 1.00
+# INA226 aperture 1100 us (Iout/Vout window means, 110 x 10 us)
+# filters ripple 3 notch_q 20.0 depth -15.0 dB despike 0.0 | span vin 20 vout 20 iout 20 iin 20 | settle99 vin 136 vout 136 iout 136 iin 136 ms at 513 Hz
+# INA226 window 970 us per conversion

@@ -178,7 +178,7 @@
 //   SIM_PDUMP=<file>  per RT tick float32 t, Iout ewm, Vout ewm, HS count, slow mode, PV power; SIM_HOLD=t: wx runs hold the duty from t [s]
 //   SIM_DC=ta,duty,tb  wx runs: console `dc duty` at ta [s], `mppt` at tb [s]
 //   SIM_INA_US=T  Iout/Vout read as INA226 conversion means (continuous shunt+bus, AVG 1): Iout over [t-2T, t-T],
-//     Vout over [t-T, t]; the plant steps in 10 us pieces (flat 332, fry 1100)
+//     Vout over [t-T, t]; the plant steps in 10 us pieces (flat 332, fry 1100); T is capped at half the ADC tick
 //   SIM_CIN=t,passes,pass_ms,dv  wx runs: console `cin-probe` at t [s]; SIM_TELE=<file>: t Ui P duty every 20 ms
 //   SIM_KICK=t,counts[,period]  wx runs: the duty jumps by counts at t [s] while tracking (again every period [s]);
 //     with SIM_HOLD=t+1 the P&O stays put there, so only scans and sweeps can bring it back
@@ -457,11 +457,16 @@ bool g_simAdcMute = false;
 void (*g_simInaStep)(float) = nullptr;
 float (*g_simInaSense)(uint8_t, float) = nullptr;
 static constexpr float kInaSub = 10e-6f;
-static size_t g_inaM = 0, g_inaHead = 0;
+static size_t g_inaM = 0, g_inaMeff = SIZE_MAX, g_inaHead = 0;
 static std::vector<std::pair<float, float>> g_inaRing(512);
 
 static void inaStep(float dt) {
     const int n = std::max(1, (int) std::lround(dt / kInaSub));
+    // one sequential ADC: a shunt+bus pair cannot outlast the sample period (fry: 2 x 1100 us > 1953 us at 512 Hz)
+    if (const size_t m = std::min(g_inaM, std::max<size_t>(1, (size_t) n / 2)); m < g_inaMeff) {
+        g_inaMeff = m;
+        printf("# INA226 window %.0f us per conversion\n", (double) m * dt / n * 1e6);
+    }
     for (int k = 0; k < n; ++k) {
         g_vconv.stepSeconds(dt / (float) n, 39000);
         g_inaRing[g_inaHead++ % g_inaRing.size()] = {g_vconv.getIoutSense(), g_vconv.getVoutSense()};
@@ -470,14 +475,14 @@ static void inaStep(float dt) {
 
 static float inaSense(uint8_t ch, float x) {
     if (ch != 1 && ch != 2) return x;
-    const size_t off = ch == 2 ? g_inaM : 0;
-    if (g_inaHead < off + g_inaM) return x;
+    const size_t m = std::min(g_inaM, g_inaMeff), off = ch == 2 ? m : 0;
+    if (g_inaHead < off + m) return x;
     float sum = 0;
-    for (size_t k = 0; k < g_inaM; ++k) {
+    for (size_t k = 0; k < m; ++k) {
         auto &e = g_inaRing[(g_inaHead - 1 - off - k) % g_inaRing.size()];
         sum += ch == 2 ? e.first : e.second;
     }
-    return sum / (float) g_inaM;
+    return sum / (float) m;
 }
 static struct {
     float fs[3], lsb[3], iRef = 1, gain = 1, exp = 1;

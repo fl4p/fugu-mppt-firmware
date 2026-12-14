@@ -241,7 +241,7 @@ common ones:
 | `SIM_RING`, `SIM_PLANT` | Board plant preset from `test/host-stub/plant_boards.h` (ringing, diode drop, dead time, losses), and per-field overrides. Weather scenarios default to a preset; `SIM_RING=ideal` selects the lossless `vconv_mock` plant |
 | `SIM_DRV` | Gate-driver timing, `mcpwm` or `ledc` |
 | `SIM_NOISE` | Replay sensor noise recorded on a converter (`test/host-stub/noise/*.fnz`) |
-| `SIM_INA_US` | INA226 conversion time T in µs: output current reads as its mean over [t − 2T, t − T], output voltage over [t − T, t] (continuous shunt and bus conversion, no averaging) |
+| `SIM_INA_US` | INA226 conversion time T in µs: output current reads as its mean over [t − 2T, t − T], output voltage over [t − T, t] (continuous shunt and bus conversion, no averaging); T is capped at half the ADC tick |
 | `SIM_PV_EXACT` | Exact PV string model |
 | `SIM_FINE`, `SIM_TTRACE` | Per-tick sensor trace, or one line per tracker decision, between two times |
 | `SIM_PDUMP` | Binary per-tick dump to a file |
