@@ -12,7 +12,9 @@ is a single-page browser editor for the board `.conf` files. It reads them from 
 board preset, shows each key with its unit, description and default, and then downloads a `.zip` or writes only the
 changes back to the device.
 
-Copy a file tab’s link to share it. For example, `conf-editor.html#board` opens `board.conf` once the reader loads a configuration.
+After an MQTT read, copy the address bar URL or a file tab’s link to share that device and file. The recipient’s editor reads the device and opens the file. The link includes the MQTT hostname, broker endpoint and username. Each browser uses its own login. If the broker URL contains credentials, a query or a fragment, the link uses the recipient’s saved broker instead.
+
+For a short link, use `conf-editor.html#device=flat&file=board`. This opens `board.conf` on `flat` through the reader’s saved broker, or asks for the broker details on first use. Omit `&file=board` to open the default tab. A file-only link such as `conf-editor.html#board` selects a tab after the reader loads a configuration.
 
 Connected to a device, the editor also shows a [live status strip](#live-strip) and offers three panels: a
 [console](#status-and-console) for the device output and commands, [Services](#services) to switch firmware services

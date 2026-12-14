@@ -1607,7 +1607,7 @@ let state = null;  // {sourceName, files:{path:{isConf, model?, bytes?}}, confPa
 
 function isConfPath(p){ return /\.conf$/i.test(p); }
 
-function load(files, sourceName){
+function load(files, sourceName, link = null){
   const map = {};
   for (const path of Object.keys(files)){
     const bytes = files[path];
@@ -1636,8 +1636,10 @@ function load(files, sourceName){
     if (have.has(base)) continue;
     map[prefix+base] = { isConf:true, model:parseConf(""), extras:{}, order:[...FILE_KEYS[base]], original:{}, isNew:true };
   }
-  state = { sourceName, files:map, confPaths:Object.keys(map).filter(p=>map[p].isConf), active:confPaths[0], fromDevice:false };
-  state.active = fileFromHash() || state.active;
+  state = { sourceName, files:map, confPaths:Object.keys(map).filter(p=>map[p].isConf), active:confPaths[0], link, fromDevice:!!link };
+  if (link?.transport !== "mqtt" && deviceFragment()) history.replaceState(history.state, "", location.pathname + location.search);
+  state.active = fileFromHash(true) || state.active;
+  if (link?.transport === "mqtt" && !link.handle.oneShot) selectFile(state.active, true);
   renderApp();
 }
 
@@ -1749,13 +1751,44 @@ const fileLabel = p => p.split("/").pop().replace(/\.conf$/,"");
 function fileFragment(path){
   const label = fileLabel(path);
   const first = state.confPaths.find(p => fileLabel(p) === label);
-  return "#" + encodeURIComponent(first === path && label ? label : path);
+  const file = first === path && label ? label : path;
+  if (state.link?.transport !== "mqtt") return "#" + encodeURIComponent(file);
+  const {device, url, user} = state.link.handle;
+  const params = new URLSearchParams({device, file});
+  // A broker may authenticate via its URL. Only put ordinary endpoints in shareable links.
+  if (shareableBroker(url)){
+    params.set("broker", url);
+    if (user) params.set("user", user);
+  }
+  return "#" + params;
 }
 
-function fileFromHash(){
-  if (!state || !location.hash || location.hash.includes("=")) return null;
+function shareableBroker(url){
+  try {
+    const u = new URL(url);
+    return ["ws:", "wss:"].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash;
+  } catch { return false; }
+}
+
+function deviceFragment(){
+  const p = new URLSearchParams(location.hash.slice(1));
+  return p.has("device") && !p.has("mqtt") && !p.has("ble") ? p : null;
+}
+
+function fileFromHash(afterRead = false){
+  if (!state || !location.hash) return null;
   let name;
-  try { name = decodeURIComponent(location.hash.slice(1)); } catch { return null; }
+  const p = deviceFragment();
+  if (p){
+    const link = state.link;
+    if (link?.transport !== "mqtt" || link.handle.device !== p.get("device")) return null;
+    if (!afterRead && p.has("broker") && (link.handle.url !== p.get("broker") || (link.handle.user || "") !== (p.get("user") || ""))) return null;
+    name = p.get("file");
+    if (!name) return state.active;
+  } else {
+    if (location.hash.includes("=")) return null;
+    try { name = decodeURIComponent(location.hash.slice(1)); } catch { return null; }
+  }
   return state.confPaths.find(p => fileLabel(p) === name) || state.confPaths.find(p => p === name);
 }
 
@@ -2525,10 +2558,9 @@ async function importFromDevice(sourceLabel, link){
   if (!n) throw new Error("no config received — is the device at the console prompt?");
   // a re-read of the same device keeps what its earlier pushes still need applied
   const prevApply = hn && state && state.fromDevice && state.deviceName===hn ? state.apply : null;
-  load(files, label);
+  load(files, label, link);
   state.fromDevice = true; state.deviceName = label;
   if (link){
-    state.link = link;
     if (prevApply){ prevApply.link = link; state.apply = prevApply; }
     lastTransport = link.transport;
     grantedSerialPort = link.transport==="serial" ? link.handle : null;
@@ -5299,6 +5331,18 @@ function parseHandoff(hash){
   return null;
 }
 function handoffFromHash(){
+  const p = deviceFragment();
+  if (p){
+    const device = p.get("device"), explicit = p.has("broker");
+    const url = explicit ? p.get("broker") : localStorage.getItem(MQ_LS.url);
+    const user = explicit ? p.get("user") || "" : localStorage.getItem(MQ_LS.user) || "";
+    if (!HANDOFF_HOST.test(device) || (explicit && !shareableBroker(url))){
+      showErr("Invalid device link. Check the MQTT hostname and broker URL.");
+      return;
+    }
+    if (!url){ mqttModalOpen({device, user, err:"Enter the broker details to read " + device + "."}); return; }
+    return handoffMqtt({device, url, user});
+  }
   const h = parseHandoff(location.hash);
   if (!h) return;
   history.replaceState(history.state, "", location.pathname + location.search);
@@ -5306,7 +5350,7 @@ function handoffFromHash(){
   return h.transport==="mqtt" ? handoffMqtt(h) : handoffBle(h);
 }
 async function handoffMqttRead(device, cfg){
-  const r = await mqttConnectAndImport(device, cfg);
+  const r = await mqttConnectAndImport(device, {...cfg, oneShot: !deviceFragment()});
   if (r===false){
     const boxed = mqttLastError && mqttLastError.preConnack && !mqttLastError.refused;
     mqttModalOpen(Object.assign({}, cfg, {device, err:"Could not read "+device+(boxed ? "." : ": "+mqttLastErr)}));
