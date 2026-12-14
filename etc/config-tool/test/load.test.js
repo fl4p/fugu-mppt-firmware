@@ -27,6 +27,21 @@ test('load() reveals the app, sets the source label, and shows a tab per known f
   for (const want of expected) assert.ok(got.has(want), 'missing tab for ' + want);
 });
 
+test('file links select a tab after load and browser Back restores it', async () => {
+  const { window } = await loadEditor({url:'http://localhost/editor?x=1#mqtt'});
+  window.load(mkFiles({ 'conf/board.conf': 'mcu=esp32s3\n' }), 'demo');
+  assert.equal(window._state.active, 'conf/mqtt.conf');
+  window.document.querySelector('#tabs a[href="#ble"]').click();
+  assert.equal(window.location.hash, '#ble');
+  assert.equal(window.location.search, '?x=1');
+  assert.equal(window._state.active, 'conf/ble.conf');
+  const back = new Promise(resolve => window.addEventListener('hashchange', resolve, {once:true}));
+  window.history.back();
+  await back;
+  assert.equal(window._state.active, 'conf/mqtt.conf');
+  assert.equal(window.document.querySelector('.tab[aria-current="page"]').hash, '#mqtt');
+});
+
 test('tab order honours TAB_ORDER (board, sensor, limits, …)', async () => {
   const { window } = await loadEditor();
   window.load(mkFiles({

@@ -151,7 +151,7 @@
   .tabs-sep { font-size:11.5px; color:var(--faint); padding:16px 10px 5px; }
   .tabs-sep:first-child { padding-top:2px; }
   .tab { display:flex; align-items:center; gap:8px; padding:5px 10px; border-radius:6px; cursor:pointer; color:var(--fg-2);
-    font:13px/1.5 var(--mono); white-space:nowrap; }
+    font:13px/1.5 var(--mono); white-space:nowrap; text-decoration:none; }
   .tab:hover { background:var(--field-hi); }
   .tab.active { background:var(--bg); color:var(--fg); box-shadow:0 0 0 1px var(--line); }
   .tab.new { color:var(--faint); }
@@ -598,14 +598,14 @@
     </div>
 
     <section class="choice">
-      <button id="start-connect" class="choice-head" type="button" aria-expanded="false" aria-controls="start-connect-pane"><span class="ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg></span><span><span class="t">Connect to a device</span><span class="d">Read the live config, edit it, push the changes back</span></span></button>
+      <button id="start-connect" class="choice-head" type="button" aria-expanded="false" aria-controls="start-connect-pane"><span class="ic" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg></span><span><span class="t">Connect to a device</span><span class="d">Read the device configuration, edit it and push your changes</span></span></button>
       <div id="start-connect-pane" class="startpane">
         <div class="controls">
           <button id="connect-mqtt" type="button"><svg class="bi" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5a9.5 9.5 0 0 1 14 0M8 15.5a5 5 0 0 1 8 0"/><circle cx="12" cy="18.5" r="1.2"/></svg>MQTT broker…</button>
           <button id="connect-ble" type="button"><svg class="bi" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>Bluetooth</button>
           <button id="connect-serial" type="button"><svg class="bi" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v14M9 6l3-3 3 3M12 13l-4-2V8M12 15l4-2v-2"/><rect x="14.5" y="8.5" width="3" height="2.5" rx=".4"/><circle cx="8" cy="7" r="1"/><circle cx="12" cy="19" r="2"/></svg>USB serial</button>
         </div>
-        <div class="fine">MQTT connects through the broker's WebSocket listener. Bluetooth and USB serial (115200 baud) need Chrome or Edge over https or localhost.</div>
+        <div class="fine">MQTT connects through the broker's WebSocket listener. For Bluetooth or USB serial, open this page in Chrome or Edge over HTTPS or on localhost. USB serial runs at 115200 baud.</div>
       </div>
     </section>
 
@@ -616,7 +616,7 @@
           <label class="btn"><svg class="bi" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M10 7h1M10 10h1M10 13h1M10 16v2h1v-2z"/></svg>Choose .zip<input id="pick-zip" type="file" accept=".zip"></label>
           <label class="btn"><svg class="bi" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Choose folder<input id="pick-dir" type="file" webkitdirectory directory multiple></label>
         </div>
-        <div class="fine">Files other than <code>*.conf</code> are kept and written back unchanged.</div>
+        <div class="fine">When you save, the editor also writes back every file other than <code>*.conf</code> unchanged.</div>
       </div>
     </section>
 
@@ -686,7 +686,7 @@
   <div id="svc-body" class="sheet-body"></div>
   <div class="sheet-foot">
     <p id="svc-msg" class="note" role="status"></p>
-    <p class="note">On/off and the log level are saved in the service's <code>.conf</code> file on the device and take effect at once. Restart stops and starts a service without changing its setting.</p>
+    <p class="note">When you turn a service on or off or change its log level, the device saves the setting in the service’s <code>.conf</code> file and applies it immediately. Restart stops and starts the service with its existing settings.</p>
   </div>
 </aside>
 
@@ -706,17 +706,20 @@
 <div id="mqtt-modal" class="modal-bg">
   <div class="modal" role="dialog" aria-labelledby="mqtt-title">
     <h2 id="mqtt-title">Connect over MQTT</h2>
-    <p class="sub">The browser needs a WebSocket listener (<code>ws://</code> or <code>wss://</code>) on the broker.</p>
-    <div class="field"><label for="mqtt-url">Broker URL</label><input id="mqtt-url" placeholder="ws://192.168.1.200:1885"></div>
-    <div class="field"><label for="mqtt-user">Username</label><input id="mqtt-user" placeholder="pv"></div>
-    <div class="field"><label for="mqtt-pass">Password</label><input id="mqtt-pass" type="password"></div>
-    <div class="actions">
-      <button id="mqtt-go" class="primary" type="button" hidden>Read device</button>
-      <button id="mqtt-scan" class="primary" type="button">Scan for devices</button>
-      <span id="mqtt-status" class="status"></span>
-      <span class="spacer"></span>
-      <button id="mqtt-cancel" type="button">Cancel</button>
-    </div>
+    <p class="sub">Enter the URL of the broker’s WebSocket listener (<code>ws://</code> or <code>wss://</code>).</p>
+    <form id="mqtt-form" method="dialog">
+      <div class="field"><label for="mqtt-url">Broker URL</label><input id="mqtt-url" placeholder="ws://192.168.1.200:1885"></div>
+      <div class="field"><label for="mqtt-user">Username</label><input id="mqtt-user" name="username" autocomplete="username" placeholder="pv"></div>
+      <div class="field"><label for="mqtt-pass">Password</label><input id="mqtt-pass" name="password" type="password" autocomplete="current-password"></div>
+      <label><input id="mqtt-remember" type="checkbox" checked> Remember password in this browser</label>
+      <div class="actions">
+        <button id="mqtt-go" class="primary" type="button" hidden>Read device</button>
+        <button id="mqtt-scan" class="primary" type="submit">Scan for devices</button>
+        <span id="mqtt-status" class="status"></span>
+        <span class="spacer"></span>
+        <button id="mqtt-cancel" type="button">Cancel</button>
+      </div>
+    </form>
     <div id="mqtt-hint" hidden></div>
     <div id="mqtt-devlist" class="devlist"></div>
   </div>
@@ -778,14 +781,14 @@ const ADC_NAMES = ["ads1115","ads1015","ina226","esp32adc1","fake","vconv"];
 
 const META = {
   // board.conf
-  mcu:{unit:"",desc:"MCU type, must match the firmware build target",type:"string",opts:["esp32s3","esp32"]},
-  skip_assert:{unit:"",desc:"Skip GPIO pull-resistor sanity checks at init",type:"bool"},
+  mcu:{unit:"",desc:"MCU type. Must match the firmware build target.",type:"string",opts:["esp32s3","esp32"]},
+  skip_assert:{unit:"",desc:"Skip GPIO pull-resistor checks during initialization",type:"bool"},
   i2c_sda:{unit:"GPIO",desc:"I2C SDA pin number",type:"int"},
   i2c_scl:{unit:"GPIO",desc:"I2C SCL pin number",type:"int"},
   i2c_freq:{unit:"Hz",desc:"I2C bus clock frequency",type:"int"},
   i2c_hs_freq:{unit:"Hz",desc:"INA226 sample-read clock (esp32s3), 0 = Wire at i2c_freq; above 400 kHz in I2C high-speed mode",type:"int"},
-  i2c_port:{unit:"",desc:"INA226 bus index; only 0 is implemented, any other value fails INA226 init",type:"int"},
-  ina226_alert:{unit:"GPIO",desc:"INA226 ALERT pin number; required with the ina226 backend (unset fails INA226 init)",type:"int"},
+  i2c_port:{unit:"",desc:"INA226 bus index. Only 0 is supported. Any other value prevents the INA226 from initializing.",type:"int"},
+  ina226_alert:{unit:"GPIO",desc:"INA226 ALERT pin number. The ina226 backend cannot initialize without this pin.",type:"int"},
   ina226_addr:{unit:"",desc:"INA226 I2C address",type:"int"},
   pwm_freq:{unit:"Hz",desc:"Converter PWM switching frequency at boot, 5-500 kHz (exclusive); 0.95 * pwm_freq * coil.conf L0 must lie between 1 and 20 Ω",type:"int"},
   pwm_driver_logic:{unit:"",desc:"Gate driver logic: HiLi or InEn",type:"enum",opts:["HiLi","InEn"]},
@@ -812,7 +815,7 @@ const META = {
   led_simple:{unit:"GPIO",desc:"Plain on/off status LED pin",type:"int"},
   fan_pwm:{unit:"GPIO",desc:"Cooling fan PWM pin",type:"int"},
   adc_freq:{unit:"Hz",desc:"Tick rate of both mock ADC backends (fake and vconv; every channel is sampled each tick); vconv.conf adc_freq overrides it in a vconv build",type:"int"},
-  idle_cpu_mhz:{unit:"MHz",desc:"CPU clock while the idle power profile is on (converter off 5 min); a converter start waits until the boot clock is back; skipped until reboot if the control loop loses samples at it; 80, 160 or 240, 0 = keep boot clock",type:"int",opts:["0","80","160","240"]},
+  idle_cpu_mhz:{unit:"MHz",desc:"CPU clock for the idle power profile (converter off for 5 min by default). Choose 80, 160 or 240, or set 0 to keep the boot clock. The converter waits for the boot clock before starting. If the control loop loses samples at the idle clock, the firmware skips that clock until reboot.",type:"int",opts:["0","80","160","240"]},
   ads_alert:{unit:"GPIO",desc:"ADS1x15 ALERT/RDY pin number; required with the ads1115/ads1015 backend",type:"int"},
 
   // sensor.conf
@@ -850,8 +853,8 @@ const META = {
   wire_r_max:{unit:"mΩ",desc:"Absolute cap on the learned converter-to-pack resistance baseline, 0 = none",type:"float"},
 
   // coil.conf
-  L0:{unit:"H",desc:"Coil inductance (for ripple-current computation)",type:"float"},
-  rect_offset_ns:{unit:"ns",desc:"DCM low-side turn-off delay (gate-drive/MOSFET dead-time comp; >0 = LS off later). Stored as time so it survives a PWM-resolution change. Used only if rect_offset_drv names the active gate driver. At most +125 ns is used. Written by rect-cal / measure-coil ls apply",type:"float"},
+  L0:{unit:"H",desc:"Coil inductance used to calculate ripple current",type:"float"},
+  rect_offset_ns:{unit:"ns",desc:"DCM low-side turn-off delay compensates for gate-drive and MOSFET dead time. Values >0 turn the low side off later. rect-cal and measure-coil ls apply store the delay as time so it survives changes in PWM resolution. The firmware uses at most +125 ns, and only if rect_offset_drv names the active gate driver.",type:"float"},
   rect_offset_drv:{unit:"",desc:"Gate driver rect_offset_ns was measured on (mcpwm|ledc); absent or different = offset ignored (0), needs rect-cal",type:"string"},
   rect_cal_auto:{unit:"",desc:"Auto-run rect-cal while the offset is uncalibrated (max once a day, not in the first 10 min) or a bound (rect_offset_cal=2, only below Vin = 2 Vout)",type:"bool"},
   rect_offset_cal:{unit:"",desc:"1 = rect_offset_ns is a measurement. 0 = a runtime-backstop reduction: used, but counts as uncalibrated. 2 = a bound: rect-cal found the knee late (past +125 ns, or any late result above Vin = 2 Vout) and kept the shorter of the limit (+125 ns, 0 above 2 Vout) and the previous offset; a loaded or measure-coil value past +125 ns is used as +125 ns with this state (measure-coil ls apply is a bench tool and ignores the 2 Vout rule); rect_cal_auto retries only below Vin = 2 Vout, not within a week of a bound result (since boot)",type:"int"},
@@ -865,8 +868,8 @@ const META = {
   fpwm_gate_hold:{unit:"",desc:"Samples of passing duty before the forced-PWM gate engages (ramp held meanwhile)",type:"long"},
   mode:{unit:"",desc:"Operating mode: mppt, psu or pvemu (PV emulator: output follows a PV curve)",type:"enum",opts:["mppt","psu","pvemu"]},
   psu_vout:{unit:"V",desc:"PSU mode output voltage setpoint (used when mode=psu)",type:"float"},
-  psu_slew_down:{unit:"V/s",desc:"PSU mode: a lower setpoint is approached at this rate (min 0.1). A boost returns the output charge to its input when it pulls Vout down",type:"float"},
-  psu_slew_up:{unit:"V/s",desc:"PSU mode: a higher setpoint and every converter start ramp up from the measured Vout at this rate; 0 = immediate. Default 5 in a boost, 0 in a buck",type:"float"},
+  psu_slew_down:{unit:"V/s",desc:"In PSU mode, the setpoint ramps down at this rate (min 0.1). A boost converter returns the output charge to its input as it pulls Vout down.",type:"float"},
+  psu_slew_up:{unit:"V/s",desc:"In PSU mode, the ramp starts at the measured Vout whenever the converter starts or the setpoint rises. Set 0 for an immediate change. The default is 5 for boost and 0 for buck.",type:"float"},
   pvemu_isc:{unit:"A",desc:"PV emulator short-circuit current (mode=pvemu; also caps the Iout limiter)",type:"float"},
   pvemu_voc:{unit:"V",desc:"PV emulator open-circuit voltage (carries OV threshold and boost feasibility)",type:"float"},
   pvemu_k:{unit:"",desc:"PV emulator Vmp/Voc curve factor, range [0.5,0.95] (default 0.8)",type:"float"},
@@ -893,7 +896,7 @@ const META = {
   cv_eoc:{unit:"V",desc:"End-of-charge voltage of highest cell at tail current",type:"float"},
   cv_float:{unit:"V",desc:"Float cell voltage where termination line meets zero current",type:"float"},
   cv_ceiling:{unit:"V",desc:"Hard per-cell ceiling: latch termination if highest cell reaches it, regardless of current (backstops cv_eoc on imbalanced packs)",type:"float"},
-  vout_max_fallback:{unit:"V",desc:"Max output voltage when BMS data missing, also the float target after termination; must be > 0",type:"float"},
+  vout_max_fallback:{unit:"V",desc:"Maximum output voltage when BMS data is missing. Also sets the float target after termination. Must be > 0.",type:"float"},
   bat_c:{unit:"Ah",desc:"Effective battery pack capacity, or auto: from the BMS (mqtt.conf bat_capacity_topic, 1..10000 Ah), kept in NVS; termination off until known",type:"float"},
   tail_c_rate:{unit:"C",desc:"End-of-charge tail current as fraction of capacity",type:"float"},
   cv_hold_max_s:{unit:"s",desc:"CV hold: hold the highest cell at cv_eoc instead of terminating on the line, terminate on the tail current, at most this long; 0 = off",type:"long"},
@@ -901,7 +904,7 @@ const META = {
   cv_hold_band:{unit:"V",desc:"CV hold: cell band below cv_eoc that counts as held for the tail test; a line crossing enters the hold only inside it",type:"float"},
   recharge_dod:{unit:"",desc:"Depth-of-discharge since full to release termination",type:"float"},
   recharge_vfloor_band:{unit:"V",desc:"Cell-voltage drop below cv_float to release termination (fallback to DoD)",type:"float"},
-  vout_offset_max:{unit:"V",desc:"Worst-case Vout-sensor error tolerated during float: worst-case amount the Vout reading may be low: how far below the float target the BMS-driven EOC loop may pull, and how far below vout_max_fallback the output is held while BMS cell data is missing or stale",type:"float"},
+  vout_offset_max:{unit:"V",desc:"Largest Vout under-reading tolerated during float. The BMS-driven EOC loop may lower the output by this much below the float target. While BMS cell data is missing or stale, the output is held this far below vout_max_fallback.",type:"float"},
   partial_charge:{unit:"",desc:"SoC fraction to stop at between full charges (Ah-counted from the last termination, held by load-following); 0 = always charge to full",type:"float"},
   full_charge_interval:{unit:"d",desc:"With partial_charge or holiday_charge: charge to full (BMS balancing) at least this often, 0 < x < 365",type:"float"},
   balance_interval:{unit:"d",desc:"Top balancing: hold the highest cell at cv_eoc for balance_hold_s at least this often (active balancer); 0 = off",type:"float"},
@@ -1028,7 +1031,7 @@ const FILE_META = {
     poll_s:{unit:"s",desc:"Poll interval, 1..60 (default 2)",type:"int"},
   },
   "extport.conf":  {
-    mode:{unit:"",desc:"Port mode: off (port idle), or vedirect (VE.Direct text block once a second, 19200 8N1); any other value fails the service start. CONFIG_FUGU_WITH_EXTPORT builds only",type:"enum",opts:["off","vedirect"]},
+    mode:{unit:"",desc:"On CONFIG_FUGU_WITH_EXTPORT builds, off leaves the port idle and vedirect sends a VE.Direct text block once a second at 19200 8N1. Any other value prevents the service from starting.",type:"enum",opts:["off","vedirect"]},
     tx_pin:{unit:"",desc:"GPIO of the port's TX line; required, a missing or invalid pin or the rx_pin pin fails the service start",type:"int"},
     rx_pin:{unit:"",desc:"GPIO of the port's RX line; any byte other than a VE.Direct HEX frame latches TX off. Unset = no guard",type:"int"},
     pid:{unit:"",desc:"VE.Direct product ID sent in the PID field (default 0xA056, SmartSolar MPPT 100/30)",type:"int"},
@@ -1634,6 +1637,7 @@ function load(files, sourceName){
     map[prefix+base] = { isConf:true, model:parseConf(""), extras:{}, order:[...FILE_KEYS[base]], original:{}, isNew:true };
   }
   state = { sourceName, files:map, confPaths:Object.keys(map).filter(p=>map[p].isConf), active:confPaths[0], fromDevice:false };
+  state.active = fileFromHash() || state.active;
   renderApp();
 }
 
@@ -1676,7 +1680,7 @@ function mergeUpload(files, sourceName){
     total += n;
     if (n && !firstChanged) firstChanged = p;
   }
-  if (firstChanged && !changedFields(state.files[state.active]).length) state.active = firstChanged;
+  if (firstChanged && !changedFields(state.files[state.active]).length) selectFile(firstChanged, true);
   renderApp();
   showStatus(total
     ? `Applied "${sourceName}" — ${total} field${total>1?"s":""} differ from the device; check the highlighted rows, then "Review changes".`
@@ -1742,6 +1746,28 @@ const COMMON = {
 const showAllFiles = new Set();
 const fileLabel = p => p.split("/").pop().replace(/\.conf$/,"");
 
+function fileFragment(path){
+  const label = fileLabel(path);
+  const first = state.confPaths.find(p => fileLabel(p) === label);
+  return "#" + encodeURIComponent(first === path && label ? label : path);
+}
+
+function fileFromHash(){
+  if (!state || !location.hash || location.hash.includes("=")) return null;
+  let name;
+  try { name = decodeURIComponent(location.hash.slice(1)); } catch { return null; }
+  return state.confPaths.find(p => fileLabel(p) === name) || state.confPaths.find(p => p === name);
+}
+
+function selectFile(path, replace = false){
+  state.active = path;
+  const hash = fileFragment(path);
+  if (location.hash !== hash){
+    if (replace) history.replaceState(history.state, "", hash);
+    else history.pushState(history.state, "", hash);
+  }
+}
+
 function renderApp(){
   document.getElementById("drop").style.display="none";
   document.getElementById("app").style.display="block";
@@ -1763,18 +1789,22 @@ function renderApp(){
       h.textContent = grp==="hw" ? "Hardware" : grp==="op" ? "Settings" : "Not on device";
       tabs.appendChild(h); lastGrp=grp;
     }
-    const t=document.createElement("div");
+    const t=document.createElement("a");
+    t.href=fileFragment(path);
     t.className="tab"+(path===state.active?" active":"")+(f.isNew?" new":"");
     t.title=path+(f.isNew?" (not on device — fill a key to create)":"")+(SENSITIVE.has(label)?" — sensitive (hardware/calibration)":"");
-    t.tabIndex=0; t.setAttribute("role","link");
     if (path===state.active) t.setAttribute("aria-current","page");
     const roleErr = f.isConf ? roleKeyError(path, fileKeys(f), topoFor(path)) : "";
     if (roleErr){ t.className += " rolekey"; t.title += " — needs migration: " + roleErr; }
     t.textContent = label;
     const dot=document.createElement("span"); dot.className="dot"; dot.dataset.path=path;
     dot.style.display="none"; t.appendChild(dot);
-    t.onclick=()=>{ state.active=path; renderApp(); window.scrollTo(0,0); };
-    t.onkeydown=e=>{ if (e.key==="Enter"||e.key===" "){ e.preventDefault(); t.onclick(); } };
+    t.onclick=e=>{
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      selectFile(path); renderApp(); window.scrollTo(0,0);
+    };
+    t.onkeydown=e=>{ if (e.key===" "){ e.preventDefault(); t.click(); } };
     tabs.appendChild(t);
   }
   const act=tabs.querySelector(".tab.active");
@@ -1869,7 +1899,7 @@ function renderPane(){
   meta.append(pathEl, cnt);
   head.append(h, meta);
   const note=document.createElement("div"); note.className="note";
-  note.textContent = f.isNew ? "Not on the device. Fill in a key to create this file; left empty, it is not written."
+  note.textContent = f.isNew ? "Set at least one key to add this file to the configuration. If you leave every key empty, the editor skips the file."
     : (FILE_DESC[label] || "") + (SENSITIVE.has(label) ? " A wrong value can damage the converter." : "");
   if (note.textContent) head.appendChild(note);
   pane.appendChild(head);
@@ -2906,8 +2936,16 @@ const MQ_HOSTS_KEY = "mqtt-known-hosts";  // {<broker-url>: [host, ...]}
 // {url,user} the stored password was saved with: mqtt-url/mqtt-user are shared with the dashboard,
 // which may overwrite them, so a handoff uses the password only for this exact broker and user.
 const MQ_PASS_FOR = "mqtt-pass-for";
+const MQ_REMEMBER = "editor-mqtt-remember";
+function mqttForgetPassword(){
+  localStorage.removeItem(MQ_LS.pass);
+  localStorage.removeItem(MQ_PASS_FOR);
+}
 function mqttSaveFields(cfg){
-  for (const k in MQ_LS) localStorage.setItem(MQ_LS[k], cfg[k]==null?"":cfg[k]);
+  localStorage.setItem(MQ_LS.url, cfg.url);
+  localStorage.setItem(MQ_LS.user, cfg.user || "");
+  if (!document.getElementById("mqtt-remember").checked){ mqttForgetPassword(); return; }
+  localStorage.setItem(MQ_LS.pass, cfg.pass || "");
   localStorage.setItem(MQ_PASS_FOR, JSON.stringify({url:cfg.url, user:cfg.user||""}));
 }
 // The editor's stored password for exactly this broker URL and user, else null.
@@ -2943,12 +2981,16 @@ let mqttHandoff=null, mqttLastErr="", mqttLastError=null;   // device a handoff 
 // pre: {url, user, pass, device, err} from a handoff link; without it the fields come from localStorage.
 function mqttModalOpen(pre){
   mqttHandoff = pre && pre.device || null;
-  for (const k in MQ_LS) document.getElementById(MQ_LS[k]).value = pre ? pre[k] || "" : localStorage.getItem(MQ_LS[k]) || "";
-  // sensible default for the URL if unseen
-  if (!document.getElementById("mqtt-url").value) document.getElementById("mqtt-url").value = "ws://192.168.1.200:1885";
+  const url = (pre ? pre.url : localStorage.getItem(MQ_LS.url)) || "ws://192.168.1.200:1885";
+  const user = (pre ? pre.user : localStorage.getItem(MQ_LS.user)) || "";
+  document.getElementById("mqtt-url").value = url;
+  document.getElementById("mqtt-user").value = user;
+  document.getElementById("mqtt-remember").checked = localStorage.getItem(MQ_REMEMBER) !== "0";
+  document.getElementById("mqtt-pass").value = (pre ? pre.pass : mqttStoredPass(url, user)) || "";
   const dl = document.getElementById("mqtt-devlist");
   dl.replaceChildren(); dl.classList.remove("show");
   const go = document.getElementById("mqtt-go");
+  go.type = mqttHandoff ? "submit" : "button";
   go.hidden = !mqttHandoff; go.textContent = "Read "+(mqttHandoff||"device");
   document.getElementById("mqtt-scan").classList.toggle("primary", !mqttHandoff);
   mqttModalSetStatus(pre ? pre.err || `Enter the password${pre.user ? " for "+pre.user : ""} to read ${pre.device}.` : "", !!(pre && pre.err));
@@ -3447,7 +3489,7 @@ function renderReview(){
   if (!cmds.length){
     const e=document.createElement("div"); e.className="review-empty";
     const s=document.createElement("strong"); s.textContent="No changes yet";
-    e.append(s, "Edited fields collect here, so you can check them before pushing or saving. You can still download this configuration as a backup.");
+    e.append(s, "Review your edits here before pushing or saving them. You can also download the current configuration as a backup.");
     body.appendChild(e);
   }
   for (const path of files){
@@ -3493,9 +3535,9 @@ function renderReview(){
   note.classList.toggle("err", dirty && !!nbad);
   note.textContent = !dirty ? ""
     : nbad ? `${nbad} value${nbad>1?"s are":" is"} invalid (marked above); the firmware rejects or misreads ${nbad>1?"them":"it"}. Fix ${nbad>1?"them":"it"} first, or confirm when pushing.`
-    : target ? `Each change is sent to ${targetName(target)} as the command listed above and confirmed by the device.`
-    : state && state.fromDevice ? "The device connection changed. Read the device again (Open) to push."
-    : "Not read from a device. Download the .zip, or read the device first (Open) and then open this file over it to push the differences.";
+    : target ? `When you push, the editor sends each listed command to ${targetName(target)}. The editor waits for the device to confirm each change.`
+    : state && state.fromDevice ? "The device connection changed. Use Open to read the device again before pushing."
+    : "Download the .zip to save this configuration. To push changes, use Open to read the device first, then reopen this file and push the differences.";
 }
 function openReview(){
   renderReview();
@@ -3520,7 +3562,7 @@ function trapTab(e, box){
 }
 function jumpToField(path, key){
   closeReview(true);
-  state.active = path;
+  selectFile(path);
   openKeyGroups(path, key);
   renderApp();
   const row=[...document.querySelectorAll("#panes .row")].find(r=>r._key===key);
@@ -5189,7 +5231,7 @@ document.getElementById("connect-serial").onclick = connectSerial;
 document.getElementById("serial-btn").onclick = ()=>{ closeMenu(); connectSerial(); };
 document.getElementById("connect-ble").onclick = connectBluetooth;
 document.getElementById("menu-ble").onclick = ()=>{ closeMenu(); connectBluetooth(); };
-document.getElementById("connect-mqtt").onclick = mqttModalOpen;
+document.getElementById("connect-mqtt").onclick = ()=>mqttModalOpen();
 document.getElementById("menu-mqtt").onclick = ()=>{ closeMenu(); mqttModalOpen(); };
 for (const id of ["reload-zip","reload-dir"]) document.querySelector("#"+id+" input").addEventListener("change", closeMenu);
 document.getElementById("menu-start").onclick = ()=>{
@@ -5203,7 +5245,21 @@ document.getElementById("menu-start").onclick = ()=>{
 };
 document.getElementById("resume-btn").onclick = ()=>{ document.getElementById("resume").hidden=true; renderApp(); };
 document.addEventListener("click", e=>{ const m=document.getElementById("open-menu"); if (m.open && !m.contains(e.target)) closeMenu(); });
-document.getElementById("mqtt-scan").onclick = mqttScanDevices;
+document.getElementById("mqtt-form").onsubmit = e=>{
+  e.preventDefault();
+  if (mqttHandoff && e.submitter?.id !== "mqtt-scan") mqttGo();
+  else mqttScanDevices();
+};
+document.getElementById("mqtt-remember").onchange = e=>{
+  localStorage.setItem(MQ_REMEMBER, e.target.checked ? "1" : "0");
+  if (!e.target.checked) mqttForgetPassword();
+};
+for (const id of ["mqtt-url", "mqtt-user"]){
+  document.getElementById(id).addEventListener("input", ()=>{
+    const cfg = mqttModalRead();
+    document.getElementById("mqtt-pass").value = mqttStoredPass(cfg.url, cfg.user) || "";
+  });
+}
 document.getElementById("mqtt-cancel").onclick = mqttModalClose;
 document.getElementById("mqtt-modal").addEventListener("click", e=>{
   if (e.target.id === "mqtt-modal") mqttModalClose();   // click backdrop to dismiss
@@ -5215,7 +5271,6 @@ function mqttGo(){
   mqttSaveFields(cfg);
   handoffMqttRead(device, cfg);
 }
-document.getElementById("mqtt-go").onclick = mqttGo;
 
 /* ----------------------------------------------------------------------------
    Handoff from the dashboard: conf-editor.html#mqtt=<ws url>&user=<name>&device=<host>
@@ -5226,6 +5281,7 @@ document.getElementById("mqtt-go").onclick = mqttGo;
 ---------------------------------------------------------------------------- */
 const HANDOFF_HOST = /^[^\/+#\s]+$/;
 function parseHandoff(hash){
+  if (!String(hash || "").includes("=")) return null;
   const p = new URLSearchParams(String(hash||"").replace(/^#/,""));
   const device = (p.get("device")||"").trim();
   if (p.has("mqtt")){
@@ -5290,7 +5346,13 @@ async function handoffBle(h){
   if (r===false && !state) startOffer("connect");
   return r;
 }
-window.addEventListener("hashchange", handoffFromHash);
+window.addEventListener("hashchange", ()=>{
+  const path = location.hash ? fileFromHash() : state?.confPaths[0];
+  if (!path) return handoffFromHash();
+  state.active = path;
+  renderApp();
+  window.scrollTo(0,0);
+});
 
 /* ----------------------------------------------------------------------------
    Live strip: the last `V=… st=…` status line from the link to the device the config was

@@ -12,6 +12,8 @@ is a single-page browser editor for the board `.conf` files. It reads them from 
 board preset, shows each key with its unit, description and default, and then downloads a `.zip` or writes only the
 changes back to the device.
 
+Copy a file tab’s link to share it. For example, `conf-editor.html#board` opens `board.conf` once the reader loads a configuration.
+
 Connected to a device, the editor also shows a [live status strip](#live-strip) and offers three panels: a
 [console](#status-and-console) for the device output and commands, [Services](#services) to switch firmware services
 on, off or restart them, and [Tests](#tests) to run measurements (MPP sweep, coil inductance), self-tests and
@@ -100,8 +102,10 @@ For a device read it asks after you pick the device. Leaving or reloading the pa
 
 ### MQTT scan
 
-**MQTT broker…** opens a dialog for the broker URL, username and password, which are kept in browser
-`localStorage`. **Scan for devices** subscribes to `pv/log/#` and the retained presence topics `pv/dev/+`. It also
+**MQTT broker…** remembers the last broker URL and username. Leave **Remember password in this browser**
+checked to reuse the password for that broker and user. Clearing the checkbox removes the saved password.
+Press Enter to scan, or to read the selected device when you open the dialog from the dashboard.
+**Scan for devices** subscribes to `pv/log/#` and the retained presence topics `pv/dev/+`. It also
 probes the hosts remembered for that broker with the `ip` command.
 
 The list shows every `<hostname>` seen publishing or present and marks those whose presence is `offline`. It keeps
