@@ -145,3 +145,13 @@ as libstdc++'s did before.
 
 Not verified: fry/flat, a run longer than 2.5 h, the kept-busy-task path, the bad_alloc path inside pack(), C beyond
 1 h.
+
+## fry trial 2026-12-14 (stopped at the first reading)
+
+fry on 1728, midday (~230 W), tele binary=1; before: INTERNAL min-ever 12196 B, DMA 8024 B (flat, control, on 1738
+= 1728 + a meter change: 12008 B). `pmini 1` + `svc restart tele` at 13:41 UTC: after 55 batches INTERNAL min-ever
+9720 B (pmini's own counter: -2472 B, all in the first two encodes), DMA min-ever 8020 B (pmini DMA drop 0).
+The pre-set stop rule (INTERNAL min-ever < 10240) fired; reverted to pmini=0 at 13:42, no watcher installed.
+On the S3 RTC fast RAM carries MALLOC_CAP_INTERNAL (`heap/port/esp32s3/memory_layout.c`), so the INTERNAL
+drop is mostly pmini's scratch in the RTC pool it was moved to; the DMA pool, where the 12-08 failures were,
+did not move. A rerun gated on DMA min-ever (and INTERNAL less the RTC pool) is a decision for Fab.
