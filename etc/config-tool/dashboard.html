@@ -437,7 +437,7 @@ class Device {
     this.recon = new Map(); this.reconVer = 0;
     this.keep = false; this.restored = false; this.seenAt = 0; this.via = { ble:false, mqtt:false };
     this.snapAt = 0; this.snapTimer = null; this.bleId = ""; this.bleName = "";
-    this.chg = null; this.chgReq = false; this.chgReqAt = 0; this.chgRestored = false; this.holReq = null;
+    this.chg = null; this.chgReq = false; this.chgReqAt = 0; this.chgRestored = false; this.holReq = null; this.ibatAt = 0;
   }
 }
 
@@ -544,8 +544,9 @@ function ingest(dev, p, src){
   for (const [k, n] of [["P","P"],["Ui","Ui"],["Uo","Uo"],["I","I"],["pwm_duty","duty"],["mppt_state","state"],
                          ["P_max_today","Pmax"],["E_today","Etoday"],["E","E"],["mcu_temp","mcuT"],
                          ["ntc_temp","ntcT"],["lag","lag"],["heap","heap"],["heap_min","heapMin"],
-                         ["Ro","Ro"],["Rc","Rc"],["Rb","Rb"]])
+                         ["Ro","Ro"],["Rc","Rc"],["Rb","Rb"],["ibat","ibat"]])
     if (k in f) t[n] = f[k];
+  if ("ibat" in f) dev.ibatAt = p.ts || now();
   if ("st_name" in f) t.stName = f.st_name;   // status-line word for mode 0 (START, UV, MANU, PSU, PVS)
   const at = now();
   if (p.ts && dev.lastTs && p.ts > dev.lastTs) dev.intervals.push(p.ts - dev.lastTs);
@@ -1731,8 +1732,13 @@ function renderFleet(){
     if (benchHidden(d.host)) continue;
     const live = !d.restored && t - d.lastAt <= staleAfter(d);
     if (live && Number.isFinite(d.tele.P)){ P += d.tele.P; n++; if (Number.isFinite(d.tele.Etoday)) E += d.tele.Etoday; }
-    const c = d.chg;
-    if (c && Number.isFinite(c.ibat) && !d.chgRestored && Number.isFinite(d.tele.Uo) && (!bat || +c.at > +bat.c.at)) bat = { c, V:d.tele.Uo };
+    if (!Number.isFinite(d.tele.Uo)) continue;
+    // battery current: telemetry `ibat` (sent while fresh), else the `status` reply; the newer measurement wins
+    const c = d.chg, cands = [];
+    if (Number.isFinite(d.tele.ibat) && t - d.ibatAt < Math.max(120000, 120 * (median(d.intervals.a) || 1000)))
+      cands.push({ I:d.tele.ibat, ok:true, at:d.ibatAt });
+    if (c && Number.isFinite(c.ibat) && !d.chgRestored) cands.push({ I:c.ibat, ok:c.ibatOk, at:+c.at - (c.ibatAgeS || 0) * 1000 });
+    for (const x of cands) if (!bat || x.at > bat.at) bat = { ...x, V:d.tele.Uo };
   }
   const s = f.querySelector(".solar"), b = f.querySelector(".bat");
   const big = (e, v, sign) => { const [n, u] = pwr(v); e.querySelector("b").replaceChildren((sign || "") + n, el("small", null, u)); };
@@ -1743,11 +1749,11 @@ function renderFleet(){
   }
   b.hidden = !bat;
   if (bat){
-    const { c, V } = bat, age = t - (+c.at || 0) + (c.ibatAgeS || 0) * 1000, W = V * c.ibat;
+    const { I, ok, V } = bat, age = t - bat.at, W = V * I;
     big(b, W, W >= 0.005 ? "+" : "");
-    b.querySelector("span").textContent = "battery · " + sig3(V) + " V · " + (c.ibat > 0 ? "+" : "") + fmt(c.ibat, 1) + " A"
-      + (c.ibatOk ? "" : " stale") + (age > 60000 ? " · " + fmtAge(age) : "");
-    b.classList.toggle("stale", !c.ibatOk || age > 2 * CFG.chargerMs);
+    b.querySelector("span").textContent = "battery · " + sig3(V) + " V · " + (I > 0 ? "+" : "") + fmt(I, 1) + " A"
+      + (ok ? "" : " stale") + (age > 60000 ? " · " + fmtAge(age) : "");
+    b.classList.toggle("stale", !ok || age > 2 * CFG.chargerMs);
   }
 }
 

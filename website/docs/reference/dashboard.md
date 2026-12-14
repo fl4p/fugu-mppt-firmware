@@ -31,10 +31,10 @@ At phone width the tiles stay two across, the tabs move to their own line, and t
 Next to the page title:
 
 - **Solar**: the summed output power of the converters with fresh data and their summed energy for the current solar day. With a valid device clock, the firmware retains the day’s energy and peak power until local midnight (CET/CEST). Without a valid clock it closes the day after six observed hours without usable PV input. A brief gap in voltage readings pauses the timer. If more than 60 seconds pass between confirmed dark readings during that gap, or usable PV returns, the next dark reading starts a fresh six-hour interval. A warm restart preserves the timer when the RTC slow counter survives. After power loss without a clock, timing starts with the first observed dark sample.
-- **Battery**: the pack power, from the live output voltage times the BMS battery current in the freshest `status`
-  reply (positive while charging), with that voltage and current. The current is only as fresh as that reply (every
-  5 min, see [Console commands used](#console-commands-used)); its age shows from 1 min on. It is dimmed when the BMS
-  reports the current as stale or the reply is older than 10 min.
+- **Battery**: the pack power, from the live output voltage times the BMS battery current (positive while charging),
+  with that voltage and current. The current comes from the telemetry field `ibat` while the device sends it, else
+  from the `status` reply (every 5 min, see [Console commands used](#console-commands-used)); the newer measurement
+  wins. Its age shows from 1 min on. It is dimmed when the BMS reports the current as stale or it is older than 10 min.
 
 ## Theme
 

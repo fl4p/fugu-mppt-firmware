@@ -347,8 +347,29 @@ test('fleet summary: solar sums live converters, battery = live Vout x freshest 
   t += 120000; Dash.tick();
   assert.match(bat.textContent, / · 2 min ago$/);
   b.chg = Dash.parseChargerStatus(['Charger: PARTIAL HOLD',
-    '  BMS vcell_high=3.340V (stale/na, 300s ago)  ibat=-3.70A (stale/na, 300s ago)  ahSinceFull=0.49Ah (bms)  vout_avg=26.80V']);
+    '  BMS vcell_high=3.340V (stale/na, 0s ago)  ibat=-3.70A (stale/na, 0s ago)  ahSinceFull=0.49Ah (bms)  vout_avg=26.80V']);
   Dash.flush();
-  assert.match(bat.textContent, /^-99\.2Wbattery · 26\.8 V · -3\.7 A stale · 5 min ago$/, 'freshest reply wins');
+  assert.match(bat.textContent, /^-99\.2Wbattery · 26\.8 V · -3\.7 A stale$/, 'the newest measurement wins');
   assert.equal(bat.classList.contains('stale'), true);
+});
+
+test('fleet battery: telemetry ibat wins over an older status reply and expires; status takes over again', async () => {
+  const { window, Dash } = await loadDash({ mqtt: false });
+  let t = 1_763_400_000_000;
+  window.Date.now = () => t;
+  const bat = window.document.getElementById('fleet').querySelector('.bat');
+  const a = Dash.getDevice('a');
+  a.chg = Dash.parseChargerStatus(['Charger: charging',
+    '  BMS vcell_high=3.380V (ok, 1s ago)  ibat=14.80A (ok, 0s ago)  ahSinceFull=0.49Ah (bms)  vout_avg=27.10V']);
+  t += 200000;
+  Dash.ingest(a, { fields: { P: 300, Uo: 27, ibat: -3.5 }, ts: t }, 'test');
+  Dash.flush();
+  assert.equal(bat.textContent, '-94.5Wbattery · 27.0 V · -3.5 A', 'fresh telemetry, no age shown');
+  assert.equal(bat.classList.contains('stale'), false);
+  t += 1000;
+  Dash.ingest(a, { fields: { P: 300, Uo: 27 }, ts: t }, 'test');   // points without ibat keep the last value
+  Dash.flush();
+  assert.match(bat.textContent, /^-94\.5W/);
+  t += 200000; Dash.tick();
+  assert.match(bat.textContent, /^\+400Wbattery · 27\.0 V · \+14\.8 A · 7 min ago$/, 'expired: the status reply again');
 });

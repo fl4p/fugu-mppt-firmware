@@ -982,6 +982,8 @@ public:
     [[nodiscard]] float tempMin() const { return _tempMin; }
     [[nodiscard]] float tempMax() const { return _tempMax; }
     [[nodiscard]] uint32_t ibatAgeS() const { return _ibatSeenUs ? (uint32_t) ((wallClockUs() - _ibatSeenUs) / 1000000ULL) : 0; }
+    // read-only twin of ibatFresh(): a new frame seen by the last ibatFresh() call, within IBAT_EXPIRE_US
+    [[nodiscard]] bool ibatRecent() const { return _ibatSeenUs && wallClockUs() - _ibatSeenUs < IBAT_EXPIRE_US; }
     [[nodiscard]] uint32_t tempAgeS() const {
         time_us newest = 0;
         for (auto t: _tempSeenUs) if (t > newest) newest = t;

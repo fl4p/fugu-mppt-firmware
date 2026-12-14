@@ -71,6 +71,7 @@ interval of 1 s or more, every point carries all fields.
 | `heap_min`    | bytes  | int   | every 40th    | Lowest free heap since boot                                                      |
 | `vcell`       | V      | float | every 40th, BMS fresh | Highest cell voltage from the BMS, as the charger uses it (`status` `vcell_high`). Absent while the value is stale |
 | `bms_age`     | s      | int   | every 40th, after the first BMS value | Age of the last BMS cell voltage                             |
+| `ibat`        | A      | float | every 40th, BMS fresh | Battery current from the BMS, smoothed as the charger uses it (`status` `ibat`), positive while charging. Absent while the value is stale |
 | `chg`         |        | int   | every 40th    | Charger state (`status` `Charger:` line), see below                             |
 | `bal`         | s      | int   | every 40th    | In-band time of the due top-balancing run (`balance` `x/…s`); 0 when no run is due |
 | `ah_full`     | Ah     | float | every 40th    | Charge deficit since the last full charge (`status` `ahSinceFull`), from the BMS charge while fresh, else the integrated battery current |

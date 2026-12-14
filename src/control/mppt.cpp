@@ -878,6 +878,7 @@ void MpptController::telemetry() {
         const auto &bs = charger.batSt;
         if (bs.haveValidCellVoltage()) point.addField("vcell", bs.vcell_high, 3);
         if (bs.vcell_high > 0) point.addField("bms_age", (int) coarseTicksToSec(bs.cellAgeTicks()));
+        if (const float ib = bs.ibatSmoothed(); std::isfinite(ib) && charger.ibatRecent()) point.addField("ibat", ib, 2);
         point.addField("chg", (int) charger.state());
         point.addField("bal", charger.balanceDue() ? (int) charger.balanceInBandS() : 0);
         point.addField("ah_full", bs.coulombCounter.deficit(), 1);
