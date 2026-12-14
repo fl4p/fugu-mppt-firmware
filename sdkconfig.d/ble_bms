@@ -5,5 +5,6 @@ CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
 CONFIG_BT_CTRL_BLE_SCAN=y
 # the console link plus the BMS link
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
-# 2 connections + 2 adverts (connectable, BLE_ADV) + a scan
-CONFIG_BT_CTRL_BLE_MAX_ACT=5
+# Controller instances stay at 3 (sdkconfig.d/ble): one advert or the console link, the BMS link, one discovery
+# (NimBLE runs one at a time and none while connecting). A 4th (WITH_BLE_ADV broadcast while both links are up, plus
+# a `bms scan` or the BMS_ADV scan) fails to start; each step costs ~1.1 KB heap.

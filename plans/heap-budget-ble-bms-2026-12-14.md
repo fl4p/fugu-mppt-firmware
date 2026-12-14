@@ -82,3 +82,31 @@ Expected total from 1-4 alone: ~10 KB, with mDNS the largest single item.
 - mDNS on fry/flat: keep, or switch off for ~5 KB?
 - Which BLE BMS path is the target, BMS_ADV (needs ~5 KB) or BLE_BMS (needs ~10 KB)? This decides whether
   levers 5-6 are needed at all.
+
+## Results: levers 2-4 and MAX_ACT (2026-12-14, bench139c)
+
+Images: `sdkconfig.defaults;sdkconfig.d/fleet;sdkconfig.d/vconv_s3` + `CONFIG_FUGU_WITH_BLE_BMS` (service off,
+`bms_source=mqtt`), all from b0f12120 + the `sdkconfig.d/ble_bms` MAX_ACT change, one variable per image. One OTA
+boot each, no console or BLE activity, `heap` 6× at 600-810 s uptime. Base hB: `CTRL_BLE_MAX_ACT=3`, median free
+25.1 KB, min-ever 18.3 KB (INTERNAL). Log: `/tmp/heap_ab.jsonl` on the Mac (not kept).
+
+| Image | Change vs hB | Static DIRAM | INTERNAL free | INTERNAL min-ever | DMA min-ever |
+|---|---|---|---|---|---|
+| hA | `CTRL_BLE_MAX_ACT=5` | 0 | −44 B | +424 B | +424 B |
+| hC | `BT_NIMBLE_50_FEATURE_SUPPORT=n` | −3692 B (libbtdm_app IRAM) | +5372 B | +6506 B | +6506 B |
+| hD | `TRANSPORT_EVT_COUNT` 30 → 15 | 0 | +1184 B | +2450 B | +2450 B |
+| hE | mDNS not started (experiment patch) | 0 | +4904 B | +6060 B | +6060 B |
+| hF | only `LE_CODED_PHY=n` | 0 | not run | | |
+
+- MAX_ACT: no idle saving; the controller allocates per activity when one starts. The earlier "~1.1 KB per step"
+  came from BMS_ADV soaks with a scan running. BLE BMS images now keep 3 (peak 3 live activities without
+  WITH_BLE_ADV, see `sdkconfig.d/ble_bms`).
+- BLE 5.0 off: the controller code it drops runs from IRAM, which shares DIRAM with the heap. It also drops the
+  2M PHY the console requests for BLE OTA (`console_ble.cpp` `ble_gap_set_prefered_le_phy`); Coded PHY alone saves
+  nothing. BLE OTA throughput on 1M PHY not measured yet. Legacy scan and connect cover the BMS boards.
+- Event pool: a non-discardable HCI event that finds no buffer asserts (`esp_nimble_hci.c:321`), i.e. reboots.
+  Needs a stress test (BLE tele stream + console flood + BLE OTA) before use; min-ever gain partly noise.
+- mDNS off: matches the ~5.3 KB estimate. Host-side discovery (`_scope._tcp`, telnet record,
+  `homeassistant.local` lookup) goes with it.
+- hC + hE together ≈ +10 KB free, about what BLE BMS costs (−9.4 KB); with stack trim 2 (+3.1 KB) the fleet would
+  sit near today's 12 KB min-ever plus a few KB. Not yet combined, not soaked.
