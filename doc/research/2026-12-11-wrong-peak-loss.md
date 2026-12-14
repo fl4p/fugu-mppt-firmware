@@ -375,9 +375,11 @@ A glob that skipped single-digit log rotations made the first 12-07 run report U
 ## Morning check 2026-12-14
 
 06:00–11:00 UTC, using stored Influx telemetry and sweep curves plus the rotated havan console logs. Both units
-logged floor probes with the fix live. Neither logged a move to a floor probe.
+logged floor probes with the fix live. Neither logged a move to a floor probe. The `F` mask marks
+a candidate admitted at scan start. Fry logged floor ratios for 7 of its 9 admissions and flat for 9
+of its 10. Sweeps interrupted the other three scans before their verdicts.
 
-| Date (UTC) | Device | Daily verdict | Floor lines | F probes | Best F ratio | Floor moves | Estimated other-hump loss |
+| Date (UTC) | Device | Daily verdict | Floor lines | F admissions | Best F ratio | Floor moves | Estimated other-hump loss |
 |---|---|---|---:|---:|---:|---:|---:|
 | 2026-12-14 | fry | WRONG-PEAK | 39 | 9 | ×0.856 | 0 | 2.70 Wh |
 | 2026-12-14 | flat | NO-TEST | 40 | 10 | ×1.140 | 0 | 0.55 Wh |
@@ -385,14 +387,19 @@ logged floor probes with the fix live. Neither logged a move to a floor probe.
 **Fry, low hump at 08:38–08:43.** At 08:38:07 the mask was `ffF++o`: m = 3's nominal
 probe was 0.97 × 3 × 10.74 = 31.25 V and the limiter floor was 31.3 V. The fix admitted the candidate.
 The scan measured ×0.610 at 31.3 V, ×0.758 at 41.7 V and ×0.881 at 52.1 V, with 23.5–24.2 W at 69.8 V.
+The scan logged a −2 V near-point move from 69.8 V. Its floor candidate lost.
 The next scan started at 08:43:49 with `ff+++o`: m = 3 was nominally at 31.72 V, 0.32 V above the
-31.4 V floor. A power-doubled sweep interrupted it in the probe phase before any probe verdict.
+31.4 V floor. The power-doubled trigger fired 0.376 s after scan start and interrupted it in the probe phase
+before any probe verdict.
 The 08:43:56 Influx curve (61 points) had its MPP at 35.5 V / 36.6 W versus about 28.3 W at the
-pre-sweep 69.4 V. The curve also gives about 34.4 W at the earlier 31.3 V floor. Thus the floor voltage
-was on the productive flank by sweep time, while the actual earlier floor probe was weak. The curve
-cannot establish when the hump became better. The sweep landed at 35.5 V / 37.5 W. At 08:49 the next sweep
-verified the low hump, landing at 33.6 V / 63.9 W, +1% versus the sweep MPP. The estimated loss for the
-08:38–08:43 interval was 0.38 Wh (0.76 Wh using the full endpoint deficit across the interval).
+pre-sweep 69.4 V, with a dip to 19.3 W in between. The classifier's 10% voltage window labels this a
+grid/floor gap because 31.3 V is 11.8% below the later MPP. The curve gives about 34.4 W at that earlier
+floor voltage, so the floor was on the productive flank by sweep time. The crossover time remains unknown.
+The sweep landed at 35.5 V / 37.5 W without formal verification. At 08:49, the sweep on returning to MPPT
+after the daily backflow self-test verified the low hump, landing at 33.6 V / 63.9 W, +1% versus the sweep MPP.
+The estimated loss over the 337 s interval was 0.38 Wh assuming the deficit rose linearly from zero to
+8.15 W. Holding that endpoint deficit throughout would give 0.76 Wh. Telemetry only measures the operating
+point between scans and sweeps.
 
 **Fry, remaining loss.** The daily total also includes 0.13 Wh in a dawn interval without a scan and
 2.19 Wh inferred from later scan endpoints. At 08:58:59 and 09:02:09 scans moved toward 43.4 V and
@@ -401,13 +408,17 @@ verified the low hump, landing at 33.6 V / 63.9 W, +1% versus the sweep MPP. The
 At 09:12 m = 3 was current-bound, while m = 5 at 54.0 V gave ×0.838. At 09:17 the m = 5 probe reached
 ×1.106 at 54.2 V and moved fry off 71.0 V. This interval accounts for 1.04 Wh of the estimate. The
 09:19 Influx curve showed its MPP at 55.8 V / 274.6 W versus about 239 W at 71 V, and the sweep
-verified the landing at +1%. The later losses describe changing peaks, including this mid-voltage
-peak. They do not measure a recurrence of the original ~34 V floor skip.
+verified the landing at +1%. The curve dipped to 215.5 W between the two operating voltages. The
+classifier can count a distant sweep MPP or a winning scan candidate without establishing a separate
+peak, so the dawn and scan-endpoint losses are estimates under that classification.
 
 **Flat.** At 07:56 the 30.8 V floor probe gave ×0.662. At 08:01:16 another scan scheduled an
-m = 3 floor probe at 30.5 V. A power-doubled sweep interrupted it in the probe phase with no probe
-verdict. The sweep landed at 31.2 V and the 47-point curve put its MPP at 31.3 V / 23.3 W. This interval
-accounts for 0.47 Wh of the estimate. The logs do not establish that the floor probe caused the sweep.
+m = 3 floor probe at 30.5 V. The power-doubled trigger fired 0.297 s after scan start and interrupted it
+in the probe phase with no probe verdict. The sweep landed at 31.2 V without formal verification. The
+47-point curve put its MPP at 31.3 V / 23.3 W and its lowest sample at 31.08 V, so it leaves the 30.5 V
+target unevaluated. This interval accounts for 0.47 Wh of the estimate. The next sweep at 08:05 was
+flagged −41%. For both interrupted scans, the trigger uses internal smoothed power. The stored 1 s
+telemetry cannot establish whether the scan contributed to the threshold crossing.
 At 08:07 the floor probe gave ×1.140, but the scan selected 54.5 V at ×1.362.
 
 **F1 decision.** Keep the floor fix and hold F1. The 08:38 scan already tried m = 3 with the current
