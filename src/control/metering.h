@@ -4,6 +4,8 @@
 #include <ctime>
 #include <vector>
 #include "conf/store.h"
+#include "solar_day.h"
+#include "lib/mailbox.h"
 #include "math/float16.h"
 #include "math/statmath.h"
 #include "util.h"
@@ -27,7 +29,7 @@ struct DailyEnergyMeterState {
     template<typename F2>
     DailyEnergyMeterState(const DailyEnergyMeterState<F2> &o) :
             energyYield{o.energyYield}, vinMax{o.vinMax}, pinMax{o.pinMax}, voutMax{o.voutMax}, voutMin{o.voutMin},
-            numErrors{o.numErrors} {}
+            tempMax{o.tempMax}, usr{o.usr}, numErrors{o.numErrors} {}
 
 
     inline bool hasEnergy() const { return !energyYield.isZero(); }
@@ -39,7 +41,7 @@ struct DailyEnergyMeterState {
         pinMax = 0;
         voutMax = 0;
         voutMin = std::numeric_limits<F>::max();
-        numErrors = 0;
+        tempMax = usr = numErrors = 0;
     }
 };
 
@@ -103,108 +105,154 @@ public:
         }
     }
 
-    void add(const DailyEnergyMeterState<float> &day) {
+    void append(const DailyEnergyMeterState<float> &day) {
         state.add(day);
-        flash.update(state);
+    }
+
+    bool flush() { return flash.update(state); }
+
+    bool add(const DailyEnergyMeterState<float> &day) {
+        append(day);
+        return flush();
     }
 };
 
+// A reboot can restore yesterday's counters before it learns today's date.
+// Keep the dated part distinguishable from production observed before time sync.
+struct UnsyncedEnergy {
+    float datedWh = -1;
+    float datedPeak = 0;
+    float newPeak = 0;
+};
+
+// Keep the stats snapshot paired with a history append until /stats catches up.
+// During a retry either generation can be on disk. The ring format stays unchanged.
+struct ArchiveResume {
+    uint32_t generation = 0;
+    std::time_t stamp = 0;
+    double totalWh = 0;
+    float dayWh = 0, peak = 0;
+    UnsyncedEnergy unsynced;
+};
 
 class DailyEnergyMeter {
-
-    const float powerDayStart = 2.5f;
-    const float powerDayEnd = 1.5f;
-
-    DailyRingStorage store{};
-
-
-    double _prevTotalEnergy = 0;
+    DailyRingStorage store;
+    SolarDayClock clock;
+    double prevTotalEnergy = 0;
+    bool historyDirty = false;
+    ArchiveResume durable;
+    struct ResumePair { ArchiveResume previous, next; };
+    FlashValueFile<ResumePair> resumeFile() const {
+        return FlashValueFile<ResumePair>(resumePath.c_str());
+    }
+    const std::string resumePath;
 
 public:
     DailyEnergyMeterState<float> today;
+    UnsyncedEnergy unsynced;
+    explicit DailyEnergyMeter(const char *historyFile = "/littlefs/daily") : store(historyFile), resumePath(std::string(historyFile) + ".resume") {}
 
     [[nodiscard]] const DailyRingStorage &days() const { return store; }
-
-    DailyEnergyMeter() {
-        today.reset();
+    [[nodiscard]] double accountedWh() const { return prevTotalEnergy; }
+    [[nodiscard]] std::time_t dayStamp() const { return clock.stamp; }
+    void restoreNight(const SolarNightRtc &r, SolarNightSample rtc, uint32_t uptimeMs) {
+        clock.restoreNight(r, rtc, uptimeMs);
     }
+    void saveNight(SolarNightRtc &r, SolarNightSample rtc, uint32_t uptimeMs) const {
+        clock.saveNight(r, rtc, uptimeMs);
+    }
+    // A stats checkpoint names its history generation. If power fails between
+    // appending the completed day and checkpointing the reset, don't append it twice.
+    [[nodiscard]] uint32_t historyTag() const { return 0xDA710000u | store.state.totalDays; }
 
-
-    long timeLastPower = 0;
+    bool flushHistory() {
+        if (!historyDirty) return true;
+        const ArchiveResume next{historyTag(), dayStamp(), prevTotalEnergy, today.energyYield, today.pinMax, unsynced};
+        if (!resumeFile().update({durable, next}) || !store.flush()) return false;
+        durable = next;
+        historyDirty = false;
+        return true;
+    }
 
     static float sanePinMax(float p) { return (p >= 0 && p < 1e5f) ? p : 0; }
 
-    void restore(float todayEnergy_, long timeLastPower_, float pinMax) {
-        store.load();
-        timeLastPower = timeLastPower_;
-
-        // maybe continue the day
-        if (todayEnergy_ > 2) {
-            today.energyYield = todayEnergy_;
-            today.pinMax = sanePinMax(pinMax);
-            time_t now;
-            for (auto i = 0; i < 20; ++i) {
-                now = std::time(nullptr);
-                if (now > 1e9) break;
-                if (i == 0) ESP_LOGI("meter", "waiting for time sync...");
-                delay(500);
+    double restore(float energy, std::time_t stamp, float pinMax, double totalEnergy, uint32_t savedTag = 0, UnsyncedEnergy split = {}) {
+        const bool loaded = store.load();
+        const bool alreadyArchived = loaded && (savedTag >> 16) == 0xDA71 && savedTag != historyTag();
+        today.reset();
+        clock = {};
+        durable = {historyTag(), stamp, totalEnergy, energy, sanePinMax(pinMax), split};
+        if (alreadyArchived) {
+            durable = {historyTag(), 0, totalEnergy, 0, 0, {}};
+            ResumePair pair{};
+            if (resumeFile().load(pair, true)) {
+                if (pair.next.generation == historyTag()) durable = pair.next;
+                else if (pair.previous.generation == historyTag()) durable = pair.previous;
             }
-            if (now < 1e9)
-                ESP_LOGW("meter", "No system time sync!");
-            // restore day only if timestamps are valid and last power was within last 3h
-            if (now > 1e9 and timeLastPower > 1e9 and now - timeLastPower < 3600 * 3) {
-                ESP_LOGI("meter", "Restored day energy %.2f, last power was <3h ago (%ld s)", todayEnergy_,
-                         (long) (now - timeLastPower));
-            } else {
-                ESP_LOGI("mppt", "Store yesterday energy %.2f (last power %ld s ago)", todayEnergy_,
-                         (long) (now - timeLastPower));
-                store.add(today); // was "// TODO panic": the panic was the by-value ~14k
-                                  // copy in FlashValueFile::update, now passed by const ref
-                today.reset();
-            }
-        } else {
-            today.reset();
         }
-        _prevTotalEnergy = 0;
+        clock.stamp = durable.stamp;
+        today.energyYield = std::isfinite(durable.dayWh) && durable.dayWh > 0 ? durable.dayWh : 0;
+        today.pinMax = sanePinMax(durable.peak);
+        unsynced = durable.unsynced;
+        if (!(unsynced.datedWh >= 0 && unsynced.datedWh <= today.energyYield)) unsynced = {};
+        prevTotalEnergy = std::isfinite(durable.totalWh) && durable.totalWh >= 0 ? durable.totalWh : totalEnergy;
+        return prevTotalEnergy;
     }
 
-    void update(float smoothPower, double totalEnergy, float vin = NAN, float vout = NAN) {
-        auto now = std::time(nullptr);
-
-        if (smoothPower > powerDayEnd) {
-            timeLastPower = now;
-
-            if (smoothPower > today.pinMax) today.pinMax = smoothPower;
-            if (vin > today.vinMax) today.vinMax = vin;
-            if (vout > today.voutMax) today.voutMax = vout;
-            if (vout < today.voutMin) today.voutMin = vout;
+private:
+    void record(DailyEnergyMeterState<float> &day, float smoothPower, double totalEnergy, float vin, float vout) {
+        if (smoothPower > 1.5f) {
+            if (smoothPower > day.pinMax) day.pinMax = smoothPower;
+            if (vin > day.vinMax) day.vinMax = vin;
+            if (vout > day.voutMax) day.voutMax = vout;
+            if (vout < day.voutMin) day.voutMin = vout;
         }
+        if (totalEnergy > prevTotalEnergy + 1e-3) {
+            if (day.energyYield > 0 || smoothPower >= 2.5f)
+                day.energyYield += static_cast<float>(totalEnergy - prevTotalEnergy);
+            prevTotalEnergy = totalEnergy;
+        }
+    }
 
+public:
+    bool update(float smoothPower, double totalEnergy, float vin, float vout,
+                std::optional<bool> hasPv, std::time_t now, uint32_t uptimeMs, std::time_t measuredAt = 0) {
+        const bool dated = SolarDayClock::hasWallTime(now);
+        if (!dated && SolarDayClock::hasWallTime(clock.stamp) && unsynced.datedWh < 0)
+            unsynced = {today.energyYield, today.pinMax, 0};
 
-        if ((today.energyYield > 0 or smoothPower >= powerDayStart) and totalEnergy > _prevTotalEnergy + 1e-3f) {
-            if (_prevTotalEnergy > 0) {
-                float e = (float) (totalEnergy - _prevTotalEnergy);
-                if (today.energyYield == 0)
-                    ESP_LOGI("met",
-                             "First energy %.4f today, day #%u, total %.2f", e,
-                             store.getNumTotalDays() + 1, totalEnergy);
-                today.energyYield += e;
+        const bool rollover = clock.update(now, uptimeMs, hasPv);
+        // A stopped converter can leave one unread RT point on the old side of midnight.
+        const bool beforeMidnight = rollover && dated && SolarDayClock::hasWallTime(measuredAt)
+                                    && measuredAt < now && SolarDayClock::midnightAfter(measuredAt) <= now;
+        if (rollover) {
+            auto finished = today;
+            if (dated && unsynced.datedWh >= 0) {
+                finished.reset(); // the dated checkpoint only persisted energy and peak
+                finished.energyYield = unsynced.datedWh;
+                finished.pinMax = unsynced.datedPeak;
+                today.energyYield -= finished.energyYield;
+                today.pinMax = unsynced.newPeak;
+            } else {
+                today.reset();
             }
-
-            _prevTotalEnergy = totalEnergy;
-
-        } else if (today.energyYield > 0 && (now - timeLastPower) > 60 * 30) {
-            ESP_LOGI("met", "Day #%u ends, energy today %.3f, total %.2f", store.getNumTotalDays() + 1,
-                     today.energyYield, totalEnergy);
-            store.add(today);
-            today.reset();
+            if (beforeMidnight) record(finished, smoothPower, totalEnergy, vin, vout);
+            if (finished.energyYield > 0) {
+                store.append(finished);
+                historyDirty = true;
+            }
         }
+        if (dated || rollover) unsynced = {};
+        else if (smoothPower > 1.5f && smoothPower > unsynced.newPeak) unsynced.newPeak = smoothPower;
+
+        if (!beforeMidnight) record(today, smoothPower, totalEnergy, vin, vout);
+        return rollover;
     }
 };
 
-
 struct PersistentState {
     uint32_t bootCount = 0;
+    uint32_t historyTag = 0; // formerly padding; remaining field offsets stay unchanged
     double totalEnergy = 0;
     std::time_t timeLastPower = 0;
     float todayEnergy = 0;
@@ -213,6 +261,12 @@ struct PersistentState {
 static_assert(sizeof(PersistentState) == 32, "stats file layout changed");
 
 
+// The prefix remains readable by firmware with the original 32-byte stats record.
+struct SolarStatsCheckpoint {
+    PersistentState stats;
+    UnsyncedEnergy unsynced;
+};
+
 struct SolarEnergyMeter {
     // double accumulator: at 10^4 Wh a float's ulp (~0.002 Wh) swallows every per-sample increment
     TrapezoidalIntegrator<float, time_us, double> totalEnergy{
@@ -220,65 +274,101 @@ struct SolarEnergyMeter {
             /*maxDt*/static_cast<time_us>(4e6f) // 4sec
     };
 
-    FlashValueStore<PersistentState> flash{
-            "/littlefs/stats",
-            [](const PersistentState &a, const PersistentState &b) {
-                return std::abs(a.totalEnergy - b.totalEnergy) < 5
-                       && a.bootCount == b.bootCount
-                       && std::abs(a.todayEnergy - b.todayEnergy) < 5
-                       && std::abs(a.todayPinMax - b.todayPinMax) < 5
-                       && std::abs((long) (a.timeLastPower - b.timeLastPower)) < 3600;  // restore() needs it fresh
-            },
-            1000 * 60 * 2
-    };
-
+    const char *statsPath;
+    FlashValueStore<SolarStatsCheckpoint> flash;
     DailyEnergyMeter dailyEnergyMeter;
+    struct OperatingPoint { double wh; float watts, vin, vout; std::optional<uint32_t> sampleMs; };
+    SeqLock<OperatingPoint> operatingPoint;
+    uint32_t lastOperatingSample = 0; // LF reader only
+    time_us publishedAt = 0; // RT writer only
+    bool checkpointDue = false;
+    uint32_t bootCount = 0;
 
-    // RT -> core 0 handoff for update(). Relaxed: each is read independently and a
-    // one-sample skew between them is below the day accumulator's resolution.
-    std::atomic<float> rtPower{0}, rtVin{NAN}, rtVout{NAN};
+    SolarEnergyMeter(const char *statsFile = "/littlefs/stats", const char *historyFile = "/littlefs/daily") :
+        statsPath(statsFile), flash(statsFile, [](const SolarStatsCheckpoint &left, const SolarStatsCheckpoint &right) {
+            const auto &a = left.stats, &b = right.stats;
+            return std::abs(a.totalEnergy - b.totalEnergy) < 5
+                   && a.bootCount == b.bootCount
+                   && std::abs(a.todayEnergy - b.todayEnergy) < 5
+                   && std::abs(a.todayPinMax - b.todayPinMax) < 5
+                   && a.timeLastPower == b.timeLastPower && a.historyTag == b.historyTag
+                   && left.unsynced.datedWh == right.unsynced.datedWh;
+        }, 1000 * 60 * 2), dailyEnergyMeter(historyFile) {}
 
+    double energyWh() const {
+        OperatingPoint point;
+        while (!operatingPoint.tryRead(point)) {}
+        return point.wh;
+    }
+
+    std::atomic<float> rtPower{0}; // instantaneous flash/protection checks
 
     void load() {
-        if (flash.load()) {
-            auto &stat(flash.getFlashValue());
-            totalEnergy.restore(stat.totalEnergy);
-            dailyEnergyMeter.restore(stat.todayEnergy, stat.timeLastPower, stat.todayPinMax);
-            ESP_LOGI("mppt", "Restored: totalE=%.2f boot=%lu dailyE=%.2f",
-                     totalEnergy.get(),
-                     stat.bootCount, stat.todayEnergy);
+        SolarStatsCheckpoint saved{};
+        if (flash.load(true)) saved = flash.getFlashValue();
+        else {
+            PersistentState legacy{};
+            if (FlashValueFile<PersistentState>(statsPath).load(legacy, true)) saved.stats = legacy;
         }
+        if (!std::isfinite(saved.stats.totalEnergy) || saved.stats.totalEnergy < 0) saved = {};
+        const auto &stat = saved.stats;
+        bootCount = stat.bootCount;
+        totalEnergy.restore(dailyEnergyMeter.restore(stat.todayEnergy, stat.timeLastPower, stat.todayPinMax,
+                                                    stat.totalEnergy, stat.historyTag, saved.unsynced));
+        publishOperatingPoint(totalEnergy.get(), 0, NAN, NAN);
+        lastOperatingSample = operatingPoint.enter();
         commit(true);
     }
 
-    // RT path. dailyEnergyMeter.update() must NOT run here: it calls std::time() every sample and
-    // its day-end branch writes flash. Stash the operating point instead and let update() below,
-    // which runs on core 0, do the work.
+    void publishOperatingPoint(double wh, float watts, float vin, float vout, std::optional<uint32_t> sampleMs = {}) {
+        operatingPoint.write({wh, watts, vin, vout, sampleMs});
+    }
+
+    // RT owns the integrator. Core 0 reads its published operating point.
     void add(float power, float smoothPower, float vin, float vout, time_us timeUs) {
         if (power > 0.1f)
             totalEnergy.add(power, timeUs);
-        rtPower.store(smoothPower, std::memory_order_relaxed);
-        rtVin.store(vin, std::memory_order_relaxed);
-        rtVout.store(vout, std::memory_order_relaxed);
+        // The LF reader needs a coherent double on 32-bit MCUs. Publish at 10 Hz.
+        if (timeUs - publishedAt >= 100000) {
+            publishOperatingPoint(totalEnergy.get(), smoothPower, vin, vout, static_cast<uint32_t>(timeUs / 1000));
+            publishedAt = timeUs;
+        }
+        rtPower.store(smoothPower, std::memory_order_relaxed); // instantaneous flash/protection checks
     }
 
-    // Core 0 only. Passing 0 for smoothPower (as the old commented-out call did) cannot work: the
-    // accumulator's first branch needs energyYield > 0 OR smoothPower >= powerDayStart, so with a
-    // hardcoded 0 it never starts and E_today stays at its restored value forever.
-    void update() {
-        dailyEnergyMeter.update(rtPower.load(std::memory_order_relaxed),
-                                totalEnergy.get(),
-                                rtVin.load(std::memory_order_relaxed),
-                                rtVout.load(std::memory_order_relaxed));
+    // Rotate in RAM at the boundary, including under load. Flush history before
+    // its stats checkpoint when a flash write is safe, retrying failures.
+    void update(std::time_t now, uint32_t uptimeMs, std::optional<bool> hasPv, bool safeToWrite = true, uint32_t wallMs = 0) {
+        OperatingPoint point;
+        uint32_t seq;
+        do {
+            seq = operatingPoint.enter();
+            point = operatingPoint.get();
+        } while ((seq & 1u) || !operatingPoint.still(seq));
+        // A publication can race the LF wall-clock read. Leave a newer point for
+        // the next tick rather than attributing it to a date that just ended.
+        const auto ageMs = point.sampleMs ? static_cast<int32_t>(uptimeMs - *point.sampleMs) : 0;
+        const bool fresh = lastOperatingSample != seq && ageMs >= 0;
+        std::time_t measuredAt = now;
+        if (fresh && SolarDayClock::hasWallTime(now) && ageMs > static_cast<int32_t>(wallMs))
+            measuredAt -= (int64_t(ageMs) - wallMs + 999) / 1000;
+        if (fresh) lastOperatingSample = seq;
+        const double wh = fresh ? point.wh : dailyEnergyMeter.accountedWh();
+        if (dailyEnergyMeter.update(fresh ? point.watts : 0, wh, point.vin, point.vout, hasPv, now, uptimeMs, measuredAt))
+            checkpointDue = true;
+        if (checkpointDue && safeToWrite) commit(false, true, true);
     }
 
-    void commit(bool increaseBootCounter = false, bool force = false) {
-        auto stats = flash.getFlashValue();
-        stats.totalEnergy = totalEnergy.get();
-        stats.timeLastPower = dailyEnergyMeter.timeLastPower;
+    void commit(bool increaseBootCounter = false, bool force = false, bool allowDayFlush = false) {
+        if (increaseBootCounter) ++bootCount;
+        if (checkpointDue && (!allowDayFlush || !dailyEnergyMeter.flushHistory())) return;
+        PersistentState stats{};
+        stats.bootCount = bootCount;
+        stats.totalEnergy = dailyEnergyMeter.accountedWh();
+        stats.timeLastPower = dailyEnergyMeter.dayStamp();
+        stats.historyTag = dailyEnergyMeter.historyTag();
         stats.todayEnergy = dailyEnergyMeter.today.energyYield;
         stats.todayPinMax = dailyEnergyMeter.today.pinMax;
-        if (increaseBootCounter)++stats.bootCount;
-        flash.update(stats, force);
+        if (flash.update({stats, dailyEnergyMeter.unsynced}, force)) checkpointDue = false;
     }
 };

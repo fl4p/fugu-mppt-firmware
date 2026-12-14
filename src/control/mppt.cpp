@@ -839,7 +839,7 @@ void MpptController::telemetry() {
         point.addField("P_smooth", power_smooth, 2);
     //point.addField("U_out", Vout, 2);
 
-    point.addField("E", meter.totalEnergy.get(), 1);
+    point.addField("E", meter.energyWh(), 1);
     point.addField("E_today", meter.dailyEnergyMeter.today.energyYield, 1);
 
     const bool all = teleSparse();
@@ -1362,50 +1362,78 @@ void MpptController::scanSave() {
     else ESP_LOGW("mppt", "tracker.conf write failed, retrying");
 }
 
-// survives esp_restart(); pvS: wall time (s) of the last sample with the input up, 0 unknown
+// The prefix through sum is the original RTC layout. undatedMs tracks the part
+// of each displayed total earned while awaiting a clock sync after a dated sample.
 struct ModeRtc {
-    uint32_t magic, pvS, ms[MpptController::MtNum], sum;
+    uint32_t magic, dayS, ms[MpptController::MtNum], sum;
+    uint32_t undatedMs[MpptController::MtNum];
 };
 static RTC_NOINIT_ATTR ModeRtc s_mode;
 static constexpr uint32_t kModeMagic = 0x4d540000u | sizeof(ModeRtc);
+static constexpr uint32_t kModeMagicV1 = 0x4d540000u | offsetof(ModeRtc, undatedMs);
 
 static uint32_t modeSum(const ModeRtc &r) {
-    uint32_t h = r.magic ^ r.pvS;
+    uint32_t h = r.magic ^ r.dayS;
     for (const uint32_t v: r.ms) h = h * 0x01000193u ^ v;
+    if (r.magic == kModeMagic)
+        for (const uint32_t v: r.undatedMs) h = h * 0x01000193u ^ v;
     return h;
+}
+
+static bool modeValid(const ModeRtc &r) {
+    return (r.magic == kModeMagic || r.magic == kModeMagicV1) && r.sum == modeSum(r);
 }
 
 const uint32_t *MpptController::modeTimeMs() {
     static constexpr uint32_t zero[MtNum]{};
-    return s_mode.magic == kModeMagic && s_mode.sum == modeSum(s_mode) ? s_mode.ms : zero;
+    return modeValid(s_mode) ? s_mode.ms : zero;
 }
 #ifdef FUGU_HOST_SIM
 void MpptController::modeTimeBoot(bool rtcLost) {
-    _modeLastMs = _modePvMs = 0;
+    _modeStarted = false;
+    _modeDay = {};
     if (rtcLost) s_mode.sum ^= 1;
 }
 #endif
 
-void MpptController::modeTimeLf(uint32_t nowMs) {
-    if (!sensors.Vin || !sensors.Vout) return; // sensor setup failed
-    const uint32_t dt = _modeLastMs ? nowMs - _modeLastMs : 0;
-    _modeLastMs = nowMs;
-    const bool pv = converter.boost() ? sensors.Vin->ewm.avg.get() > limits.Vin_min : vinStartOk();
-    if (converter.disabled() && !pv) return; // also a sweep queued in the dark
-    auto &r = s_mode;
-    const std::time_t t = std::time(nullptr);
-    const uint32_t nowS = t > 1000000000 ? (uint32_t) t : 0;
-    // first sample this boot: keep the RTC counts only if valid and the input was up < 4 h ago
-    const bool stale = _modePvMs ? nowMs - (_modePvMs & ~1u) > 4 * 3600 * 1000u
-                                 : r.magic != kModeMagic || r.sum != modeSum(r) || !nowS || !r.pvS ||
-                                   nowS < r.pvS || nowS - r.pvS > 4 * 3600;
-    if (stale) {
-        r = {};
-        r.magic = kModeMagic;
+std::optional<bool> MpptController::solarInput() const {
+    if (!sensors.Vin) return std::nullopt;
+    const float vin = sensors.Vin->ewm.avg.get();
+    if (!std::isfinite(vin)) return std::nullopt;
+    const bool running = !converter.disabled() && g_app.opMode.load() == OpMode::Mppt;
+    if (converter.boost()) {
+        if (!std::isfinite(limits.Vin_min)) return std::nullopt;
+        return running || vin > limits.Vin_min;
     }
-    _modePvMs = nowMs | 1;
-    r.pvS = nowS;
-    if (dt <= 60000 && !g_app.manualPwm() && !g_app.psuMode()) {
+    if (!sensors.Vout) return std::nullopt;
+    const float vout = sensors.Vout->ewm.avg.get(), median = sensors.Vin->med3.get();
+    if (!std::isfinite(vout) || !std::isfinite(median)) return std::nullopt;
+    return running || std::min(vin, median) > vout + 1;
+}
+
+void MpptController::modeTimeLf(uint32_t nowMs, std::time_t now, std::optional<bool> pv,
+                                SolarNightSample rtc, SolarNightRtc *night) {
+    auto &r = s_mode;
+    const uint32_t dt = _modeStarted ? nowMs - _modeLastMs : 0;
+    _modeLastMs = nowMs;
+    if (!_modeStarted) {
+        if (!modeValid(r)) r = {};
+        else if (r.magic == kModeMagicV1) std::fill_n(r.undatedMs, MtNum, 0u);
+        r.magic = kModeMagic;
+        _modeDay.stamp = r.dayS;
+        if (night) _modeDay.restoreNight(*night, rtc, nowMs);
+        _modeStarted = true;
+    }
+    const bool dated = SolarDayClock::hasWallTime(now);
+    const bool rolled = _modeDay.update(now, nowMs, pv);
+    if (rolled) {
+        if (dated) std::copy_n(r.undatedMs, MtNum, r.ms); // sync found a later day: keep only new minutes
+        else std::fill_n(r.ms, MtNum, 0u);              // six clockless dark hours finished the whole day
+    }
+    if (dated || rolled) std::fill_n(r.undatedMs, MtNum, 0u);
+    r.dayS = static_cast<uint32_t>(_modeDay.stamp);
+    if ((!rolled || (dated && _modeWasUndated)) && pv.value_or(false) && dt <= 60000 &&
+        !g_app.manualPwm() && !g_app.psuMode()) {
         const uint8_t chg = charger.termCond.stalePaused() ? 5 : charger.state(); // a stale pause holds float
         ModeBucket b;
         if (converter.disabled()) b = chg == 5 ? MtFloat : noMppBackoff() ? MtLow : MtOff;
@@ -1419,8 +1447,11 @@ void MpptController::modeTimeLf(uint32_t nowMs) {
             default: b = MtIlim;
         }
         r.ms[b] += dt;
+        if (!dated && SolarDayClock::hasWallTime(r.dayS)) r.undatedMs[b] += dt;
     }
+    _modeWasUndated = !dated;
     r.sum = modeSum(r);
+    if (night) _modeDay.saveNight(*night, rtc, nowMs);
 }
 
 void MpptController::rectCalLf() {

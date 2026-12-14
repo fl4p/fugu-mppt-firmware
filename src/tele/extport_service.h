@@ -83,7 +83,7 @@ class ExtPortService : public Service {
                                             ? VE_MPPT_ACTIVE : VE_MPPT_LIMITED,
             .err = 0,
             .off = off ? offReason(mppt.startBlockReason()) : 0,
-            .h19 = cWh(mppt.meter.totalEnergy.get()), .h20 = cWh(dm.today.energyYield),
+            .h19 = cWh(mppt.meter.energyWh()), .h20 = cWh(dm.today.energyYield),
             .h21 = (uint32_t) std::lround(std::max(dm.today.pinMax, 0.f)),
             .h22 = yd ? cWh((float) yd->energyYield) : 0, .h23 = yd ? (uint32_t) std::lround((float) yd->pinMax) : 0,
             .hsds = (uint16_t) (dm.days().getNumTotalDays() % 365),

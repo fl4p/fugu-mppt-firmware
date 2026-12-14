@@ -340,7 +340,7 @@ void disconnect_wifi(bool off) {
 }
 
 
-static bool timeSyncAsync(const char *tzInfo, const char *ntpServer1, const char *ntpServer2 = nullptr,
+static bool timeSyncAsync(const char *ntpServer1, const char *ntpServer2 = nullptr,
                    const char *ntpServer3 = nullptr) {
     static unsigned long tSyncStarted = 0;
 
@@ -363,8 +363,6 @@ static bool timeSyncAsync(const char *tzInfo, const char *ntpServer1, const char
         esp_sntp_setservername(1, ntpServer2);
         esp_sntp_setservername(2, ntpServer3);
         esp_sntp_init();
-        setenv("TZ", tzInfo, 1);
-        tzset();
     } else if (time(nullptr) > 1000000000l) {
         struct tm timeinfo;
         time_t nowSecs = time(nullptr);
@@ -412,7 +410,7 @@ void wifiLoop(bool connect) {
     }
 
     if (unlikely(!sntpSynced)) {
-        if (timeSyncAsync("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.nis.gov")) {
+        if (timeSyncAsync("pool.ntp.org", "time.nis.gov")) {
             sntpSynced = true;
             timeSynced = true;
         }

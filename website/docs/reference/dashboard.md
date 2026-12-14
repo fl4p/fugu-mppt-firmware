@@ -30,7 +30,7 @@ At phone width the tiles stay two across, the tabs move to their own line, and t
 
 Next to the page title:
 
-- **Solar**: the summed output power of the converters with fresh data and their summed energy for the current solar day. The firmware archives the solar day and resets its counter after about 30 minutes below 1.5 W, so the evening value can be zero.
+- **Solar**: the summed output power of the converters with fresh data and their summed energy for the current solar day. With a valid device clock, the firmware retains the day’s energy and peak power until local midnight (CET/CEST). Without a valid clock it closes the day after six observed hours without usable PV input. A brief gap in voltage readings pauses the timer. If more than 60 seconds pass between confirmed dark readings during that gap, or usable PV returns, the next dark reading starts a fresh six-hour interval. A warm restart preserves the timer when the RTC slow counter survives. After power loss without a clock, timing starts with the first observed dark sample.
 - **Battery**: the pack power, from the live output voltage times the BMS battery current in the freshest `status`
   reply (positive while charging), with that voltage and current. The current is only as fresh as that reply (every
   5 min, see [Console commands used](#console-commands-used)); its age shows from 1 min on. It is dimmed when the BMS
@@ -168,13 +168,9 @@ Bluetooth device has no wrench.
 The firmware samples the control state every few seconds and adds the elapsed time to one of eight buckets. It
 counts while the input is up (buck: the `Vin-Vout` start gate passes; boost: `Vin` above `vin_min`) or the converter runs:
 
-- The buckets are cleared at the first such sample after 4 h without one, so the count starts at dawn even when the
-  converter stays off.
-- They stop counting when the input goes down with the converter off, and keep their values overnight.
-- They survive a restart, including an OTA update: the firmware keeps them in RTC memory and restores them when the
-  input was last up at most 4 h before and the clock is set. A power loss clears them, and so does an update that
-  moves them to another place in RTC memory; a copy that fails its checksum reads as zero.
-  Until the first sample after a restart, `status` shows the restored copy, also one that this sample then clears.
+- The buckets reset on the same solar-day boundary as daily energy, even while the converter is idle.
+- With the input down and the converter off, the buckets retain their values until the day ends.
+- The firmware keeps the buckets in RTC memory across a warm restart. A power loss or a failed checksum clears them.
 
 | Bucket | Bar label | Condition |
 |--------|-----------|-----------|

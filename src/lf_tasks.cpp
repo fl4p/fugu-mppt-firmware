@@ -3,8 +3,10 @@
 #include "console/logging.h"
 
 #include <Arduino.h>
+#include "esp_system.h"
 
 #include "app_main.h"
+#include <sys/time.h>
 #include "console/cli.h"
 #include "service.h"
 #include "util.h"
@@ -403,6 +405,15 @@ static void lfUpdateLed(time_us nowUs) {
     }
 }
 
+// A power-on or brownout cannot prove the RTC clock ran continuously.
+static bool solarWarmBoot() {
+    const auto reason = esp_reset_reason();
+    return reason == ESP_RST_SW || reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
+           reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT;
+}
+
+static RTC_NOINIT_ATTR SolarNightRtc s_energyNight, s_modeNight;
+
 __attribute__((cold)) void loopLF(const time_us &nowUs, bool interim) {
     auto &nSamples(sensors.Vout ? sensors.Vout->numSamples : lastNSamples);
     // The sps/throughput window keeps its OWN baseline: lastTimeOutUs is shared cadence state
@@ -474,8 +485,23 @@ __attribute__((cold)) void loopLF(const time_us &nowUs, bool interim) {
     lastNSamples = nSamples;
     lastWindowUs = nowUs;
 
-    mppt.meter.update(); // day accumulator; needs to run WHILE converting, that is when energy flows
-    mppt.modeTimeLf((uint32_t) wallClockMs());
+    timeval wall{};
+    gettimeofday(&wall, nullptr);
+    const auto now = wall.tv_sec;
+    const auto uptimeMs = static_cast<uint32_t>(millis());
+    const auto pv = n ? mppt.solarInput() : std::nullopt;
+    static const bool warmBoot = solarWarmBoot();
+    float tickUs;
+    const auto ticks = rtcSlowTicks(tickUs);
+    const SolarNightSample rtc{ticks, tickUs, warmBoot};
+    static bool firstSolarSample = true;
+    if (firstSolarSample) {
+        mppt.meter.dailyEnergyMeter.restoreNight(s_energyNight, rtc, uptimeMs);
+        firstSolarSample = false;
+    }
+    mppt.meter.update(now, uptimeMs, pv, flashWriteSafe(), static_cast<uint32_t>(wall.tv_usec / 1000));
+    if (!mppt.meter.checkpointDue) mppt.meter.dailyEnergyMeter.saveNight(s_energyNight, rtc, uptimeMs);
+    mppt.modeTimeLf(uptimeMs, now, pv, rtc, &s_modeNight);
 
     lfUpdateLed(nowUs);
 }
