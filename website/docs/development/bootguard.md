@@ -36,6 +36,17 @@ idf.py -p $ESPPORT bootloader-flash app-flash
 The guard's own options, such as the crash limit and the action on trip, are under **Boot guard** in
 `idf.py menuconfig`.
 
+### Reserve size
+
+The reserve size sets where ESP-IDF places the guard's record and the RTC timer's retained data. Build the bootloader
+and the app with the same value: `0x10`, which includes the watchdog address.
+
+A mismatched pair reads `no record`. An old `0x8` app under a `0x10` bootloader also overlaps the RTC timer's retained
+data by 8 bytes. That costs time continuity across resets and lets the app's restarts count as crashes.
+
+To change the size on a device, update the app first, confirm it, then update the bootloader. A rollback to an older
+app brings the mismatch back.
+
 ## Behaviour in the firmware
 
 The guard and the firmware work together as follows:
@@ -45,9 +56,30 @@ The guard and the firmware work together as follows:
 - The firmware marks the boot healthy at the same gate as the OTA rollback confirm: after the uptime threshold and
   once the ADC sampler is producing samples. The rollback confirm may then still wait for low output power; the
   healthy mark does not.
-- `bootinfo` on the console prints the guard state: `on`/`off`, crash count against the limit, trips, and the last
-  ROM reset reason. `no record (stock bootloader?)` means the board runs a bootloader without the guard. A firmware
-  built without the guard component (`CONFIG_BOOTGUARD_ENABLE` unset) prints no bootguard line.
+- `bootinfo` on the console prints the guard state: `on`/`off`, crash count, trips, the last ROM reset reason and the
+  [watchdog address](#watchdog-address). The limit and the action are build settings of the bootloader, which the app
+  cannot read. `no record (stock bootloader?)` means the board runs a bootloader without the guard. A firmware built
+  without the guard component (`CONFIG_BOOTGUARD_ENABLE` unset) prints no bootguard line.
+- The fleet build (`sdkconfig.d/fleet`) sets `CONFIG_BOOTGUARD_ACTION_COUNT`: at the limit the guard logs and counts
+  the trip, then boots the app as usual. A parked converter would stay off until someone reflashes it.
+
+### Watchdog address
+
+A watchdog that resets the chip before the panic handler runs leaves no core dump. `wdt_pc1=` in the `bootinfo` line is
+then the only record of where core 1, which runs the RT loop, was:
+
+- It holds the address core 1's trace unit held at the latest hardware watchdog reset since power-on, `0` when none
+  was recorded. ESP-IDF arms that trace unit when core 1 starts; while core 1 is held in reset, it keeps the last
+  address.
+- The reset may have come from core 0 while core 1 was healthy. If core 1 was serving the panic, the address points
+  into the panic code.
+- The value stays until the next watchdog reset and belongs to the app that ran then. Resolve it with
+  `xtensa-esp32s3-elf-addr2line -e <that build's ELF>`.
+
+Core 0's address at such a reset appears only on the serial console. The ROM prints its trace record as `Saved PC:0x…`
+right after the `rst:` line and then restarts the recording, so the bootloader cannot keep it.
+
+`crash hang` on the console provokes such a watchdog reset. It refuses unless conversion is stopped.
 
 ## Caveats
 

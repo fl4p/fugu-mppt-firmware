@@ -51,6 +51,7 @@ extern volatile uint8_t g_rtLogTest;
 #include "esp_adc/adc_cali_scheme.h"
 #if CONFIG_IDF_TARGET_ESP32S3
 #include "esp_efuse_rtc_calib.h"
+#include "esp_ipc.h"
 #endif
 #include "esp_private/esp_gpio_reserve.h"
 #include "util.h"
@@ -863,8 +864,8 @@ static void cmdBootinfo(cmd *) {
 #ifdef CONFIG_BOOTGUARD_ENABLE
     bootguard_status_t bg;
     if (bootguard_get_status(&bg) == ESP_OK)
-        UART_LOG("bootguard: %s crashes=%u/%d trips=%u rom=0x%02x hint=%u", bg.guarded ? "on" : "off",
-                 bg.crashes, CONFIG_BOOTGUARD_MAX_CRASHES, bg.trips, bg.last_rom, bg.last_hint);
+        UART_LOG("bootguard: %s crashes=%u trips=%u rom=0x%02x hint=%u wdt_pc1=0x%08lx", bg.guarded ? "on" : "off",
+                 bg.crashes, bg.trips, bg.last_rom, bg.last_hint, (unsigned long) bg.wdt_pc1);
     else
         UART_LOG("bootguard: no record (stock bootloader?)");
 #endif
@@ -1735,17 +1736,33 @@ static void crashRecurse(volatile int x) {
     if (x > s_crashNever) return;           // never true in practice; stack overflows long before
     crashRecurse(x + (int) eat[0] + 1);
 }
+// Spins with interrupts up to level 5 masked, so the level-4 interrupt watchdog cannot run its handler
+static void __attribute__((noinline, noreturn)) crashHang(void * = nullptr) {
+    __asm__ volatile("rsil a2, 5" ::: "a2", "memory");
+    for (;;) __asm__ volatile("nop");
+}
+
 static void cmdCrash(cmd *c) {
     auto t = Command(c).getArg(0).getValue();
     if (t != "null" && t != "abort" && t != "stack" && t != "overrun" && t != "erase" && t != "write"
+        && t != "hang"
 #ifdef CONFIG_FUGU_WITH_NETW
         && t != "lwip" && t != "pbuf"
 #endif
     )
-        CMD_FAIL_RETURN("crash: expected null|abort|stack|overrun|erase|write|lwip|pbuf (deliberate panic, writes a coredump)");
+        CMD_FAIL_RETURN("crash: expected null|abort|stack|overrun|erase|write|hang|lwip|pbuf (deliberate panic, writes a coredump)");
+#ifdef CONFIG_FUGU_WITH_NETW
+    if (t == "hang" && !conversionStopped()) CMD_FAIL_RETURN("crash hang: stop conversion first (dc 0)");
+#else
+    if (t == "hang" && !converter.disabled()) CMD_FAIL_RETURN("crash hang: stop conversion first (dc 0)");
+#endif
     UART_LOG("crash: inducing '%s' panic NOW", t.c_str());
     delay(80); // let the line flush over UART/telnet/MQTT/BLE before we die
     if (t == "abort") abort();
+    if (t == "hang") { // both cores: no panic handler, no coredump, a hardware watchdog reset
+        esp_ipc_call(1, [](void *) { crashHang(); }, nullptr);
+        crashHang();
+    }
     if (t == "stack") crashRecurse(1);
     if (t == "erase" || t == "write") CMD_FAIL_RETURN("crash %s: %s", t.c_str(), flashCrashDuringOp(t == "write"));
     if (t == "overrun") { // heap poisoning catches it in free(); without poisoning this corrupts the heap

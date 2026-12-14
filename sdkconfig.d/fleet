@@ -22,3 +22,5 @@ CONFIG_FUGU_PBUF_PROBE=y
 # image size: error codes print as numbers, arduino-esp32 logs errors only (-16 KB together, binary-size.md)
 CONFIG_ESP_ERR_TO_NAME_LOOKUP=n
 CONFIG_ARDUHAL_LOG_DEFAULT_LEVEL_ERROR=y
+# bootguard: an unattended converter must keep booting; count and record crash resets, never park the chip
+CONFIG_BOOTGUARD_ACTION_COUNT=y

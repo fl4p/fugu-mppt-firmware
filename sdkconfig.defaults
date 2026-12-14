@@ -134,8 +134,9 @@ CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y # insecure
 # to the previous slot on the next reset. Pairs with the setup() boot watchdog so a hung image reverts.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # esp-bootguard crash counter (retained RTC record, CRC-covered); required by its bootloader.
+# 0x10 adds the per-core PC at the latest watchdog reset; bootloader and app must use the same size.
 CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC=y
-CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x8
+CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=0x10
 CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC=y
 
 ## Certificate bundle configuration
