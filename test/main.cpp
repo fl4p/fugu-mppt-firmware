@@ -448,6 +448,20 @@ void test_pv_advance_voc_ceiling_holds_on_empty_interval();
 void test_pv_advance_current_side();
 void test_pv_advance_tracks_curve_point();
 
+// The tests run on loopTask (CONFIG_ARDUINO_LOOP_STACK_SIZE); an ISR frame on top of the deepest test
+// must still fit, else it overwrites the heap below the stack (CI, 2026-12-14). Fails the test that
+// first takes the free stack under the margin.
+extern "C" void tearDown(void) {
+    static bool reported;
+    const unsigned left = uxTaskGetStackHighWaterMark(nullptr);
+    if (left < 512 && !reported) {
+        reported = true;
+        char m[64];
+        snprintf(m, sizeof m, "loopTask stack: %u B left (< 512)", left);
+        TEST_FAIL_MESSAGE(m);
+    }
+}
+
 void setup() {
 #ifdef TEST_ADC_HW
     // Safe to flash onto a live converter: force both gate-driver inputs low (fry pwm_hi=21,

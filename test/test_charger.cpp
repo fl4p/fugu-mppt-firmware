@@ -9,6 +9,7 @@
 // Tests use distinct topic names per logical channel but rely on subscribeTopic's
 // overwrite semantics across tests (each test re-subscribes its own handler).
 
+#include <memory>
 #include <unity.h>
 #include <Arduino.h>
 
@@ -1042,7 +1043,8 @@ void test_holiday_band_release() {
 void test_holiday_rtc_restore() {
     ChargerRtc r;
     memset(&r, 0xa5, sizeof(r)); // power-on garbage
-    BatteryCharger a;
+    auto pa = std::make_unique<BatteryCharger>(); // two chargers: ~5 KB, off the test stack
+    BatteryCharger &a = *pa;
     holidaySetup(a, 1);
     a.attachRtc(&r);
     TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, a.fullAgeS());
@@ -1061,7 +1063,8 @@ void test_holiday_rtc_restore() {
 
     // reboot: the full reference, its age and the override survive; the hold runs on the BMS charge
     ChargerRtc saved = r;
-    BatteryCharger b;
+    auto pb = std::make_unique<BatteryCharger>();
+    BatteryCharger &b = *pb;
     holidaySetup(b, 1);
     b.attachRtc(&r);
     TEST_ASSERT_TRUE(b.holiday());
