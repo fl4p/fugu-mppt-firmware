@@ -27,6 +27,13 @@ void operator delete(void *q, size_t) noexcept { operator delete(q); }
 void *operator new[](size_t n) { return operator new(n); }
 void operator delete[](void *q) noexcept { operator delete(q); }
 void operator delete[](void *q, size_t) noexcept { operator delete(q); }
+// Linux libc++'s nothrow forms call malloc, not the operator new above (tamp's window).
+void *operator new(size_t n, const std::nothrow_t &) noexcept {
+    try { return operator new(n); } catch (...) { return nullptr; }
+}
+void *operator new[](size_t n, const std::nothrow_t &t) noexcept { return operator new(n, t); }
+void operator delete(void *q, const std::nothrow_t &) noexcept { operator delete(q); }
+void operator delete[](void *q, const std::nothrow_t &) noexcept { operator delete(q); }
 
 static std::string point(SymbolTable &t, int i) {
     BinaryLineProtocol p(t, "mppt"); p.addTag("device", "fry");
