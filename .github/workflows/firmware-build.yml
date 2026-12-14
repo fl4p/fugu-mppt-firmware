@@ -111,7 +111,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: unity-qemu-log
-          path: build/unity-qemu.log
+          # the ELF decodes a panic's backtrace (xtensa-esp32s3-elf-addr2line -pfiaC -e fugu-firmware.elf ADDR...)
+          path: |
+            build/unity-qemu.log
+            build/tests-qemu/fugu-firmware.elf
 
   fw-boot-qemu:
     # the full firmware (src/main.cpp) boots board configs in QEMU: dry_mock sets up ok, a config
@@ -140,4 +143,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: fw-boot-qemu-log
-          path: build/qemu-fw/fw_boot-*.log
+          path: |
+            build/qemu-fw/fw_boot-*.log
+            build/qemu-fw/fugu-firmware.elf
