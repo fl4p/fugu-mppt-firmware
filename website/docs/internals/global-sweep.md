@@ -24,10 +24,12 @@ A sweep (`startSweep()` in `src/control/mppt.cpp`) runs these steps:
 3. Once calibration is done, it raises the duty each tick. `sweep_speed` caps the step, and the distance to the
    nearest limit scales it, so the ramp slows down when approaching a Vout, current or power limit. At the default
    `sweep_speed` 4 the plain ramp covers the whole duty range in 10 s. The Vin floor does not slow it: the sweep ends
-   when Vin crosses the floor. The power limit's slow-down scales with $1 - P/P_{max}$, so at 70 % of `p_max` the ramp
-   runs at 30 % speed. Past the MPP the power falls as the duty rises and cannot reach the limit. There the slow-down
-   is off (the speed-up below still fades with the power) while the power is below 90 % of the captured MPP and that MPP is below 90 % of the power limit. A second
-   peak that climbs back towards the MPP brings it back.
+   when Vin crosses the floor.
+
+   The power limit's slow-down scales with $1 - P/P_{max}$, so at 70 % of `p_max` the ramp runs at 30 % speed. Past
+   the MPP the power falls as the duty rises and cannot reach the limit. There the slow-down is off while the power is
+   below 90 % of the captured MPP and that MPP is below 90 % of the power limit; the speed-up of step 4 still fades
+   with the power. A second peak that climbs back towards the MPP turns the slow-down back on.
 4. Over every 1/128 of the duty range, or each move of Vin by $V_{oc}/256$, the sweep measures how far Vin moved.
    Where Vin moved less than Voc over the whole duty range would, the step grows by up to `sweep_pace` (default 4,
    1 = off, at most 8), so the ramp runs at a more even pace in Vin: fast near Voc, where the converter barely draws
@@ -54,7 +56,7 @@ A sweep (`startSweep()` in `src/control/mppt.cpp`) runs these steps:
 The sweep stops as soon as any limiter produces a control mode (CV, CC, or CP), including the bounce at the maximum
 duty. The captured MPP duty becomes the target, and the loop fades to it with a bounded step before handing over to
 P&O. A bright sweep on a buck that recorded two or more local maxima takes the [return pass](#return-pass) instead
-of the fade (conditions below).
+of the fade.
 
 At the end of a sweep, the firmware writes "MPP Scan done" to the LCD and logs
 `Stop sweep <s>s mode=<mode> (lim=<i> tgt=<target> act=<actual>) PWM=<duty> MPP=(<W>,<duty>,<V>)`. `lim` is the
@@ -84,7 +86,9 @@ them again, lowest Vin first (a boost has no return pass):
 The pass never goes above the highest recorded maximum, so it does not return towards $V_{oc}$. A limiter that acts
 during the pass ends it without a verdict, as it stops a fade; at the bottom of the sweep the loop may still lower the
 duty while the limiter reports CV. A pass not done after 30 s ends with a fade to the captured duty. P&O then starts
-afresh at the landing point. The probes rank the maxima under the light of the moment, a few seconds after the sweep,
+afresh at the landing point.
+
+The probes rank the maxima under the light of the moment, a few seconds after the sweep,
 so a cloud edge during the sweep does not decide which maximum the converter settles on. The log shows each probe
 and the landing:
 
@@ -124,8 +128,8 @@ above), the sweep commits no target. The converter shuts down for 30 s and
 resumes through the normal start path. The firmware logs this backoff at info level as
 `backoff 30s [sweep-no-mpp]`, not as a fault. Each consecutive sweep without an MPP doubles the backoff (60, 120,
 240 s) up to 300 s, so a dawn or a source that cannot deliver that power, such as a current-limited bench supply,
-retries every 5 min. A sweep that finds an MPP, or a battery reconnected during the backoff (see
-[protection](protection.md)), resets the backoff to 30 s.
+retries every 5 min. A sweep that finds an MPP resets the backoff to 30 s. A battery reconnected during the backoff
+(see [protection](protection.md)) ends it at once and also resets it to 30 s.
 
 ## Vout cap re-sweep
 
@@ -178,7 +182,7 @@ there. A flagged sweep:
   per 10 minutes, so a gusty sky does not keep the converter sweeping. A re-sweep that another sweep pre-empts does
   not count.
 
-Otherwise a flagged sweep is not repeated. On a string with one maximum P&O finds the MPP from the landing point by
+In all other cases a flagged sweep runs only once. On a string with one maximum P&O finds the MPP from the landing point by
 itself; on a string with several, a maximum that the sweep did not record is found by the scan, or by the next
 periodic sweep. A string known to have a [single peak](peak-scan.md#substring-count) (`pv_substrings=1`) is never re-swept: the
 landing check is its only verdict.

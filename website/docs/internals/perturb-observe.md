@@ -12,13 +12,13 @@ Perturb & observe (P&O) follows the MPP between [global sweeps](global-sweep.md)
 `Tracker::update()` (`src/control/tracker.h`) averages power and Vin over one tracker period, then compares the period
 mean with the last reference power. These rules set the direction:
 
-- If the power change exceeds the absolute or relative threshold and is negative, the direction reverses, unless
+- If the power change exceeds the absolute or relative [threshold](#thresholds) and is negative, the direction reverses, unless
   Vin moved more than 1 % against the steering since the last reversal (up while the duty rises, down while it
   falls). Then the drop did not come from the step, and only the reference power follows it. The exception does
   not apply for 3 s after a limiter hand-back (see
   [Plant moving against the step](#plant-moving-against-the-step)).
-- After a reversal, the tracker does not judge the power change during a settle window. The reference power
-  follows the measurement instead. The filtered power still lags behind the old direction, and the input
+- After a reversal, the reference power follows the measurement during a [settle window](#settle-window), and the
+  tracker does not judge the power change. The filtered power still lags behind the old direction, and the input
   capacitor discharges while Vin falls and charges while it rises, so the output power dips right after a turn
   toward higher Vin. A decision in that window would reverse again, mostly toward lower Vin. A hand-back from a
   limiter to P&O starts the same window.
@@ -30,7 +30,7 @@ mean with the last reference power. These rules set the direction:
 
 In low light the power change across one 5 % leg near the MPP is about 1 % of the power, below the
 thresholds and close to the current-sensor noise. The tracker then oscillates within the 5 % band around
-where it is. Both rules above keep that oscillation free of a bias toward the battery voltage. A band
+where it is. The 5 % reference and the settle window keep that oscillation free of a bias toward the battery voltage. A band
 measured from each leg's start (5 % down, then 5 % of the lower voltage up) would end every cycle 0.25 % lower,
 and judging the power right after a turn would walk Vin down in the same way.
 
@@ -67,6 +67,7 @@ reversal still waits while Vin is more than 1 % against the steering, see
   about $C V / (2.5\, I)$, for example 0.34 s with 470 µF at 2 W and 60 V. Vin keeps moving in the old
   direction for a moment, then turns. When it gets back to the reversal voltage, the capacitor current has
   mostly reversed. This measures the plant lag directly, so the capacitance does not need to be configured.
+  The condition has no deadband.
 
 ![Vin and power after a reversal: Vin keeps falling, turns, and is back at the reversal voltage after 600 ms; the filtered measured power drops below the string power](img/mppt-tracker/settle-window.svg)
 
@@ -82,21 +83,22 @@ stays below the string power by the capacitor charging power.*
 | INA226, filter length 60              | 450 Hz | 60  | 447 ms  |
 | ADS1015, three muxed channels         | 120 Hz | 60  | 1 s (capped from 1.7 s) |
 
-A limiter hand-back starts the window but does not count as a reversal. It is a takeover for the slow-mode
-condition below: it ends slow mode, and the tracker continues in fast mode for at least 30 s after a derate,
-a CV hold, or a sweep.
+A limiter hand-back starts the window but does not count as a reversal. For the slow-mode condition it is a
+takeover (see [Fast and slow mode](#fast-and-slow-mode)): it ends slow mode, and the tracker continues in fast mode
+for at least 30 s after a derate, a CV hold, or a sweep.
 
 The 1 s cap bounds a leg that the tracker walks without judging power, as long as Vin stays within 1 % of the
 reversal voltage.
 
-Slow mode has no settle window. It evaluates every 500 ms, so a window there can only end at an evaluation, and
+Slow mode skips the settle window. It evaluates every 500 ms, so a window there can only end at an evaluation, and
 any window that covers one skips it: the leg runs a whole period longer, and twice as long in total.
+
 Without the window, the first slow evaluation compares against a reference that still carries the filter lag
 and the input-capacitor current. That costs little because the slow-mode slew is 25 times slower than in fast
 mode. The capacitor power $C V \, dV/dt$ scales with the slew. In slow mode it is a few mW (470 µF at 60 V), below
 the slow-mode threshold of 0.15 % of $(P + 5\,\text{W})$, which is 10.5 mW at 2 W.
 
-The Vin condition has no deadband.
+## MPP record
 
 The tracker keeps its own MPP record. It resets the record (`Reset maxPower <record> (P=<power>)`) in three cases:
 
@@ -107,7 +109,7 @@ The tracker keeps its own MPP record. It resets the record (`Reset maxPower <rec
 
 A period whose power exceeds the record by 0.5 % replaces it, which includes the first period after a reset.
 
-Fast and slow mode use these parameters:
+## Fast and slow mode
 
 | Parameter              | Fast mode | Slow mode |
 |------------------------|-----------|-----------|
@@ -125,9 +127,13 @@ all of these hold:
   hand-back, which includes the end of the fade after a sweep and the start-up.
 - The last reversal is less than 45 s ago.
 
-Slow mode ends on a new MPP record (a 0.5 % gain, or the first period after a reset), on a takeover, when power
-falls to 0.5 W or below, and 45 s after the last reversal. Moving one way for that long means the MPP has moved.
-Above 50 W, a Vin move of more than 2 % from the slow-mode Vin average also ends it, through the record reset.
+Slow mode ends in these cases:
+
+- A new MPP record (a 0.5 % gain, or the first period after a reset).
+- A takeover.
+- Power falls to 0.5 W or below.
+- 45 s pass after the last reversal. Moving one way for that long means the MPP has moved.
+- Above 50 W, Vin moves more than 2 % from the slow-mode Vin average, which resets the record.
 
 The MPP record reset is evaluated before the entry, so the tracker does not enter slow mode in the same period in
 which the record is about to be reset. The 5-minute record reset also ends slow mode: the record is at least 30 s
@@ -140,7 +146,7 @@ the duty before and after that tick (`Slow mode, duty <from> -> <to> (<step>, MP
 
 The console command `speed <x>` (0 ≤ x < 10) scales the tracker step (default 1.0).
 
-### Slow-mode Vin band
+## Slow-mode Vin band
 
 A slow step moves the duty by about one count per 500 ms period. Its effect on power is far below the slow-mode
 threshold, so in changing light each decision follows the light, not the P-V slope:
@@ -154,9 +160,11 @@ on a 27 V battery moves Vin by about 2.3 V. Slow P&O cannot see that offset on t
 The MPP voltage barely changes with the light, so slow mode keeps an average of Vin. It starts at the first period
 mean after slow-mode entry, once the entry step toward the MPP duty has been applied, and follows the period means
 with a time constant of 30 s, so it sits in the middle of the slow-mode limit cycle. The MPP record's own Vin is not
-used: it can be from before a fast-mode walk or from an earlier slow-mode episode. When the period's mean Vin is more than 2 % away from the average, the light or the battery moved the
-operating point. The tracker resets its MPP record, which ends slow mode. Fast mode has a large enough step to find the slope in changing light,
-and it re-enters slow mode after 30 s without a new MPP record.
+used: it can be from before a fast-mode walk or from an earlier slow-mode episode.
+
+When the period's mean Vin is more than 2 % away from the average, the light or the battery moved the
+operating point. The tracker resets its MPP record, which ends slow mode. Fast mode has a large enough step to find
+the slope in changing light, and it re-enters slow mode after 30 s without a new MPP record.
 
 | Case | Without the band | With the band |
 |---|---|---|
@@ -178,7 +186,9 @@ peak scan catch a walk there.
 P&O on the duty assumes that Vin follows it: more duty, lower Vin. Near the boundary between DCM and CCM ($D \approx M$) on a
 low-impedance output this does not always hold. The switch-node ring after the coil current reaches zero leaves a
 current in the coil at the next high-side turn-on, and its value depends on the idle time, which shrinks as the
-duty rises. Over a span of the PWM period just below $D = M$ the extra on-time is cancelled: Vin barely follows the
+duty rises.
+
+Over a span of the PWM period just below $D = M$ the extra on-time is cancelled: Vin barely follows the
 duty, $P(D)$ is flat with a shallow local maximum whose dip lies below both power thresholds, and at an unchanged
 duty Vin can step down by several volts within a fraction of a second.
 
@@ -187,7 +197,9 @@ would reverse it toward lower Vin. Repeated, that leaves the tracker on the loca
 the next sweep. The 5 % rule therefore counts only a move in the steered direction.
 
 A power drop that coincides with such a step could reverse the tracker the same way. As a guard, a power drop does
-not reverse while Vin is more than 1 % against the steering. The 1 % margin keeps reversals on light changes that
+not reverse while Vin is more than 1 % against the steering.
+
+The 1 % margin keeps reversals on light changes that
 move Vin. In DCM the converter input acts like a resistance, so dimming light lowers Vin and power together. Without
 a margin, the guard would block every reversal of a leg toward higher Vin and none toward lower Vin, and the
 tracker would ratchet up the steep side of the P-V curve. In CCM against a stiff battery, $V_{in} = V_{out}/D$ does

@@ -24,38 +24,46 @@ on and stays there until the next global sweep, even when another maximum is hig
 $n = 6$. (b) A scan from the 65 V maximum probes $0.97\,m\,s$ for $m$ = 3 to 5, skips $m$ = 1 and 2 by the
 current bound (step 2 below) and moves to $m = 4$.*
 
-`PeakScan` (`src/control/peak_scan.h`) probes one voltage per candidate maximum. It needs the number of substrings $n$,
-which it learns from the global sweeps (below), and a buck converter (no-op on boost). It runs in tracking mode
-only (no limiter, sweep, fade, rect-cal run, manual, PSU or PV emulator mode, converter off, stale near full),
-also during a charge hold once 60 s pass without a limit other than a touch (the input limits the output), above 5 % of
-`limits.conf::p_max`, or above 1 % of it in [rising light](#rising-light):
+## Scan sequence
 
-1. Candidates: the unshaded substring share is estimated as $s_0 = k\,V_{oc}/n$, with $V_{oc}$ the input voltage at the
-   start of the last global sweep (converter off) and $k = V_{mpp}/V_{oc}$ taken from the sweep's maximum when it lies
+`PeakScan` (`src/control/peak_scan.h`) probes one voltage per candidate maximum. It needs a buck converter (no-op on
+boost) and the number of substrings $n$, which it learns from the global sweeps ([substring count](#substring-count)).
+
+It runs in tracking mode only: no limiter, sweep, fade or rect-cal run, no manual, PSU or PV emulator mode, the converter
+on and not stale near full. During a charge hold it also runs once 60 s pass without a limit other than a touch (the
+input limits the output). The power must be above 5 % of `limits.conf::p_max`, or above 1 % of it in
+[rising light](#rising-light). A scan has these steps:
+
+1. Candidates: the unshaded substring share is estimated as $s_0 = k\,V_{oc}/n$. $V_{oc}$ is the input voltage at the
+   start of the last global sweep (converter off). $k = V_{mpp}/V_{oc}$ is taken from the sweep's maximum when it lies
    in 0.74..0.86 (an unshaded string); otherwise the last value is kept (0.84 at start). The operating point is assigned
-   to the nearest multiple $m_0$ of $s_0$. $V_{in}/m_0$ overestimates the share when weaker substrings conduct at the
-   operating point, $s_0$ misses heating since the sweep and the spread of $V_{mpp}/V_{oc}$; the scan uses their mean
-   $s = (V_{in}/m_0 + s_0)/2$. Exception for the higher candidates: if $k$ was taken from a sweep and $V_{in}/m_0$ is
-   more than 4 % below $s_0$, the string has heated since that sweep, and they use $V_{in}/m_0$ alone.
+   to the nearest multiple $m_0$ of $s_0$.
+
+   $V_{in}/m_0$ overestimates the share when weaker substrings conduct at the operating point, and $s_0$ misses
+   heating since the sweep and the spread of $V_{mpp}/V_{oc}$. The scan uses their mean $s = (V_{in}/m_0 + s_0)/2$.
+   The higher candidates have an exception: if $k$ was taken from a sweep and $V_{in}/m_0$ is more than 4 % below
+   $s_0$, the string has heated since that sweep, and they use $V_{in}/m_0$ alone.
 
    A lower candidate ($m < m_0$) is placed at $0.97\,m\,s$, on the flat low-voltage side of
    its maximum. A higher one ($m > m_0$) is placed at $1.015\,m\,s$: it includes substrings weaker than any at the
    operating point, which lifts it above $m$ shares, and below such a maximum the power falls about in proportion to the
    voltage (the weak substring limits the current).
 
-   A candidate above $0.95\,V_{oc}$ is skipped, and so is one below the scan floor unless it qualifies for a probe
-   at the floor (next paragraph). The scan floor is 1.05 times the input
-   voltage floor (the input undervoltage limit, and on a buck the start ratio of the low-side minimum pulse, about
-   $1.2\,V_{out}$). Where the last sweep ran lower, the floor drops to the Vin at the end of that sweep, scaled by
-   the present $V_{out}$ over the one then, but never below the input voltage floor itself. A shaded peak just
-   above the input voltage floor, found by the sweep, stays within the scan's reach.
+   A candidate above $0.95\,V_{oc}$ is skipped. So is one below the scan floor, unless it qualifies for a probe
+   at the floor (below). The scan floor is 1.05 times the input voltage floor: the input undervoltage limit, and on a
+   buck the start ratio of the low-side minimum pulse, about $1.2\,V_{out}$. Where the last sweep ran lower, the
+   floor drops to the Vin at the end of that sweep, scaled by the present $V_{out}$ over the one then, but never
+   below the input voltage floor itself. This keeps a shaded peak that the sweep found just above the input voltage
+   floor within the scan's reach.
 
    A lower candidate whose $0.97\,m\,s$ lies below the scan floor is probed at the floor when the floor is below
    $(m + 0.5)\,s$. A maximum of $m$ substrings can sit up to half a share above $m$ shares (the window the
    substring count is learned with), so part of it may still lie above the floor. At most one candidate
-   qualifies: the next one up sits at $0.97\,(m+1)\,s$. The typical case is a morning on which a sweep in dim,
-   even light ended at the input voltage floor. A candidate then lands a few tenths of a volt below the floor
-   while its maximum lies 2 to 3 V above it and grows to several times the tracked power.
+   qualifies: the next one up sits at $0.97\,(m+1)\,s$.
+
+   The typical case is a morning on which a sweep in dim, even light ended at the input voltage floor. A candidate
+   then lands a few tenths of a volt below the floor while its maximum lies 2 to 3 V above it and grows to several
+   times the tracked power.
 2. A lower candidate ($m < m_0$) delivers at most $m\,s$ times the largest current seen since the last sweep
    (the sweep passes every maximum; the probes of later scans count too). If that is below the present power
    plus the margin, the candidate is skipped. On an unshaded string in steady full sun this skips every candidate, and
@@ -64,8 +72,8 @@ also during a charge hold once 60 s pass without a limit other than a touch (the
 3. The scan holds the operating point, waits for the power filter to settle (`powerSettleMs()`, at most 1 s),
    and averages the power for 100 ms ($P_0$). It then steers $V_{in}$ to each candidate in turn (duty
    $D\sqrt{V_{in}/V_c}$ each loop tick, at most the fade step), settles, and averages again. If $V_{in}$ reached
-   the target within 1 % and then swings more than 2 % away again (an overshoot, seen at low power, where $V_{in}$
-   follows the duty slowly), the probe travels and settles again. Each measurement also
+   the target within 1 % and then swings more than 2 % away again, the probe travels and settles again. Such an
+   overshoot shows at low power, where $V_{in}$ follows the duty slowly. Each measurement also
    waits until the low side has faded back in (see [schedule and cost](#schedule-and-cost)). Finally it returns
    to the start point and measures $P_0'$. A scan that is not done after 30 s ends at the start point.
 4. Each probe is compared with $\max(P_0, P_0')$, so a change of irradiance during the scan cannot make a probe
@@ -73,6 +81,8 @@ also during a charge hold once 60 s pass without a limit other than a touch (the
    the start point. Otherwise the best probe wins if it beats the reference by 3 %; the converter moves there,
    and P&O restarts in fast mode towards higher $V_{in}$, with a new MPP record. If no probe wins, the tracker
    continues where it was, in the same mode.
+
+## Scan log
 
 Each scan starts with the line `scan: floor <V>V, share <s>V, m0 <m0>, m1.. <codes>`: the scan floor, the share
 $s$, the operating point's $m_0$, and one character per candidate $m = 1..n$:
@@ -86,7 +96,14 @@ $s$, the operating point's $m_0$, and one character per candidate $m = 1..n$:
 | `v`  | above $0.95\,V_{oc}$, skipped |
 | `i`  | skipped by the current bound (step 2) |
 
-The log then shows each scan as `scan: P <P0>-><P0'> W at <V>V, <n> probes, best x<ratio> at <V>V[ (light changed)|, moving][, heat]`, followed by `scan: all <V>Vx<ratio>...` with every probe and its ratio to the reference; `heat` marks a scan whose higher candidates used the heating exception. The probe list is a line of its own so that the control loop only queues the values; the log formats them later on the other core. A scan that ends before its verdict, or whose move to the winner (`go`) is cut short, logs `scan: aborted|reset|timed out|ended by sweep at <V>V in <phase>[ (return pass)]`: aborted when a limiter ends it, reset on a mode change, timed out after 30 s, ended by sweep when a global sweep starts; `<V>` is the scan's start Vin, in a sweep's return pass the probe it was on.
+The log then shows each scan as `scan: P <P0>-><P0'> W at <V>V, <n> probes, best x<ratio> at <V>V[ (light changed)|, moving][, heat]`, followed by `scan: all <V>Vx<ratio>...` with every probe and its ratio to the reference. `heat` marks a scan whose higher candidates used the heating exception. The probe list is a line of its own so that the control loop only queues the values; the log formats them later on the other core.
+
+A scan that ends before its verdict, or whose move to the winner (`go`) is cut short, logs `scan: aborted|reset|timed out|ended by sweep at <V>V in <phase>[ (return pass)]`. `<V>` is the scan's start Vin, or in a sweep's return pass the probe it was on. The reason is one of:
+
+* aborted: a limiter ends it;
+* reset: a mode change;
+* timed out: after 30 s;
+* ended by sweep: a global sweep starts.
 
 ## Rising light
 
@@ -111,10 +128,11 @@ reference: the re-scan 60 s later (see [schedule and cost](#schedule-and-cost)) 
 below 5 % of `p_max`. That holds once per rise: if the re-scan also ends steady with a probe within 6 %, it raises
 the reference. Outside rising light no scan runs below 5 %, so neither does that re-scan.
 
-Its probes count as currents seen in step 2. A lower maximum that a probe found about as bright as the operating
-point, or brighter, therefore stays a candidate in the following scans once the light stops rising.
+The probes of a scan in rising light count as currents seen in step 2. A lower maximum that a probe found about as
+bright as the operating point, or brighter, therefore stays a candidate in the following scans once the light stops
+rising.
 
-In falling light (dusk, a cloud) the power stays below the reference, so the floor stays at 5 % and the bound
+In falling light (dusk, a cloud) the power stays below the reference, so the power threshold stays at 5 % and the bound
 applies. On an unshaded string the rising-light scans find nothing and only cost their probes. Between two
 sweeps, a rise from $P$ to $P'$ adds at most about $\log(P'/P)/\log 1.15$ of them, plus the re-scans.
 
@@ -160,9 +178,10 @@ A near probe also moves the operating point when all of these hold:
 
 The log line then ends with `moving -` or `moving +`. The scan steers to that side, and P&O restarts there in fast
 mode with a new MPP record, heading the same way (towards higher $V_{in}$ after `+`, lower after `-`). The next scan
-is due 60 s later, so the operating point walks in `scan_near_v` steps for as long as the slope holds; after a scan
-whose best candidate stayed more than 6 % below the start point, it is due after the full period instead. At the
-maximum both ratios lie below 1 and nothing moves.
+is due 60 s later, so the operating point walks in `scan_near_v` steps for as long as the slope holds. After a scan
+whose best candidate stayed more than 6 % below the start point, it is due after the full period instead, unless that
+scan started off the reference (see [schedule and cost](#schedule-and-cost)). At the maximum both ratios lie below 1
+and nothing moves.
 
 The near move is a backstop for P&O on a flat-topped curve. A slow-mode step moves $V_{in}$ by about 0.03 V per
 decision and changes the power by a tenth of a watt or less, below the noise of a 500 ms average of about 0.4 W at
@@ -204,8 +223,9 @@ flagged single-maximum sweep is not [re-swept](global-sweep.md#sweep-verdict). A
 of 2..6, which replaces it.
 
 The count is kept in `tracker.conf::pv_substrings` (1 = single peak). It is written once when it grows, as soon as a
-flash write is safe (flash auto-suspend active, converter off, or below 5 W), and before a console restart. Setting it
-to 0 (`set-config`) makes the converter learn it again after the next restart; until then the running count stays in
+flash write is safe (flash auto-suspend active, converter off, or below 5 W), and before a console restart.
+
+Setting it to 0 (`set-config`) makes the converter learn it again after the next restart; until then the running count stays in
 use. If the file already held 0 at boot, a count learned since then and not yet saved is still written over it, so set it
 while the converter is off and restart right after. It is not meant to be set by hand otherwise.
 
@@ -254,7 +274,7 @@ A scan starts in these cases:
 A passing cloud changes the power by more than that every few seconds, so most cloud edges do not trigger a scan; a
 shadow that moves across the string over minutes does.
 
-A scan due during a flash operation starts once it has finished; the scan start runs from flash.
+A scan due during a flash operation starts once the operation has finished, because the scan start runs from flash.
 
 A flagged sweep can start a scan as soon as the reference is taken, without a trigger (see
 [Sweep verdict](global-sweep.md#sweep-verdict)).
@@ -265,15 +285,19 @@ on as after a completed scan (as after the 30 s timeout). A limiter that only to
 operating mode (manual, PSU, PV emulator, MPPT) drops a running scan and its reference; PSU and PV emulator mode keep
 their own regulation.
 
-Without the low-side hold below, each probe takes about 2.6 s at most: up to 1.5 s to reach its voltage (within 1 %), the power filter settle (at
-most 1 s) and 100 ms of averaging. The travel to a probe above the operating point lowers the duty in steps that add
-up to a low-side drop to its minimum pulse ([cumulative decrease](diode-emulation.md#cumulative-decrease)). Until
-the low side has faded back in, part of the coil current freewheels through its body diode and the output power
-reads low (0.5 to 0.9 % in the simulator), enough to miss a better maximum close to the 3 % margin. With sync rect on (not forced PWM), the
-settle time therefore restarts while the low-side command is more than `pwmMax/64` below its limit; this adds the
-fade-in time to such a probe. A scan measures the reference, up to 5 candidates and the start point again, plus the
-two near-point probes; one that is not done 30 s after the near-point probes ends at the start point. The cost is
-the power given up at the probes plus the travel between them.
+Apart from the low-side hold described next, each probe takes about 2.6 s at most: up to 1.5 s to reach its voltage
+(within 1 %), the power filter settle (at most 1 s) and 100 ms of averaging.
+
+The travel to a probe above the operating point lowers the duty in steps that add up to a low-side drop to its minimum
+pulse ([cumulative decrease](diode-emulation.md#cumulative-decrease)). Until the low side has faded back in, part of
+the coil current freewheels through its body diode and the output power reads low (0.5 to 0.9 % in the simulator),
+enough to miss a better maximum close to the 3 % margin. With sync rect on (not forced PWM), the settle time therefore
+restarts while the low-side command is more than `pwmMax/64` below its limit; this adds the fade-in time to such a
+probe.
+
+A scan measures the reference, up to 5 candidates and the start point again, plus the two near-point probes. One that
+is not done 30 s after the near-point probes ends at the start point. The cost is the power given up at the probes
+plus the travel between them.
 
 A lower probe aims at the flat low-voltage side of its maximum; from a maximum at which shaded substrings conduct it
 can land a few percent above it and still reads within about 5 % of its power. A higher maximum sits above its $m$
@@ -283,6 +307,6 @@ point is often not taken.
 
 Heating since the sweep lowers every maximum, while $s_0$ keeps the cold share. After a drop of about 10 % in
 $V_{oc}$, the mean share would put a higher probe on the steep high-voltage side of its maximum, where it misses a
-move. Hence the heating exception above. It needs a learned $k$: with the fallback, a share below $s_0$ is as likely
+move. Hence the heating exception in [step 1](#scan-sequence). It needs a learned $k$: with the fallback, a share below $s_0$ is as likely
 a string with a lower $V_{mpp}/V_{oc}$, whose higher maxima sit well above $m$ shares, and there the mean places the
 probe better.
