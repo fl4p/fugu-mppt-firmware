@@ -193,6 +193,54 @@ class VerifyIp(unittest.TestCase):
         self.assertIn('UNVERIFIED', text)
 
 
+class NameInjection(unittest.TestCase):
+    """A device name reaches the relay host's shell (relay_log): only hostname characters may pass."""
+    BAD = 'fry; touch /tmp/x'
+
+    def test_invalid_names_refused_where_targets_are_taken(self):
+        base = dict(via='mqtt', name=None, match=None, ip=None, serial_port=None, host='h', mport=1)
+        with quiet():
+            self.assertIn('refusing invalid device name', M.targets(NS(**dict(base, name=self.BAD))))
+            self.assertIn('refusing invalid device name', M.targets(NS(**dict(base, name='fry,$(id)'))))
+            with patch.object(M, 'scan_mqtt', return_value=['fry', self.BAD, "x'y"]):
+                self.assertEqual(M.targets(NS(**dict(base, match='.'))), [('fry', None)])
+            with patch.object(M, 'discover_ip', return_value={self.BAD: ('h', 23), 'flat': ('h', 24)}):
+                self.assertEqual(M.targets(NS(**dict(base, via='ip', match='.'))), [('flat', ('h', 24))])
+            self.assertIsNone(M.check_hostname(args(), FakeDev(self.BAD), None))  # device-reported hostname
+            self.assertIsNone(M.check_hostname(args(), FakeDev(self.BAD), self.BAD))
+        self.assertTrue(M.valid_name('fugu-esp32s3-1a2b'))
+        for bad in ('-h', '--force', 'fry-', 'a' * 64, 'fry.lan', ''):
+            self.assertFalse(M.valid_name(bad), bad)
+
+    def test_relay_log_quotes_the_pattern_and_refuses_bad_names(self):
+        with patch.object(M.subprocess, 'run', return_value=NS(returncode=0, stdout='', stderr='')) as run:
+            M.relay_log(NS(relay_log='pv/fugu console.log'), 'fry', 'http://h/x.bin')
+        remote = run.call_args[0][0][-1]
+        self.assertIn("grep -a -F -- ' fry: ' 'pv/fugu console.log'", remote)
+        with patch.object(M.subprocess, 'run') as run:
+            self.assertRaises(RuntimeError, M.relay_log, NS(relay_log='x'), self.BAD, 'u')
+        run.assert_not_called()
+
+    def test_relay_script_refuses_shell_metachars_in_the_image_name(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, d, True)
+        bad = os.path.join(d, 'x;touch $HOME-pwned;.bin')
+        open(bad, 'wb').write(b'x')
+        r = subprocess.run(['bash', os.path.join(ETC, 'ota-via-relay.sh'), bad], capture_output=True, text=True,
+                           env=dict(os.environ, OTA_RELAY_IP='10.0.0.1', OTA_RELAY_SSH='nohost.invalid'), timeout=30)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('not usable on the relay', r.stderr)
+
+    def test_gateway_curl_args_are_quoted(self):
+        gw = M.GatewayTx.__new__(M.GatewayTx)
+        gw.host, gw.ssh_dest, gw.direct = "gw'; touch /tmp/x; '", 'relay', False
+        with patch.object(M.subprocess, 'run', return_value=NS(returncode=0, stdout='{}\n200', stderr='')) as run:
+            gw._call('GET')
+        import shlex
+        words = shlex.split(run.call_args[0][0][-1])
+        self.assertEqual(words[-1], "http://gw'; touch /tmp/x; '/txpower")
+
+
 class Targets(unittest.TestCase):
     def t(self, **kw):
         a = dict(via='mqtt', name=None, match=None, ip=None, serial_port=None, host='127.0.0.1', mport=1883)

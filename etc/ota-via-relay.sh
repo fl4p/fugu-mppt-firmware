@@ -16,7 +16,7 @@ if [ ! -f "$env_file" ]; then
     common=$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
     [ -n "$common" ] && env_file=$(dirname "$common")/etc/nat.env
 fi
-from_env() { [ -f "$env_file" ] && sed -n "s/^$1=//p" "$env_file" | tail -n1; }
+from_env() { [ -f "$env_file" ] && sed -n "s/^$1=//p" "$env_file" | tail -n1 || true; }
 dest=${OTA_RELAY_SSH:-$(from_env OTA_RELAY_SSH)}
 dest=${dest:-${NAT_TUNNEL_HOST:-$(from_env NAT_TUNNEL_HOST)}}
 dest=${dest:-havan-ts}
@@ -44,6 +44,10 @@ name=$base-${sha:0:8}.bin
 port=${port:-9000-9099}
 lo=${port%-*}
 hi=${port#*-}
+# these go into remote shell commands unquoted
+[[ $name =~ ^[A-Za-z0-9._-]+$ ]] || { echo "image file name not usable on the relay: $name" >&2; exit 2; }
+[[ $ip =~ ^[A-Za-z0-9.:-]+$ && $lo =~ ^[0-9]+$ && $hi =~ ^[0-9]+$ && $ttl =~ ^[0-9]+$ ]] ||
+    { echo "bad OTA_RELAY_IP, OTA_RELAY_PORT or OTA_RELAY_TTL: $ip $port $ttl" >&2; exit 2; }
 
 srv=$(mktemp -t fugu-ota-serve)
 trap 'rm -f "$srv"' EXIT

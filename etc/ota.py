@@ -197,8 +197,8 @@ class GatewayTx:
         if method == 'POST':
             cmd += ['-X', 'POST', '-H', 'X-NBP-Confirm: yes']
         # own session: a second Ctrl-C must not kill the restore
-        r = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', self.ssh_dest,
-                            ' '.join(f"'{a}'" for a in cmd + [url])],
+        r = subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '--', self.ssh_dest,
+                            ' '.join(map(shlex.quote, cmd + [url]))],
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=25,
                            start_new_session=True)
         body, _, code = r.stdout.rpartition('\n')
@@ -266,6 +266,12 @@ class ExactMqtt(MqttTransport):
 
 
 VIAS = ('mqtt', 'ip', 'serial')
+RE_NAME = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?')  # RFC 1123 label
+
+
+def valid_name(name):
+    """A device hostname as the firmware allows it (letters, digits, '-'); others never reach a command line."""
+    return isinstance(name, str) and bool(RE_NAME.fullmatch(name))
 
 
 def open_transport(args, name, addr):
@@ -355,6 +361,8 @@ def targets(args):
     """[(hostname or None (learned from the device), addr)] of the run, or a str saying why there are none.
     addr: None (mqtt), (host, port) (ip), a serial port (serial)."""
     names = [n.strip() for n in (args.name or '').split(',') if n.strip()]
+    if bad := [n for n in names if not valid_name(n)]:
+        return f"refusing invalid device name(s) {', '.join(map(repr, bad))} (letters, digits and '-' only)"
     pat = re.compile(args.match) if args.match else None
     single = args.via == 'serial' or (args.via == 'ip' and args.ip)
     if single and len(names) > 1:
@@ -382,7 +390,9 @@ def targets(args):
         seen = scan_mqtt(host=args.host, port=args.mport)
         print(f"on the broker: {', '.join(seen or []) or 'nothing'}")
         hosts = [(n, None) for n in seen or []]
-    hosts = [(n, a) for n, a in hosts if not pat or pat.search(n)]
+    for n in [n for n, _ in hosts if not valid_name(n)]:
+        print(f'skipping invalid device name {n!r}')
+    hosts = [(n, a) for n, a in hosts if valid_name(n) and (not pat or pat.search(n))]
     return hosts or (f'no device matches {args.match!r}' if pat else 'no device found')
 
 
@@ -926,6 +936,9 @@ LINK = dict(mqtt='MQTT', ip='telnet', serial='serial')
 def check_hostname(args, con, name):
     """The device's hostname when it is `name` (or, without one, matches -m), else None."""
     hn = ask(con, 'hostname', parse_hostname, args.wait)
+    if hn is not None and not valid_name(hn):
+        print(f'hostname check failed: device answered an invalid hostname {hn!r}')
+        return None
     if name is None and hn and (not args.match or re.search(args.match, hn)):
         if isinstance(con, Link):
             con.name = hn
@@ -1002,9 +1015,11 @@ def relink(args, name, before, image, t_ota):
 def relay_log(args, name, url):
     """(t, line)s of `name` in the relay host's console log (--relay-log) from the last `ota <url>` command on,
     or None when that command is not in it (rotated, other host)."""
-    r = subprocess.run(['ssh', '-o', 'ConnectTimeout=15', '-o', 'BatchMode=yes', relay_ssh_dest(),
+    if not valid_name(name):
+        raise RuntimeError(f'refusing an invalid device name {name!r}')
+    r = subprocess.run(['ssh', '-o', 'ConnectTimeout=15', '-o', 'BatchMode=yes', '--', relay_ssh_dest(),
                         f"test -r {shlex.quote(args.relay_log)} || {{ echo 'no such file' >&2; exit 3; }}; "
-                        f"grep -a ' {name}: ' {shlex.quote(args.relay_log)} | tail -n 20000"],
+                        f"grep -a -F -- {shlex.quote(f' {name}: ')} {shlex.quote(args.relay_log)} | tail -n 20000"],
                        capture_output=True, text=True, timeout=120)
     if r.returncode:
         raise RuntimeError(f'ssh exit {r.returncode}: {r.stderr.strip()[-200:]}')
