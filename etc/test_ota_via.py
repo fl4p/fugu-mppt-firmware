@@ -397,6 +397,109 @@ class DeviceIp(unittest.TestCase):
         self.assertIn('telnet link lost after `ota` was sent', recs[-1]['result'])
 
 
+BANNER = ['Welcome to fry (10.0.0.2)', 'fugu-firmware v1.0 fry-110-gaaaaaaa',
+          'Read-only console (telnet.conf trusted=0).', '(Use ^] + q  to disconnect.)']
+REFUSED = 'W (1234) main: refused: read-only console (telnet.conf trusted=0)'
+ECHO = "I (1233) main: received serial command: '{cmd}'"
+
+
+class ReadOnlyConsole(unittest.TestCase):
+    """bench139c 2026-12-15: a telnet console with trusted=0 passed `-n`, answered `ota` with ERR, and the
+    real run retried it 3 times with backoff."""
+
+    def setUp(self):
+        DeviceIp.setUp(self)
+        os.unlink(os.path.join(self.dir.name, 'fry.lock', 'parked'))
+        p = patch.object(M, 'bootguard_check', lambda *x: True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def run_dev(self, a, dev, tap_lines=()):
+        locks, servers = Locks(), Servers()
+        out = io.StringIO()
+
+        def connect(args, name, tap, addr=None):
+            tap.extend((0.0, l) for l in tap_lines)
+            dev.tap = tap
+            return dev
+        with patch.object(M, 'connect', connect), contextlib.redirect_stdout(out):
+            rc = M.ota_device(a, 'fry', IMAGE, servers, None, locks, addr=('10.0.0.2', 23))
+        return rc, locks, servers, out.getvalue()
+
+    def test_banner_refuses_before_ota(self):
+        dev = FakeDev()
+        rc, locks, servers, out = self.run_dev(args(via='ip'), dev, BANNER)
+        self.assertEqual(rc, 1, out)
+        self.assertIn('telnet console is read-only', out)
+        self.assertIn('set-config telnet.conf trusted 1', out)
+        self.assertFalse([c for c in dev.sent if c.startswith('ota')], dev.sent)
+        self.assertEqual((locks.taken, servers.picked), ([], 0))
+
+    def test_banner_dry_run_would_refuse(self):
+        a = args(via='ip', dry_run=True)
+        rc, _, _, out = self.run_dev(a, FakeDev(), BANNER)
+        self.assertTrue(a.would_refuse, out)
+        self.assertIn('telnet console is read-only', out)
+        self.assertIn('the real run stops at a guard above', out)
+
+    def test_trusted_telnet_and_other_vias_pass(self):
+        trusted = [l for l in BANNER if 'Read-only' not in l]
+        for via, lines in (('ip', trusted), ('mqtt', BANNER + [REFUSED]), ('serial', [REFUSED])):
+            with self.subTest(via=via):
+                a = args(via=via, dry_run=True)
+                rc, _, _, out = self.run_dev(a, FakeDev(), lines)
+                self.assertFalse(a.would_refuse, out)
+                self.assertNotIn('read-only', out)
+
+    def push(self, via, ota_lines, tap_lines=(), late=()):
+        """A real run whose `ota` gets `ota_lines` (run_ota's lines) and `late` lines in the tap after it."""
+        recs, calls = [], []
+        dev = FakeDev()
+
+        def run_ota(con, cmd, **k):
+            calls.append(cmd)
+            dev.tap.extend((M.time.monotonic(), l.format(cmd=cmd)) for l in list(ota_lines) + list(late))
+            pct = max([int(m[1]) for l in ota_lines if (m := M.re.search(r'Progress: (\d+)', l))] or [-1])
+            return 'failed', [l.format(cmd=cmd) for l in ota_lines], pct
+        with patch.object(M, 'run_ota', run_ota), patch.object(M, 'archive_elf', lambda *x, **k: None), \
+                patch.object(M, 'record', recs.append), patch.object(M.time, 'sleep'):
+            rc, _, _, out = self.run_dev(args(via=via, retries=2, silence=1, reboot_timeout=1, img=__file__),
+                                         dev, tap_lines)
+        return rc, calls, recs, out
+
+    def test_refusal_after_the_echo_is_not_retried(self):
+        for via, why in (('serial', "E (5) main: Command not found at 'ota'"),  # image without `ota`
+                         ('mqtt', REFUSED)):
+            with self.subTest(via=via):
+                rc, calls, recs, out = self.push(via, [ECHO, why, 'ERR: {cmd}'])
+                self.assertEqual((rc, len(calls)), (1, 1), out)
+                self.assertTrue(recs[-1]['result'].startswith('refused: '), recs[-1])
+                self.assertIn(why.split('main: ')[1], recs[-1]['result'])
+
+    def test_read_only_telnet_refusal(self):
+        cmd, a = 'ota http://h/x.bin', args(via='ip')
+        tap = M.Tap()
+        tap.extend((0.0, l) for l in BANNER)
+        tap.extend((5.0, l.format(cmd=cmd)) for l in ('ERR: {cmd}', REFUSED))  # the reason came after the ERR
+        self.assertEqual(M.console_refusal(a, tap, [], cmd, 1.0),
+                         'refused: read-only console (telnet.conf trusted=0)')
+        self.assertIn('read-only console', M.console_refusal(a, M.Tap(tap[:-1]), [], cmd, 1.0))
+        self.assertIsNone(M.console_refusal(args(via='mqtt'), M.Tap(tap[:-1]), [], cmd, 1.0))
+
+    def test_download_failure_still_retried(self):
+        for ota in ([ECHO, 'ota: running fry-110, downloading x', 'Download Progress: 40 %', 'Firmware upgrade failed'],
+                    [ECHO, 'ota: running fry-110, downloading x', REFUSED, 'ERR: {cmd}'],
+                    [ECHO, 'W (1) main: ota: selftest running', "received serial command: 'dc 5'", REFUSED,
+                     'ERR: {cmd}'],  # another console's refusal before our ERR
+                    [REFUSED, ECHO, 'W (1) main: ota: WiFi not connected', 'ERR: {cmd}'],  # one before our echo
+                    [ECHO, 'ERR: {cmd}', REFUSED],  # one after our ERR, console not read-only
+                    ['ERR: {cmd}']):  # no reason seen
+            with self.subTest(ota=ota):
+                rc, calls, recs, out = self.push('mqtt', ota)
+                self.assertEqual((rc, len(calls)), (1, 3), out)
+                self.assertTrue(recs[-1]['result'].startswith('failed: '), recs[-1])
+
+
 class Bootloader(unittest.TestCase):
     NEW = 'cd' * 4
     BL = dict(text=f'idf v6.0.3 v1, Dec 1 2026, len 1, sha {NEW}', sha=NEW)
@@ -457,6 +560,21 @@ class Bootloader(unittest.TestCase):
         rc, recs, out = self.run_bl(FakeDev(boots=[self.boot(self.NEW)]))
         self.assertEqual((rc, recs), (0, []))
         self.assertIn('already has this bootloader', out)
+
+    def test_read_only_telnet_refused(self):
+        for dry in (False, True):
+            with self.subTest(dry_run=dry):
+                dev = FakeDev(boots=[self.boot('00')])
+                a = args(via='ip', dry_run=dry)
+                with patch.object(M, 'connect', lambda x, n, tap, addr=None: tap.extend((0.0, l) for l in BANNER)
+                                  or dev), patch.object(M, 'device_lock_check', lambda *x: True), \
+                        patch.object(M, 'print_channel_mentions', lambda n: None), \
+                        patch.object(M, 'bootloader_bootguard_check', lambda *x: True), \
+                        patch.object(M, 'last_record', lambda n: None), quiet() as out:
+                    rc = M.ota_bootloader(a, 'fry', self.BL, Servers(), None, Locks(), addr=('h', 23))
+                self.assertIn('telnet console is read-only', out.getvalue())
+                self.assertFalse([c for c in dev.sent if c.startswith('ota')])
+                self.assertEqual((rc, a.would_refuse), (0, True) if dry else (1, False))
 
     def test_pending_verify_refused(self):
         b = Reply([l.format(sha='00').replace('rollback=VALID', 'rollback=PENDING_VERIFY') for l in OLD], ok=True)

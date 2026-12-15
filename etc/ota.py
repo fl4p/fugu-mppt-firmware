@@ -11,12 +11,12 @@
 Setup: broker and credentials from etc/mqtt.env (relay/ssh settings from etc/nat.env; a worktree
 falls back to the main checkout's files); with --via mqtt an ssh tunnel when the broker is not
 directly reachable. Per device: lock onto the exact hostname, read `bootinfo`, run the pre-flight
-checks (device lock, image flags, -dirty image, rect-cal/sweep/balance activity, RTC no-init layout
+checks (read-only telnet console, device lock, image flags, -dirty image, rect-cal/sweep/balance activity, RTC no-init layout
 vs the running build's archived ELF, the device's previous OTA record, the --check commands). Then,
 holding the system locks ota-<device> and ota-relay (lock.sh): serve the image (locally when the
 device can reach this host, else staged on the relay with etc/ota-via-relay.sh), raise the NAT
 gateway's Wi-Fi TX power, send `ota <url>`, follow the download and the reboot into the new image
-(failed downloads are retried with backoff). --verify then waits for rollback=VALID, watches the
+(failed downloads are retried with backoff; a console refusal is not). --verify then waits for rollback=VALID, watches the
 log for faults, compares power and the --check outputs, and every OTA is recorded in
 elf-archive/ota-owners.jsonl. A device that fails stops the rest. `--dry-run` does everything up
 to sending `ota` (no locks). MQTT only: broker tunnel, relink after a lost broker link, the relay
@@ -47,7 +47,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from etc.fugu.console import Console, Reply  # noqa: E402
+from etc.fugu.console import Console, Reply, REJECT  # noqa: E402
 from etc.fugu.transport import MqttTransport, SerialTransport, SocketTransport  # noqa: E402
 from etc.fugu_console import (LOCK_SH, Locks, autodetect_port, broker_endpoint, etc_file, free_port,  # noqa: E402
                               load_env_file, owner, relay_ssh_dest, run_ota, scan_mqtt, scan_nat_async, tcp_ok)
@@ -69,6 +69,10 @@ RE_OTA_URL = re.compile(r'^ota\s+(https?://\S+)\s*$', re.M)
 RE_TOKEN = re.compile(r'^token\s+(\S+)\s*$', re.M)
 RE_STATUS = re.compile(r'V=\s*([\d.]+)/\s*([\d.]+) I=\s*([\d.]+)/\s*([\d.]+)A\s+([-\d.]+)W.*?st=\s*([^,\s]+)')
 RE_DL_TOOK = re.compile(r'Download took (\d+) ms \((\d+) KB/s\)')
+RE_RO_BANNER = re.compile(r'^\s*Read-only console\b')  # telnet banner, telnet.conf trusted=0
+RE_RO_REFUSED = re.compile(r'refused: read-only console.*')
+RE_REFUSAL = re.compile(RE_RO_REFUSED.pattern + r'|Command not found.*|' + re.escape(REJECT) + '.*')
+RE_OTA_STARTED = re.compile(r'ota: running|Download|HTTP_|Firmware upgrade failed|Ota timeout')
 # fault lines of a new boot (src/: main.cpp ADC/latency watchdogs, ina22x, mppt.h shutdownDcdc); the
 # sweep-no-mpp backoff, the term-restored and stale-full stops (a kept termination, BMS cells stale near full;
 # charge_watch flags the stale BMS itself), `START blocked: backoff` and
@@ -966,9 +970,53 @@ def device_lock_check(args, name, run=subprocess.run):
     return False
 
 
+def ro_banner(args, tap):
+    """The telnet banner line announcing a read-only console (it refuses `ota`), else None."""
+    return next((l.strip() for _, l in tap if RE_RO_BANNER.search(l)), None) if args.via == 'ip' else None
+
+
+def ro_console_check(args, tap, name):
+    """False (dry-run: would_refuse) when the telnet console is read-only."""
+    line = ro_banner(args, tap)
+    if not line:
+        return True
+    print(f'⛔ {name}: the telnet console is read-only ({line}): it refuses `ota`\n'
+          f'   set telnet.conf trusted 1 (over --via mqtt or serial: `set-config telnet.conf trusted 1`, '
+          f'then `svc rs telnet`), or use --via mqtt / --via serial')
+    if args.dry_run:
+        args.would_refuse = True
+        return True
+    return False
+
+
+def console_refusal(args, tap, lines, cmd, since):
+    """The reason when the console refused `cmd` before the OTA started, else None: `ERR: <cmd>`, no download
+    line, and either a refusal line between the device's echo of `cmd` and that ERR (none from other consoles'
+    commands) or a read-only telnet banner. Reads the tap's lines from `since` on, else `lines`."""
+    seq = [l for t, l in tap if t >= since]
+    err = f'ERR: {cmd}'
+    if not any(err in l for l in seq):
+        seq = list(lines)
+    if any(RE_OTA_STARTED.search(l) for l in seq) or not any(err in l for l in seq):
+        return None
+    echo = f"received serial command: '{cmd}'"
+    i = next((k for k, l in enumerate(seq) if echo in l), None)
+    for l in seq[i + 1:] if i is not None else ():
+        if err in l or 'received serial command:' in l:
+            break
+        if m := RE_REFUSAL.search(l):
+            return m[0].strip()
+    if b := ro_banner(args, tap):
+        m = next((m for l in seq if (m := RE_RO_REFUSED.search(l))), None)
+        return m[0].strip() if m else f'refused by a read-only console ({b})'
+    return None
+
+
 def preflight(args, con, tap, name, image, before):
-    """guards() plus device lock, activity, RTC layout, bootguard and the last OTA record. Returns False to stop."""
-    ok = device_lock_check(args, name)
+    """guards() plus read-only console, device lock, activity, RTC layout, bootguard and the last OTA record.
+    Returns False to stop."""
+    ok = ro_console_check(args, tap, name)
+    ok = device_lock_check(args, name) and ok
     print_channel_mentions(name)
     ok = guards(args, con, image, before, name) and ok
     ok = conf_keys_check(args, con, name) and ok
@@ -999,7 +1047,8 @@ def preflight(args, con, tap, name, image, before):
 
 
 def attempt(args, con, tap, url, image, before):
-    """Send `ota <url>` and wait for the device. Returns ('ok'|'failed'|'lost', text, bootinfo, t_send)."""
+    """Send `ota <url>` and wait for the device. Returns ('ok'|'failed'|'refused'|'lost', text, bootinfo, t_send);
+    'refused': the console refused `ota` before the download (console_refusal), not worth a retry."""
     cmd = f'ota {url}'
     print(f'> {cmd}')
     t_send = time.monotonic()
@@ -1035,6 +1084,10 @@ def attempt(args, con, tap, url, image, before):
     while time.monotonic() < deadline:
         info = parse_bootinfo(con.command('bootinfo', timeout=5))
         if info:
+            if outcome == 'failed' and (why := console_refusal(args, tap, lines, cmd, t_send)):
+                fix = '; set telnet.conf trusted 1 (then `svc rs telnet`) or use --via mqtt/serial' \
+                    if 'read-only' in why else ''
+                return 'refused', f'the console refused `ota` ({why}), not retried{fix}', info, t_send
             verdict, text = judge(before, info, image['version'], time.monotonic() - t_send)
             return ('ok' if verdict == 'ok' else 'failed'), text, info, t_send
         time.sleep(3)
@@ -1372,7 +1425,8 @@ def ota_device(args, name, image, servers, gw, locks, addr=None):
         table(bootinfo_row('after', after))
         if result != 'ok':
             print(f'❌ {name}: {text}')
-            archive_elf(name, f'ota-{args.via}-failed', image['version'], snap=args.snap)  # it may have run and dumped
+            if result != 'refused':  # it may have run and dumped
+                archive_elf(name, f'ota-{args.via}-failed', image['version'], snap=args.snap)
             entry['result'] = f'{result}: {text}'
             record(entry)
             return 1
@@ -1439,7 +1493,8 @@ def ota_bootloader(args, name, bl, servers, gw, locks, addr=None):
         if f"sha {bl['sha']}" in cur and not args.force:
             print(f'{name}: already has this bootloader (-f to push anyway)')
             return 0
-        ok = device_lock_check(args, name)
+        ok = ro_console_check(args, tap, name)
+        ok = device_lock_check(args, name) and ok
         print_channel_mentions(name)
         if is_pending_verify(before):
             print('⛔  the running image is not confirmed yet (PENDING_VERIFY): the device refuses a bootloader OTA')
@@ -1490,6 +1545,7 @@ def ota_bootloader(args, name, bl, servers, gw, locks, addr=None):
         try:
             if gw:
                 gw.boost()
+            t_sent = time.monotonic()
             r = con.command(cmd, timeout=180)
         except (ConnectionError, OSError) as e:
             r = Reply(dropped=True)
@@ -1505,6 +1561,8 @@ def ota_bootloader(args, name, bl, servers, gw, locks, addr=None):
             after = bootloader_line(ask(con, 'bootinfo', lambda x: x if parse_bootinfo(x) else None, 60) or [])
         except (ConnectionError, OSError) as e:
             after, sent = None, f'{sent}, link lost ({e})'
+        if r.rejected and (why := console_refusal(args, tap, r, cmd, t_sent)):
+            sent = f'ERR, the console refused it ({why})'
         if after and f"sha {bl['sha']}" in after:
             res, text = 0, f'bootloader on flash is the image (bootinfo: {after}); device said {sent}'
         elif after:

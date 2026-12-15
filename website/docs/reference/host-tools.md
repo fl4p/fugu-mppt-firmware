@@ -153,7 +153,9 @@ For each device it:
 
 1. Locks onto the exact hostname (with `--ip` or `serial` and no `--name`, the hostname it reads, which must match
    `-m` if given) and reads `bootinfo`.
-2. Runs pre-flight checks: the device's own lock (held by another caller or parked), image flags, an unconfirmed
+2. Runs pre-flight checks: a read-only telnet console (with `ip`, the banner's `Read-only console` line:
+   `telnet.conf` `trusted=0` refuses `ota`; set `trusted 1` over `mqtt` or serial and run `svc rs telnet`, or use
+   another transport), the device's own lock (held by another caller or parked), image flags, an unconfirmed
    running image, a `-dirty` image, conf keys the new image fails setup on, a calibration, sweep or balance run in
    progress, and the `--check` commands. Conf keys that fail setup (a renamed key, a role key, a sync key still in
    `converter.conf` or `bsync.conf`, a key set under both its old and new name, `wire_protect=2` for an image
@@ -162,7 +164,9 @@ For each device it:
    image is refused for the live converters named in the script unless `--allow-dirty`, or unless the tree it was
    built in has no uncommitted firmware inputs.
 3. Serves the image over HTTP (see the table above), sends `ota <url>` and follows the download (retrying a
-   failed one with backoff) and the reboot into the new image. Over telnet and serial, the reboot ends the link
+   failed one with backoff) and the reboot into the new image. An `ERR` to `ota` before any download line is
+   reported and not retried when the device logged why between its echo of the command and the `ERR` (read-only
+   console, command not found) or the telnet banner said read-only. Over telnet and serial, the reboot ends the link
    and the tool reconnects.
 4. With verification on (the default), waits for [`rollback=VALID`](../internals/ota.md#rollback-and-boot-watchdog), watches the new boot's log for faults, and
    diffs the `--check` outputs. A device uptime that grew less than the wall-clock time since `rollback=VALID`
