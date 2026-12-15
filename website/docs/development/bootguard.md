@@ -69,7 +69,8 @@ The OTA and fleet build tools check for this:
 - `etc/ota.py` reads the `bootguard:` line before an app OTA. When the device reports `on`, it refuses an image without
   the component or with another reserve size or CRC setting than the running build. `--allow-bootguard-mismatch` overrides. It
   prints `bootguard: UNVERIFIED` when it cannot tell, for example after `no record` or without the image's build
-  config.
+  config. After `no record`, a missing `bootguard:` line or an unknown record layout it asks before going on
+  (`--yes` accepts): such an app may be counting every restart as a crash.
 - With `--bootloader`, it refuses a guarded bootloader whose reserve size or CRC setting differs from the running
   app's.
 - `etc/fleet-build.sh` refuses an image built without the component.

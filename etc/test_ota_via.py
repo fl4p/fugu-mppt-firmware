@@ -348,7 +348,8 @@ class DeviceIp(unittest.TestCase):
 
     def test_parked_lock_dry_run_reports_refusal(self):
         a = args(via='ip', dry_run=True)
-        rc, _, _, out = self.run_dev(a, FakeDev())
+        with patch.object(M, 'bootguard_check', lambda *x: True):
+            rc, _, _, out = self.run_dev(a, FakeDev())
         self.assertTrue(a.would_refuse, out)
         self.assertIn('the real run stops at a guard above', out)
 
@@ -368,7 +369,8 @@ class DeviceIp(unittest.TestCase):
                 with patch.object(M, 'attempt', lambda *x: ('ok', 'ok', after, 0.0)), \
                         patch.object(M, 'verify', verify), patch.object(M, 'archive_elf', lambda *x, **k: None), \
                         patch.object(M, 'record', recs.append), \
-                        patch.object(M, 'relink', side_effect=AssertionError('relink is mqtt only')):
+                        patch.object(M, 'relink', side_effect=AssertionError('relink is mqtt only')), \
+                        patch.object(M, 'bootguard_check', lambda *x: True):
                     rc, locks, servers, out = self.run_dev(args(via=via), dev)
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(locks.taken, ['ota-fry', 'ota-relay'])
@@ -388,7 +390,8 @@ class DeviceIp(unittest.TestCase):
             raise ConnectionError('socket closed')
         with patch.object(M, 'attempt', lost), patch.object(M, 'archive_elf', lambda *x, **k: None), \
                 patch.object(M, 'record', recs.append), \
-                patch.object(M, 'relink', side_effect=AssertionError('relink is mqtt only')):
+                patch.object(M, 'relink', side_effect=AssertionError('relink is mqtt only')), \
+                patch.object(M, 'bootguard_check', lambda *x: True):
             rc, _, _, out = self.run_dev(args(via='ip'), FakeDev())
         self.assertEqual(rc, 1, out)
         self.assertIn('telnet link lost after `ota` was sent', recs[-1]['result'])
@@ -666,17 +669,30 @@ class Bootguard(BgBase):
         self.assertIn('UNVERIFIED', out)
         self.assertNotIn('bootguard: ok', out)
 
-    def test_no_record_warns_unverified(self):
+    def assert_asks(self, a, bg):
+        # known-bad: these used to pass silently; 3 hung OTAs on bench139c 2026-12-15 ran such apps
+        self.assertTrue(a.would_refuse)
+        a.dry_run = False
+        with quiet() as o:
+            self.assertFalse(M.bootguard_check(a, 'fry', self.before(bg), None))
+        self.assertIn('refused non-interactively', o.getvalue())
+        a.yes = True
+        with quiet():
+            self.assertTrue(M.bootguard_check(a, 'fry', self.before(bg), None))
+
+    def test_no_record_asks(self):
         ok, a, out = self.check(bg_cfg(guard=False), bg=BG_NONE)
         self.assertTrue(ok)
         self.assertIn('reports no record', out)
         self.assertIn('bootguard: UNVERIFIED', out)
         self.assertNotIn('bootguard: ok', out)
+        self.assert_asks(a, BG_NONE)
 
-    def test_absent_line_unverified(self):
-        ok, _, out = self.check(bg_cfg(), bg=None)
+    def test_absent_line_asks(self):
+        ok, a, out = self.check(bg_cfg(), bg=None)
         self.assertTrue(ok)
         self.assertIn('bootguard: UNVERIFIED (no bootguard line', out)
+        self.assert_asks(a, None)
 
     def test_image_without_sidecar_unverified(self):
         self.keep(bg_cfg())

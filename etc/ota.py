@@ -671,12 +671,13 @@ def bootguard_check(args, name, before, rtc=None):
         return confirm('bootguard unverified', args) if ask else True
 
     if state is None:
-        return unverified(f'no bootguard line in bootinfo: the running app lacks the component, bootloader {bl}')
+        return unverified(f'no bootguard line in bootinfo: the running app lacks the component, bootloader {bl}',
+                          ask=True)
     if state == 'none':
         print(f"⚠️  {name}: bootguard: the running app reports no record: its RTC reserve differs from the "
               f"bootloader's ({bl}), or the bootloader is stock. Under a guarded bootloader every software "
               f"restart counts as a crash now")
-        return unverified('device says no record, the bootloader layout is unknown')
+        return unverified('device says no record, the bootloader layout is unknown', ask=True)
     if state != 'on':
         return unverified(f'device says {state}: a record but no guarded hand-over this boot, bootloader {bl}')
     img_guard, img_lay = image_bootguard(args)

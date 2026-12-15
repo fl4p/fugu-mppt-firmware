@@ -96,7 +96,7 @@ file asks), rect-cal running/unsaved, a sweep or top-balance run
 is missing or is another build), bootguard (`bootinfo` `bootguard: on` = a guarded bootloader with the running app's
 record layout: an image without `BOOTGUARD_ENABLE`, or with another `BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE`/`_IN_CRC` than
 the running build's, from its fleet-keep sidecar, ota-owners record or archived ELF, is refused, `--allow-bootguard-mismatch`
-overrides, `--yes` does not; `no record`, `off`, no line or an unknown config print `bootguard: UNVERIFIED`; with
+overrides, `--yes` does not; `no record`, `off`, no line or an unknown config print `bootguard: UNVERIFIED`, and `no record`, no line or an unknown layout ask (`--yes` accepts); with
 `--bootloader` a guarded bootloader with another reserve than the running app's is refused), the device's previous OTA record, and
 `--check CMD` outputs (repeatable, read-only commands, diffed after the OTA). A real OTA holds the `lock.sh` locks
 `ota-<device>` and `ota-relay` (refuses when held, `--lock-wait S` queues), stages the image on the relay with
