@@ -205,18 +205,32 @@ Not verified: fry/flat (no hook there), the 804 B transient's source.
 
 Image `fry-brk1-1812-g47353e9a` (A2 flags + `CONFIG_FUGU_HEAP_LOWS`, min-ever recorder, `smallBuf()` on conf,
 stats, staging, CA and console file opens; boot-guard record 8 B to match the bench's Dec-11 bootloader). Same
-fry-like services. Steps: boot, 10 min idle, set-config alone, get-config alone, tele restart, the watcher's reads,
-10 min idle; each ends with `heap lows reset`. Log `/tmp/heaplow/run3.log` (not kept).
+fry-like services. Steps: boot, 10 min idle, set-config, get-config, tele restart, the watcher's reads, 10 min idle;
+each ends with `heap lows reset`. Log `/tmp/heaplow/run3.log` (not kept). Reviewed by Codex the same day.
 
-- No 4096 B allocation in any step. The conf read's stdio buffer is now 128 B (`__bufio_buffer_allocate_locked`);
-  opening a conf file costs 664 B littlefs fd + 76 B FILE + 92 B lock + 128 B buffer, freed at close.
-- Every min-ever drop is one of: Wi-Fi RX buffers (`esf_buf_alloc_dynamic`, 1700 B, up to 4 within 1 ms = 6.8 KB
-  DMA), the MQTT TLS transport's `select()` (168 + 24 B), lwIP pbufs, a `std::string` in loopTask (513/445 B), or
-  the conf parse's strings/map. The deepest lows are a Wi-Fi burst on top of a resident conf parse.
-- Lowest DMA min-ever per step: 6724 (boot), 4780, 7212, 4676, 3244 (tele restart), 3020 (idle) B. The 804 B low
-  of runs 1-2 did not recur; with the 4 KB buffer gone it was most likely that buffer plus a Wi-Fi burst.
-- The reading perturbs itself: the reply to `heap lows` goes out over MQTT and its Wi-Fi burst lowers the minimum
-  right after the reset (e.g. reset at 11 KB, `heap` 0.5 s later 4.2 KB).
+- The conf read's stdio buffer is now 128 B (`__bufio_buffer_allocate_locked`, seen twice). Opening a conf file
+  requests 664 B littlefs fd (path-length dependent) + 76 B FILE + 92 B lock + 128 B buffer, freed at close.
+- None of the 139 retained records is a 4096 B request. That does not prove there was none: the hook keeps only
+  allocations that set a new minimum, the ring kept 139 of 528, and a 4 KB allocation with enough free heap
+  leaves no record.
+- The write path was not exercised: `set-config tele.conf pmini 0` found the value already 0 and skips the write.
+  The 128 B buffer on writes is covered by the code change only. FTP (RETR/APPE/STOR) still opens littlefs files
+  without `smallBuf()` and gets the 4 KB buffer during a transfer.
+- Recorded min-ever drops come from Wi-Fi buffers (`wifi_malloc` -> `esf_buf_alloc_dynamic`, 1700 B, up to 4 in
+  1 ms), the MQTT TLS transport's `select()` (168 + 24 B), lwIP pbufs, `std::string`s in loopTask (513/445 B),
+  conf parsing, and smaller ones (NimBLE, `String` in teleflush, timers). The IDF minimum is a sum of per-region
+  historical minima, so a step's minimum need not come from one simultaneous load, and the recorded caller is the
+  allocation that observed the drop, not necessarily the cause.
+- Lowest DMA min-ever per step: 6724 (boot), 4780, 7212, 4676, 3244 (tele restart), 8852 (watcher reads), 3020
+  (idle) B. Two steps are below the 4 KB DMA gate of trial 2.
+- The 804 B low of runs 1-2 is still unattributed: in run 1 it appeared during idle before any conf command (boot
+  868 B), and run 2 continued the same boot. The earlier recorder tracked current free, a different measure.
+- `heap lows reset` prints its reset values after printing the old ring, so they already include drops from the
+  reply (get-config step: printed 4160 B). How much the console's own MQTT replies lower the minimum is not
+  measured.
+- Recorder limits: bench-only, 2.9 KB of static arrays (bench minima are not fleet minima), unlocked threshold
+  reads, ISR allocations carry the interrupted task's name.
 
-Landed on main 83e33593 (smallBuf + `CONFIG_FUGU_HEAP_LOWS`, bench-only, off by default). fry/flat get the
-128 B buffer with their next OTA; not measured there yet.
+Landed on main 83e33593 (smallBuf + `CONFIG_FUGU_HEAP_LOWS`, off by default). fry/flat get the 128 B buffer with
+their next OTA; not measured there. Open: a real conf change and an FTP transfer with 4096 B requests counted
+directly (not via the minimum), and reset snapshots taken before the reply.
