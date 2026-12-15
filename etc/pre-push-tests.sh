@@ -14,7 +14,8 @@
 # A push is refused when a test fails or cannot be run (e.g. the host has no clang). Logs stay in /tmp/prepush-<sha8>.
 # A pass is recorded per hook version and tree of the tested paths (~/.cache/prepush-pass), so a re-push after a
 # rebase over commits outside them, or after GitHub dropped the connection during a long run (keep it with
-# GIT_SSH_COMMAND='ssh -o ServerAliveInterval=30'), does not rerun it.
+# GIT_SSH_COMMAND='ssh -o ServerAliveInterval=30'), does not rerun it. Neither does a rebase of the same change over
+# commits of main that touch none of its files (another session pushed during the run); CI tests the combination.
 [ "$1" = --install ] && {
   h="$(git rev-parse --git-common-dir)/hooks/pre-push"
   printf '%s\n' '#!/bin/bash' \
@@ -70,6 +71,17 @@ check() { # $1 pushed sha, $2 remote sha
   shift=$(printf '%s\n' "$files" | grep -E '^(src/(control|charge|converter|adc|math|sim)/|test/host-stub/(mppt-sim|esp/sim_))')
   grep -q -- '--shift' <(git show "$sha:test/host-stub/mppt-sim.sh" 2>/dev/null) || shift=
   [ -z "$host$py$sim" ] && return 0
+  # the same change passed on an older main: rebased over commits that touch none of its files, keep that pass
+  # exact diff hash (patch-id ignores whitespace); untouched files keep their pre-images, so a rebase keeps it
+  local pid= ob since d
+  d=$(mktemp) && git diff --no-renames --full-index "$base" "$sha" -- src test config etc components \
+    main/idf_component.yml website/docs/reference > "$d" && pid=$(git hash-object "$d"); rm -f "$d"
+  if [ -n "$pid" ] && ob=$(cat "$PASSD/p-$pid.$VER" 2>/dev/null) && git merge-base --is-ancestor "$ob" "$base" 2>/dev/null &&
+    since=$(git -c core.quotePath=false diff --no-renames --name-only "$ob" "$base") &&
+    ! printf '%s\n' "$since" | grep -qFx -f <(printf '%s\n' "$files"); then
+    echo "pre-push: ${sha:0:8}: the same change passed on ${ob:0:8}; the $(git rev-list --count "$ob..$base") commit(s) of main since touch none of its files, not rerun" >&2
+    return 0
+  fi
 
   eval "$REAP"; git worktree prune
   T=$(mktemp -d "/tmp/prepush-${sha:0:8}-XXXX") || return 1
@@ -176,7 +188,7 @@ EOF
     fi
   fi
   cleanup
-  if [ $rc = 0 ]; then rm -rf "$T"; mkdir -p "$PASSD" && touch "$PASSD/$key"
+  if [ $rc = 0 ]; then rm -rf "$T"; mkdir -p "$PASSD" && touch "$PASSD/$key" && { [ -z "$pid" ] || echo "$base" > "$PASSD/p-$pid.$VER"; }
     find "$PASSD" -type f -mtime +7 -delete 2>/dev/null; else echo "pre-push: ${sha:0:8} failed, logs in $T (skip once: SKIP_PREPUSH_TESTS=1)" >&2; fi
   return $rc
 }
