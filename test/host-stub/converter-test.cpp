@@ -13,9 +13,11 @@
 #define unlikely(x) (x)
 #define OUTPUT 1
 inline void pinMode(uint8_t, int) {}
-inline void digitalWrite(uint8_t, int) {}
+static int levels[256];
+inline void digitalWrite(uint8_t pin, int level) { levels[pin] = level; }
 
 #include "../../src/converter/buck.h"
+#include "pwm/backflow.h"
 
 void assertPinState(uint8_t, bool, const char *, bool) {}
 void UART_LOG(const char *, ...) {}
@@ -30,6 +32,50 @@ int main() {
     ConfFile coil{}; coil.set("L0", "50e-6");
     SynchronousConverter c{};
     c.init(conv, board, coil);
+
+    CHECK(levels[47] == 1); // legacy DIS
+    for (bool high : {false,true}) {
+        ConfFile pair = board;
+        pair.erase("pwm_sd");
+        pair.set("pwm_enable_pin", "0"); pair.set("pwm_enable_level", high ? "high" : "low");
+        pair.set("bflow_enable_pin", "8"); pair.set("bflow_enable_level", high ? "high" : "low");
+        checkEnablePinRoles(pair);
+        SynchronousConverter test{};
+        test.init(conv,pair,coil);
+        CHECK(levels[0] == !high);
+        test.pwmPerturb(1); CHECK(levels[0] == high);
+        test.disable(); CHECK(levels[0] == !high);
+        test.clampLs(true); CHECK(levels[0] == high);
+        test.clampLs(false); CHECK(levels[0] == !high);
+        CHECK(test.lsPulse(2)); CHECK(levels[0] == high);
+        test.disable(); CHECK(levels[0] == !high);
+        test.shortLs(); CHECK(levels[0] == high);
+
+        BackflowDriver bf;
+        bf.init(pair); CHECK(bf && levels[8] == !high);
+        bf.enable(true); CHECK(levels[8] == high);
+        bf.lockOff = BackflowDriver::LockSelftest; bf.enable(true); CHECK(levels[8] == !high);
+    }
+    for (const char *old : {"bflow_sd", "bflow_en"}) {
+        ConfFile legacy{{old,"8"}};
+        BackflowDriver bf; bf.init(legacy);
+        CHECK(levels[8] == (std::string(old)=="bflow_sd"));
+        bf.enable(true); CHECK(levels[8] == (std::string(old)=="bflow_en"));
+    }
+    auto rejected = [](ConfFile bad) {
+        try { checkEnablePinRoles(bad); return false; } catch (const std::runtime_error &) { return true; }
+    };
+    ConfFile valid{{"pwm_driver_logic","HiLi"},{"pwm_enable_pin","8"},{"pwm_enable_level","low"}};
+    for (auto v : {"", "auto", "HIGH"}) { auto b=valid; b.set("pwm_enable_level",v); CHECK(rejected(b)); }
+    for (auto v : {"-1","255","256","10000000000","bad"}) { auto b=valid; b.set("pwm_enable_pin",v); CHECK(rejected(b)); }
+    for (auto k : {"pwm_li","pwm_fault_pin","bflow_sd","bflow_enable_pin"}) {
+        auto b=valid; b.set(k,"8"); if (std::string(k)=="bflow_enable_pin") b.set("bflow_enable_level","high");
+        CHECK(rejected(b));
+    }
+    auto wrapped=valid; wrapped.set("pwm_hi","264"); CHECK(rejected(wrapped));
+    for (auto k : {"pwm_enable_pin","pwm_enable_level"}) { auto b=valid; b.erase(k); CHECK(rejected(b)); }
+    auto mixed=valid; mixed.set("pwm_sd","47"); CHECK(rejected(mixed));
+    auto inen=valid; inen.set("pwm_driver_logic","InEn"); CHECK(rejected(inen));
 
     // dI = Vout/(f L) (1 - Vout/Vin), L = 0.95 L0
     const float ir = c.rippleCurrent(60, 30);

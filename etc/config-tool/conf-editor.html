@@ -790,11 +790,15 @@ const META = {
   i2c_port:{unit:"",desc:"INA226 bus index. Only 0 is supported. Any other value prevents the INA226 from initializing.",type:"int"},
   ina226_alert:{unit:"GPIO",desc:"INA226 ALERT pin number. The ina226 backend cannot initialize without this pin.",type:"int"},
   ina226_addr:{unit:"",desc:"INA226 I2C address",type:"int"},
-  pwm_freq:{unit:"Hz",desc:"Converter PWM switching frequency at boot, 5-500 kHz (exclusive); 0.95 * pwm_freq * coil.conf L0 must lie between 1 and 20 Ω",type:"int"},
+  pwm_freq:{unit:"Hz",desc:"PWM switching frequency",type:"int"},
   pwm_driver_logic:{unit:"",desc:"Gate driver logic: HiLi or InEn",type:"enum",opts:["HiLi","InEn"]},
   pwm_hi:{unit:"GPIO",desc:"High-side gate driver pin (HiLi mode)",type:"int"},
   pwm_li:{unit:"GPIO",desc:"Low-side gate driver pin (HiLi mode)",type:"int"},
-  pwm_sd:{unit:"GPIO",desc:"Gate driver shutdown/DIS pin (HiLi mode)",type:"int"},
+  pwm_enable_pin:{unit:"GPIO",desc:"Optional HiLi driver enable or shutdown input",type:"int"},
+  pwm_enable_level:{unit:"",desc:"GPIO level that enables both gate outputs",type:"enum",opts:["high","low"]},
+  bflow_enable_pin:{unit:"GPIO",desc:"Backflow switch control pin",type:"int"},
+  bflow_enable_level:{unit:"",desc:"GPIO level that turns the backflow switch on",type:"enum",opts:["high","low"]},
+  pwm_sd:{unit:"GPIO",desc:"In HiLi mode, high on DIS shuts off both gates. Leave unset or use 255 if DIS is unwired.",type:"int"},
   bf_pump:{unit:"of period less dead time",desc:"Boost: HS pulse while sync rect is off, pumps a BF gate charged from the HS driver output; automatic duty only, HV side above 3 V (filtered and last samples) and 1 V below the LV side; 0 = off, max 0.3",type:"float"},
   boot_refresh_ns:{unit:"ns",desc:"Min realized LS on-time to refresh HS bootstrap cap; dead-time reserved on top",type:"float"},
   pwm_deadtime_ns:{unit:"ns",desc:"HiLi hardware dead-time (MCPWM), both transitions; 0 = none, and blocks the runtime `dt` command",type:"float"},
@@ -804,7 +808,7 @@ const META = {
   pwm_fault_active_high:{unit:"",desc:"1 if fault asserts high, 0 if low",type:"bool"},
   pwm_sync_pin:{unit:"GPIO",desc:"Wired-sync pulse pin (CONFIG_FUGU_WITH_WSYNC, MCPWM): leader out / follower in; required when sync.conf wired_role is not none",type:"int"},
   pwm_in:{unit:"GPIO",desc:"Gate driver IN pin (InEn mode)",type:"int"},
-  pwm_en:{unit:"GPIO",desc:"Gate driver EN pin (InEn mode)",type:"int"},
+  pwm_en:{unit:"GPIO",desc:"Required in InEn mode. Low on EN turns both gates off; high lets IN select the conducting side.",type:"int"},
   bflow_en:{unit:"GPIO",desc:"Backflow switch enable pin (high = on); 0 = no switch",type:"int"},
   bflow_sd:{unit:"GPIO",desc:"Backflow switch shutdown pin (high = off); 0 = no switch",type:"int"},
   bflow_bat:{unit:"",desc:"Backflow switch between converter output and battery, current sensor on the battery side: idle HS-short check, selftest bflow and its daily run",type:"bool"},
@@ -1133,10 +1137,10 @@ const DUTY_OVER = {file:"tracker.conf", key:"target_duty_cycle", holds:v=>v!==""
 const DEPENDS = [
   // buck.h:1205-1243: no default, any other value throws
   {file:"board.conf", keys:["pwm_driver_logic"], required:true},
-  // buck.h:1208-1222 InEn reads pwm_in/pwm_en; buck.h:1223-1236 HiLi pwm_hi/pwm_li, pwm_sd optional (255)
-  {file:"board.conf", keys:["pwm_in","pwm_en"], if:{key:"pwm_driver_logic", is:["InEn"]}, required:true},
+  {file:"board.conf", keys:["pwm_in"], if:{key:"pwm_driver_logic", is:["InEn"]}, required:true},
   {file:"board.conf", keys:["pwm_hi","pwm_li"], if:{key:"pwm_driver_logic", is:["HiLi"]}, required:true},
-  {file:"board.conf", keys:["pwm_sd"], if:{key:"pwm_driver_logic", is:["HiLi"]}},
+  {file:"board.conf", keys:["pwm_en"], if:{key:"pwm_driver_logic", is:["InEn"]}, required:true},
+  {file:"board.conf", keys:["pwm_sd","pwm_enable_pin","pwm_enable_level"], if:{key:"pwm_driver_logic", is:["HiLi"]}},
   // mppt.cpp:575-590: read only in that mode, 0 fails it (psu_slew_down, :609, is read always);
   // mppt.cpp:550-572: a tracker.conf target_duty_cycle in [0,1] overrides mode
   {file:"converter.conf", keys:["psu_vout"], if:{key:"mode", is:["psu"]}, required:true, over:DUTY_OVER},
@@ -1144,12 +1148,12 @@ const DEPENDS = [
   {file:"converter.conf", keys:["pvemu_k","pvemu_slew","pvemu_iout_span","pvemu_shade"], if:{key:"mode", is:["pvemu"]}, over:DUTY_OVER},
   // mppt.h:1632,1650 + mppt.cpp:537-538,638 (getByte: any non-zero is on): a backflow switch (backflow.h:38-39,86, pin 0 = none) and a buck
   {file:"board.conf", keys:["hs_clamp"], needs:[{key:"bflow_bat", not:["0"]}], text:"needs bflow_bat on (non-zero)"},
-  {file:"board.conf", keys:["bflow_bat"], needs:[{key:"bflow_en", not:["0"]}, {key:"bflow_sd", not:["0"]}], text:"needs bflow_en or bflow_sd set to a pin (non-zero)"},
+  {file:"board.conf", keys:["bflow_bat"], needs:[{key:"bflow_enable_pin", not:[]}, {key:"bflow_en", not:["0"]}, {key:"bflow_sd", not:["0"]}], text:"needs a backflow switch pin"},
   {file:"board.conf", keys:["bflow_bat","hs_clamp"], needs:[{file:"converter.conf", key:"topo", is:["buck"]}]},
 ];
 // keys shown as a block at the top of a group, with plain labels
-const GATE = {"board.conf":{prefix:"pwm_", title:"Gate driver", keys:["pwm_driver_logic","pwm_hi","pwm_li","pwm_sd","pwm_in","pwm_en"]}};
-const KEY_LABEL = {pwm_hi:"HI, high-side input", pwm_li:"LI, low-side input", pwm_in:"IN, PWM input", pwm_en:"EN, enable", pwm_sd:"DIS, shutdown (optional)"};
+const GATE = {"board.conf":{prefix:"pwm_", title:"Gate driver", keys:["pwm_driver_logic","pwm_hi","pwm_li","pwm_enable_pin","pwm_enable_level","pwm_sd","pwm_in","pwm_en"]}};
+const KEY_LABEL = {pwm_enable_pin:"Enable pin", pwm_enable_level:"Enable level", bflow_enable_level:"Enable level", pwm_hi:"HI, high-side input", pwm_li:"LI, low-side input", pwm_in:"IN, PWM input", pwm_en:"EN, enable", pwm_sd:"DIS, shutdown (optional)"};
 
 // channel-prefixed sensor keys (side hv_v_/lv_v_/hv_i_/lv_i_, ntc_ + suffix).
 // converter.conf topo maps sides to roles: buck in=HV out=LV, boost in=LV out=HV.
@@ -1221,12 +1225,13 @@ const ADD_KEY_HINTS = { "sensor.conf": ["hv_v","lv_v","hv_i","lv_i"].flatMap(c =
    Run `python3 etc/config-tool/scrape_conf_keys.py --write` to refresh. */
 // SCRAPER:BEGIN FILE_KEYS
 const FILE_KEYS = {
-  "board.conf":["adc_freq","ads_alert","bf_pump","bflow_bat","bflow_en","bflow_sd",
-    "boot_refresh_ns","fan_pwm","hs_clamp","i2c_freq","i2c_hs_freq","i2c_port","i2c_scl",
-    "i2c_sda","idle_cpu_mhz","ina226_addr","ina226_alert","led_WS2812","led_simple","lv_pgood",
-    "lv_pgood_v","mcu","pwm_deadtime_hl_ns","pwm_deadtime_lh_ns","pwm_deadtime_ns",
-    "pwm_driver_logic","pwm_en","pwm_fault_active_high","pwm_fault_pin","pwm_freq","pwm_hi",
-    "pwm_in","pwm_li","pwm_sd","pwm_sync_pin","skip_assert"],
+  "board.conf":["adc_freq","ads_alert","bf_pump","bflow_bat","bflow_en","bflow_enable_level",
+    "bflow_enable_pin","bflow_sd","boot_refresh_ns","fan_pwm","hs_clamp","i2c_freq",
+    "i2c_hs_freq","i2c_port","i2c_scl","i2c_sda","idle_cpu_mhz","ina226_addr","ina226_alert",
+    "led_WS2812","led_simple","lv_pgood","lv_pgood_v","mcu","pwm_deadtime_hl_ns",
+    "pwm_deadtime_lh_ns","pwm_deadtime_ns","pwm_driver_logic","pwm_en","pwm_enable_level",
+    "pwm_enable_pin","pwm_fault_active_high","pwm_fault_pin","pwm_freq","pwm_hi","pwm_in",
+    "pwm_li","pwm_sd","pwm_sync_pin","skip_assert"],
   "sensor.conf":["adc","despike","esp32adc1_avg","esp32adc1_inl","esp32adc1_sr",
     "ignore_calibration_constraints","ina226_conv_time_us","ina226_ov","ina226_resistor",
     "notch_adaptive","notch_depth","notch_freq","notch_q","ntc_ch","ripple_filter"],
@@ -1285,19 +1290,20 @@ const FILE_KEYS = {
    (getByte/getLong/getFloat/getString), determined by grepping src/. */
 // SCRAPER:BEGIN TYPE_KEYS
 const TYPE_KEYS = {
-  byte: new Set(["addr","ads_alert","bflow_bat","bflow_en","bflow_model","bflow_sd",
-    "bflow_stuck","channel","cmd_input","enabled","esp32adc1_inl","fan_pwm","forced_pwm",
-    "fpwm_gate","hs_clamp","hs_short","hw_only","i2c_port","i2c_scl","i2c_sda","i_unidir",
+  byte: new Set(["addr","ads_alert","bflow_bat","bflow_model","bflow_stuck","channel",
+    "cmd_input","enabled","esp32adc1_inl","fan_pwm","forced_pwm","fpwm_gate","hs_clamp",
+    "hs_short","hw_only","i2c_port","i2c_scl","i2c_sda","i_unidir",
     "ignore_calibration_constraints","in_bf","in_bf_ho","ina226_addr","ina226_alert",
     "led_WS2812","led_simple","lv_pgood","mdns","notch_adaptive","ntc_ch","pv_substrings",
-    "pwm_en","pwm_fault_active_high","pwm_fault_pin","pwm_hi","pwm_in","pwm_li","pwm_sd",
-    "pwm_sync_pin","rect_cal_auto","rect_offset_cal","reverse_current_paranoia","scan_trigger",
-    "skip_assert","trusted","vbat_ac_shape","wire_protect"]),
-  long: new Set(["adc_freq","adv_ms","ap_after","balance_hold_s","binary","ble","ble_passkey",
-    "cv_hold_max_s","esp32adc1_avg","esp32adc1_sr","fpwm_gate_hold","holiday_days","i2c_freq",
-    "i2c_hs_freq","i2c_scl","idle_adv_ms","idle_cpu_mhz","idle_interval_ms","improv_offline_s",
-    "ina226_conv_time_us","max_age","pair_window_s","pasv_port","pid","pmini","poll_s","port",
-    "pwm_clk","pwm_freq","rx_pin","scan_interval","sprofiler_hz","sun_seed","sweep_interval",
+    "pwm_en","pwm_fault_active_high","pwm_fault_pin","pwm_hi","pwm_in","pwm_li","pwm_sync_pin",
+    "rect_cal_auto","rect_offset_cal","reverse_current_paranoia","scan_trigger","skip_assert",
+    "trusted","vbat_ac_shape","wire_protect"]),
+  long: new Set(["adc_freq","adv_ms","ap_after","balance_hold_s","bflow_en","bflow_enable_pin",
+    "bflow_sd","binary","ble","ble_passkey","cv_hold_max_s","esp32adc1_avg","esp32adc1_sr",
+    "fpwm_gate_hold","holiday_days","i2c_freq","i2c_hs_freq","i2c_scl","idle_adv_ms",
+    "idle_cpu_mhz","idle_interval_ms","improv_offline_s","ina226_conv_time_us","max_age",
+    "pair_window_s","pasv_port","pid","pmini","poll_s","port","pwm_clk","pwm_enable_pin",
+    "pwm_freq","pwm_sd","rx_pin","scan_interval","sprofiler_hz","sun_seed","sweep_interval",
     "switch_delay","tail_hold_s","tx_pin"]),
   float: new Set(["L0","balance_delta","balance_interval","bat_c","bat_temp_derate",
     "bat_temp_max","bat_temp_min","bf_pump","boot_refresh_ns","bw","c_in","cloud_depth",
@@ -1320,12 +1326,13 @@ const TYPE_KEYS = {
     "wire_p_warn","wire_r_max","wired_phase_deg","wired_phase_ns"]),
   string: new Set(["adc","address","bat_c","bat_capacity_entity","bat_capacity_topic",
     "bat_charge_entity","bat_charge_topic","bat_temp_entity","bat_temp_topic",
-    "bat_voltage_entity","bat_voltage_topic","ble_security","bms_adv_key","bms_source",
-    "broker_uri","bssid","ca_file","cell_voltages_delta_entity","cell_voltages_delta_topic",
-    "cell_voltages_max_entity","cell_voltages_max_topic","ftp_pass","ftp_user","ibat_entity",
-    "ibat_topic","influxdb_host","iout_lim_topic","log_level","mcu","mode","password","psk",
-    "psk_id","pvemu_shade","pwm_driver_logic","rect_offset_drv","ripple_filter","token","topo",
-    "type","url","username","vout_max","wired_role"]),
+    "bat_voltage_entity","bat_voltage_topic","bflow_enable_level","ble_security","bms_adv_key",
+    "bms_source","broker_uri","bssid","ca_file","cell_voltages_delta_entity",
+    "cell_voltages_delta_topic","cell_voltages_max_entity","cell_voltages_max_topic","ftp_pass",
+    "ftp_user","ibat_entity","ibat_topic","influxdb_host","iout_lim_topic","log_level","mcu",
+    "mode","password","psk","psk_id","pvemu_shade","pwm_driver_logic","pwm_enable_level",
+    "rect_offset_drv","ripple_filter","token","topo","type","url","username","vout_max",
+    "wired_role"]),
 };
 // SCRAPER:END TYPE_KEYS
 const CHAN_SUFFIX_TYPE = { adc:"string", ch:"byte", rh:"float", rl:"float", factor:"float", midpoint:"float", filt_len:"long", gain:"float", offset:"float" };
@@ -2014,8 +2021,13 @@ function renderPane(){
     const clearBtn = document.createElement("button");
     clearBtn.type="button"; clearBtn.className="clear-btn"; clearBtn.textContent="×";
     clearBtn.title="Remove from the file (<not set>)"; clearBtn.setAttribute("aria-label","Remove "+key+" from the file");
-    clearBtn.onclick = ()=>{ removeConfKey(model,key); f.extras[key]=""; markDirty(path); renderPane(); refreshDirtyMarks(); };
-    const updateClearVis = ()=>{ clearBtn.style.display = inp.value.trim()!=="" ? "" : "none"; };
+    const clearPair = base==="board.conf" && pinGroups.some(([pin])=>key===pin);
+    if (clearPair) clearBtn.title = "Remove the enable pin and its level";
+    clearBtn.onclick = ()=>{
+      for (const k of clearPair ? [key,levelKey(key)] : [key]) { removeConfKey(model,k); f.extras[k]=""; }
+      markDirty(path); renderPane(); refreshDirtyMarks();
+    };
+    const updateClearVis = ()=>{ clearBtn.style.display = inp.value.trim()!=="" || (base==="board.conf" && /^(pwm|bflow)_enable_(pin|level)$/.test(key) && lineOf(model,key)) ? "" : "none"; };
     line.appendChild(clearBtn);
 
     right.appendChild(line);
@@ -2025,8 +2037,10 @@ function renderPane(){
     right.appendChild(dep);
     row._dep = ()=>{
       const s = depState(base, key), msg = s.unused || s.required || s.needs || "";
-      dep.textContent = msg; dep.hidden = !msg; dep.classList.toggle("muted", !!s.unused);
-      row.classList.toggle("unused", !!s.unused); row._req = !!s.required;
+      const blocked = gatePinBlock(base, f, key);
+      if (base==="board.conf" && controlGroup(key)) inp.disabled = !!blocked;
+      dep.textContent = blocked || msg; dep.hidden = !dep.textContent; dep.classList.toggle("muted", !!s.unused);
+      row.classList.toggle("unused", !!s.unused); row._req = !!s.required || !!(blocked && pinAssigned(key, inp.value));
     };
     row._dep();
     const origEl = document.createElement("div"); origEl.className="orig"; origEl.style.display="none";
@@ -2089,7 +2103,13 @@ function renderPane(){
         const b = document.createElement("div"); b.className="gate";
         const h = document.createElement("div"); h.className="gate-h"; h.textContent=GATE[base].title;
         const n = document.createElement("div"); n.className="gate-note"; n.textContent=gateNote();
-        b.append(h, n); body.appendChild(b);
+        const ref = document.createElement("a");
+        ref.href = location.pathname.startsWith("/fugu-mppt-firmware/tools/")
+          ? "../docs/reference/config-editor/#gate-driver-inputs"
+          : "https://fl4p.github.io/fugu-mppt-firmware/docs/reference/config-editor/#gate-driver-inputs";
+        ref.target = "_blank"; ref.rel = "noopener";
+        ref.textContent = "Gate driver input reference";
+        b.append(h, n, ref); body.appendChild(b);
         for (const k of it.gate) b.appendChild(keyRow(k, it.prefix));
       }
       renderItems(it.items, body, it.prefix);
@@ -2114,8 +2134,8 @@ function renderPane(){
   const list = document.createElement("div"); list.className="rows";
   const tree = keyTree(shown), gate = GATE[base], gg = gate && tree.find(it=>it.prefix===gate.prefix);
   if (gg){   // used keys first, in table order
-    gg.gate = gate.keys.filter(k=>gg.items.some(it=>it.key===k)).sort((a,b)=>!!depState(base,a).unused - !!depState(base,b).unused);
-    gg.items = gg.items.filter(it=>!gate.keys.includes(it.key));
+    gg.gate = gate.keys.filter(k=>shown.includes(k)).sort((a,b)=>!!depState(base,a).unused - !!depState(base,b).unused);
+    gg.items = gg.items.filter(it=>!gate.keys.includes(it.key) && it.prefix!=="pwm_enable_");
   }
   function gateNote(){
     const pins = {InEn:["pwm_in","pwm_en"], HiLi:["pwm_hi","pwm_li"]}[confVal(base, "pwm_driver_logic")], boost = topoFor(path)==="boost";
@@ -2157,6 +2177,8 @@ function renderPane(){
   const vi=document.createElement("input"); vi.placeholder="value"; vi.setAttribute("aria-label","Value");
   const ab=document.createElement("button"); ab.type="button"; ab.textContent="Add";
   ab.onclick=()=>{ const key=ki.value.trim(); if(!key) return;
+    const blocked = pinAssigned(key, vi.value) && gatePinBlock(base, f, key);
+    if (blocked) return showErr(blocked);
     setConfValue(model,key,vi.value); delete f.extras[key];
     if (!f.order.includes(key)) f.order.push(key);
     markDirty(path); renderPane(); refreshDirtyMarks(); };
@@ -2174,11 +2196,71 @@ function renderPane(){
   panes.appendChild(pane);
 }
 
+const pinGroups = [["pwm_enable_pin","pwm_sd"], ["bflow_enable_pin","bflow_sd","bflow_en"]];
+const controlGroup = key => pinGroups.find(group=>group.includes(key));
+const levelKey = pin => pin.replace(/_pin$/, "_level");
+const pinValue = (f,key) => (lineOf(f.model,key)?.value ?? f.extras[key] ?? "").trim();
+function pinAssigned(key, value){
+  const v = (value ?? "").trim();
+  if (!v) return false;
+  if (key==="bflow_sd" || key==="bflow_en") return !/^(?:[+-]?0+|0[xb]0+)$/.test(v);
+  if (key==="pwm_sd") return !(v==="0377" || Number(v)===255);
+  return true;
+}
+function gatePinBlock(base, f, key){
+  const group = base==="board.conf" && controlGroup(key);
+  const other = group && group.find(k=>k!==key && pinAssigned(k,pinValue(f,k)));
+  return other ? `Clear ${other} before setting ${key}.` : "";
+}
+function gateConflict(){
+  for (const path of state?.confPaths || []){
+    if (path.split("/").pop() !== "board.conf") continue;
+    const f = state.files[path];
+    for (const {key,cur} of changedFields(f)) {
+      if (!Object.hasOwn(BOARD_PIN_ARGS,key) || !cur.trim()) continue;
+      if (key==="pwm_driver_logic") {
+        if (!["HiLi","InEn"].includes(cur.trim())) return "Choose HiLi or InEn for pwm_driver_logic.";
+      } else if (!key.endsWith("_level")) {
+        const n = gpioNumber(cur.trim());
+        if (!Number.isInteger(n) || n<0 || n>255) return `Choose a valid GPIO for ${key}.`;
+      }
+    }
+    for (const group of pinGroups){
+      const assigned = group.filter(k=>pinAssigned(k,pinValue(f,k)));
+      if (assigned.length>1) return `board.conf has both ${assigned.join(" and ")} set. Clear one to continue.`;
+      const pin = group[0], level = levelKey(pin), v = pinValue(f,pin), l = pinValue(f,level);
+      if (!v && !l) {
+        const blank = [pin,level].find(k=>lineOf(f.model,k));
+        if (blank) return `Set or remove the empty ${blank} entry.`;
+        continue;
+      }
+      if (pin==="pwm_enable_pin" && pinValue(f,"pwm_driver_logic")!=="HiLi") return `${pin} requires HiLi.`;
+      if (!v) return `Set ${pin} or clear ${level}.`;
+      if (valueProblem(pin,v,path) || Number(v)<0 || Number(v)>=255) return `Choose a valid GPIO for ${pin}.`;
+      if (!["high","low"].includes(l)) return `Choose high or low for ${level}.`;
+      const wiring = pinValue(f,"pwm_driver_logic")==="InEn" ? ["pwm_in","pwm_en"] : ["pwm_hi","pwm_li","pwm_sd"];
+      const roles = [...wiring,"i2c_sda","i2c_scl","ina226_alert","ads_alert","fan_pwm","led_WS2812",
+                     "led_simple","lv_pgood","pwm_fault_pin","pwm_sync_pin"];
+      if (pin==="pwm_enable_pin") roles.push("bflow_enable_pin",...(Number(v)===0 ? [] : ["bflow_en","bflow_sd"]));
+      for (const role of roles) {
+        if (!lineOf(f.model,role) && !pinValue(f,role)) continue;
+        const assigned = gpioNumber(pinValue(f,role));
+        if (!Number.isInteger(assigned) || assigned<0 || assigned>255) return `Choose a valid GPIO for ${role}.`;
+        if (assigned===Number(v)) return `${pin} shares GPIO ${assigned} with ${role}.`;
+      }
+    }
+  }
+  return "";
+}
+
 // Revert one field to the value it loaded with.
 function revertField(path, key){
   const f=state.files[path], model=f.model, orig=f.original[key];
+  const blocked = pinAssigned(key, orig) && gatePinBlock(path.split("/").pop(), f, key);
+  if (blocked) return showErr(blocked);
   if (orig===undefined){ removeConfKey(model,key); f.extras[key]=""; }
   else if (lineOf(model, key)) setConfValue(model,key,orig);
+  else if (orig==="") setConfValue(model,key,orig);
   else f.extras[key]=orig;
 }
 
@@ -2237,6 +2319,19 @@ function depState(base, key){
       d.needs = (d.needs ? d.needs+"; " : "") + (r.text || "needs " + r.needs.map(condText).join(" or "));
     }
   }
+  if (base==="board.conf"){
+    const group = controlGroup(key);
+    if (group && key!==group[0] && !keyHas(fileOf(base),key)) d.unused = "Compatibility setting";
+    if (key==="bflow_enable_pin") d.used = true;
+    if (key==="bflow_enable_level" || key==="pwm_enable_level"){
+      const pin = key.replace(/_level$/, "_pin");
+      if (!confVal(base,pin)) d.unused = `Set ${pin} first.`;
+      else if (!d.unused) {
+        d.used = true;
+        if (!confVal(base,key)) d.required = `Choose the level that enables ${pin}.`;
+      }
+    }
+  }
   return d;
 }
 // keys whose value hides/shows others: an edit re-renders the pane
@@ -2247,14 +2342,19 @@ function openKeyGroups(path, key){
 }
 // After an edit of `key` in `base`: re-render if it controls visibility (opening the groups it reveals), else refresh the notes.
 function depEdited(base, key){
-  if (!IF_CTL.has(base+":"+key)){ document.querySelectorAll("#panes .row").forEach(r=>r._dep && r._dep()); return; }
+  if (!IF_CTL.has(base+":"+key) && !(base==="board.conf" && pinGroups.some(([pin])=>key===pin))){ document.querySelectorAll("#panes .row").forEach(r=>r._dep && r._dep()); return; }
   for (const r of DEPENDS) if (r.if && (r.if.file||r.file)===base && r.if.key===key){
     const p = state.confPaths.find(p=>p.split("/").pop()===r.file);
     if (p) r.keys.forEach(k=>openKeyGroups(p, k));
   }
   const a = document.activeElement, id = a && a.id;
+  const selection = a?.type==="text" ? [a.selectionStart,a.selectionEnd] : null;
   renderPane(); refreshDirtyMarks();
-  const e = id && document.getElementById(id); if (e) e.focus();
+  const e = id && document.getElementById(id);
+  if (e) {
+    e.focus();
+    if (selection) e.setSelectionRange(...selection);
+  }
 }
 // Dependency problems that involve a changed key, for the review sheet.
 function depWarnings(cmds){
@@ -2303,6 +2403,8 @@ function refreshDirtyMarks(){
 }
 
 async function download(){
+  const conflict = gateConflict();
+  if (conflict) return showErr(conflict);
   const enc=new TextEncoder(); const out={};
   for (const path of Object.keys(state.files)){
     const f=state.files[path];
@@ -3280,7 +3382,37 @@ function pendingCommands(){
       cmds.push(c);
     }
   }
+  // Remove the previous gate control before assigning its replacement.
+  for (const add of cmds.filter(c=>c.base==="board.conf" && controlGroup(c.key) && pinAssigned(c.key,c.cur))){
+    const group = controlGroup(add.key);
+    const releases = cmds.filter(c=>c.path===add.path && group.includes(c.key) && !pinAssigned(c.key,c.cur));
+    for (const release of releases){
+      const from = cmds.indexOf(release), to = cmds.indexOf(add);
+      if (from > to) { cmds.splice(from,1); cmds.splice(to,0,release); }
+    }
+  }
   return cmds;
+}
+// Keep pin/level pairs together on device. Older firmware rejects board-pins
+// before changing any wiring; it can still accept edits to legacy-only boards.
+const BOARD_PIN_ARGS = {pwm_driver_logic:"logic", pwm_hi:"hi", pwm_li:"li", pwm_in:"in", pwm_en:"en",
+  pwm_sd:"sd", pwm_enable_pin:"gate", pwm_enable_level:"gate_on", bflow_en:"bf_en", bflow_sd:"bf_sd",
+  bflow_enable_pin:"bf", bflow_enable_level:"bf_on"};
+function gpioNumber(v){
+  if (/^0[0-7]+$/.test(v)) return parseInt(v,8);
+  return /^(0b[01]+|0x[0-9a-fA-F]+|[+-]?(0|[1-9]\d*))$/.test(v) ? Number(v) : NaN;
+}
+function deviceWrites(changes){
+  const pins = changes.filter(c=>c.base==="board.conf" && Object.hasOwn(BOARD_PIN_ARGS,c.key));
+  if (!pins.length || !pinGroups.some(([pin])=>[pin,levelKey(pin)].some(key=>keyHas(pins[0].f,key)))) return changes;
+  // Short argument names and decimal GPIOs fit one 127-byte USB or BLE console line.
+  const fields = pins.map(c=>{
+    const v=c.cur.trim(), n=gpioNumber(v);
+    return {...c, stored:Number.isInteger(n) ? String(n) : v};
+  });
+  const command = "board-pins "+fields.map(c=>BOARD_PIN_ARGS[c.key]+"="+c.stored).join(" ");
+  const batch = {...pins[0], str:command, label:"board.conf enable pins", fields};
+  return changes.flatMap(c=>c===pins[0] ? [batch] : pins.includes(c) ? [] : [c]);
 }
 const TRANSPORT_NAME = {serial:"USB serial", ble:"Bluetooth", mqtt:"MQTT"};
 const targetName = t => `${state.deviceName} over ${TRANSPORT_NAME[t.transport]}`;
@@ -3288,6 +3420,8 @@ const otherLinks = t => Object.keys(TRANSPORT_NAME).filter(k=>k!==t.transport).m
 
 async function uploadChanged(opts){
   if (!state || devBusy) return;
+  const conflict = gateConflict();
+  if (conflict) return showErr(conflict);
   const target = pushTarget();
   if (!target){ showErr("Nothing to push to: read the config from a device first"); return; }
   const cmds = pendingCommands();
@@ -3296,7 +3430,8 @@ async function uploadChanged(opts){
   const bad = cmds.filter(c=>c.problem);
   // the review sheet already lists every command; a direct call still confirms
   if (!(opts && opts.reviewed)){
-    const prompt = `Send these ${cmds.length} command(s) to ${tname}?\n\n` + cmds.map(c=>"  "+c.str).join("\n");
+    const writes = deviceWrites(cmds);
+    const prompt = `Send these ${writes.length} command(s) to ${tname}?\n\n` + writes.map(c=>"  "+c.str).join("\n");
     if (!window.confirm(prompt)) return;
   }
   if (bad.length && !window.confirm(`${bad.length} value${bad.length>1?"s are":" is"} invalid and the firmware will reject or misread ${bad.length>1?"them":"it"}:\n\n`
@@ -3313,13 +3448,19 @@ async function pushCommands(target, cmds){
   const need = state.apply && state.apply.link===target ? state.apply
     : (state.apply = {link:target, reboot:false, svcs:new Set(), whenOn:new Set()});
   need.ok = false;
-  ulOpen(`sending ${cmds.length} command(s) to ${targetName(target)}`);
+  const writes = deviceWrites(cmds);
+  ulOpen(`sending ${writes.length} command(s) to ${targetName(target)}`);
   try {
     await ensureConnection(target);
     ulRefreshInputState();
-    for (let i=0;i<cmds.length;i++){
-      const c = cmds[i];
-      showStatus(`uploading ${i+1}/${cmds.length}: ${c.label} …`, false, true);
+    for (let i=0;i<writes.length;i++){
+      const c = writes[i];
+      const group = c.base==="board.conf" && controlGroup(c.key);
+      const other = group && group.find(k=>k!==c.key && pinAssigned(k,c.f.original[k]));
+      if (!c.fields && other && pinAssigned(c.key, c.cur)){
+        failed.push(c.label+" (clear "+other+" first)"); continue;
+      }
+      showStatus(`uploading ${i+1}/${writes.length}: ${c.label} …`, false, true);
       // ulConsoleListener (attached while the panel is open) already renders the reply lines
       const lines = [], send = async () => { lines.length = 0; ulLine("sent", "» "+c.str); return sendCommand(c.str, ln=>{ lines.push(ln); }); };
       try {
@@ -3332,13 +3473,23 @@ async function pushCommands(target, cmds){
           r = await send();
         }
         if (!r){ failed.push(c.label); continue; }
-        if (c.del) delete c.f.original[c.key]; else c.f.original[c.key] = c.cur;  // now matches the device file → clears the mark
+        for (const field of c.fields || [c]){
+          if (field.del) delete field.f.original[field.key];
+          else {
+            const saved = field.stored ?? field.cur;
+            if (saved!==field.cur && pinValue(field.f,field.key)===field.cur.trim()) {
+              if (lineOf(field.f.model,field.key)) setConfValue(field.f.model,field.key,saved);
+              else field.f.extras[field.key]=saved;
+            }
+            field.f.original[field.key] = saved;
+          }
+        }  // now matches the device file → clears the mark
         c.f.isNew = c.del && Object.keys(c.f.original).length === 0;
         const on = c.svc && c.key==="enabled" ? c.cur.trim()==="1" : null;
         if (on!==null) svcSeen(target, c.svc, on);
         const why = on && startFailure(lines, c.svc);
         if (why){ failed.push(`${c.label} (${c.svc} did not start: ${why})`); continue; }
-        ok++; addNeed(need, c.when);
+        ok += c.fields?.length || 1; addNeed(need, c.when);
       } catch(e){
         ulLine("resp err", `(no marker after ${e.message}; ${lines.length} line(s) received)`);
         failed.push(c.label+" ("+e.message+")");
@@ -3513,7 +3664,9 @@ function renderReview(){
   document.getElementById("review-sub").textContent = cmds.length
     ? `${cmds.length} change${cmds.length>1?"s":""} in ${files.length} file${files.length>1?"s":""}`+(nbad ? `, ${nbad} invalid` : "") : "";
   const dl=document.getElementById("download"), up=document.getElementById("upload"), note=document.getElementById("review-note");
+  const conflict = gateConflict();
   const warns = cmds.length ? depWarnings(cmds) : [];
+  if (conflict) warns.unshift(conflict);
   if (warns.length){
     const w=document.createElement("ul"); w.className="rwarn";
     for (const t of warns){ const li=document.createElement("li"); li.textContent=t; w.appendChild(li); }
@@ -3553,14 +3706,15 @@ function renderReview(){
   }
   if (cmds.length){
     const det=document.createElement("details"); det.className="fold cmds";
-    const s=document.createElement("summary"); s.textContent=`Commands sent to the device (${cmds.length})`;
-    const pre=document.createElement("pre"); pre.textContent=cmds.map(c=>c.str).join("\n");
+    const s=document.createElement("summary"); const writes = deviceWrites(cmds); s.textContent=`Commands sent to the device (${writes.length})`;
+    const pre=document.createElement("pre"); pre.textContent=writes.map(c=>c.str).join("\n");
     det.append(s,pre); body.appendChild(det);
   }
   const dirty = cmds.length > 0;
+  dl.disabled = !!conflict;
   dl.textContent = dirty ? "Download .zip" : "Download backup .zip";
   dl.classList.toggle("primary", !target || !dirty);
-  up.style.display = target && dirty ? "" : "none"; up.disabled = !!devBusy;
+  up.style.display = target && dirty ? "" : "none"; up.disabled = !!devBusy || !!conflict;
   if (target) up.textContent = `Push ${cmds.length} change${cmds.length>1?"s":""} to ${targetName(target)}`;
   const need = {svcs:new Set(), reboot:false}; cmds.forEach(c=>addNeed(need, c.when));
   document.getElementById("review-when").textContent = !(target && dirty) ? ""
@@ -3671,7 +3825,7 @@ function ulRefreshInputState(){
   document.querySelector("#uploadlog-input button").disabled = i.disabled;
   i.placeholder = !activeWrite ? "connect to a device first"
                 : devBusy ? `waiting for ${devBusy} …` : "type a console command and press Enter";
-  const up=document.getElementById("upload"); if (up) up.disabled = !!devBusy;
+  const up=document.getElementById("upload"); if (up) up.disabled = !!devBusy || !!gateConflict();
   refreshConn();
 }
 async function consoleSend(cmd){

@@ -93,6 +93,8 @@ LAMBDA_ARG_CONFS = {
 # by a dedicated resolver (scan_pd_gains).
 _CHAN = 'sensor channel <hv_v|lv_v|hv_i|lv_i|ntc>_<suffix>: pattern-based in the editor (CHAN_RE)'
 DYNAMIC_KEY_SITES = {
+    ('src/pwm/enable_pin.h', 'key'): 'pin ownership check for the enable GPIOs read by the drivers',
+    ('src/pwm/enable_pin.h', 'other'): 'pin ownership check against other board functions',
     **{('src/adc/sensor_setup.cpp', f'key + \'_\' + "{sfx}"'): _CHAN
        for sfx in ('ch', 'adc', 'rh', 'rl', 'gain', 'offset', 'factor', 'midpoint', 'filt_len')},
     ('src/adc/sensor_setup.cpp', 'k'): 'migration guard: throws on board.conf ina226_* leftovers (now sensor.conf)',
@@ -1285,7 +1287,9 @@ def docs_drift(file_keys, docs_dir, chan_conf='sensor.conf', suffixes=None):
         pats = {r: re.compile((f'({prefixes})' if r.startswith('_') else '')
                               + re.sub(r'<[^>]+>', '[a-z0-9]+', r) + '$') for r in rows}
         code = file_keys.get(conf, set())
-        for k in sorted(code):
+        # Firmware still loads earlier wiring profiles. The public reference lists current keys.
+        compatibility = {'pwm_sd', 'bflow_sd', 'bflow_en'} if conf == 'board.conf' else set()
+        for k in sorted(code - compatibility):
             if not any(p.match(k) for p in pats.values()):
                 out.append(f'{conf}: {k} is read by the firmware but missing from {page.name}')
         for r, p in pats.items():

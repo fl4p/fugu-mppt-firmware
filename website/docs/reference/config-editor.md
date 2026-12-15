@@ -193,8 +193,7 @@ The file list on the left has one entry per conf file, in three groups:
 | **Settings**      | All other files the source contains                                                     |
 | **Not on device** | Files the firmware reads but the source lacks. Fill a key to create the file; untouched, it is not written |
 
-A changed file shows an amber dot with its number of changed fields. A file that still uses the removed
-input and output role keys is drawn in amber (see [Removed role keys](#removed-role-keys)).
+A changed file shows an amber dot with its number of changed fields.
 
 Each file page starts with the file name, its path, "N of M keys set" and a one-line note on what the file
 controls. The keys follow, grouped by shared prefix (`i2c_`, `ina226_`, …) into groups that start collapsed. A collapsed
@@ -271,15 +270,17 @@ Some keys only matter for a certain value of another key. The editor follows the
 | Keys | Rule |
 |------|------|
 | `pwm_driver_logic` (board) | Required, `HiLi` or `InEn`. The firmware has no default and stops on another value |
-| `pwm_in`, `pwm_en` (board) | Read with `pwm_driver_logic=InEn`, both required |
+| `pwm_in` (board) | Required with `InEn` |
+| `pwm_en` (board) | Required with `InEn` |
 | `pwm_hi`, `pwm_li` (board) | Read with `HiLi`, both required |
-| `pwm_sd` (board) | Read with `HiLi`, optional |
+| `pwm_enable_pin`, `pwm_enable_level` (board) | Optional HiLi control pin. Assigning a pin requires an enable level |
 | `psu_vout` (converter) | Read with `mode=psu`, required |
 | `pvemu_isc`, `pvemu_voc` (converter) | Read with `mode=pvemu`, required |
 | `pvemu_k`, `pvemu_slew`, `pvemu_iout_span`, `pvemu_shade` (converter) | Read with `mode=pvemu` |
 | `psu_vout`, `pvemu_*` (converter) | Not read while tracker.conf `target_duty_cycle` is between 0 and 1, which overrides `mode` |
 | `hs_clamp` (board) | Needs `bflow_bat` on (any non-zero value) |
-| `bflow_bat` (board) | Needs `bflow_en` or `bflow_sd` set to a pin (non-zero) |
+| `bflow_enable_pin`, `bflow_enable_level` (board) | Assign a GPIO and select the level that turns the backflow switch on |
+| `bflow_bat` (board) | Needs a backflow switch pin |
 | `bflow_bat`, `hs_clamp` (board) | Need converter.conf `topo=buck` |
 
 A key that is not read under the current value is hidden while it is unset, also under **Show all**. If it has a value
@@ -291,21 +292,25 @@ notes warn but do not block. An unset `mode` counts as `mppt`, its firmware defa
 Changing a controlling value updates the rows at once and opens the group with the keys it brings in. A rule that
 depends on another file applies when you open that file's tab.
 
-In board.conf the `pwm` group starts with a **Gate driver** block: `pwm_driver_logic`, then the pins that logic uses,
-each with a plain label (HI, high-side input; LI, low-side input; IN, PWM input; EN, enable; DIS, shutdown). A line
-above them names the switching and the rectifying pin for the converter.conf `topo`:
+### Gate driver inputs
+
+In board.conf, choose `pwm_driver_logic` in the **Gate driver** block. The editor shows the inputs for that logic and identifies which input switches and which rectifies for the selected converter topology.
 
 | Logic | Buck: switches / rectifies | Boost: switches / rectifies |
 |-------|----------------------------|-----------------------------|
 | InEn  | `pwm_in` / `pwm_en`        | `pwm_en` / `pwm_in`         |
 | HiLi  | `pwm_hi` / `pwm_li`        | `pwm_li` / `pwm_hi`         |
 
-### Removed role keys
+Choose the logic from the driver's input truth table. A pin marked EN can accompany either two independent gate inputs or a single PWM input.
 
-The firmware names sensor channels and the four mapped limits by converter side (`hv_v_*`, `lv_i_*`, `hv_max`, …)
-and fails setup on the old `vin_*`, `vout_*`, `iin_*` and `iout_*` keys. A file with such keys still loads and saves
-unchanged. The editor shows the firmware's error above the rows, with the replacement key for the configured
-`topo`, and marks each old key in amber. Migrate the file with `etc/migrate_side_keys.py`.
+| Driver inputs | Behavior | Example |
+|---|---|---|
+| HiLi with active-high EN | HI and LI control their respective outputs when EN is high. EN low turns both off. | [TI UCC27282, DRC package, Table 7-3](https://www.ti.com/lit/ds/symlink/ucc27282.pdf#page=16) |
+| HiLi with active-high DIS | INA and INB control their respective outputs when DIS is low. DIS high turns both off. | [TI UCC21330, Table 7-3](https://www.ti.com/lit/gpn/UCC21330#page=21) |
+| HiLi with two inputs | HI and LI control the outputs separately. Setting both low turns both off. | [TI LMG1210, independent input mode, Table 1](https://www.ti.com/lit/gpn/LMG1210#page=15) |
+| InEn | With EN high, PWM high selects the high side and PWM low selects the low side. EN low turns both off. | [TI LMG1210, PWM input mode, Table 1](https://www.ti.com/lit/gpn/LMG1210#page=15) |
+
+For a HiLi driver with an EN input, set `pwm_enable_pin` to its GPIO and choose **high** for an active-high enable input. Choose **low** for an active-high DIS input. A driver with only HI and LI needs neither setting. The backflow switch uses the same convention. A configured GPIO 0 is a pin assignment.
 
 ## Review and push
 

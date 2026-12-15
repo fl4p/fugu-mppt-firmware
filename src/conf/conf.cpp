@@ -82,7 +82,7 @@ bool ConfFile::writeLines_(const std::vector<std::string> &lines) const {
     return ok;
 }
 
-bool ConfFile::rewrite_(const KV *vb, const KV *ve, bool overwrite, const char *drop) {
+bool ConfFile::rewrite_(const KV *vb, const KV *ve, bool overwrite, const char *drop, bool deleteEmpty) {
     ConfWriteLock lock;
     std::vector<std::string> lines;
     if (!readLines_(lines)) {
@@ -126,6 +126,7 @@ bool ConfFile::rewrite_(const KV *vb, const KV *ve, bool overwrite, const char *
             continue;
         }
 
+        if (deleteEmpty && vp->empty()) continue;
         if (!overwrite)
             throw std::runtime_error("duplicate key: " + key);
 
@@ -141,14 +142,16 @@ bool ConfFile::rewrite_(const KV *vb, const KV *ve, bool overwrite, const char *
     }
 
     for (auto *p = vb; p != ve; ++p)
-        if (!isWritten(p->first)) out.push_back(p->first + "=" + p->second);
+        if (!(deleteEmpty && p->second.empty()) && !isWritten(p->first)) out.push_back(p->first + "=" + p->second);
 
     if (vb == ve && !dropped) return false;
     if (!writeLines_(out)) return false;
 
-    for (auto *p = vb; p != ve; ++p) set_(p->first, p->second); // keep in-memory view consistent
-    if (drop) _map.erase(std::remove_if(_map.begin(), _map.end(), [&](const KV &p) { return p.first == drop; }),
-                         _map.end());
+    for (auto *p = vb; p != ve; ++p) {
+        if (deleteEmpty && p->second.empty()) erase(p->first);
+        else set_(p->first, p->second);
+    }
+    if (drop) erase(drop);
     return true;
 }
 

@@ -251,7 +251,7 @@ The driver reads these keys from `board.conf`:
 | `pwm_driver_logic`       | `HiLi` or `InEn` (selects the genLS action table above)    |
 | `pwm_hi` / `pwm_li`      | gate pins (HiLi)                                           |
 | `pwm_in` / `pwm_en`      | IN / EN pins (InEn)                                        |
-| `pwm_sd` (optional)      | driver SD pin (HiLi): high from `init` on and while the converter is off, low while it runs |
+| `pwm_enable_pin` (optional)      | HiLi control pin, driven to `pwm_enable_level` while switching and to the opposite level while off |
 | `pwm_deadtime_ns`        | HiLi dead-time in ns, both transitions; ignored when `InEn` |
 | `pwm_deadtime_hl_ns`     | HS→LS override (RED register, realized −1 tick)            |
 | `pwm_deadtime_lh_ns`     | LS→HS override (`pwmMax` reservation; tightest realized band `dtLh + 1` tick) |

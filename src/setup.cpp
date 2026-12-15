@@ -492,7 +492,14 @@ __attribute__((cold)) void setup() {
 
     bootMark("board");
     bool noI2C = true;
-    setupI2C(boardConf, noI2C);
+    bool enablePinsValid = false;
+    try {
+        checkEnablePinRoles(boardConf);
+        enablePinsValid = true;
+        setupI2C(boardConf, noI2C);
+    } catch (const std::exception &e) {
+        g_app.setupFail("board.conf: %s", e.what());
+    }
     bootMark("i2c");
     idleProfileSetup(boardConf.getLong("idle_cpu_mhz", 80),
                      loadConfSafe("/littlefs/conf/ble.conf", false, true).getLong("idle_adv_ms", 1000),
@@ -542,7 +549,7 @@ __attribute__((cold)) void setup() {
 #endif
 
     bootMark("limits");
-    setupConverterAndMppt(boardConf, lim, teleConf, noI2C);
+    if (enablePinsValid) setupConverterAndMppt(boardConf, lim, teleConf, noI2C);
     if (mppt.sensorPhysicalI) selftestLoad();
     bootMark("conv");
 

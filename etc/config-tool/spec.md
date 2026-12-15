@@ -430,15 +430,18 @@ Rules (with the firmware source they come from):
 | Keys | Rule | Source |
 | ---- | ---- | ------ |
 | board `pwm_driver_logic` | required, `HiLi` or `InEn` (no default; other values throw) | `src/converter/buck.h:1205-1243` |
-| board `pwm_in`, `pwm_en` | used with `pwm_driver_logic=InEn`, required | `src/converter/buck.h:1208-1222` |
+| board `pwm_in` | required with `InEn` | `src/converter/buck.h` |
+| board `pwm_en` | required with `InEn` | `src/converter/buck.h` |
 | board `pwm_hi`, `pwm_li` | used with `HiLi`, required | `src/converter/buck.h:1223-1236` |
-| board `pwm_sd` | used with `HiLi` (optional, default 255) | `src/converter/buck.h:1231` |
+| board `pwm_enable_pin`, `pwm_enable_level` | optional with HiLi, pin and level set together | `src/pwm/enable_pin.h` |
 | converter `psu_vout` | used with `mode=psu`, required; unused while tracker.conf `target_duty_cycle` is in [0,1] | `src/control/mppt.cpp:550-576` |
 | converter `pvemu_isc`, `pvemu_voc` | used with `mode=pvemu`, required; same override | `src/control/mppt.cpp:550-590` |
 | converter `pvemu_k`, `pvemu_slew`, `pvemu_iout_span` | used with `mode=pvemu`; same override | `src/control/mppt.cpp:550-590` |
 | board `hs_clamp` | "needs bflow_bat on (non-zero)" (`getByte`, any non-zero is on) | `src/control/mppt.cpp:537-538`, `src/control/mppt.h:1632,1650` |
-| board `bflow_bat` | "needs bflow_en or bflow_sd set to a pin (non-zero)" (pin 0 = none) | `src/pwm/backflow.h:38-39,86` |
+| board `bflow_bat` | "needs a backflow switch pin" | `src/pwm/backflow.h:38-39,86` |
 | board `bflow_bat`, `hs_clamp` | need converter.conf `topo=buck` | `src/control/mppt.h:1632`, `src/control/mppt.cpp:638` |
+
+The pin and its enable level form a pair. The level becomes visible when a GPIO is assigned. Both polarity options are explicit. Live wiring edits involving a pair use one atomic board-pins command.
 
 `psu_slew_down` is read in every mode (`src/control/mppt.cpp:609`), so it has no rule.
 A `target_duty_cycle` that is absent (MPPT) or outside [0,1] (ignored with an
@@ -451,9 +454,7 @@ ones first. The line names the switching and rectifying pin for converter.conf
 `topo` (absent = buck): buck InEn switches `pwm_in`, rectifies `pwm_en`; buck
 HiLi switches `pwm_hi`, rectifies `pwm_li`; boost swaps them. With the logic
 unset or unknown it says "Set pwm_driver_logic to HiLi or InEn to show the
-pins it uses." The pins carry plain labels next to the key (`KEY_LABEL`): HI,
-high-side input; LI, low-side input; IN, PWM input; EN, enable; DIS, shutdown
-(optional).
+pins it uses." HiLi shows the optional enable pin and reveals its level selector when a GPIO is entered. InEn shows the IN and EN switching inputs.
 
 ### 2.7 Review sheet
 

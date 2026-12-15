@@ -8,8 +8,8 @@
 #include <cstdint>
 #include <Arduino.h>
 
-#include "sys/pinconfig.h"
 #include "util.h"
+#include "pwm/enable_pin.h"
 #include <atomic>
 #if CONFIG_FUGU_WITH_VCONV
 #include "sim/vconv.h"
@@ -21,8 +21,7 @@
  */
 class BackflowDriver {
     bool _state = false;
-    int8_t pinEN;
-    int8_t pinSD;
+    EnablePin control;
 
 public:
     static constexpr uint8_t LockHsShort = 1, LockSelftest = 2;
@@ -36,27 +35,11 @@ public:
             if (!pin.has(n)) throw std::runtime_error("board.conf: " + o + " was renamed to " + n);
             ESP_LOGW("bflow", "board.conf: %s ignored, %s is set; remove %s", o.c_str(), n.c_str(), o.c_str());
         }
+        control = EnablePin::backflow(pin);
 #if CONFIG_FUGU_WITH_VCONV
-        // simulated plant: keep the logical state, never drive a real board's switch
-        pinEN = pinSD = 0;
-#else
-        pinEN = pin.getByte("bflow_en", 0);
-        pinSD = pin.getByte("bflow_sd", 0);
+        control = {}; // never drive a physical switch in the simulated plant
 #endif
-
-        if (pinEN && pinSD) {
-            pinEN = pinSD = 0;
-            throw std::runtime_error("board.conf: set bflow_en or bflow_sd, not both");
-        }
-        if (pinEN) {
-            pinMode(pinEN, OUTPUT);
-            digitalWrite(pinEN, false);
-        } else if (pinSD) {
-            pinMode(pinSD, OUTPUT);
-            digitalWrite(pinSD, true);
-        } else {
-            // nothing
-        }
+        control.initDisabled();
         _state = false;
     }
 
@@ -71,16 +54,8 @@ public:
 #if CONFIG_FUGU_WITH_VCONV
         g_vconv.bfOn = enable;
 #endif
-        if (pinEN) {
-            digitalWrite(pinEN, !!enable);
-        } else if (pinSD) {
-            digitalWrite(pinSD, !enable);
-        } else {
-            //if (_state != enable) {
-            //  UART_LOG_ASYNC("Back-flow switch ignored");
-            //}
-        }
-        if (_state != enable && (pinEN or pinSD)) {
+        control.set(enable);
+        if (_state != enable && control.gpio != 255) {
             UART_LOG_ASYNC("Back-flow switch %s", enable ? "enabled" : "disabled");
         }
         _state = enable;
@@ -92,6 +67,6 @@ public:
 #if CONFIG_FUGU_WITH_VCONV
         if (g_vconv.bfModel) return true;
 #endif
-        return pinSD != 0 or pinEN != 0;   // init() rejects both set
+        return control.gpio != 255;
     }
 };

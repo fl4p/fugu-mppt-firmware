@@ -54,6 +54,23 @@ async function connected(err){
 const applyBar = window => window.document.getElementById('apply');
 const applyButtons = window => [...applyBar(window).querySelectorAll('button')].map(b => b.textContent);
 
+test('pin and polarity change are confirmed together, including after a rejected write', async () => {
+  const {window} = await loadEditor();
+  let reject = true;
+  mqttDevices(window, {board: {'board.conf': {pwm_driver_logic:'HiLi',pwm_hi:'1',pwm_li:'2'}}},
+              {test: msg => reject && String(msg).startsWith('board-pins ')});
+  await window.mqttConnectAndImport('board');
+  showTab(window,'conf/board.conf');
+  edit(window,'pwm_enable_pin','0x2f'); edit(window,'pwm_enable_level','low');
+  await window.uploadChanged({reviewed:true});
+  assert.equal(window.pendingCount(),2);
+  reject = false;
+  await window.uploadChanged({reviewed:true});
+  assert.equal(window.pendingCount(),0);
+  assert.equal(window.document.getElementById('f-pwm_enable_pin').value,'47');
+  assert.deepEqual(sent(window).filter(s=>s.includes('board-pins')), Array(2).fill('board: board-pins gate_on=low gate=47'));
+});
+
 test('enabled/log_level go as svc commands; the review lists exactly what is sent', async () => {
   const window = await connected();
   showTab(window, 'conf/tele.conf');

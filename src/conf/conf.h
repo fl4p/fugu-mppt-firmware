@@ -78,7 +78,16 @@ public:
     // Set/overwrite a key in memory (does not persist). Handy for tests building a conf incrementally.
     void set(const std::string &k, const std::string &v) { set_(k, v); }
 
+    void erase(const std::string &key) {
+        _map.erase(std::remove_if(_map.begin(), _map.end(), [&](const KV &p) { return p.first == key; }), _map.end());
+    }
+
     explicit ConfFile(const char *path, bool no_warn_if_not_open = false);
+
+    // Apply a complete set of edits in one atomic rewrite. An empty value deletes its key.
+    bool patch(const std::vector<KV> &edits) {
+        return !edits.empty() && rewrite_(edits.data(), edits.data()+edits.size(), true, nullptr, true);
+    }
 
 
     // Update keys in place and rewrite the whole file, so repeated writes never grow it with
@@ -103,7 +112,7 @@ private:
 
     // Rewrites the file with keys [vb, ve) set and key `drop` removed. False, with the file and the
     // in-memory view unchanged, on an I/O failure or when only dropping a key that is absent.
-    bool rewrite_(const KV *vb, const KV *ve, bool overwrite, const char *drop);
+    bool rewrite_(const KV *vb, const KV *ve, bool overwrite, const char *drop, bool deleteEmpty = false);
 
 public:
     // Remove a key by rewriting the file without its line(s). The whole line is dropped, including
