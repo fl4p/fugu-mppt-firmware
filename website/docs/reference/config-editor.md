@@ -490,7 +490,7 @@ in. A refusal shows the firmware's reason as it printed it. Apart from the coil 
 ([Coil measurements](#coil-measurements)), nothing is retried.
 
 Two tests check the `selftest` reply before they ask. **Clear latched faults** sends nothing when no fault is latched,
-and its question names the latched one (high-side short, backflow switch failure). **Backflow switch** stops before
+and its question names the latched one ([high-side short](../internals/hs-short-check.md), backflow switch failure). **Backflow switch** stops before
 the question while a backflow switch test is already running on the device, for example its daily run.
 
 While a test runs, a thin progress bar sits below the buttons. The coil measurements fill it from the sweep the
@@ -512,7 +512,7 @@ keeps **Abort**. The result is a short summary:
   verdict naming the check that did not finish. One line per phase follows, for example "Blocks: passed (0.00 A at
   D 0.370, Vin 68.7 V)" or "Conducts: not reached" for a phase that never measured, then the firmware's reason as a
   sentence (an unknown reason is shown as printed). A run of the
-  [toggle variant](../internals/protection.md#toggle-variant) shows one "Toggle (…)" line with the mean on and off
+  [toggle variant](../internals/backflow-test.md#toggle-variant) shows one "Toggle (…)" line with the mean on and off
   readings and the smallest off step instead. The raw lines stay under **Device output**.
 - Coil inductance (L0): the coil inductance in µH with its fit, error estimate and the firmware's "on-time corrected"
   or "uncorrected" tag, or the reason there is no result. When the firmware marks the value as not for `coil.conf`,

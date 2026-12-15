@@ -252,7 +252,7 @@ battery (`in_bf`), and a fault on it:
 
 | key             | unit | type  | default | description                                                                 |
 |-----------------|------|-------|---------|-----------------------------------------------------------------------------|
-| `hs_short`      |      | int   | 0       | 1 = buck high side conducts permanently; with the low side on as well, the input capacitor is shorted to ground. 2 = the same, and the low side never turns on. For the [high-side short check](../../internals/protection.md#high-side-short-check) |
+| `hs_short`      |      | int   | 0       | 1 = buck high side conducts permanently; with the low side on as well, the input capacitor is shorted to ground. 2 = the same, and the low side never turns on. For the [high-side short check](../../internals/hs-short-check.md) |
 
 ## ADC channels
 

@@ -24,6 +24,8 @@ const TOPICS = {
   'internals/control-loop.md': /\bloopRT\b|PD controller|VinCTRL|VoutCTRL|IoutCTRL|PowerCTRL/gi,
   'internals/lfp-longevity.md': /calendar ag|LFP longevity|cycle life/gi,
   'internals/charger.md': /top balanc/gi,
+  'internals/hs-short-check.md': /high-side short|\bhs_clamp\b/gi,
+  'internals/backflow-test.md': /selftest bflow|backflow switch test/gi,
   'internals/cv-hold.md': /CV hold/gi,
   'internals/partial-charge-hold.md': /load-follow|partial-charge hold/gi,
   'internals/recharge-release.md': /recharge release/gi,
@@ -53,6 +55,8 @@ const TOPICS = {
 };
 // A link to one of these pages also counts as a link to the target.
 const ALSO = {
+  'internals/hs-short-check.md': ['internals/protection.md'],
+  'internals/backflow-test.md': ['internals/protection.md'],
   'internals/charger.md': ['internals/cv-hold.md', 'internals/recharge-release.md', 'internals/partial-charge-hold.md', 'internals/bms-feeds.md'],
   'internals/cv-hold.md': ['internals/charger.md'],
   'internals/partial-charge-hold.md': ['internals/charger.md'],

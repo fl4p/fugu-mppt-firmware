@@ -353,7 +353,7 @@ These commands set the duty cycle directly, switch between manual and tracking m
 
 | Form | Description |
 | --- | --- |
-| `selftest` | Print the [high-side short check](../internals/protection.md#high-side-short-check) state (`ok` or latched: all gates off, clamp pending with the seconds Vin has been below 9 V, LS ramp, or LS clamped), whether the idle check runs, its learnt current zero, whether it blocks the start and, with `hs_clamp=1`, whether the clamp is armed. Then the backflow switch state: `ok` or `FAIL LATCHED`, the verdicts and age of the last run, the age of the last blocks pass and whether that makes the switch verified (within 36 h) or unverified; with `board.conf::bflow_bat=0` only `not checked`, plus `FAIL LATCHED, start blocked` while a `bf-fail` is held. `status` prints the same lines. |
+| `selftest` | Print the [high-side short check](../internals/hs-short-check.md) state (`ok` or latched: all gates off, clamp pending with the seconds Vin has been below 9 V, LS ramp, or LS clamped), whether the idle check runs, its learnt current zero, whether it blocks the start and, with `hs_clamp=1`, whether the clamp is armed. Then the backflow switch state: `ok` or `FAIL LATCHED`, the verdicts and age of the last run, the age of the last blocks pass and whether that makes the switch verified (within 36 h) or unverified; with `board.conf::bflow_bat=0` only `not checked`, plus `FAIL LATCHED, start blocked` while a `bf-fail` is held. `status` prints the same lines. |
 | `selftest clear` | Clear a latched high-side short and a latched `bf-fail`, also ones restored after a reboot. Releases the low-side clamp and the backflow switch hold. The start stays blocked until the high-side short check sees a clean sample again, so a short that is still there latches again after 3 s. |
 | `selftest bflow` | Test the backflow switch of a buck, in two phases. Takes the converter over in manual PWM and restores the previous mode (MPPT or manual duty) at the end; takes 10–30 s, up to about 3 min on boards with slow sensor filters. Boards with `board.conf::bflow_bat=1` also run it once a day on their own. |
 | `selftest abort` | Stop a running `selftest bflow`: the converter stops and the previous mode is restored, without a verdict. |
@@ -387,13 +387,13 @@ mode stays. The ramp's own aborts, also without a verdict, print as:
 | `DCM at engage` | back in DCM after the 150 ms wait before forced PWM |
 
 A failed phase latches `bf-fail`, which blocks every start until `selftest clear`, also across a reboot. Details on the
-phases and the daily run are under [Backflow switch test](../internals/protection.md#backflow-switch-test).
+phases and the daily run are under [Backflow switch test](../internals/backflow-test.md).
 
 With an output current sensor that cannot read reverse current, or with Vout below 2 V (no battery), the test runs a
 single `toggle` phase instead: forced PWM at a fixed duty, the switch turned off and on 3 times. It prints the mean on
 and off readings (current with a battery, D × Vin − Vout without) and the smallest off step. Readings that are not
 settled on fresh samples, or a Vout that moves between them, abort the run (no verdict). See
-[Toggle variant](../internals/protection.md#toggle-variant).
+[Toggle variant](../internals/backflow-test.md#toggle-variant).
 
 The test is refused on a boost, without `board.conf::bflow_bat=1`, with a latched high-side short or `bf-fail`, while
 bsync owns the PWM period, in PSU mode, while calibrating, sweeping, during a rect-cal, measure-coil or OTA, with a command or dead-time change
