@@ -155,3 +155,28 @@ would sit at about today's fleet heap (12.0-12.2 KB min-ever on fry/flat), plus 
 Function with `mdns=0`: `ha find` answers `mdns not running`, no `_telnet._tcp` record (zeroconf browse from havan),
 telnet runs, `svc on scope` starts without an mDNS error. With `mdns=1`: `ha find` found Home Assistant, havan
 resolved `bench139c._telnet._tcp`.
+
+## 6 h soak, combined BLE BMS image (2026-12-15, bench139c): gate passed
+
+Image hS, fry-brk1-1776-g0c0a9304: `sdkconfig.d/fleet` + `vconv_s3` + `CONFIG_FUGU_WITH_BLE_BMS`, i.e. stack trim 2,
+BLE 5.0 off and the `mdns` switch. Fleet workload: tele on with `binary=1`, FTP, telnet and scope on, `wifi.conf
+mdns=0`. BMS client enabled (`type=ant`) towards an absent address, so it scans 10 s and backs off 5-120 s
+(`scanning` in 8 of 83 samples); `bms_source=mqtt`. Driver on havan (`~/bleota/soak.py`): `heap`, `bms`, `uptime`
+over MQTT every 300 s, plus a BLE console session from hci0 every 1800 s (12 sessions, all answered). Fresh boot at
+13:06Z, readings from 69 s to 21395 s uptime (5.94 h), 83 rows. Run 1 (12:21-13:04 CET) was cut short when the lock
+owner died and is not counted.
+
+| | min | last | median, last 3 h |
+|---|---|---|---|
+| INTERNAL free | 23268 B | 28428 B | 28300 B |
+| INTERNAL min-ever | 16548 B | 16548 B | |
+| DMA min-ever | 12384 B | 12384 B | |
+| largest INTERNAL block | 17408 B | 18432 B | |
+
+No reboot, no alloc-failure or panic line. Min-ever fell in small steps over the first 1.6 h (20.5 → 18.6 KB), then
+by 2.0 KB once between the 14:39Z BLE session and the 14:44Z reading (INTERNAL and DMA by the same amount), and stayed
+flat for the last 4.4 h. Gate (min-ever ≥ 10 KB over ≥ 6 h, feature on): **passed with 6.5 KB to spare**.
+
+Not covered: a BMS that actually connects and streams (the client only scanned), BLE OTA during the soak, `tasks`
+high-water after the run (bench restored to A2 straight away), Wi-Fi loss. Next for the fleet: an image with
+the switch (619a58b1 on) and `mdns=0` on fry/flat, then the daily `mppt.heap_min` watch from the method above.
