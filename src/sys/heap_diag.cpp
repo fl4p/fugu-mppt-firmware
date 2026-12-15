@@ -75,9 +75,11 @@ static void onAllocFailed(size_t size, uint32_t caps, const char *fn) {
 #include <cstring>
 #include "console/logging.h"
 
-// Each allocation that sets a new DMA or INTERNAL free low since the last reset, with task and caller.
+// Each allocation after which the DMA or INTERNAL min-ever free is lower than at the previous one (also
+// transients inside the heap call, e.g. a realloc that moves), with task and caller. Reset restarts the
+// minimum (IDF local-minimum monitor).
 struct HeapLow {
-    uint32_t ms, dma, intl, size, caps, pc[4];
+    uint32_t ms, dma, intl, minDma, minInt, size, caps, pc[4];
     char task[configMAX_TASK_NAME_LEN];
 };
 static constexpr unsigned N_LOWS = 24;
@@ -90,11 +92,13 @@ IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
         s_lowSkip = s_lowSkip + 1;
         return;
     }
-    const uint32_t d = heap_caps_get_free_size(MALLOC_CAP_DMA), in = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    const uint32_t d = heap_caps_get_minimum_free_size(MALLOC_CAP_DMA),
+                   in = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
     if (d >= s_lowDma && in >= s_lowInt) return;
     HeapLow l{};
     l.ms = (xPortInIsrContext() ? xTaskGetTickCountFromISR() : xTaskGetTickCount()) * portTICK_PERIOD_MS;
-    l.dma = d, l.intl = in, l.size = size, l.caps = caps;
+    l.minDma = d, l.minInt = in, l.size = size, l.caps = caps;
+    l.dma = heap_caps_get_free_size(MALLOC_CAP_DMA), l.intl = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     const char *t = pcTaskGetName(nullptr);
     for (size_t i = 0; t && t[i] && i + 1 < sizeof(l.task); ++i) l.task[i] = t[i];
 #ifdef __XTENSA__
@@ -113,6 +117,7 @@ IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
 }
 
 void heapLowsPrint(bool reset) {
+    if (reset) heap_caps_monitor_local_minimum_free_size_start(); // allocates once, asserts on failure
     HeapLow c[N_LOWS];
     uint32_t n, skip;
     portENTER_CRITICAL(&s_mux);
@@ -120,16 +125,17 @@ void heapLowsPrint(bool reset) {
     memcpy(c, s_lows, sizeof c);
     if (reset) {
         s_lowN = s_lowSkip = 0;
-        s_lowDma = heap_caps_get_free_size(MALLOC_CAP_DMA);
-        s_lowInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+        s_lowDma = heap_caps_get_minimum_free_size(MALLOC_CAP_DMA);
+        s_lowInt = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
     }
     portEXIT_CRITICAL(&s_mux);
-    UART_LOG("heap lows: %lu since reset (last %u), %lu allocs unchecked (cache off): ms dma int size caps task bt",
+    UART_LOG("heap lows: %lu since reset (last %u), %lu allocs unchecked (cache off): ms min-dma min-int (free dma int) size caps task bt",
              (unsigned long) n, N_LOWS, (unsigned long) skip);
     for (uint32_t i = n > N_LOWS ? n - N_LOWS : 0; i < n; ++i) {
         const HeapLow &l = c[i % N_LOWS];
-        UART_LOG("  %lu %lu %lu %lu 0x%lx %s 0x%08lx 0x%08lx 0x%08lx 0x%08lx", (unsigned long) l.ms,
-                 (unsigned long) l.dma, (unsigned long) l.intl, (unsigned long) l.size, (unsigned long) l.caps,
+        UART_LOG("  %lu %lu %lu (%lu %lu) %lu 0x%lx %s 0x%08lx 0x%08lx 0x%08lx 0x%08lx", (unsigned long) l.ms,
+                 (unsigned long) l.minDma, (unsigned long) l.minInt, (unsigned long) l.dma, (unsigned long) l.intl,
+                 (unsigned long) l.size, (unsigned long) l.caps,
                  l.task, (unsigned long) l.pc[0], (unsigned long) l.pc[1], (unsigned long) l.pc[2],
                  (unsigned long) l.pc[3]);
     }

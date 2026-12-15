@@ -11,7 +11,7 @@ void heapDiagBegin();
 void heapDiagLf(uint32_t nowMs);
 
 #if CONFIG_FUGU_HEAP_LOWS
-// Allocations that set a new DMA or INTERNAL free low; reset restarts both lows from the current free.
+// Allocations after which the DMA or INTERNAL minimum free dropped; reset restarts the minimum.
 void heapLowsHook(size_t size, uint32_t caps); // from the heap alloc hook
 void heapLowsPrint(bool reset);
 #endif
