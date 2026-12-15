@@ -158,7 +158,7 @@ test('#mqtt= for another host or user: no remembered password, a hint instead of
     assert.equal(window.document.getElementById('mqtt-user').value, user);
     assert.equal(window.document.getElementById('mqtt-pass').value, '');
     assert.equal(Dash.client, null);
-    assert.match(window.document.getElementById('banners').textContent, /password/);
+    assert.match(window.document.getElementById('mqtt-notes').textContent, /password/);
   }
 });
 

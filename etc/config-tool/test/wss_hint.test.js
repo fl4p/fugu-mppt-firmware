@@ -347,7 +347,7 @@ test('editor: wss:// handoff that fails before CONNACK reopens the dialog with t
 /* ---------------------------------------------------------------- dashboard ------------------ */
 
 const STORE = { 'mqtt-url': WSS, 'mqtt-user': 'pv', 'dash-mqtt-pass': 'secret' };
-const banner = (w) => w.document.querySelector('#banners .wss-hint');
+const banner = (w) => w.document.querySelector('#mqtt-notes .wss-hint');
 const dstatus = (w) => w.document.getElementById('mqtt-status').textContent;
 
 async function dash(plan, { storage = STORE, wsHow = 'fail', calls } = {}) {

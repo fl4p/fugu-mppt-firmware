@@ -711,6 +711,9 @@ test('no Web Bluetooth: no banner, the add button opens a dialog; https page wit
   assert.equal(window.Dash.client, null);
   const h = await loadDash({ url: 'https://example.test/', storage: { 'mqtt-url': 'ws://b:1' } });
   assert.ok([...h.window.document.querySelectorAll('.banner')].some(e => /wss:\/\//.test(e.textContent)));
+  assert.equal(h.window.document.getElementById('banners').textContent, '');
+  assert.match(h.window.document.getElementById('mqtt-notes').textContent, /wss:\/\//);
+  assert.ok('note' in h.window.document.getElementById('broker').dataset);
   const f = await loadDash({ url: 'file:///tmp/dashboard.html' });
   assert.ok(![...f.window.document.querySelectorAll('.banner')].some(e => /file:\/\//.test(e.textContent)));
   f.window.document.getElementById('ble-add').click();
@@ -1125,7 +1128,7 @@ test('no auto-connect with a user but no stored password; a hint is shown instea
   const { window, Dash } = await loadDash({ storage: { 'mqtt-url': 'ws://b:9', 'mqtt-user': 'u', 'dash-mqtt-remember': '0' } });
   await settle();
   assert.equal(Dash.client, null);
-  assert.match(window.document.getElementById('banners').textContent, /password/);
+  assert.match(window.document.getElementById('mqtt-notes').textContent, /password/);
 });
 
 test('KPI formats: power, Vout and MPP at 3 significant digits, whole-degree temperatures, quiet Disconnect', async () => {

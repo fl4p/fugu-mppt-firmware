@@ -13,6 +13,7 @@ const mqttConf = (c) => c === 'get-config mqtt.conf'
     'I (1240) main: OK: get-config mqtt.conf']
   : null;
 const banner = (window) => [...window.document.querySelectorAll('#banners .banner')].map(b => b.textContent).join('\n');
+const note = (window) => [...window.document.querySelectorAll('#mqtt-notes .banner')].map(b => b.textContent).join('\n');
 const val = (window, id) => window.document.getElementById(id).value;
 
 async function enable({ outcome, storage, url, before } = {}) {
@@ -60,9 +61,9 @@ test('discovery: a hanging port times out after CFG.wsProbeMs; no listener -> ba
   assert.equal(val(env.window, 'mqtt-url'), `ws://${HOST}:9001`);
 
   env = await enable({ before: ({ Dash }) => { Dash.CFG.wsProbeMs = 20; } });
-  await until(() => /no WebSocket/.test(banner(env.window)), 3000, 'no-listener banner');
+  await until(() => /no WebSocket/.test(note(env.window)), 3000, 'no-listener banner');
   assert.deepEqual(plain(env.ws.tried.map(t => t[0])), [1885, 9001, 8083, 8080, 1882].map(p => `ws://${HOST}:${p}`));
-  assert.equal(banner(env.window), `broker ${HOST} has no WebSocket listener on the usual ports`);
+  assert.equal(note(env.window), `broker ${HOST} has no WebSocket listener on the usual ports`);
   assert.equal(val(env.window, 'mqtt-url'), '');
   assert.equal(val(env.window, 'mqtt-pass'), '');
   assert.equal(env.window._mqttClients, undefined);
@@ -90,9 +91,9 @@ test('discovery: an https page probes wss:// ports; without one it hints at TLS'
   assert.equal(val(env.window, 'mqtt-user'), 'pv');
 
   env = await enable({ url: 'https://localhost/', outcome: () => 'error' });
-  await until(() => /wss/.test(banner(env.window)), 3000, 'https hint');
+  await until(() => /wss/.test(note(env.window)), 3000, 'https hint');
   assert.deepEqual(plain(env.ws.tried.map(t => t[0])), [8884, 8084, 443].map(p => `wss://${HOST}:${p}`));
-  assert.match(banner(env.window), /broker at 192\.168\.1\.200: no wss:\/\/ listener on the usual ports, or its certificate is not trusted/);
+  assert.match(note(env.window), /broker at 192\.168\.1\.200: no wss:\/\/ listener on the usual ports, or its certificate is not trusted/);
   assert.equal(val(env.window, 'mqtt-url'), '');
   assert.equal(val(env.window, 'mqtt-pass'), '');
 });

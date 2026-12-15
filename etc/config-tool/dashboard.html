@@ -83,6 +83,8 @@
   #fleet .stale b { opacity:.5; }
   .banner { margin-bottom:12px; padding:9px 13px; border:1px solid var(--warn); border-radius:7px; color:var(--warn); font-size:13px; background:var(--panel); }
   .banner.found { border-color:var(--accent); color:inherit; }
+  #mqtt-notes .banner { margin:12px 0 0; }
+  #broker[data-note] #broker-t::after { content:" !"; color:#ff8a65; font-weight:700; }
   .banner button { margin-left:8px; padding:3px 10px; }
   .banner.wss-hint { border-color:var(--line); color:var(--fg); }
   .banner.wss-hint p { margin:0 0 6px; } .banner.wss-hint p.note { color:var(--muted); font-size:12px; }
@@ -195,8 +197,8 @@
   svg.chart { margin:10px 0 6px; }
   svg.chart .grid line { stroke:var(--grid); stroke-dasharray:2 4; }
   svg.chart .base { stroke:var(--axis); }
-  svg.chart text { fill:var(--plot-muted); font:11px var(--mono); }
-  svg.chart text.empty { font-size:13px; }
+  svg.chart text { fill:var(--plot-muted); font:calc(11px * var(--u,1)) var(--mono); }
+  svg.chart text.empty { font-size:calc(13px * var(--u,1)); }
   svg.chart path.curve { fill:none; stroke:var(--series-1); stroke-width:3; stroke-linejoin:round; stroke-linecap:round; }
   svg.chart path.curve.flagged { stroke-opacity:.45; stroke-dasharray:6 4; }
   svg.chart path.curve.saved { stroke-opacity:.45; }
@@ -219,7 +221,7 @@
   svg.vinchart { max-width:480px; margin-top:4px; }
   svg.vinchart .grid line { stroke:var(--line2); }
   svg.vinchart .base { stroke:var(--line); }
-  svg.vinchart text { fill:var(--muted); font-size:7.5px; font-variant-numeric:tabular-nums; }
+  svg.vinchart text { fill:var(--muted); font-size:calc(7.5px * var(--u,1)); font-variant-numeric:tabular-nums; }
   svg.vinchart path.vin { fill:none; stroke:var(--vin); stroke-width:1.5; stroke-linejoin:round; }
   svg.vinchart path.pw { fill:none; stroke:var(--pw); stroke-width:1.5; stroke-dasharray:4 2; stroke-linejoin:round; }
   @media (max-width:720px) {
@@ -245,8 +247,8 @@
     .tabs { order:3; flex-basis:100%; margin-left:0; }
     .tabs button { padding:8px 9px; }
     .plot, .panel { padding:14px 16px; }
-    svg.chart text { font-size:14px; }
     .chartbar h3 { flex-basis:100%; }
+    svg.chart .zero, svg.chart tspan.u { display:none; }
     .log { height:300px; }
   }
 </style>
@@ -268,6 +270,7 @@
     <label class="cred">User<input id="mqtt-user" autocomplete="username"></label>
     <label class="cred">Password<input id="mqtt-pass" type="password" autocomplete="current-password"></label>
     <label id="mqtt-remember-l" class="cred" title="store the password in this browser's localStorage"><input id="mqtt-remember" type="checkbox"> Remember password</label>
+    <div id="mqtt-notes"></div>
     <div class="actions"><button id="mqtt-connect" class="primary">Connect</button><span id="mqtt-status"></span></div>
   </dialog>
 </header>
@@ -1983,6 +1986,12 @@ function renderCard(dev){
    P-vs-Vin chart: last sweep curve, MPP ring, live operating point, binned live curve
 --------------------------------------------------------------------------------------------- */
 const SVGNS = "http://www.w3.org/2000/svg";
+// keeps chart text near its CSS px size however wide the svg is drawn (--u = viewBox units per px)
+const textRO = window.ResizeObserver && new ResizeObserver((es) => {
+  for (const e of es){ const r = e.contentRect.width; if (r > 0) e.target.style.setProperty("--u", Math.min(1.9, e.target.viewBox.baseVal.width / r).toFixed(2)); }
+});
+const fitText = (svg) => textRO && textRO.observe(svg);
+
 const CH = { w:560, h:250, l:54, r:24, t:18, b:28 };
 
 function svgEl(tag, attrs, cls){
@@ -2034,6 +2043,7 @@ function createChart(dev){
   hov.append(svgEl("line", { y1:CH.t, y2:CH.h - CH.b }), svgEl("circle", { r:4 }),
              svgEl("text", { x:CH.w - CH.r, y:CH.t - 4, "text-anchor":"end" }));
   svg.append(empty, hov);
+  fitText(svg);
   svg.addEventListener("pointermove", (e) => chartHover(dev, svg, e));
   svg.addEventListener("pointerleave", () => show(hov, false));
   w.append(bar, svg, kb);
@@ -2059,6 +2069,7 @@ function createVinChart(){
   bar.append(el("span", "vincap", "Vin · last 30 s"), kv, pb, el("span", "spacer"), el("span", "vinv"));
   const svg = svgEl("svg", { viewBox:`0 0 ${VIN.w} ${VIN.h}`, role:"img", "aria-label":"input voltage and power, last 30 seconds" }, "vinchart");
   svg.append(svgEl("g", {}, "grid"), svgEl("line", {}, "base"), svgEl("g", {}, "ylab"), svgEl("g", {}, "plab"), svgEl("g", {}, "xlab"));
+  fitText(svg);
   w.append(bar, svg);
   w.style.display = "none";
   return w;
@@ -2201,8 +2212,9 @@ function renderChart(dev){
     grid.replaceChildren(); yl.replaceChildren(); xl.replaceChildren();
     for (const v of yd.ticks){
       if (v > 0) grid.append(svgEl("line", { x1:CH.l, x2:CH.w - CH.r, y1:Y(v), y2:Y(v) }));
-      const tx = svgEl("text", { x:CH.l - 8, y:Y(v) + 4, "text-anchor":"end" });
-      tx.textContent = v === yd.hi ? v + " W" : String(v);
+      const tx = svgEl("text", { x:CH.l - 8, y:Y(v), dy:".35em", "text-anchor":"end" }, v ? null : "zero");
+      tx.textContent = String(v);
+      if (v === yd.hi){ const u = svgEl("tspan", {}, "u"); u.textContent = " W"; tx.append(u); }
       yl.append(tx);
     }
     for (const v of xd.ticks){
@@ -2421,15 +2433,17 @@ function wssBanner(){
 let noPass = false;   // stored broker + user but no password: do not auto-connect, ask instead
 let bleMissing = "";  // a #ble= handoff for a device this page may not use yet
 function banners(){
-  const out = [];
-  if (noPass) out.push("MQTT: enter the broker password and press Connect (tick \"remember\" to keep it).");
-  if (bleMissing) out.push(bleMissing);
+  const notes = [];
+  if (noPass) notes.push("Enter the broker password and press Connect (tick \"remember\" to keep it).");
   if (location.protocol === "https:" && /^ws:\/\//i.test($("mqtt-url").value.trim()))
-    out.push("An https page cannot open ws:// connections: use a wss:// broker URL.");
-  const box = $("banners");
-  const fb = foundBanner(), wb = wssBanner(), bs = out.map(t => el("div", "banner", t));
-  if (noPass){ const b = el("button", null, "Broker…"); b.onclick = openBroker; bs[0].append(b); }
-  box.replaceChildren(...bs, ...(wb ? [wb] : []), ...(fb ? [fb] : []));
+    notes.push("An https page cannot open ws:// connections: use a wss:// broker URL.");
+  const fb = foundBanner(), wb = wssBanner(), ok = fb && fb.classList.contains("found");
+  const nb = [...notes.map(t => el("div", "banner", t)), ...(wb ? [wb] : []), ...(fb && !ok ? [fb] : [])];
+  $("mqtt-notes").replaceChildren(...nb);
+  const br = $("broker");
+  if (nb.length){ br.dataset.note = ""; br.title = "MQTT broker: " + nb.map(b => b.textContent).join(" "); }
+  else { delete br.dataset.note; br.title = "MQTT broker connection"; }
+  $("banners").replaceChildren(...(bleMissing ? [el("div", "banner", bleMissing)] : []), ...(ok ? [fb] : []));
 }
 
 function connectClicked(){
@@ -2535,7 +2549,7 @@ function init(){
   setInterval(tick, 1000);
   if (!qUrl && $("mqtt-url").value.trim()) {
     const session = hUrl && handoff.sharedSession && window.SharedMqtt ? handoff.sharedSession : undefined;
-    if (!session && $("mqtt-user").value && !$("mqtt-pass").value) { noPass = true; banners(); }
+    if (!session && $("mqtt-user").value && !$("mqtt-pass").value) { noPass = true; banners(); openBroker(); }
     else mqttConnect($("mqtt-url").value, $("mqtt-user").value, $("mqtt-pass").value, "", session);
   }
   restoreBle();

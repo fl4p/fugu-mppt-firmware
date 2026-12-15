@@ -85,6 +85,8 @@ The **Power vs. input voltage** panel shows the curve of the last MPPT sweep, re
   neighbouring bins are more than 2 V apart.
 - **Power axis**: grows to the highest plotted value and does not shrink until a new sweep curve arrives or
   **↻ Refresh** is pressed, which start it over.
+- **Narrow screens**: chart text keeps its size however small the chart is drawn; the power axis then drops its
+  `0` label and the `W` unit.
 
 The **Operating point** panel lists input voltage, output voltage, output current, duty (in counts), the `ntc_temp`
 board temperature, and today's peak power and energy (`P_max_today`, `E_today`).
@@ -207,8 +209,10 @@ Then do one or both of the following:
 The broker button shows the connection state: "Broker online" with a green dot, "Connecting…" with a yellow one,
 "Broker error" with a red one, or "Broker offline"; hover it for the status text. It opens the broker sheet. While a
 session is up, the sheet shows the broker address and user and a plain **Disconnect** button instead of the URL,
-user and password fields; the fields return when the session drops or you disconnect. Discovery, login refusals and
-certificate advice appear as banners above the tiles.
+user and password fields; the fields return when the session drops or you disconnect. Broker problems (a missing
+password, no WebSocket listener, certificate advice, `ws://` on an `https` page) appear as notes in the broker sheet,
+and the broker button gets a red "!" while one is pending. A found broker's **Connect** banner and Bluetooth handoff
+notes appear above the tiles.
 Without Web Bluetooth (another browser, an `http://` page or a file opened from disk), **+ Add BLE device** opens a
 dialog that explains why.
 
@@ -249,7 +253,7 @@ connects over BLE:
 3. On success the page fills in the URL, user and password fields and shows a banner with a **Connect** button. It
    does not connect by itself. The password stays in memory unless **Remember password** is ticked.
 
-Without a listener on any of these ports, a banner says the broker has no WebSocket listener on the usual ports. An
+Without a listener on any of these ports, a note in the broker sheet says the broker has no WebSocket listener on the usual ports. An
 `https` page cannot open `ws://` connections, so it probes `wss://<host>:8884`, `:8084` and `:443` instead and, when
 none opens, says so.
 
@@ -270,8 +274,8 @@ the dashboard's `wss://` connection then succeeds. Chromium can restrict this on
 local network; the broker is one of them, so allow it. Firefox has no such prompt, and its `about:config` setting
 `network.websocket.allowInsecureFromHTTPS` lets the `https` page use a plain `ws://` listener instead.
 
-The dashboard offers this step itself. When a `wss://` connection fails before the broker has answered, a banner
-says "Could not open a secure connection to `<host>:<port>`. If the broker uses a private certificate, open it once
+The dashboard offers this step itself. When a `wss://` connection fails before the broker has answered, a note in
+the broker sheet says "Could not open a secure connection to `<host>:<port>`. If the broker uses a private certificate, open it once
 and accept the warning, then come back." Its button **Open https://`<host>:<port>`** opens the address in a new
 tab. When the dashboard tab gets the focus again, it reconnects once right away; the regular reconnect every 5 s
 continues as well. If that fails too, the banner and the button stay, and another immediate reconnect needs another
