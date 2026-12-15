@@ -70,7 +70,7 @@ than 0.05 A of current has no more power to find. It ends there like any other s
 ## Return pass
 
 The sweep records the local maxima of the power below $0.93\,V_{oc}$ that have a dip of about 8 % on both sides (see
-[Substring count](peak-scan.md#substring-count)). When a bright sweep (MPP at least 5 % of `limits.conf::p_max`) on a buck has
+[Substring count](substring-count.md)). When a bright sweep (MPP at least 5 % of `limits.conf::p_max`) on a buck has
 recorded two or more of them, the captured MPP counted as one (a sweep with more than 6 is noise and fades), the way back up from the bottom of the sweep measures
 them again, lowest Vin first (a boost has no return pass):
 
@@ -171,7 +171,7 @@ If any of these differs by more than `tracker.conf::sweep_verify` (default 0.10,
 passes and the landing agreeing make a clean sweep. The converter stays at the landing point and P&O carries on from
 there. A flagged sweep:
 
-* does not teach the [substring count](peak-scan.md#substring-count);
+* does not teach the [substring count](substring-count.md);
 * starts a [partial peak scan](peak-scan.md) as soon as the scan has its reference, if a substring count is
   known and the light may have hidden a maximum: after a fade (a changing sky can flatten the dip between two maxima,
   so the sweep records only one), or when the landing after a return pass misses its own probe (the light changed
@@ -184,7 +184,7 @@ there. A flagged sweep:
 
 In all other cases a flagged sweep runs only once. On a string with one maximum P&O finds the MPP from the landing point by
 itself; on a string with several, a maximum that the sweep did not record is found by the scan, or by the next
-periodic sweep. A string known to have a [single peak](peak-scan.md#substring-count) (`pv_substrings=1`) is never re-swept: the
+periodic sweep. A string known to have a [single peak](substring-count.md) (`pv_substrings=1`) is never re-swept: the
 landing check is its only verdict.
 
 ```mermaid

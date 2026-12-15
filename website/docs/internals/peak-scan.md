@@ -27,7 +27,7 @@ current bound (step 2 below) and moves to $m = 4$.*
 ## Scan sequence
 
 `PeakScan` (`src/control/peak_scan.h`) probes one voltage per candidate maximum. It needs a buck converter (no-op on
-boost) and the number of substrings $n$, which it learns from the global sweeps ([substring count](#substring-count)).
+boost) and the number of substrings $n$, which it learns from the global sweeps ([substring count](substring-count.md)).
 
 It runs in tracking mode only: no limiter, sweep, fade or rect-cal run, no manual, PSU or PV emulator mode, the converter
 on and not stale near full. During a charge hold it also runs once 60 s pass without a limit other than a touch (the
@@ -68,7 +68,7 @@ input limits the output). The power must be above 5 % of `limits.conf::p_max`, o
    times the largest current seen since the last sweep
    (the sweep passes every maximum; the probes of later scans count too). If that is below the present power
    plus the margin, the candidate is skipped. On an unshaded string in steady full sun this skips every candidate, and
-   no scan runs (only the [near-point probes](#near-point-probes), once per period). In
+   no scan runs (only the [near-point probes](near-probe.md), once per period). In
    [rising light](#rising-light) the bound is not applied.
 3. The scan holds the operating point, waits for the power filter to settle (`powerSettleMs()`, at most 1 s),
    and averages the power for 100 ms ($P_0$). It then steers $V_{in}$ to each candidate in turn (duty
@@ -144,117 +144,20 @@ runs, and the lower maximum is found only by the next global sweep.
 
 ## Near-point probes
 
-With `scan_near_v` above 0 (default 2 V), each scan first measures the start point ($P_a$), then probes
-$V_{in} \pm$ `scan_near_v` around it, each with the same settle and 100 ms average, before it measures $P_0$. A
-side below the scan floor or above $0.95\,V_{oc}$ is skipped; with both skipped, no near
-probe runs. Each side is compared with the start power interpolated linearly between $P_a$ and $P_0$ in
-measurement order, so a steady change of irradiance during the probes does not bias the ratio. The log line is
-
-```
-scan near: v0 <V> V, -<dV>V x<ratio>, +<dV>V x<ratio>, ref <Pa>-><P0> W[, drift][, near only][, moving -|+]
-```
-
-with `n/a` for a skipped side. `drift` marks a run whose $P_a$ and $P_0$ differ by more than 1 % of their mean;
-its ratios are less certain. A ratio above 1 on one side means the operating point sits off the local maximum,
-on the other side of it: `+<dV>V` above 1 means below $V_{mpp}$. At the maximum both ratios lie slightly below 1
-(the curvature over the offset, about 1 % at 2 V on a 70 V string).
-
-When a scan is due by its period (`scan_interval`) but no candidate is left (step 2, an unshaded string in full
-sun), the near probes run alone, marked `near only`, and the tracker then continues at the start point, or at the
-probe a [near move](#near-move) picks. A scan due by the trigger without candidates runs nothing, so near probes run at
-most once per period, or every 60 s while near moves walk the operating point.
-
-The candidates take precedence: the probes take no part in the best probe, the 15 % light-change check or the
-move to another maximum. They end at the start point if not done 30 s after the scan started; the scan's own
-30 s timeout starts after them, so the rest of the scan runs as without them, about three probe times later.
-
-### Near move
-
-A near probe also moves the operating point when all of these hold:
-
-* its power beats both start readings, $\max(P_a, P_0)$, by more than 0.5 %;
-* the other side does not reach that start power;
-* $P_a$ and $P_0$ agree (no `drift`);
-* no candidate wins, and the light held over the candidates (the 15 % check).
-
-The log line then ends with `moving -` or `moving +`. The scan steers to that side, and P&O restarts there in fast
-mode with a new MPP record, heading the same way (towards higher $V_{in}$ after `+`, lower after `-`). With
-`scan_interval` above 60 the next scan is due 60 s later, so the operating point walks in `scan_near_v` steps for as long as the slope holds. After a scan
-whose best candidate stayed more than 6 % below the start point, it is due after the full period instead, unless that
-scan started off the reference (see [schedule and cost](#schedule-and-cost)). At the maximum both ratios lie below 1
-and nothing moves.
-
-The near move is a backstop for P&O on a flat-topped curve. A slow-mode step moves $V_{in}$ by about 0.03 V per
-decision and changes the power by a tenth of a watt or less, below the noise of a 500 ms average of about 0.4 W at
-450 W. P&O still climbs there, because its reference power only moves when a change exceeds the threshold, so small
-steps add up. A systematic reading error stops it, though. The near probes span twice `scan_near_v` and average each
-point after settling, so they resolve a slope of a fraction of a percent per volt.
-
-In the field, a converter with an unfiltered output voltage sense sat 2 to 8 V below its MPP for tens of minutes
-at 300 to 580 W. Its `+2.0V` ratios read 1.01 to 1.04; those of a second converter on the same code stayed below 1.01.
-The cause was the duty-dependent voltage reading described under [Power signal](perturb-observe.md#power-signal). In the simulator,
-with P&O frozen 2.6 V below the MPP, one near move restores 99.9 % of the MPP power, against 99.1 % without it.
+With `scan_near_v` above 0 (default 2 V), each scan first probes $V_{in} \pm$ `scan_near_v` around the operating
+point. When one side beats both start readings by more than 0.5 %, the other side does not reach them, the start
+power held and no candidate wins, the operating point moves to that side ([near move](near-probe.md#near-move)), a
+backstop for P&O on a flat-topped curve. With no candidate left, a scan due by its period runs the near probes
+alone: once per period, or every 60 s while they move the point. [Near-point probes](near-probe.md) covers the probes, their log line and the move
+conditions.
 
 ## Substring count
 
-The sweep runs from $V_{oc}$ down to the battery and passes every maximum. It records the local maxima of the smoothed
-power below $0.93\,V_{oc}$ that have a dip on both sides: a maximum ends when the power falls below 0.92 times its peak,
-and the next one starts when the power rises above 1.08 times the low in between. It keeps up to 6; a sweep with more is
-noise and does not count. Once the [sweep verdict](global-sweep.md#sweep-verdict) passes, or a limiter prevented the verdict (with
-`sweep_verify=0`: right after the sweep), the low-frequency loop (core 0) evaluates them within 3 s:
-
-* The sweep's MPP must be one of the recorded maxima, and at least 5 % of `limits.conf::p_max`.
-* The first recorded maximum with at least 60 % of the MPP power is taken as the full-string maximum. Maxima above
-  it are ignored; this is where the start transient of the converter near $V_{oc}$ shows up on some boards.
-* The lower maxima are those below the full-string maximum with at least 30 % of the MPP power. Without one, the
-  sweep teaches nothing.
-* The count is the largest $n$ in 2..6 for which every lower maximum lies between $m - 0.25$ and $m + 0.5$ shares of
-  $0.82\,V_{oc}/n$ for a whole $m < n$. The window is asymmetric because a shaded maximum sits above its $m$
-  unshaded shares (see above). If no $n$ fits, the sweep teaches nothing.
-
-One sweep is enough. The count only grows: a sweep that fits a smaller $n$ changes nothing. The log shows
-`scan: <n> bypass-diode substrings learned from the sweep`. Until a count is learned the scan is off, so an
-unshaded string never scans.
-
-A string can also be learned as a single peak, $n = 1$: two verified sweeps in a row, each with exactly one recorded
-maximum that is the MPP, while no count is known. A flagged sweep in between starts the run again. A sweep without a
-verdict (limiter, `sweep_verify=0`) does not count; it breaks the run too unless it recorded exactly one maximum that is
-the MPP. The log shows `scan: single peak learned from 2 verified sweeps`. With $n = 1$ the scan stays idle and a
-flagged single-maximum sweep is not [re-swept](global-sweep.md#sweep-verdict). A later sweep that shows shading still teaches a count
-of 2..6, which replaces it.
-
-The count is kept in `tracker.conf::pv_substrings` (1 = single peak). It is written once when it grows, as soon as a
-flash write is safe (flash auto-suspend active, converter off, or below 5 W), and before a console restart.
-
-Setting it to 0 (`set-config`) makes the converter learn it again after the next restart; until then the running count stays in
-use. If the file already held 0 at boot, a count learned since then and not yet saved is still written over it, so set it
-while the converter is off and restart right after. It is not meant to be set by hand otherwise.
-
-The evaluation works on a copy of the maxima. If a new sweep or a scan starts while it runs, the sweep is dropped.
-
-The grid of 6 shares also holds every multiple of 1/3, and lies within half a share of every multiple of 1/4 and
-1/5. The count therefore says which probe grid to use, not how many substrings there are:
-
-| Substrings | Learned | Effect on the scan |
-|---|---|---|
-| 6 | 6 | Probes at every maximum |
-| 2 or 3 | 6 | Extra probes at sixths that hold no maximum |
-| 4 | 5 (one substring shaded) or 6 (two) | Probes up to half a share off some maxima (1/4 and 3/4 with 6, 2/4 with 5) |
-| 5 | 6 (one substring shaded) or 5 (two) | With 6, probes up to 0.4 of a sixth off the maxima |
-| More than 6 | At most 6 | Probes off the maxima |
-
-A probe off a maximum measures less power than the maximum gives, so a better maximum can be missed; an extra
-probe costs a few hundred milliseconds. Neither causes a wrong move: the scan moves only to a probe that measured
-more power than the operating point, and P&O then climbs from there.
-
-Two unshaded cases can fake a count, both on the grid of 6:
-
-* A cloud edge during a sweep fakes a lower maximum on the grid.
-* A start transient between $0.9$ and $0.93\,V_{oc}$ with at least 60 % of the MPP power, followed by a hot-module
-  MPP at or below $0.75\,V_{oc}$, looks like a shaded full string over its MPP. The transient is near-constant
-  power, so at higher light it stays below 60 % of the MPP; the case needs low light and hot modules together.
-
-The scan then runs on an unshaded string, probes, and stays; on a string of 6 substrings the count is right anyway.
+The scan needs the number of bypass-diode substrings $n$. The tracker learns it from one unflagged global sweep whose
+shaded maxima fit the grid of $0.82\,V_{oc}/n$ (the count only grows), or learns a single peak ($n = 1$) from two
+verified single-maximum sweeps in a row, and keeps it in `tracker.conf::pv_substrings`. With no count, or $n = 1$,
+the scan is off. [Substring count](substring-count.md) gives
+the rules and the probe grids for strings of other sizes.
 
 ## Schedule and cost
 

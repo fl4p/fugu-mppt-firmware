@@ -134,8 +134,8 @@ The tracker reads these keys from `tracker.conf`:
 | [`target_duty_cycle`](../reference/config/tracker.md)                | absent  | Fixed duty fraction; if set (0 included) disables sweep and P&O |
 | [`scan_interval`](../reference/config/tracker.md)                    | 300     | Partial peak scan period [s]; 0 = triggered only     |
 | [`scan_trigger`](../reference/config/tracker.md)                     | 1       | Also scan after a sustained Vin or power change      |
-| [`scan_near_v`](../reference/config/tracker.md)                      | 2.0     | [Near-point probe](peak-scan.md#near-point-probes) offset [V]; 0 = off |
-| [`pv_substrings`](../reference/config/tracker.md)                    | 0       | Learned [substring count](peak-scan.md#substring-count) (2..6), 1 = single peak; 0 = learn again |
+| [`scan_near_v`](../reference/config/tracker.md)                      | 2.0     | [Near-point probe](near-probe.md) offset [V]; 0 = off |
+| [`pv_substrings`](../reference/config/tracker.md)                    | 0       | Learned [substring count](substring-count.md) (2..6), 1 = single peak; 0 = learn again |
 
 Console: `sweep` starts a global sweep, `mppt` returns to automatic tracking, `speed <x>` scales the P&O step. See
 [Console](../reference/console.md).
