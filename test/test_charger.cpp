@@ -798,17 +798,29 @@ void test_partial_hold_cycle() {
     float pin1 = charger.Vout_max();
     driveFrames(charger, 3.33f, -8.0f, 12); // load exceeds PV: pin steps up
     TEST_ASSERT_TRUE(charger.Vout_max() > pin1 + 0.05f);
-    // 1 Ah above the ceiling the Ah trim asks for -0.5 A; ±0.2 A around that is the deadband.
-    driveFrames(charger, 3.33f, -0.5f, 20);
+    // Settle EWMA at 0 A first (no -8 A residual), then verify above-ceiling (deficit < 56 Ah) targets 0 A, not -0.5 A.
+    driveFrames(charger, 3.33f, 0.0f, 30);
+    float pinBeforeDis = charger.Vout_max();
+    driveFrames(charger, 3.33f, -0.5f, 12);
+    TEST_ASSERT_TRUE(charger.Vout_max() > pinBeforeDis + 0.005f);
+    driveFrames(charger, 3.33f, -0.15f, 25);
     float pin2 = charger.Vout_max();
-    driveFrames(charger, 3.33f, -0.4f, 5);
+    driveFrames(charger, 3.33f, 0.15f, 10);
     TEST_ASSERT_FLOAT_WITHIN(0.001f, pin2, charger.Vout_max());
     // Without output authority (converter off at night) the pin must not integrate the load.
     driveFrames(charger, 3.33f, -8.0f, 10, /*authority*/ false);
     TEST_ASSERT_FLOAT_WITHIN(0.001f, pin2, charger.Vout_max());
+    // Discharge >2 Ah below the 56 Ah ceiling: the refill trim caps at +1.0 A ([+0.8, +1.2] A deadband).
+    moveAh(5.0f);
+    driveFrames(charger, 3.33f, 1.0f, 25);
+    float pin3 = charger.Vout_max();
+    driveFrames(charger, 3.33f, 0.85f, 5);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, pin3, charger.Vout_max());
+    driveFrames(charger, 3.33f, 1.15f, 5);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, pin3, charger.Vout_max());
 
     // Discharge past the release band (deficit > 112 Ah): hold releases, pin glides to Vbat_max.
-    moveAh(70.0f);
+    moveAh(65.0f);
     driveFrames(charger, 3.30f, -1.0f, 4);
     TEST_ASSERT_FALSE(charger.partialHold());
     loopWallClockUs_ += 10'000'000UL; // past the 5 s glide
@@ -1100,14 +1112,23 @@ static void holidayBmsRun(BatteryCharger &c, float bmsAh, float ibat, uint32_t s
     }
 }
 
-// The hold draining an over-full pack (-1 A by day) is not discharge; a 3 A night load is.
+// Day operation up to the -0.2 A deadband edge (settled from -0.5 A) is not discharge; a 3 A night load is.
 void test_holiday_hold_drain_not_quiet() {
     BatteryCharger c;
     ChargerRtc r;
     holidaySetup(c, 1);
-    holidayBmsRun(c, 245.f, -1.f, 10 * 3600, &r); // 107 Ah above the ceiling: target -1 A
+    holidayBmsRun(c, 245.f, -0.5f, 300, &r);
+    for (uint32_t s = 0; s < 2400; s += 60) {
+        c.batSt.coulombCounter.setBmsCharge(245.f, wallClockTicks());
+        holidayRun(c, -0.2f, 60, true, 0.f);
+    }
+    const float disAfterSettle = c.holidayDischargeH();
+    for (uint32_t s = 0; s < 10 * 3600; s += 60) {
+        c.batSt.coulombCounter.setBmsCharge(245.f, wallClockTicks());
+        holidayRun(c, -0.2f, 60, true, 0.f);
+    }
     TEST_ASSERT_TRUE(c.partialHold() && c.holiday());
-    TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.f, c.holidayDischargeH());
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, disAfterSettle, c.holidayDischargeH());
     holidayBmsRun(c, 245.f, -3.f, 12 * 3600);
     holidayBmsRun(c, 245.f, 0.f, 2 * 3600 + 60);
     TEST_ASSERT_FALSE(c.holiday());

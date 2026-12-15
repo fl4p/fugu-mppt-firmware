@@ -2656,6 +2656,136 @@ static void test_late_cap_release_keeps_ilim() {
     CHECK(std::fabs(c.Iout_max() - cap) < 0.01f, "after two releases: cap %.2f A kept, got %.2f A", cap, c.Iout_max());
 }
 
+// above the partial/holiday ceiling the hold targets 0 A (no -1 A daytime drain); below it, up to +1 A refills
+static void test_partial_hold_no_above_ceiling_drain() {
+    ChargerRtc r{};
+    BatteryCharger c;
+    c.params = params();
+    c.params.Cbat = 245.f;
+    c.params.holiday_charge = 0.6f;
+    c.params.holiday_ibat = 7.f;
+    c.params.holiday_band = 0.1f;
+    setWallClockUs(1'000'000ULL);
+    r.magic = ChargerRtc::MAGIC, r.fullAgeS = 3600, r.bmsRef = 245.f, r.override_ = 1, r.sum = r.checksum();
+    r.bmsOff = 0.f, r.offSum = r.offChecksum();
+    c.attachRtc(&r);
+    c.beginBms(true, false);
+    c.termCond.reset();
+    auto tick = [&](float vcell, float ibat, float vout, float iout, float bmsAh = 243.7f) {
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        if (std::isfinite(bmsAh)) c.bmsCharge(bmsAh);
+        c.bmsVcellHigh(vcell);
+        c.bmsIbat(ibat);
+        c.update(vout, iout, true);
+    };
+    for (int i = 0; i < 10; ++i) tick(3.338f, -0.83f, 26.81f, 6.7f, 243.7f); // 1.3 Ah since full, 96.7 Ah above 98 Ah
+    CHECK(c.partialHold(), "partial hold engaged above the holiday ceiling");
+    const float pin0 = c.Vout_max();
+    // old -1 A target held [-1.2, -0.8] A; 0 A target steps up to cover the load
+    for (int i = 0; i < 10; ++i) tick(3.338f, -0.83f, 26.81f, 6.7f);
+    CHECK(c.Vout_max() > pin0 + 0.02f, "-0.83 A raises vpack_pin (%.3f -> %.3f V)", pin0, c.Vout_max());
+    for (int i = 0; i < 12; ++i) tick(3.338f, -0.15f, 26.84f, 7.4f);
+    const float pinZero = c.Vout_max();
+    for (int i = 0; i < 12; ++i) tick(3.338f, 0.15f, 26.84f, 7.7f);
+    CHECK(std::fabs(c.Vout_max() - pinZero) < 1e-4f, "0 A deadband holds [-0.2, +0.2] A above ceiling");
+    for (int i = 0; i < 12; ++i) tick(3.338f, 0.5f, 26.85f, 8.0f);
+    CHECK(c.Vout_max() < pinZero - 0.005f, "+0.5 A lowers vpack_pin above ceiling");
+
+    // Discharge smoothly to 10 Ah below the 98 Ah ceiling (bmsCharge 137 Ah -> deficit 108 Ah): target caps at +1.0 A
+    float ah = 243.7f;
+    while (ah > 137.f) {
+        ah = std::max(137.f, ah - 0.2f); // 45 A equivalent over 16 s: real discharge, not a BMS re-seed
+        for (int j = 0; j < 4; ++j) tick(3.31f, -45.f, 26.5f, 0.f, j == 0 ? ah : NAN);
+    }
+    CHECK(c.partialHold(), "partial hold stays engaged 10 Ah below ceiling");
+    // Drop vpack_pin below Vbat_max, settle EWMA, then test exact +1.0 A +/- 0.2 A boundaries ([+0.80, +1.20] A)
+    for (int i = 0; i < 20; ++i) tick(3.31f, 5.f, 26.6f, 12.f, 137.f);
+    for (int i = 0; i < 60; ++i) tick(3.31f, 0.78f, 26.6f, 8.28f, 137.f);
+    const float pinLoOut = c.Vout_max();
+    for (int i = 0; i < 5; ++i) tick(3.31f, 0.78f, 26.6f, 8.28f, 137.f);
+    CHECK(c.Vout_max() > pinLoOut + 0.003f, "+0.78 A (< +0.80 A) steps vpack_pin up");
+    for (int i = 0; i < 60; ++i) tick(3.31f, 0.80f, 26.65f, 8.3f, 137.f);
+    const float pinLoIn = c.Vout_max();
+    for (int i = 0; i < 10; ++i) tick(3.31f, 0.80f, 26.65f, 8.3f, 137.f);
+    CHECK(std::fabs(c.Vout_max() - pinLoIn) < 1e-4f, "+0.80 A sits inside [+0.80, +1.20] A deadband");
+    for (int i = 0; i < 60; ++i) tick(3.31f, 1.20f, 26.65f, 8.7f, 137.f);
+    const float pinHiIn = c.Vout_max();
+    for (int i = 0; i < 10; ++i) tick(3.31f, 1.20f, 26.65f, 8.7f, 137.f);
+    CHECK(std::fabs(c.Vout_max() - pinHiIn) < 1e-4f, "+1.20 A sits inside [+0.80, +1.20] A deadband");
+    for (int i = 0; i < 60; ++i) tick(3.31f, 1.22f, 26.65f, 8.72f, 137.f);
+    const float pinHiOut = c.Vout_max();
+    for (int i = 0; i < 5; ++i) tick(3.31f, 1.22f, 26.65f, 8.72f, 137.f);
+    CHECK(c.Vout_max() < pinHiOut - 0.003f, "+1.22 A (> +1.20 A) steps vpack_pin down");
+
+    // Constant raw -0.20 A settled from -0.50 A must neither move vpack_pin nor accumulate holiday discharge
+    {
+        ChargerRtc r2{};
+        BatteryCharger h;
+        h.params = c.params;
+        setWallClockUs(1'000'000ULL);
+        r2.magic = ChargerRtc::MAGIC, r2.fullAgeS = 3600, r2.bmsRef = 245.f, r2.override_ = 1, r2.sum = r2.checksum();
+        r2.bmsOff = 0.f, r2.offSum = r2.offChecksum();
+        h.attachRtc(&r2);
+        h.beginBms(true, false);
+        h.termCond.reset();
+        auto htick = [&](float ib) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            h.bmsCharge(243.f);
+            h.bmsVcellHigh(3.33f);
+            h.bmsIbat(ib);
+            h.update(26.7f, 7.f, true);
+        };
+        for (int i = 0; i < 20; ++i) htick(-0.5f);
+        for (int i = 0; i < 120; ++i) htick(-0.2f);
+        const float dis0 = h.holidayDischargeH(), p0 = h.Vout_max();
+        for (int i = 0; i < 900; ++i) htick(-0.2f);
+        CHECK(std::fabs(h.holidayDischargeH() - dis0) < 1e-5f && std::fabs(h.Vout_max() - p0) < 1e-4f,
+              "constant -0.2 A from -0.5 A: 0 h discharge (got %.4f) and 0 V pin drift (%.4f -> %.4f)",
+              h.holidayDischargeH() - dis0, p0, h.Vout_max());
+        for (int i = 0; i < 120; ++i) htick(-0.21f);
+        CHECK(h.holidayDischargeH() > dis0 + 0.05f && h.Vout_max() > p0 + 0.01f,
+              "-0.21 A counts as discharge and raises vpack_pin");
+    }
+
+    // Enabling partial hold between 12 s cell frames in CV HOLD cuts ilim on the next 4 s ibat frame (no stale _cvIbat)
+    {
+        ChargerRtc r3{};
+        BatteryCharger cv;
+        cv.params = c.params;
+        cv.params.cv_hold_max_s = 5400;
+        setWallClockUs(1'000'000ULL);
+        r3.magic = ChargerRtc::MAGIC, r3.fullAgeS = 3600, r3.bmsRef = 245.f, r3.override_ = 2, r3.sum = r3.checksum();
+        r3.bmsOff = 0.f, r3.offSum = r3.offChecksum();
+        cv.attachRtc(&r3);
+        cv.beginBms(true, false);
+        cv.termCond.reset();
+        for (int k = 0; k < 14; ++k) {
+            setWallClockUs(loopWallClockUs_ + 12'000'000ULL);
+            cv.bmsCharge(244.f);
+            cv.bmsIbat(4.f);
+            cv.bmsVcellHigh(k < 10 ? 3.45f : 3.49f);
+            cv.update(27.8f, 4.f, true);
+        }
+        CHECK(cv.termCond.cvHold(), "CV hold active before holiday override");
+        const float limBefore = cv.Iout_max();
+        cv.setHolidayOverride(1);
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL); // 4 s later: new ibat frame, no new cell frame yet
+        cv.bmsIbat(4.f);
+        cv.update(27.8f, 4.f, true);
+        CHECK(cv.partialHold() && cv.Iout_max() < limBefore - 0.5f,
+              "partial hold in CV HOLD cuts ilim on the first ibat frame (%.3f -> %.3f A)", limBefore, cv.Iout_max());
+    }
+
+    // Malformed iout_max (< 0 or non-finite) fails BatChargerParams::load()
+    for (const char *badVal : {"-2", "nan", "inf"}) {
+        ConfFile cf{{{"vout_max", "29"}, {"cv_eoc", "3.5"}, {"cv_float", "3.35"}, {"bat_c", "245"}, {"iout_max", badVal}}};
+        BatChargerParams bp;
+        bool threw = false;
+        try { bp.load(cf); } catch (...) { threw = true; }
+        CHECK(threw, "iout_max='%s' rejected by load()", badVal);
+    }
+}
+
 int main() {
     test_late_cap_release_keeps_ilim();
     test_stale_full_live_gap();
@@ -2758,6 +2888,7 @@ int main() {
     test_reboot_restored_full_level();
     test_hot_terminated_stays_float();
     test_reboot_unevaluable_releases();
+    test_partial_hold_no_above_ceiling_drain();
     printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

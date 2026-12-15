@@ -24,9 +24,14 @@ keeps the pack in the 80–100 % window.
   charger then holds the pack there by load-following: on every BMS `ibat`
   frame, the pin steps by up to 20 mV (4 mV/A, 0.2 A deadband) so the pack
   current goes to a small target and the converter covers the load only.
-- The charger trims the target by the Ah error (±1 A at 2 Ah off the ceiling),
-  so a BMS current offset inside the deadband cannot walk the SoC away over the
-  week.
+- At or above the ceiling the target stays at 0 A (0.2 A deadband), so the
+  converter covers the load while night or low-PV loads bring an over-full pack
+  down; current up to +0.2 A inside the deadband is not corrected above the
+  ceiling. Below the ceiling the target rises with the Ah error up to +1 A at
+  2 Ah below the ceiling (0.2 A deadband), so while PV covers the load and the
+  converter drives the bus without a tighter limit, a small discharge or a
+  negative `ibat` drift in the measured deficit refills instead of walking down
+  to the release point over the week.
 - The hold starts from the measured bus voltage and only steps while the
   converter drives the bus (not at night).
 - The pin may fall to
@@ -67,10 +72,9 @@ applies a ceiling automatically:
 
 - The charger measures the mean discharge current of the pack in consecutive
   24 h windows on its own uptime clock: the Ah discharged while the BMS `ibat`
-  was below −0.2 A, divided by the time it was. Charging is ignored, so a full
-  charge is not counted as activity, and neither is discharge caused by the
-  hold itself while it drains the pack down to the ceiling. A window is quiet
-  when this mean (taken over at least 2 h) stays below `holiday_ibat`.
+  was below −0.2 A (outside the hold's deadband), divided by the time it was.
+  Charging is ignored, so a full charge is not counted as activity. A window is
+  quiet when this mean (taken over at least 2 h) stays below `holiday_ibat`.
 - A window is only evaluated when live `ibat` data covered at least 80 % of it
   (a gap of more than 60 s between frames counts as not covered) and, if the
   pack discharged for 2 h or more, the `ibat` reading changed in at least 5 %
@@ -89,10 +93,10 @@ applies a ceiling automatically:
   cycles between about 50 and 60 % SoC. That lies on the same calendar-aging
   plateau as lower storage levels and below the step near 70 % (see
   [LFP longevity](lfp-longevity.md)), and it keeps several
-  days of base-load reserve. The hold refills towards the ceiling at no more
-  than 1 A, so a base load that discharges more overnight than that refills
-  during the day slides the pack down to the release point, where normal
-  charging takes it back up to the ceiling.
+  days of base-load reserve. The hold refills towards the ceiling with a target
+  of up to 1 A (0.2 A deadband), so a base load that discharges more overnight
+  than that refills during the day slides the pack down to the release point,
+  where normal charging takes it back up to the ceiling.
 - Holiday mode ends when a window closes with a mean at or above
   `holiday_ibat`, or earlier, as soon as the running window has discharged for
   3 h at a mean above 1.2 × `holiday_ibat`. The pack then charges to full again

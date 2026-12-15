@@ -114,6 +114,7 @@ struct BatChargerParams {
         }
 
         Iout_lim = chargerConf.getFloat(chargerConf.aliasKey("iout_max", "ibat_max"), 20.f, true); // iout = ibat + iload
+        assert_throw(std::isfinite(Iout_lim) && Iout_lim >= 0.f, "iout_max must be >= 0");
         Ibat_pack_max = chargerConf.getFloat("ibat_pack_max", NAN);
         // each unit's limit floors at IOUT_LIM_FLOOR (0.25 A): 3 units can't go below 0.75 A
         assert_throw(!chargerConf.has("ibat_pack_max") || (std::isfinite(Ibat_pack_max) && Ibat_pack_max >= 1.f),
@@ -691,7 +692,7 @@ class BatteryCharger {
     static constexpr time_us BOOT_IDLE_US = 120ULL * 1000000ULL;
     static constexpr time_us HOLIDAY_DAY_US = 86400ULL * 1000000ULL;
     static constexpr time_us HOLIDAY_GAP_US = 60ULL * 1000000ULL; // longer tick or ibat-frame gap: not covered
-    static constexpr float HOLIDAY_DIS_A = 0.2f; // [A] discharge below this counts
+    static constexpr float HOLIDAY_DIS_A = 0.2f, DEADBAND_EPS_A = 1e-4f; // [A] discharge below this counts; EWMA ULP margin
     static constexpr float HOLIDAY_MIN_DIS_S = 2 * 3600; // discharge time for an evaluable bucket
     static constexpr float HOLIDAY_EXIT_MIN_S = 3 * 3600, HOLIDAY_EXIT_K = 1.2f; // in-bucket exit: mean > K * holiday_ibat
     static constexpr float BAL_TEMP_MAX = 35.f; // [°C] balance runs deferred above (LFP storage range 0..35 °C)
@@ -991,7 +992,7 @@ public:
     }
 
     // Holiday detection, per 24 h bucket: mean discharge current (ibat < -0.2 A) over the time it
-    // discharged (at least 2 h). Charging and the partial hold's own drain are ignored. A bucket is evaluable
+    // discharged (at least 2 h). Charging is ignored. A bucket is evaluable
     // with >= 80 % ibat coverage and, after >= 2 h of discharge, a changing ibat (a stuck reading is not quiet);
     // an unevaluable one pauses the streak, two in a row reset it unless on holiday. holiday_days quiet buckets enter; a
     // mean above holiday_ibat ends it (in the running bucket after 3 h above 1.2 holiday_ibat).
@@ -1008,8 +1009,6 @@ public:
         time_us dt = now - _hLastUs;
         _hLastUs = now;
         float ibat = batSt.ibatSmoothed();
-        float t = _partialHold ? _holdIbatTarget() : 0.f;
-        if (t < 0.f && ibat >= t - HOLIDAY_DIS_A) ibat = 0.f; // the hold's own drain; beyond it the converter is out
         bool fresh = ibatFresh();
         if (batSt.ibat_t != _hLastT) {
             _hLastT = batSt.ibat_t;
@@ -1020,7 +1019,7 @@ public:
         if (dt <= HOLIDAY_GAP_US && fresh && now - _ibatSeenUs <= HOLIDAY_GAP_US && std::isfinite(ibat)) {
             float s = dt * 1e-6f;
             _hCovS += s;
-            if (ibat < -HOLIDAY_DIS_A) { _hDisS += s; _hDisAh -= ibat * s * (1.f / 3600.f); }
+            if (ibat < -(HOLIDAY_DIS_A + DEADBAND_EPS_A)) { _hDisS += s; _hDisAh -= ibat * s * (1.f / 3600.f); }
         }
         float mean = holidayMeanA();
         if (_holiday && _hDisS >= HOLIDAY_EXIT_MIN_S && mean > HOLIDAY_EXIT_K * params.holiday_ibat) {
@@ -1223,7 +1222,7 @@ public:
                           : 0.1f;
         floor = fmaxf(floor, 0.1f);
         float err = ibat - ibatTarget;
-        float step = fabsf(err) > DEADBAND_A ? fminf(fmaxf(-err * GAIN_V_PER_A, -STEP_MAX_V), STEP_MAX_V) : 0.f;
+        float step = fabsf(err) > DEADBAND_A + DEADBAND_EPS_A ? fminf(fmaxf(-err * GAIN_V_PER_A, -STEP_MAX_V), STEP_MAX_V) : 0.f;
         vpack_pin = fminf(fmaxf(vpack_pin + step, floor), params.Vbat_max);
     }
 
@@ -1291,10 +1290,10 @@ public:
         if (frame == _lastIbatFrameUs) return;
         _lastIbatFrameUs = frame;
         if (!step) return;
-        const float prev = _cvIlim.load(RLX);
-        float lim = fminf(fminf(prev + fminf(G * (_cvIbat - ibat), STEP_UP_A), iout + HEADROOM_A), params.Iout_lim);
+        const float prev = _cvIlim.load(RLX), tgt = fminf(_cvIbat, ibatCap);
+        float lim = fminf(fminf(prev + fminf(G * (tgt - ibat), STEP_UP_A), iout + HEADROOM_A), params.Iout_lim);
         lim = fmaxf(lim, IOUT_LIM_FLOOR);
-        ESP_LOGD("charger", "cv hold: ibat %.2f -> %.2f A, ilim %.2f -> %.2f A", ibat, _cvIbat, prev, lim);
+        ESP_LOGD("charger", "cv hold: ibat %.2f -> %.2f A, ilim %.2f -> %.2f A", ibat, tgt, prev, lim);
         _cvIlim.store(lim, RLX);
         static uint32_t floorT = 0; // wallClockTicks() | 1 of the last floor warning, 0 = condition off
         if (lim > IOUT_LIM_FLOOR || batSt.vcell_high <= params.cv_eoc) floorT = 0;
@@ -1351,16 +1350,18 @@ public:
     }
 
     // Pack-current target of the hold, the strictest of: cold 0 A; hot the derated iout_max; ibat_pack_max; partial
-    // a trim towards the Ah ceiling so a BMS current offset inside the deadband can't walk the SoC
-    // away over a week (0.2 A is 34 Ah / 12 % in 7 days on 280 Ah), ±1 A at 2 Ah off.
+    // 0 A at or above the Ah ceiling (0.2 A deadband), and up to +1 A at 2 Ah below it so, while PV covers the load
+    // with authority and no tighter limit, a small discharge or negative ibat drift in the measured deficit refills
+    // instead of walking down to the release band.
     [[nodiscard]] float _holdIbatTarget() const {
         float t = INFINITY;
         if (_coldBlocked) t = 0.f;
-        if (std::isfinite(_hotScale)) t = fminf(t, params.Iout_lim * _hotScale);
+        if (std::isfinite(_hotScale))
+            t = fminf(t, std::isfinite(params.Iout_lim) ? fmaxf(params.Iout_lim, 0.f) * _hotScale : 0.f);
         if (params.Ibat_pack_max > 0.f) t = fminf(t, params.Ibat_pack_max);
         if (_partialHold) {
             float ceilAh = (1.f - ceiling()) * params.Cbat;
-            t = fminf(t, fminf(fmaxf((batSt.coulombCounter.deficit() - ceilAh) * 0.5f, -1.f), 1.f));
+            t = fminf(t, fminf(fmaxf((batSt.coulombCounter.deficit() - ceilAh) * 0.5f, 0.f), 1.f));
         }
         return t;
     }
