@@ -55,17 +55,25 @@ def complete(r, dev):
     return r.get("host") == dev and all(k in r for k in ("internal", "dma", "pmini", "uptime"))
 
 
-def alloc_fails(log_path, dev, since):
-    """`heap: alloc failed` lines of dev logged after since (UTC), from the havan console log."""
-    hits = []
+def alloc_fails(log_path, dev, since, ota_window=900):
+    """`heap: alloc failed` lines of dev logged after since (UTC), from the havan console log and its last rotation.
+    Each hit is (line, time of an `ota:` line of dev up to ota_window s before it, or None)."""
+    hits, ota_t = [], None
     try:
-        with open(log_path, errors="replace") as f:
-            for line in f:
-                if f" {dev}: " in line and "alloc failed" in line:
+        for path in (log_path + ".1", log_path):
+            if not os.path.exists(path) and path != log_path:
+                continue
+            with open(path, errors="replace") as f:
+                for line in f:
+                    if f" {dev}: " not in line:
+                        continue
                     m = re.match(r"(\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d)", line)
                     t = dt.datetime.fromisoformat(m.group(1).replace(" ", "T")).replace(tzinfo=dt.timezone.utc) if m else None
-                    if t is None or t >= since:
-                        hits.append(line.strip()[:200])
+                    if " ota: " in line and t:
+                        ota_t = t
+                    elif "alloc failed" in line and (t is None or t >= since):
+                        near = ota_t if ota_t and t and (t - ota_t).total_seconds() <= ota_window else None
+                        hits.append((line.strip()[:200], near))
     except OSError as e:
         return None, str(e)
     return hits, None
@@ -146,7 +154,9 @@ def main():
             r["alloc_fails"] = len(fails)
         prev = [x for x in rows if x.get("dev") == dev]
         if r["ok"] and prev and prev[-1].get("uptime") and r["uptime"] < prev[-1]["uptime"]:
-            post(args, f"pmini trial: {dev} rebooted (uptime {prev[-1]['uptime']} -> {r['uptime']} s), min-ever restarted")
+            v0, v1 = prev[-1].get("version"), r.get("version")
+            post(args, f"pmini trial: {dev} rebooted (uptime {prev[-1]['uptime']} -> {r['uptime']} s), min-ever restarted"
+                       + (f"; new image {v0} -> {v1}: OTA during the trial, readings from here are on another build" if v0 != v1 else ""))
         rows.append(r)
         with open(args.out, "a") as f:
             f.write(json.dumps(r) + "\n")
@@ -173,7 +183,10 @@ def main():
         why = []
         if r["internal"][1] < args.min_int: why.append(f"INTERNAL min-ever {r['internal'][1]} < {args.min_int}")
         if r["dma"][1] < args.min_dma: why.append(f"DMA min-ever {r['dma'][1]} < {args.min_dma}")
-        if r.get("alloc_fails"): why.append(f"{r['alloc_fails']} alloc-failed lines: {fails[-1]}")
+        if r.get("alloc_fails"):
+            line, ota = fails[-1]
+            why.append(f"{r['alloc_fails']} alloc-failed lines: {line}" + (
+                f" (OTA activity on {dev} at {ota:%H:%M:%S} UTC just before: confounded, not a pmini result)" if ota else ""))
         if why:
             rc = 1
             revert(args, "; ".join(why))
