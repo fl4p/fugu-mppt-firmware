@@ -38,7 +38,7 @@ The following keys set the voltage, current and power limits:
 |----------------------------|------|-------|---------|---------------------------------------------------|
 | `hv_max`                   | V    | float | (required) | Maximum HV-side voltage before protection cutout       |
 | `lv_max`                   | V    | float | (required) | Maximum LV-side voltage before protection cutout       |
-| `vin_min`                  | V    | float | (required) | Input-voltage regulation floor; must be below the Vin max. In MPPT, PSU and PV emulator mode the Vin controller reduces duty to keep Vin ≥ `vin_min` (a buck in DCM also keeps Vin ≥ about 1.18 × Vout, see [Diode emulation](../../internals/diode-emulation.md#ls-minimum-pulse-near-unity-ratio)). Not a trip, and not applied in manual PWM. The hard supply undervoltage stop is fixed at ~9 V |
+| `vin_min`                  | V    | float | (required) | Input-voltage regulation floor; must be below the Vin max. In MPPT, PSU and PV emulator mode the Vin controller reduces duty to keep Vin ≥ `vin_min` (a buck in DCM also keeps Vin ≥ about 1.18 × Vout, see [LS minimum pulse](../../internals/ls-min-pulse.md)). Not a trip, and not applied in manual PWM. The hard supply undervoltage stop is fixed at ~9 V |
 | `hv_i_max`                 | A    | float | (required) | Maximum HV-side current                           |
 | `lv_i_max`                 | A    | float | (required) | Maximum LV-side current                           |
 | `iout_short`               | A    | float | (required) | Output short-circuit threshold: Iout above this with Vout below 1 V |

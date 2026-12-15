@@ -44,7 +44,7 @@ description: "Rules of manual PWM, PSU and PV emulator mode: limits, start block
   with the default `boot_refresh_ns` (start-block reason `minpulse-M`). The command is accepted and the converter
   starts once Vin is high enough. Running in DCM, it holds Vin at or above `Vout / M_start`, so with a weak input the
   output sags below the setpoint; with an input that does not give way it stops (`minpulse-M`). See
-  [LS minimum pulse near unity ratio](diode-emulation.md#ls-minimum-pulse-near-unity-ratio).
+  [LS minimum pulse near unity ratio](ls-min-pulse.md).
 - Output over-voltage and supply under-voltage trips retry fast. Within 60 s, the first 4 trips retry after 100 ms,
   trips 5–8 use the normal backoff, and the 9th latches the output off (`psu` shows the latch). Other faults use their
   normal backoff. Any mode command (`psu <V>`, `psu off`, `mppt`, `dc`) clears the latch.

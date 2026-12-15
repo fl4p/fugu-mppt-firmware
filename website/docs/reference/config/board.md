@@ -81,7 +81,7 @@ These keys set the switching frequency and the wiring of the half-bridge gate dr
 | `pwm_enable_level` | `high`, `low` | enum | — | Required with `pwm_enable_pin`. Choose the level that allows switching |
 | `pwm_in`                | GPIO | int    | —       | Gate driver IN pin (InEn mode, required)       |
 | `pwm_en`                | GPIO | int    | —       | Required EN switching input in InEn mode. Low turns both gates off.       |
-| `boot_refresh_ns`       | ns   | float  | 2000    | Min *realized* LS on-time to refresh HS bootstrap cap; `pwm_deadtime_hl_ns` is reserved on top. Also sets the buck's highest Vout/Vin ratio in DCM ([LS minimum pulse](../../internals/diode-emulation.md#ls-minimum-pulse-near-unity-ratio)) |
+| `boot_refresh_ns`       | ns   | float  | 2000    | Min *realized* LS on-time to refresh HS bootstrap cap; `pwm_deadtime_hl_ns` is reserved on top. Also sets the buck's highest Vout/Vin ratio in DCM ([LS minimum pulse](../../internals/ls-min-pulse.md)) |
 | `bf_pump`               | of period less dead time | float | 0.2 | Boost only: HS (rectifier) pulse width while sync rect is still off, which pumps a backflow gate charged from the HS driver output (boards with D8 on HO). Pulses only in automatic duty, while the HV side reads above 3 V (filtered and its last two samples; a short gets none) and 1 V below the LV side; 0 = off, capped at 0.3 and at the free part of the period ([details](../../internals/diode-emulation.md#backflow-gate-pump-in-boost)) |
 | `pwm_fault_pin`         | GPIO | int    | 255     | GPIO for HW OST brake (MCPWM); 255 = disabled  |
 | `pwm_fault_active_high` |      | bool   | 0       | 1 if fault asserts high, 0 if low              |
