@@ -80,7 +80,7 @@ main-checkout build: it carries other sessions' uncommitted edits.
 ../fugu-fleet-wt/build/fleet/fugu-firmware.bin -n`, then without `-n`. Devices go one after the other; a failure stops
 the rest. It reads the broker and credentials from `etc/mqtt.env` (main checkout's as fallback), tunnels through
 `havan-ts` when the broker is not directly reachable, locks onto the exact hostname and runs pre-flight checks (also in
-`-n`): the device's own `lock.sh` lock held by another caller (refused; `--ignore-device-lock`), its own checkout behind origin/main in the OTA tooling or with `etc/fugu`/`etc/idf-devtools` checked out
+`-n`): the device's own `lock.sh` lock held by another caller or parked, also with a dead holder pid (refused, prints the park reason; `--ignore-device-lock`), the last `fugu` channel messages of the past 72 h naming the device (information only; `channel: unverified` when the log is unreadable), its own checkout behind origin/main in the OTA tooling or with `etc/fugu`/`etc/idf-devtools` checked out
 behind their pins (refused unless `--allow-stale-tools`; a stale checkout once lost a failed OTA's ELF), image flags (from the image's sha-matched sidecar, else `config/sdkconfig.json` in its build dir; a copied .bin
 without either is gate-driver UNVERIFIED), a `PENDING_VERIFY` running image, a `-dirty` image (refused for fry/flat unless `--allow-dirty` when the tree it was built in has
 uncommitted firmware inputs; non-firmware dirt does not block), conf keys the image fails setup on (renamed, moved or role
@@ -407,6 +407,8 @@ from stdin over one connection (best for scripted/agent use — one connect, rep
 auto-selected when no mode flag is given and stdin is piped, so a heredoc just works),
 and the default (a transport but no mode flag) is an
 interactive REPL. With no args at all it scans every transport for devices.
+**Trials on fry/flat:** a trial or experiment that outlasts the session (a conf trial watched by a timer, a multi-day soak) takes the device lock and parks it: `lock.sh acquire fry "<trial>"`, then `lock.sh park fry "<trial> until <UTC>"`. `ota_mqtt.py` refuses a parked lock even after the parking session has ended; a memory note or channel message alone does not (2026-12-14: an OTA ended a 2-day trial on fry). Other tools do not check parking (`lock.sh acquire` of a lock whose holder pid is dead takes it without printing the park reason), so read `ls /tmp/claude-locks/fry.lock/parked` before taking fry's lock. Locks and the channel log are local to this Mac. At the end, the parking session runs `lock.sh unpark fry` and `lock.sh release fry`; a later session ends it with `lock.sh acquire fry` (takes over the dead holder) and `lock.sh release fry`.
+
 **Lock guard:** state-changing commands (anything not in the firmware's `kRoCmds` list in
 `src/console/con_guard.h` plus host-side `peek`/`sym`/`coredump info|get`/`pwr` reads; unknown commands
 count as state-changing) to a hostname in `etc/protected-devices` (fry, flat; `$FUGU_PROTECTED`

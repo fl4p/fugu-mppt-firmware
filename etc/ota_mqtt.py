@@ -575,9 +575,70 @@ def run_device(args, name, *rest):
         return 2
 
 
+def lock_parked(held):
+    """Park reason (non-empty str) when the lock named in a `HELD <name> ...` line is parked, False when not,
+    None when that cannot be told."""
+    try:
+        canon = held.split()[1]
+        if not re.fullmatch(r'[A-Za-z0-9._-]+', canon):
+            return None
+        lp = os.path.join(os.environ.get('AGENT_LOCK_DIR', '/tmp/claude-locks'), f'{canon}.lock')
+        if not os.path.isdir(lp):
+            return None
+        with open(os.path.join(lp, 'parked')) as f:
+            return ' '.join(f.read().splitlines()[1:]).strip() or 'no reason given'
+    except FileNotFoundError:
+        return False
+    except (OSError, IndexError, UnicodeDecodeError):
+        return None
+
+
+CHANNEL_LOG = '/tmp/claude-channels/fugu.ndjson'
+
+
+def channel_mentions(name, path=CHANNEL_LOG, hours=72.0, last=4, now=None):
+    """The last `last` (ts, from, text) messages of the channel log from the past `hours` that mention `name`;
+    None when the log cannot be read."""
+    pat = re.compile(rf'(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])', re.I)
+    since = (time.time() if now is None else now) - hours * 3600
+    hits = []
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                try:
+                    m = json.loads(line)
+                    ts, text = float(m.get('ts', 0)), str(m.get('text', ''))
+                except (ValueError, TypeError, AttributeError):
+                    continue
+                if since <= ts < since + (hours + 24) * 3600 and pat.search(text):
+                    hits.append((ts, str(m.get('from', '?')), text))
+    except OSError:
+        return None
+    return hits[-last:]
+
+
+def print_channel_mentions(name, path=CHANNEL_LOG):
+    try:
+        hits = channel_mentions(name, path)
+    except Exception:  # information only: never stops the OTA
+        hits = None
+    if hits is None:
+        print(f'channel: unverified (cannot read {path})')
+        return
+    if not hits:
+        print(f'channel fugu: nothing about {name} in the past 72 h')
+        return
+    print(f'channel fugu: last {len(hits)} message(s) about {name} (72 h), check for a running trial:')
+    for ts, frm, text in hits:
+        t = datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime('%m-%d %H:%MZ')
+        text = ' '.join(text.split())
+        print(f'  {t} {frm}: {text[:240]}{"…" if len(text) > 240 else ""}')
+
+
 def device_lock_check(args, name, run=subprocess.run):
     """False (dry-run: would_refuse) when the device's own lock.sh lock is held by someone other than the caller
-    (the agent running this tool, so no AGENT_LOCK_OWNER_PID), or its state cannot be told."""
+    (the agent running this tool, so no AGENT_LOCK_OWNER_PID), parked (also with a dead holder pid), or its state
+    cannot be told."""
     if getattr(args, 'ignore_device_lock', False):
         return True
     deadline = time.monotonic() + getattr(args, 'lock_wait', 0.0)
@@ -594,12 +655,17 @@ def device_lock_check(args, name, run=subprocess.run):
                 return True  # the device has no lock
             if r.returncode == 0 and lines and lines[0].startswith('FREE '):
                 return True
-            if r.returncode == 1 and held and held.endswith('[stale — holder pid dead]') and not flagged:
+            stale = r.returncode == 1 and held and held.endswith('[stale — holder pid dead]')
+            parked = lock_parked(held) if stale else None  # status hides parking of a stale lock
+            if stale and not flagged and parked is False:
                 return True
             if r.returncode == 1 and held:
                 m = run([LOCK_SH, 'mine', name, '--quiet'], capture_output=True, text=True, timeout=30, env=env)
                 if m.returncode == 0:
                     return True
+                if stale:
+                    out += f'\nPARKED, holder pid dead (a trial may still run): {parked}' if parked else \
+                        '\npark state unverified' if parked is None else ''
                 why = f'held by another caller:\n{out}' if m.returncode == 1 else \
                     f'held, ownership unverified (mine exit {m.returncode}):\n{out}'
             else:
@@ -609,8 +675,9 @@ def device_lock_check(args, name, run=subprocess.run):
         if time.monotonic() >= deadline:
             break
         time.sleep(min(10.0, max(0.0, deadline - time.monotonic())))
-    print(f'⛔ device lock {name} {why}\n   take it (lock.sh acquire {name}) or ask its holder; '
-          f'--ignore-device-lock overrides')
+    hint = 'a trial or experiment is parked on it: ask its owner (channel fugu) before taking it' \
+        if 'PARKED' in (why or '') else f'take it (lock.sh acquire {name}) or ask its holder'
+    print(f'⛔ device lock {name} {why}\n   {hint}; --ignore-device-lock overrides')
     if args.dry_run:
         args.would_refuse = True
         return True
@@ -620,6 +687,7 @@ def device_lock_check(args, name, run=subprocess.run):
 def preflight(args, con, tap, name, image, before):
     """guards() plus device lock, activity, RTC layout and the last OTA record. Returns False to stop."""
     ok = device_lock_check(args, name)
+    print_channel_mentions(name)
     ok = guards(args, con, image, before, name) and ok
     ok = conf_keys_check(args, con, name) and ok
     busy = []

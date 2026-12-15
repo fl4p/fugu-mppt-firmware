@@ -99,6 +99,18 @@ class Guards(unittest.TestCase):
 class DeviceLock(unittest.TestCase):
     """device_lock_check against a fake lock.sh: (status exit, status text, mine exit)."""
 
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        os.mkdir(os.path.join(self.dir.name, 'x.lock'))
+        p = patch.dict(os.environ, {'AGENT_LOCK_DIR': self.dir.name})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def park(self, reason='tele trial until 12-16 12:00Z'):
+        with open(os.path.join(self.dir.name, 'x.lock', 'parked'), 'w') as f:
+            f.write(f'1797300000\n{reason}\n')
+
     @staticmethod
     def fake(st_rc, st_out, mine_rc=1, boom=False):
         calls = []
@@ -140,6 +152,29 @@ class DeviceLock(unittest.TestCase):
         self.assertFalse(self.check(False, 1, 'FREE bench-139c (but FLAGGED — acquire will refuse)')[0])
         self.assertFalse(self.check(False, 1, 'HELD x by pid 5 [lease EXPIRED 3m ago -- takeable]')[0])
 
+    def test_stale_parked_refused(self):
+        stale = 'HELD x by pid 1, session <none> [stale — holder pid dead]'
+        self.assertTrue(self.check(False, 1, stale)[0])  # unparked, unflagged: free to take
+        self.park()
+        a = NS(dry_run=False, would_refuse=False, lock_wait=0.0, ignore_device_lock=False)
+        run, _ = self.fake(1, stale)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertFalse(M.device_lock_check(a, 'x', run=run))
+        self.assertIn('tele trial until 12-16 12:00Z', buf.getvalue())
+        self.assertIn('ask its owner', buf.getvalue())
+        self.assertEqual(self.check(True, 1, stale)[:2], (True, True))
+        self.assertTrue(self.check(False, 1, stale, mine_rc=0)[0])  # the parker itself
+        a.ignore_device_lock = True
+        self.assertTrue(M.device_lock_check(a, 'x', run=run))
+
+    def test_stale_park_state_unevaluable_refused(self):
+        stale = 'HELD {} by pid 1 [stale — holder pid dead]'
+        self.assertFalse(self.check(False, 1, stale.format('gone'))[0])  # lock dir vanished
+        self.assertFalse(self.check(False, 1, stale.format('a/b'))[0])
+        os.mkdir(os.path.join(self.dir.name, 'x.lock', 'parked'))  # unreadable as a file
+        self.assertFalse(self.check(False, 1, stale.format('x'))[0])
+
     def test_lock_wait_polls_until_free(self):
         a = NS(dry_run=False, would_refuse=False, lock_wait=5.0, ignore_device_lock=False)
         seq = iter([NS(returncode=1, stdout='HELD x by pid 5', stderr=''), NS(returncode=1, stdout='', stderr=''),
@@ -165,6 +200,45 @@ class DeviceLock(unittest.TestCase):
         run, calls = self.fake(1, 'HELD x by pid 5')
         self.assertTrue(M.device_lock_check(a, 'bench139c', run=run))
         self.assertEqual(calls, [])
+
+
+class ChannelMentions(unittest.TestCase):
+    def log(self, rows):
+        fd, p = tempfile.mkstemp(suffix='.ndjson')
+        with os.fdopen(fd, 'w') as f:
+            for r in rows:
+                f.write((r if isinstance(r, str) else __import__('json').dumps(r)) + '\n')
+        self.addCleanup(os.unlink, p)
+        return p
+
+    def test_filter_window_and_last(self):
+        now = 1_800_000_000
+        p = self.log([{'from': 'a', 'ts': now - 80 * 3600, 'text': 'fry trial old'},
+                      {'from': 'b', 'ts': now - 3600, 'text': 'started tele trial on fry until Tue'},
+                      {'from': 'c', 'ts': now - 60, 'text': 'flat OTA done; frying pan, fryer'},
+                      'not json', '{"ts": "x"}',
+                      {'from': 'd', 'ts': now - 30, 'text': 'FRY: OTA after 14:13Z'},
+                      {'from': 'e', 'ts': now - 20, 'text': 'image fry-brk1-1754 on bench139c'},
+                      {'from': 'f', 'ts': 1e20, 'text': 'fry far future'}, '{"ts": Infinity, "text": "fry"}'])
+        hits = M.channel_mentions('fry', p, now=now)
+        self.assertEqual([h[1] for h in hits], ['b', 'd', 'e'])
+        self.assertEqual([h[1] for h in M.channel_mentions('fry', p, now=now, last=1)], ['e'])
+        self.assertEqual(M.channel_mentions('flu', p, now=now), [])
+
+    def test_missing_file_is_unverified_not_empty(self):
+        self.assertIsNone(M.channel_mentions('fry', '/nonexistent/fugu.ndjson'))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            M.print_channel_mentions('fry', '/nonexistent/fugu.ndjson')
+        self.assertEqual(buf.getvalue().count('\n'), 1)
+        self.assertIn('channel: unverified', buf.getvalue())
+
+    def test_print_lists_messages(self):
+        p = self.log([{'from': 'pmini', 'ts': time.time() - 60, 'text': 'fry tele trial\nwatched by havan'}])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            M.print_channel_mentions('fry', p)
+        self.assertIn('pmini: fry tele trial watched by havan', buf.getvalue())
 
 
 class FakeConfCon:
