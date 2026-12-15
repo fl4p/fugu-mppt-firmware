@@ -13,6 +13,12 @@ Rules in the root CLAUDE.md ("Documentation site") apply; this file adds the tra
 - **Moving a section to another page:** search `docs/` for the bare `#anchor`, not the page
   path. Links from the same folder (`](termination.md#x)`) miss a path search. Keep a guide
   page's anchors when you shorten its headings (`## Tail current {#the-tail_c_rate-parameter}`).
+- **Splitting a long page** (charger, protection, peak-scan): move whole sections to new pages next
+  to it (`sidebar_position` 5.31, 5.32 after 5.3), each with the config line and a one-line intro
+  linking the parent; leave a short summary under the old heading so its anchor resolves; repoint
+  incoming links to the new page; add each new page to `TOPICS` and to `ALSO` in both directions
+  (parent and new page), then `npm run xlink`. Code-check the summaries and the moved text: every
+  split so far found errors in both.
 - **Internals pages open with a config line** under the H1, linking the `.conf` reference
   pages for that topic: ``*Configuration: [`x.conf`](../reference/config/x.md), …*``.
   Add one to a new internals page.
