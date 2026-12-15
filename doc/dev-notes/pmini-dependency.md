@@ -167,3 +167,16 @@ stays only as a backstop (7168 B). Watcher verdict gap moved from INTERNAL to DM
 DMA 7472 B; flat on 1738 up 1.2 h: 13364 / 9192 B). havan `pmini-trial.timer` every 30 min to 12-16 14:13 UTC,
 log `~/pv/pmini-trial2.jsonl`. First reading 14:15: fry 8432 / 7472 B (pmini -740 B, DMA -0, 247 batches, max
 pack 166 ms), teleflush stack free 1664 B (pmini=0: ~2660); flat 13240 / 9068 B.
+
+Trial 2 ended 12-14 16:50 UTC, confounded: another session OTA'd 1755 (app + bootloader) to fry at 16:33, and right
+after the bootloader write fry logged `alloc failed 1700 B caps 0x1800 task wifi`; flat (pmini=0) logged the same
+failure after its own bootloader write at 16:44. Lows before the OTA (2.3 h, pmini on): fry 7916 / 6956 B, flat
+11924 / 7752 B.
+
+## fry trial 3 2026-12-15 (stopped at the first reading)
+
+fry on 1755, up 16.3 h, before: INTERNAL min-ever 9016, DMA 7520 B. `pmini 1` + `svc restart tele` at 08:57 UTC
+(26 h planned). First reading 08:59: INTERNAL 6388 (< 7168 backstop), DMA 5152 B; pmini's own counter -260 B,
+DMA -0, 236 batches. Reverted by the watcher. pmini's counter covers only the pack; the 2.4 KB DMA drop in those
+2 min is unattributed (tele restart, the watcher's own reads, or something allocating on top of pmini's persistent
+state). Watcher timer disabled.
