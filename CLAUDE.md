@@ -305,13 +305,17 @@ TSENS, BT) are skipped at runtime via `runningInQemu()` (`src/sys/qemu.h`).
 **Pre-push hook:** `etc/pre-push-tests.sh --install` (once per clone; worktrees share it). A push to main then runs,
 against the pushed commit on pgx93 (`PREPUSH_HOST`) through `offload`, the host tests whose sources include a changed
 file (`host-tests.sh --affected`) and, when CI's Python workflow would run, the Python suite (with node for the JS checks, as CI); a failure refuses the push
-(logs in `/tmp/prepush-<sha8>`, `SKIP_PREPUSH_TESTS=1` skips once). When CI's host tests would run, it also runs all mppt-sim
-scenarios on vup (`PREPUSH_SIM_HOST`; x86 + clang, matches CI where pgx93 and the Mac differ), and after a change to
-control code or the sim, the wx scenarios at shifted event times (`mppt-sim.sh --shift`, `SIM_TSHIFT`): a scenario that
+(logs in `/tmp/prepush-<sha8>`, `SKIP_PREPUSH_TESTS=1` skips once). When CI's host tests would run, it also runs on vup (`PREPUSH_SIM_HOST`;
+x86 + clang, matches CI where pgx93 and the Mac differ) the mppt-sim scenarios `mppt-sim.sh --affected` selects: none
+when the sim neither compiles (`clang++ -MM`) nor reads a changed file, else the quick ones (< 15 s by
+`test/host-stub/mppt-sim-times.txt`) plus the long ones of the families the change reaches (`src/charge/` → `cv-hold-*`,
+`wx-bms-*`, `wx-cloud-cv*`, `wx-ovl-*`; converter/selftest → none; anything else it compiles, the sim itself, its data or unlistable dependencies → all);
+`PREPUSH_FULL_SIM=1` runs all, CI always does; the PASS line names the selection. After a change to
+control code or the sim it runs the wx scenarios of that selection at shifted event times (`mppt-sim.sh --shift`, `SIM_TSHIFT`): a scenario that
 passes only at some shifts depends on where its events fall on the controller's clock; fix it, or add it to
 `SHIFT_FIXED` in `mppt-sim.sh` with the reason. When CI's firmware build would run, it also builds the fleet image on vup
 (ESP-IDF 6.0.3 at `~/esp/idf6.0.3`, incremental tree `~/.cache/prepush-fw`) and runs CI's fleet checks
-(RT path guard `etc/rt_callgraph.py check`, no TLS client, image layout; their limits are copied from the workflow). A run takes ~10 min, which can outlast GitHub's push connection:
+(RT path guard `etc/rt_callgraph.py check`, no TLS client, image layout; their limits are copied from the workflow). A run can take minutes (up to ~10 with the full sim), which can outlast GitHub's push connection:
 run `etc/pre-push-tests.sh --check` first (tests HEAD against origin/main), then push. A pass is recorded per tree of the tested paths, so that push, and one after a rebase over commits outside them, does not rerun it. The other firmware builds and the QEMU tests stay with CI.
 
 ## Architecture

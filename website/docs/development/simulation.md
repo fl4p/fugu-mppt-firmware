@@ -178,7 +178,9 @@ test/host-stub/mppt-sim.sh sanity wx-cloud    # build, run two scenarios
 test/host-stub/mppt-sim.sh --list             # print the default scenario list, no build
 OUT=/tmp/sim-b test/host-stub/mppt-sim.sh     # build to /tmp/sim-b
 /tmp/sim-b wx-shade2                          # run one scenario with the built binary
-test/host-stub/mppt-sim.sh -j 8 a b c         # eight scenarios at a time, output in order
+test/host-stub/mppt-sim.sh -j 8 a b c         # eight scenarios at a time, longest first, output in order
+test/host-stub/mppt-sim.sh -j 8 --quick       # the default list without the long scenarios (--long: only those)
+test/host-stub/mppt-sim.sh --affected src/charge/charger.h  # the scenarios a change needs, no build
 test/host-stub/mppt-sim.sh --shift "30 60 90" # each weather scenario three times, events 30, 60, 90 s later
 ```
 
@@ -193,6 +195,31 @@ that check an exact event order tied to the boot clock are listed in `SHIFT_FIXE
 The script runs every scenario it is given and exits non-zero if any failed. The default list takes about 30 CPU
 minutes. The `Host tests` GitHub workflow runs it in eight parallel shards on every push to `main` that changes
 `src/`, `test/host-stub/` or `config/`.
+
+### Scenario selection
+
+`test/host-stub/mppt-sim-times.txt` lists each default scenario's wall time (`<seconds> <scenario>`, one run each, 14 at
+a time on CI's x86 + clang). Scenarios of 15 s (`LONG_S`) or more are long, the others quick. A scenario missing from
+the file counts as quick.
+
+With `-j` the script starts the longest scenarios first (missing ones before all), which shortens a parallel run.
+Output stays in list order.
+
+`--affected FILE...` prints the scenarios a change to the repo-relative files needs, as a `# full N` or
+`# quick N + long M (families)` line followed by the names. It prints nothing when the simulator neither compiles a file
+(`clang++ -MM` of its sources) nor reads it at run time.
+
+| Changed file | Selection |
+|---|---|
+| none the simulator compiles or reads | nothing |
+| `src/charge/` | quick, plus the long `cv-hold-*`, `wx-bms-*`, `wx-cloud-cv*` and `wx-ovl-*` scenarios |
+| `src/converter/`, `src/pwm/backflow.h`, `src/selftest/` | quick (all `bf-`, `hs-`, `dcd-`, `mc-` and `rcal` scenarios are quick) |
+| any other file it compiles (control, ADC, math, conf, the plant headers) | all |
+| `mppt-sim.sh`, `mppt-sim.cpp`, `mppt-sim-times.txt`, `esp/sim_*`, `noise/`, `config/lab/vconv_mock/` | all |
+| dependencies cannot be listed (compiler fails) | all |
+
+Refresh the times when scenarios are added or get slower: on a host of CI's architecture and compiler, run
+`test/host-stub/mppt-sim.sh -j 14 --write-times`; it rewrites the file from that run's wall times (whole seconds).
 
 ### Scenarios
 

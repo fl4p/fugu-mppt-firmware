@@ -2,9 +2,13 @@
 # pre-push hook: before a push to main, run on an offload host (pgx93) against the pushed commit
 #  - the host tests (test/host-stub) whose sources or headers include a changed file,
 #  - the Python tests (test/host_py, etc/test_*.py) when CI would run them,
-#  - the wx sim scenarios at shifted event times (mppt-sim.sh --shift) when control code or the sim changed,
+#  - the wx scenarios of the sim selection (below) at shifted event times (mppt-sim.sh --shift) when control code or the
+#    sim changed,
 # and on vup.fabi.me (PREPUSH_SIM_HOST; x86 + clang like CI, whose results it matches where pgx93/Mac differ)
-#  - all mppt-sim scenarios when CI's host tests would run,
+#  - the mppt-sim scenarios the change needs (mppt-sim.sh --affected, clang -MM plus the files the sim reads): none when
+#    the sim neither builds nor reads a changed file, else the quick ones plus the long ones (mppt-sim-times.txt) of the
+#    families the change reaches, all for the sim's own code and data or when the dependencies cannot be listed;
+#    PREPUSH_FULL_SIM=1 runs all (CI always does). The PASS line names the selection,
 #  - the fleet build and its RT path guard (etc/rt_callgraph.py check, as CI) when CI's firmware build would run;
 #    ESP-IDF 6.0.3 at ~/esp/idf6.0.3 there (PREPUSH_IDF), the build tree persists in ~/.cache/prepush-fw.
 # Not run: other firmware builds, QEMU tests, docs. The host keeps a bare mirror (~/.cache/prepush-mirror.git) and
@@ -55,9 +59,9 @@ cleanup() {
 trap 'cleanup; exit 130' INT TERM HUP
 
 PASSD=$HOME/.cache/prepush-pass
-VER=$(cksum < "$0" | cut -d" " -f1)
+VER=$(cksum < "$0" | cut -d" " -f1)${PREPUSH_FULL_SIM:+-fullsim}
 check() { # $1 pushed sha, $2 remote sha
-  local sha=$1 base=$2 T rc=0 files host py sel sim shift fw src simpid= fwpid= stage
+  local sha=$1 base=$2 T rc=0 files host py sel sim shift fw src simpid= fwpid= stage simlbl= simsel= shsel= o
   local key
   key=$({ git ls-tree "$sha" src test config etc components main sdkconfig.defaults sdkconfig.defaults.esp32s3 sdkconfig.d \
     CMakeLists.txt idf_ext.py .github/workflows/firmware-build.yml website/docs/reference &&
@@ -68,9 +72,11 @@ check() { # $1 pushed sha, $2 remote sha
   fi
   files=$(git -c core.quotePath=false diff --no-renames --name-only "$base" "$sha") || return 1
   host=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|components/virtual-fat12/)')
-  py=$(printf '%s\n' "$files" | grep -E '^(etc/|test/host_py/|config/|src/)')
-  # CI's host-tests paths; the shift sweep: code the wx scenarios exercise, and the sim itself
+  py=$(printf '%s\n' "$files" | grep -E '^(etc/|test/host_py/|config/|src/|test/host-stub/mppt-sim)')
+  # CI's host-tests paths, narrowed below to the scenarios the change reaches (mppt-sim.sh --affected); the shift
+  # sweep: code the wx scenarios exercise, and the sim itself
   sim=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|config/)')
+  [ -z "$PREPUSH_FULL_SIM" ] || sim=${sim:-PREPUSH_FULL_SIM}
   shift=$(printf '%s\n' "$files" | grep -E '^(src/(control|charge|converter|adc|math|sim)/|test/host-stub/(mppt-sim|esp/sim_))')
   grep -q -- '--shift' <(git show "$sha:test/host-stub/mppt-sim.sh" 2>/dev/null) || shift=
   # CI's firmware-build paths that reach the fleet image
@@ -93,12 +99,29 @@ check() { # $1 pushed sha, $2 remote sha
   eval "$REAP"; git worktree prune
   T=$(mktemp -d "/tmp/prepush-${sha:0:8}-XXXX") || return 1
   CUR=$T
-  echo "pre-push: tests for ${sha:0:8} on $H${host:+ (host)}${py:+ (python)}${shift:+ (sim shifts)}${sim:+, $SH (sim)}${fw:+, $SH (fleet build)}" >&2
   # the submodules' pinned trees come from a local worktree, the commit with its history through the mirror
   git worktree add -q --detach "$T/wt" "$sha" &&
     { [ -z "$py" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init etc/fugu etc/idf-devtools; } &&
     { [ -z "$fw" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init --recursive components etc/idf-devtools; } ||
     { echo "pre-push: local checkout of ${sha:0:8} failed" >&2; rc=1; }
+  # the sim scenarios the change needs: none when the sim neither compiles nor reads a changed file; all when that
+  # cannot be told; the shift sweep takes the wx scenarios of that selection
+  if [ $rc = 0 ] && [ -n "$sim" ]; then
+    o=$T/wt/test/host-stub/mppt-sim.sh
+    if [ -n "$PREPUSH_FULL_SIM" ]; then simlbl="full (PREPUSH_FULL_SIM)"
+    elif ! grep -q -- '--affected' "$o" 2>/dev/null; then simlbl="full (no mppt-sim.sh --affected)"
+    elif ! o=$(IFS=$'\n'; "$o" --affected $sim); then simlbl="full (selection failed)"
+    elif [ -z "$o" ]; then sim= shift=
+    else
+      simlbl=${o%%$'\n'*} simlbl=${simlbl#\# }
+      case $simlbl in full*) ;; *) simsel=$(printf '%s\n' "$o" | tail -n +2 | tr '\n' ' ') ;; esac
+    fi
+    if [ -n "$shift" ] && [ -n "$simsel" ] && o=$("$T/wt/test/host-stub/mppt-sim.sh" --shift 0 --list) && [ -n "$o" ]; then
+      shsel=$(printf '%s\n' $simsel | grep -xF -f <(printf '%s\n' "$o") | tr '\n' ' ')
+      [ -n "$shsel" ] || shift=
+    fi
+  fi
+  echo "pre-push: tests for ${sha:0:8} on $H${host:+ (host)}${py:+ (python)}${shift:+ (sim shifts${shsel:+ of $(printf '%s\n' $shsel | grep -c .) wx})}${sim:+, $SH (sim${simlbl:+: $simlbl})}${fw:+, $SH (fleet build)}" >&2
   if [ $rc = 0 ]; then
     # older commits have no --affected: all tests
     sel='$(test/host-stub/host-tests.sh --list)'
@@ -137,7 +160,7 @@ if [ -n '${host:+1}' ] && [ \$rc = 0 ]; then
   fi
 fi
 if [ -n '${shift:+1}' ]; then
-  test/host-stub/mppt-sim.sh -j \$OFFLOAD_SLOTS --shift '$SHIFTS' > ../shift.log 2>&1 && echo "PASS sim shifts $SHIFTS" ||
+  test/host-stub/mppt-sim.sh -j \$OFFLOAD_SLOTS --shift '$SHIFTS' $shsel > ../shift.log 2>&1 && echo "PASS sim shifts $SHIFTS${shsel:+ of $(printf '%s\n' $shsel | grep -c .) wx scenarios}" ||
     { grep -E '^######## .* exit' ../shift.log; echo "FAIL sim shifts: these wx scenarios pass or fail depending on where their events fall on the controller's clock (SIM_TSHIFT)"; rc=1; }
 fi
 wait
@@ -201,7 +224,7 @@ EOF
           { [ -z "$fw" ] || rsync -a "$T/fw.sh" "$SH:$T/"; } >> "$T/stage.log" 2>&1; then
           if [ -n "$sim" ]; then
             "$OFFLOAD" hold --tag "prepush-${sha:0:8}-sim" -n $([ -n "$fw" ] && echo 10 || echo 14) --host "$SH" -- "$OFFLOAD" rsh -- \
-              "cd '$T/wt' && test/host-stub/mppt-sim.sh -j \$OFFLOAD_SLOTS > ../sim.log 2>&1" > "$T/sim-remote.log" 2>&1 &
+              "cd '$T/wt' && test/host-stub/mppt-sim.sh -j \$OFFLOAD_SLOTS $simsel > ../sim.log 2>&1" > "$T/sim-remote.log" 2>&1 &
             simpid=$!
           fi
           if [ -n "$fw" ]; then
@@ -221,10 +244,10 @@ EOF
       fi
       if [ -n "$simpid" ]; then
         wait $simpid; src=$?; simpid=
-        if [ $src = 0 ]; then echo "PASS mppt-sim on $SH" >&2
+        if [ $src = 0 ]; then echo "PASS mppt-sim on $SH: $simlbl" >&2
         else
           rsync -a "$SH:$T/sim.log" "$T/" 2>/dev/null
-          { grep -E '^######## .* exit' "$T/sim.log" 2>/dev/null || tail -5 "$T/sim-remote.log"; echo "FAIL mppt-sim on $SH"; } >&2
+          { grep -E '^######## .* exit' "$T/sim.log" 2>/dev/null || tail -5 "$T/sim-remote.log"; echo "FAIL mppt-sim on $SH: $simlbl"; } >&2
           rc=1
         fi
       fi
