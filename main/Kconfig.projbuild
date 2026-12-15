@@ -338,6 +338,15 @@ config FUGU_RT_ALLOC_TRACE
         Also keeps a short backtrace of the first 8 distinct RT-task heap allocation or free sites
         (fixed table, ~350 bytes). Resolve the printed addresses with addr2line against the ELF.
 
+config FUGU_HEAP_LOWS
+    bool "Record heap allocations that set a new DMA/INTERNAL free low (bench)"
+    depends on FUGU_RT_ALLOC_COUNT
+    default n
+    help
+        From the heap alloc hook: each allocation that leaves less DMA or INTERNAL free than any
+        since the last `heap lows reset`, with task, size, caps and 4 caller PCs (last 24, ~1.4 KB).
+        Two free-size reads per allocation. Bench only.
+
 config FUGU_WITH_MEASURE_COIL
     bool "On-device coil inductance measurement"
     default n

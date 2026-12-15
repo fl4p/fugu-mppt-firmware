@@ -69,6 +69,69 @@ static void onAllocFailed(size_t size, uint32_t caps, const char *fn) {
     portEXIT_CRITICAL_SAFE(&s_mux);
 }
 
+#if CONFIG_FUGU_HEAP_LOWS
+#include <esp_attr.h>
+#include <esp_private/cache_utils.h>
+#include <cstring>
+#include "console/logging.h"
+
+// Each allocation that sets a new DMA or INTERNAL free low since the last reset, with task and caller.
+struct HeapLow {
+    uint32_t ms, dma, intl, size, caps, pc[4];
+    char task[configMAX_TASK_NAME_LEN];
+};
+static constexpr unsigned N_LOWS = 24;
+static HeapLow s_lows[N_LOWS];
+static uint32_t s_lowN, s_lowDma = UINT32_MAX, s_lowInt = UINT32_MAX;
+
+IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
+    if (!spi_flash_cache_enabled()) return;
+    const uint32_t d = heap_caps_get_free_size(MALLOC_CAP_DMA), in = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    if (d >= s_lowDma && in >= s_lowInt) return;
+    HeapLow l{};
+    l.ms = (xPortInIsrContext() ? xTaskGetTickCountFromISR() : xTaskGetTickCount()) * portTICK_PERIOD_MS;
+    l.dma = d, l.intl = in, l.size = size, l.caps = caps;
+    const char *t = pcTaskGetName(nullptr);
+    for (size_t i = 0; t && t[i] && i + 1 < sizeof(l.task); ++i) l.task[i] = t[i];
+#ifdef __XTENSA__
+    esp_backtrace_frame_t fr;
+    esp_backtrace_get_start(&fr.pc, &fr.sp, &fr.next_pc);
+    for (int k = 0, j = 0; j < 4 && esp_backtrace_get_next_frame(&fr); ++k)
+        if (k >= 2) l.pc[j++] = esp_cpu_process_stack_pc(fr.pc);
+#endif
+    portENTER_CRITICAL_SAFE(&s_mux);
+    if (d < s_lowDma || in < s_lowInt) {
+        if (d < s_lowDma) s_lowDma = d;
+        if (in < s_lowInt) s_lowInt = in;
+        s_lows[s_lowN++ % N_LOWS] = l;
+    }
+    portEXIT_CRITICAL_SAFE(&s_mux);
+}
+
+void heapLowsPrint(bool reset) {
+    HeapLow c[N_LOWS];
+    uint32_t n;
+    portENTER_CRITICAL(&s_mux);
+    n = s_lowN;
+    memcpy(c, s_lows, sizeof c);
+    if (reset) {
+        s_lowN = 0;
+        s_lowDma = heap_caps_get_free_size(MALLOC_CAP_DMA);
+        s_lowInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    }
+    portEXIT_CRITICAL(&s_mux);
+    UART_LOG("heap lows: %lu since reset (last %u): ms dma int size caps task bt", (unsigned long) n, N_LOWS);
+    for (uint32_t i = n > N_LOWS ? n - N_LOWS : 0; i < n; ++i) {
+        const HeapLow &l = c[i % N_LOWS];
+        UART_LOG("  %lu %lu %lu %lu 0x%lx %s 0x%08lx 0x%08lx 0x%08lx 0x%08lx", (unsigned long) l.ms,
+                 (unsigned long) l.dma, (unsigned long) l.intl, (unsigned long) l.size, (unsigned long) l.caps,
+                 l.task, (unsigned long) l.pc[0], (unsigned long) l.pc[1], (unsigned long) l.pc[2],
+                 (unsigned long) l.pc[3]);
+    }
+    if (reset) UART_LOG("heap lows: reset at dma %lu int %lu", (unsigned long) s_lowDma, (unsigned long) s_lowInt);
+}
+#endif
+
 void heapDiagBegin() {
     heap_caps_register_failed_alloc_callback(onAllocFailed);
 }

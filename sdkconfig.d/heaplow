@@ -1,0 +1,2 @@
+# Bench-only: `heap lows [reset]` lists allocations that set a new DMA/INTERNAL free low (task, caller). Never ship to fry/flat.
+CONFIG_FUGU_HEAP_LOWS=y

@@ -193,6 +193,9 @@ void rtcount_print(bool reset) {
 
 #if CONFIG_FUGU_RT_ALLOC_COUNT
 #include <esp_heap_caps.h>
+#if CONFIG_FUGU_HEAP_LOWS
+#include "sys/heap_diag.h"
+#endif
 #if CONFIG_FUGU_RT_ALLOC_TRACE
 #include <esp_debug_helpers.h>
 #include <esp_cpu_utils.h>
@@ -242,7 +245,12 @@ static IRAM_ATTR inline bool rtAllocMine() {
 }
 
 // placement (HEAP_IRAM_ATTR) comes from the declaration in esp_heap_caps.h
-extern "C" void esp_heap_trace_alloc_hook(void *, size_t size, uint32_t) {
+extern "C" void esp_heap_trace_alloc_hook(void *, size_t size, uint32_t caps) {
+#if CONFIG_FUGU_HEAP_LOWS
+    heapLowsHook(size, caps);
+#else
+    (void) caps;
+#endif
     if (!rtAllocMine()) return;
     s_rtAllocs = s_rtAllocs + 1;
     s_rtAllocLastMs = (uint32_t) (esp_timer_get_time() / 1000);

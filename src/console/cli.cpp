@@ -29,6 +29,7 @@
 #include <esp_flash.h>
 #include <esp_chip_info.h>
 #include "sys/boot_diag.h"
+#include "sys/heap_diag.h"
 #include "sys/flash_probe.h"
 #if CONFIG_FUGU_WITH_RTPROF
 #include "rt/rtprof.h"
@@ -976,6 +977,10 @@ static void cmdHeap(cmd *c) {
              (unsigned) mi.allocated_blocks, (unsigned) mi.total_free_bytes);
     if (Command(c).getArg(0).getValue() == "tasks")
         heapTasks();
+#endif
+#if CONFIG_FUGU_HEAP_LOWS
+    if (Command(c).getArg(0).getValue() == "lows")
+        heapLowsPrint(Command(c).getArg(1).getValue() == "reset");
 #endif
 }
 
@@ -3191,7 +3196,7 @@ void setupCli() {
 #if CONFIG_IDF_TARGET_ESP32S3
     cli.addCommand("adc-cal", bfGuarded<cmdAdcCal>);
 #endif
-    cli.addBoundlessCmd("heap", cmdHeap);    // heap [check|tasks]
+    cli.addBoundlessCmd("heap", cmdHeap);    // heap [check|tasks|lows [reset]]
     cli.addBoundlessCmd("log", cmdLogLevel); // log <tag> <level>
     cli.addCommand("mem", cmdMem);
     cli.addBoundlessCmd("peek", cmdPeek); // peek <hex-addr> [len]; symbol resolution lives host-side
