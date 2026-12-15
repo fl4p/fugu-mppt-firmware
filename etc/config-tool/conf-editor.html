@@ -861,7 +861,7 @@ const META = {
 
   // converter.conf
   topo:{unit:"",desc:"Converter topology: buck or boost",type:"enum",opts:["buck","boost"]},
-  c_in:{unit:"F",desc:"Input capacitance (board caps plus the array's): the sweep slows so C*V*dV/dt stays under 5 % of the power, and subtracts it from the power it records; set the board's real value (2 x 470 uF), 0 = off, 0..0.02 (default 1e-3)",type:"float"},
+  c_in:{unit:"F",desc:"Input capacitance (board caps plus the array's): the sweep slows so C*V*dV/dt stays under 5 % of the power, and subtracts it from the power it records; set the board's real (fitted) value, 0 = off, 0..0.02 (default 1e-3)",type:"float"},
   forced_pwm:{unit:"",desc:"Force CCM PWM even at light loads (1=on)",type:"bool"},
   fpwm_gate:{unit:"",desc:"Hold forced PWM off until the duty reaches the voltage ratio (bring-up gate)",type:"bool"},
   fpwm_gate_margin:{unit:"",desc:"Duty margin the forced-PWM gate requires on top of the measured ratio",type:"float"},

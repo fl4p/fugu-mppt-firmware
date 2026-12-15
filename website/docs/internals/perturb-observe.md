@@ -107,6 +107,7 @@ The tracker keeps its own MPP record. It resets the record (`Reset maxPower <rec
 - In slow mode above 50 W, the period's mean Vin is more than 2 % away from the slow-mode Vin average (see
   [Slow-mode Vin band](#slow-mode-vin-band)).
 
+A [peak scan](peak-scan.md)'s move and a switch from PSU to MPPT mode also clear the record, without that log line.
 A period whose power exceeds the record by 0.5 % replaces it, which includes the first period after a reset.
 
 ## Fast and slow mode
@@ -124,7 +125,7 @@ all of these hold:
 - Power is above 2 W (0.5 W to stay, hysteresis).
 - No new MPP was recorded for 30 s.
 - The last takeover is more than 30 s ago, and the direction reversed since then. A takeover is a limiter
-  hand-back, which includes the end of the fade after a sweep and the start-up.
+  hand-back, which includes the end of a sweep's fade or return pass, a scan's move and the start-up.
 - The last reversal is less than 45 s ago.
 
 Slow mode ends in these cases:
@@ -148,7 +149,8 @@ The console command `speed <x>` (0 ≤ x < 10) scales the tracker step (default 
 
 ## Slow-mode Vin band
 
-A slow step moves the duty by about one count per 500 ms period. Its effect on power is far below the slow-mode
+A slow step moves the duty by 0.05 % of its range per second, about one count per 500 ms period at the standard
+board's 39 kHz. Its effect on power is far below the slow-mode
 threshold, so in changing light each decision follows the light, not the P-V slope:
 
 - In rising light every period shows a gain. P&O never reverses and walks the duty one way at about 2 counts/s.

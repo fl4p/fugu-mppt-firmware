@@ -64,7 +64,8 @@ input limits the output). The power must be above 5 % of `limits.conf::p_max`, o
    The typical case is a morning on which a sweep in dim, even light ended at the input voltage floor. A candidate
    then lands a few tenths of a volt below the floor while its maximum lies 2 to 3 V above it and grows to several
    times the tracked power.
-2. A lower candidate ($m < m_0$) delivers at most $m\,s$ times the largest current seen since the last sweep
+2. A lower candidate ($m < m_0$) delivers at most $m\,s$ (or its probe voltage, if higher: a probe at the floor)
+   times the largest current seen since the last sweep
    (the sweep passes every maximum; the probes of later scans count too). If that is below the present power
    plus the margin, the candidate is skipped. On an unshaded string in steady full sun this skips every candidate, and
    no scan runs (only the [near-point probes](#near-point-probes), once per period). In
@@ -124,8 +125,8 @@ sweep). A scan that moves raises it to the power of the probe it moves to. A sca
   probes only) raises it too.
 
 A scan in rising light that the light change check rejected, or whose best probe came within 6 %, keeps the
-reference: the re-scan 60 s later (see [schedule and cost](#schedule-and-cost)) runs in rising light again, also
-below 5 % of `p_max`. That holds once per rise: if the re-scan also ends steady with a probe within 6 %, it raises
+reference. A re-scan 60 s later (a probe within 6 %, or a start off the reference; see
+[schedule and cost](#schedule-and-cost)) then runs in rising light again, also below 5 % of `p_max`. That holds once per rise: if the re-scan also ends steady with a probe within 6 %, it raises
 the reference. Outside rising light no scan runs below 5 %, so neither does that re-scan.
 
 The probes of a scan in rising light count as currents seen in step 2. A lower maximum that a probe found about as
@@ -161,7 +162,7 @@ on the other side of it: `+<dV>V` above 1 means below $V_{mpp}$. At the maximum 
 When a scan is due by its period (`scan_interval`) but no candidate is left (step 2, an unshaded string in full
 sun), the near probes run alone, marked `near only`, and the tracker then continues at the start point, or at the
 probe a [near move](#near-move) picks. A scan due by the trigger without candidates runs nothing, so near probes run at
-most once per period.
+most once per period, or every 60 s while near moves walk the operating point.
 
 The candidates take precedence: the probes take no part in the best probe, the 15 % light-change check or the
 move to another maximum. They end at the start point if not done 30 s after the scan started; the scan's own
@@ -177,8 +178,8 @@ A near probe also moves the operating point when all of these hold:
 * no candidate wins, and the light held over the candidates (the 15 % check).
 
 The log line then ends with `moving -` or `moving +`. The scan steers to that side, and P&O restarts there in fast
-mode with a new MPP record, heading the same way (towards higher $V_{in}$ after `+`, lower after `-`). The next scan
-is due 60 s later, so the operating point walks in `scan_near_v` steps for as long as the slope holds. After a scan
+mode with a new MPP record, heading the same way (towards higher $V_{in}$ after `+`, lower after `-`). With
+`scan_interval` above 60 the next scan is due 60 s later, so the operating point walks in `scan_near_v` steps for as long as the slope holds. After a scan
 whose best candidate stayed more than 6 % below the start point, it is due after the full period instead, unless that
 scan started off the reference (see [schedule and cost](#schedule-and-cost)). At the maximum both ratios lie below 1
 and nothing moves.
@@ -266,7 +267,7 @@ A scan starts in these cases:
 - with `scan_interval` above 60, also 60 s after a scan that stayed and started while the operating point was off the
   reference (the trigger condition below, whatever made the scan due): a shadow still spreading can leave a lower
   maximum half grown at the first scan. The re-scan starts at the new reference, so it repeats only while the point
-  keeps moving off it (a scan that moves the point counts); at most one scan per minute, as the trigger below allows;
+  keeps moving off it (a near move counts as staying, a move to another maximum does not); at most one scan per minute, as the trigger below allows;
 - with `scan_trigger=1`, also when for 15 s without interruption $V_{in}$ is more than half a substring share away
   from the voltage after the last scan, or the power is below 70 % or above 140 % of the power then. The power must
   also have stayed within ±10 % for the last 5 s, and the last scan must be at least 60 s ago.

@@ -47,7 +47,7 @@ A sweep (`startSweep()` in `src/control/mppt.cpp`) runs these steps:
    measured power is the string's plus $C_{in} V \, |dV/dt|$: 1 mF at 50 V and 40 V/s adds 2 W to a 4 W string. Over
    the same window the sweep keeps this term under 5 % of the measured power by slowing the ramp, down to 1/32 of the
    base step, once the power reaches `sweepMinPower()` (step 6). $C_{in}$ is `converter.conf::c_in` (default 1 mF).
-   It should match the board's real input capacitance (two 470 µF capacitors on the standard board).
+   It should match the board's real input capacitance, that is, the input capacitors fitted, which differ between builds.
 6. It records the sample with the highest power, less the discharge term, as the MPP, with the smoothed Vin (filtered
    like the power, so with equal filters the two refer to the same moment) and the local Vin slope per duty count. It ignores samples
    below 0.2 % of `limits.conf::p_max` (2 W at 1 kW, `sweepMinPower()`), so a sweep in marginal light cannot "peak"
@@ -69,9 +69,9 @@ than 0.05 A of current has no more power to find. It ends there like any other s
 
 ## Return pass
 
-The sweep records the local maxima of the power that have a dip of about 8 % on both sides (see
+The sweep records the local maxima of the power below $0.93\,V_{oc}$ that have a dip of about 8 % on both sides (see
 [Substring count](peak-scan.md#substring-count)). When a bright sweep (MPP at least 5 % of `limits.conf::p_max`) on a buck has
-recorded two or more of them, the captured MPP counted as one, the way back up from the bottom of the sweep measures
+recorded two or more of them, the captured MPP counted as one (a sweep with more than 6 is noise and fades), the way back up from the bottom of the sweep measures
 them again, lowest Vin first (a boost has no return pass):
 
 1. The loop steers Vin to the recorded Vin of the maximum, as the [partial peak scan](peak-scan.md) steers to
@@ -108,7 +108,7 @@ Vin alone, and the recorded power has the discharge term removed.
 
 After the fade reaches the captured duty, the loop holds the duty until the power filter has settled and the low side
 has faded back in (as for the verdict below). P&O is paused meanwhile; the limiters stay in charge, and one that acts ends the assessment
-unverified. If the smoothed Vin then differs from the captured one by more than 3 %, the loop moves the duty once by
+unverified. If the smoothed Vin then differs from the captured one by more than 3 % and the sweep measured Vin falling there, the loop moves the duty once by
 half the difference over the captured Vin slope (at most 1/64 of the duty range), holds and settles again, and then
 gives the verdict. The slope is taken while the caps lag, so the full step tends to overshoot. Afterwards P&O starts
 afresh from the settled power, heading towards the captured Vin.
@@ -129,7 +129,7 @@ resumes through the normal start path. The firmware logs this backoff at info le
 `backoff 30s [sweep-no-mpp]`, not as a fault. Each consecutive sweep without an MPP doubles the backoff (60, 120,
 240 s) up to 300 s, so a dawn or a source that cannot deliver that power, such as a current-limited bench supply,
 retries every 5 min. A sweep that finds an MPP resets the backoff to 30 s. A battery reconnected during the backoff
-(see [protection](protection.md)) ends it at once and also resets it to 30 s.
+(see [Trip and backoff](protection.md#trip-and-backoff)) ends it at once and also resets it to 30 s.
 
 ## Vout cap re-sweep
 
@@ -176,7 +176,7 @@ there. A flagged sweep:
   known and the light may have hidden a maximum: after a fade (a changing sky can flatten the dip between two maxima,
   so the sweep records only one), or when the landing after a return pass misses its own probe (the light changed
   during the pass too). After a return pass whose landing agrees, the probes have already ranked the maxima afresh.
-* is swept once more if it recorded at most one maximum and no substring count is known: the scan has nothing to
+* after a fade, is swept once more if it recorded at most one maximum and no substring count is known: the scan has nothing to
   probe, and the changing sky may have hidden a second maximum. The re-sweep follows 60 s later, or, when the landing
   was brighter than the MPP, 5 s after the input current stops rising (at most 60 s). At most one re-sweep runs
   per 10 minutes, so a gusty sky does not keep the converter sweeping. A re-sweep that another sweep pre-empts does
@@ -192,7 +192,7 @@ flowchart TD
     S["Sweep ends"] --> B{"MPP ≥ 5 %<br/>of p_max?"}
     B -- no --> DIM["No verdict, teaches nothing"]
     B -- yes --> Z{"sweep_verify = 0?"}
-    Z -- yes --> NV["No verdict, counts as clean,<br/>maxima teach"]
+    Z -- yes --> NV["No verdict, not flagged,<br/>maxima teach"]
     Z -- no --> L{"Limiter in the<br/>landing?"}
     L -- yes --> NV
     L -- no --> D{"Within<br/>sweep_verify?"}
@@ -203,13 +203,13 @@ flowchart TD
     H -- yes --> SC["Partial peak scan now"]
     H -- no --> P["Stay, P&O from the landing"]
     N -- "1 (single peak)" --> P
-    N -- unknown --> M{"≤ 1 maximum<br/>recorded?"}
+    N -- unknown --> M{"Fade, and ≤ 1<br/>maximum recorded?"}
     M -- yes --> RS["Re-sweep in 60 s (landed brighter:<br/>once the light holds),<br/>at most one per 10 min"]
     M -- no --> P
 ```
 
-A sweep whose fade or return pass a limiter stops, or that lands in a limit, gets no verdict and counts as clean;
-its maxima still teach. So does every bright sweep with `sweep_verify=0`. A sweep whose MPP is below 5 % of
+A sweep whose fade or return pass a limiter stops, or that lands in a limit, in a charge hold or with the converter
+off, gets no verdict and is not flagged; its maxima still teach. So does every bright sweep with `sweep_verify=0`. A sweep whose MPP is below 5 % of
 `limits.conf::p_max` gets no verdict either and teaches nothing: in low light the captured MPP is the largest of
 noisy samples, biased high by tens of percent. The log shows one
 line per decision:
