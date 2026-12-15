@@ -319,7 +319,7 @@ The charger state is one of:
 - `CV HOLD paused, BMS stale (<s>s, ilim <A>A)`
 - `CV HOLD balance (<in band>/<hold>s, ilim <A>A)`
 
-While [stale cell data](../internals/charger.md#stale-near-full) holds the converter off, the state line ends
+While [stale cell data](../internals/bms-feeds.md#stale-near-full) holds the converter off, the state line ends
 in `, OFF (BMS stale near full)`.
 
 A BMS feed age reads `never` before the first frame. The `ibat` state is `warmup <n>/8` until 8 frames have

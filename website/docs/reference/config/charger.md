@@ -153,7 +153,7 @@ Every charger reads the same BMS frames and adjusts its own output-current limit
 - Between frames the limit holds without decaying. Without a fresh pack current (no frame for 180 s) each charger
   falls back to `iout_max`.
 
-In the [CV hold](../../internals/charger.md#cv-hold) and the hot, cold and partial holds, the stricter target wins: the hold regulates the pack current to
+In the [CV hold](../../internals/cv-hold.md) and the hot, cold and partial holds, the stricter target wins: the hold regulates the pack current to
 the lower of its own target and `ibat_pack_max`.
 
 `status` prints `Ibat_pack_max=<A>A` followed by `(limiting, ilim <A>A)`, `(engaged, ilim <A>A)` while another limit
@@ -243,7 +243,7 @@ cycles. The following keys set both:
 | key                 | unit | type  | default    | description                                                    |
 |---------------------|------|-------|------------|----------------------------------------------------------------|
 | `partial_charge`    |      | float | 0          | SoC fraction to stop at between full charges (Ah-counted from the last termination); the pack is held there by load-following. 0 = always charge to full, valid 0 ≤ x < 1. Needs `bat_c` (unset: disabled with a warning; `auto`: inactive until the capacity is known) and a BMS `ibat_topic`; after a software reset the hold continues from a live `bat_charge_topic`, else the charger charges to full first |
-| `full_charge_interval` | d | float | 7          | With `partial_charge` or `holiday_charge`: charge to full (BMS balancing) at least this often, 0 < x < 365. The age of the last full charge survives a software reset, not a power loss (unknown age: a full charge is due). A software reset keeps termination only while the full charge is younger than this ([termination after a reboot](../../internals/charger.md#termination-after-a-reboot)) |
+| `full_charge_interval` | d | float | 7          | With `partial_charge` or `holiday_charge`: charge to full (BMS balancing) at least this often, 0 < x < 365. The age of the last full charge survives a software reset, not a power loss (unknown age: a full charge is due). A software reset keeps termination only while the full charge is younger than this ([termination after a reboot](../../internals/recharge-release.md#termination-after-a-reboot)) |
 | `holiday_charge`    |      | float | 0          | SoC ceiling applied after `holiday_days` days in a row whose mean discharge current stays below `holiday_ibat` (the lower of this and `partial_charge` if both are set), e.g. 0.6. Ends when a day's mean reaches `holiday_ibat`. 0 = auto mode off, valid 0 ≤ x < 1. Needs `bat_c` (unset: disabled with a warning; `auto`: inactive until the capacity is known), `holiday_ibat` and a BMS `ibat_topic`; console override `holiday on\|off\|auto` |
 | `holiday_ibat`      | A    | float | (required with `holiday_charge`) | A 24 h window is quiet when the mean pack discharge current (over the time `ibat` < −0.2 A) stays below this. Set about 1.5 × the idle base-load discharge current; must be > 0 |
 | `holiday_band`      |      | float | 0.1        | SoC band below `holiday_charge` before the hold releases (instead of `recharge_dod`); with 0.6 the pack cycles about 50–60 %. Must be in (0, `holiday_charge`) |

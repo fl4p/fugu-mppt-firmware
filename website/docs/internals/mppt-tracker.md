@@ -114,7 +114,7 @@ Vout. The sweep then starts at once and checks only for PSU or PV emulator mode,
 
 When a BMS cell-voltage source is configured, the sweep at start-up and after a shutdown also waits for the BMS. It
 is skipped while termination is active and the BMS data is fresh (unless the pack discharges below float, see
-[start while full](charger.md#start-while-full)) or the cells went [stale near full](charger.md#stale-near-full), and
+[start while full](charger.md#start-while-full)) or the cells went [stale near full](bms-feeds.md#stale-near-full), and
 it waits up to 12 s for the first termination decision. A fresh-to-stale BMS edge re-arms that wait at most once per 10 min, so a flapping BMS
 cannot block the sweep indefinitely. See [charge termination](../guide/charging/lfp-charging.md).
 

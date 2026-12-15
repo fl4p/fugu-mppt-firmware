@@ -92,10 +92,10 @@ timeout, and the same timeout applies to `ibat`. The output voltage limit then d
 |---|---|
 | Cell voltage fresh and `charger.conf::bat_c` set | regulated on the highest cell |
 | BMS cell source configured (topic, entity or `bms.conf`), no data yet (boot) | `Vbat_fallback` − `vout_offset_max` |
-| Bulk charging, no cell frame for three learned frame intervals (20–180 s) | capped at the bus voltage + 0.1 V, output current at half its value, until the next frame or until the data turns stale ([late cell frames](charger.md#late-cell-frames)) |
+| Bulk charging, no cell frame for three learned frame intervals (20–180 s) | capped at the bus voltage + 0.1 V, output current at half its value, until the next frame or until the data turns stale ([late cell frames](#late-cell-frames)) |
 | Cell data goes stale | glides to `Vbat_fallback` − `vout_offset_max` over 5 s |
 | Cell data goes stale while charging: highest cell below `cv_float` + 0.05 V, `bat_c` set, not terminated | held at bus voltage + 0.1 V, lowered to `Vbat_fallback` − `vout_offset_max` over 600 s |
-| Cell data goes stale while terminated, in a CV hold, or with the highest cell within 0.05 V of `cv_eoc` | converter off ([stale near full](charger.md#stale-near-full)) |
+| Cell data goes stale while terminated, in a CV hold, or with the highest cell within 0.05 V of `cv_eoc` | converter off ([stale near full](#stale-near-full)) |
 | No BMS cell source, or fresh cells with `bat_c` missing (or `auto` with no capacity yet) | `Vbat_fallback` |
 
 `Vbat_fallback` is `charger.conf::vout_max_fallback`, by default `N_cells × cv_float`. This float voltage does not
@@ -105,7 +105,100 @@ keeps the pack at or below float, and a full pack carries the load until the dat
 never above `charger.conf::vout_max`.
 
 A CV hold at `cv_eoc` pauses with the converter off and resumes on fresh data within 600 s
-([stale pause](charger.md#stale-pause)). See also [stale cell data](charger.md#stale-cell-data).
+([stale pause](cv-hold.md#stale-pause)). See also [stale cell data](#stale-cell-data).
 
 Termination, the `partial_charge` hold, and recharge counting need a fresh `ibat` feed. Without it, the temperature
 policy falls back to an output-current limit.
+
+### Stale cell limits {#stale-cell-data}
+
+Cell voltages older than 180 s count as stale, and the output is limited to
+`vout_max_fallback` − `vout_offset_max`, open-loop on the Vout reading. The
+margin covers a Vout reading that is low by up to `vout_offset_max`, which
+would otherwise charge a full pack past float with no cell feedback to stop
+it.
+
+If the data goes stale
+before termination (with `bat_c` set) and the last highest cell was below
+`cv_float` + 50 mV, the limit ramps instead of dropping at once: it starts at the bus
+voltage plus 0.1 V (at most the previous limit) and ramps down to
+`vout_max_fallback` − `vout_offset_max` over 600 s, so the charger does not fall below a charging
+pack.
+
+### Late cell frames
+
+Bulk charging uses the last cell value until it turns stale after 180 s. Near the top of charge, that
+can push the highest cell past `cv_ceiling`. The charger therefore learns the interval of the cell
+frames as a decaying maximum of the gaps between them, leaving out gaps over 60 s. A feed that sends
+every 12 s settles at about 12 s.
+
+A frame is late when none has arrived for three learned intervals, bounded to 20–180 s. While bulk
+charging with a late frame, the output limit is capped at the lower of the averaged bus voltage and
+the present Vout reading, plus 0.1 V. The cap only goes down, also while the converter has no Vout
+authority, until the next frame lifts it. If the data turns stale instead, the
+[stale cell data](#stale-cell-data) rules start from the capped limit. Until two frames have arrived
+within 60 s of each other, there is no interval and bulk runs until the 180 s timeout.
+
+The averaged bus voltage lags the rising bus in bulk, so the cap usually sits below the bus. Holding
+the bus voltage itself at the knee can charge the highest cell past `cv_ceiling` as the current
+tapers. A late frame can therefore stop the converter until the next frame arrives or the data
+turns stale.
+
+The voltage cap relies on the converter's own Vout reading. A reading that drops once the cap
+limits the converter follows the cap down and keeps the current flowing. The late frame therefore
+also limits the output current to half of its value when the frame went late (at least 0.25 A).
+The voltage cap then holds its value instead of following the bus, which the lower current pulls
+down; a sweep or mode change that releases it caps again from the bus. If the data turns stale, the [stale cell data](#stale-cell-data) ramp starts from that held
+value. The current limit ends with the next frame or when the data turns stale.
+
+### Stale near full
+
+Without cell feedback, a Vout reading that is low by more than
+`vout_offset_max` would charge a full pack past float. The converter therefore
+switches off when the cell data goes stale and one of these holds:
+
+- the charger is terminated;
+- a [CV hold](cv-hold.md#stale-pause) runs or is paused;
+- the last highest cell was within 50 mV of `cv_eoc`;
+- after a software reset, a kept termination latch waits for its first cell frame.
+
+Loads run from the pack while it is off. A release needs no person and
+repeats for as long as the cell data stays stale:
+
+| Release | Condition | Runs until |
+|---|---|---|
+| Fresh cells | cell data arrives again | normal charging |
+| Discharge | the BMS pack current shows `recharge_dod` × `bat_c` discharged, integrated without a gap of 25 s or more between frames | half of it is back, or the last pack-current frame is 25 s old |
+| Idle voltage | output below 0.05 A and Vout below `N_cells` × (`cv_float` − 0.1 V) for 30 min | this unit has put out `recharge_dod` × `bat_c`, or 10 min |
+
+The discharge count covers every unit on the pack. The idle-voltage release
+uses only the unit's own readings, so it also works when the whole BMS feed is
+gone. A heavy load can pull the bus below its threshold while the pack is still
+near full. The run limit then bounds the charge, and the next idle check, once
+the load is gone, keeps the converter off.
+
+A load that keeps returning gets one run per 30 min it holds the bus low. Each
+run adds at most `recharge_dod` × `bat_c`, or the unit's current limit for
+10 min, per unit, and there is no limit across runs. Whether the load removes
+more than that depends on the current it takes to pull the bus below the
+threshold, which the unit cannot measure without the BMS. Without `bat_c` only
+the 10 min limit applies. While a release runs, the [stale limits](#stale-cell-data) apply.
+Manual duty (`dc N`) and PSU mode are not held off.
+
+A software reset keeps the hold-off, including one already released by
+discharge or idle voltage: after the reset the converter stays off until fresh
+cell data or the release rules above restart it. A pack terminated at the
+reset also returns held off until its first cell frame, and when the
+restored latch is later dropped because the BMS data went stale, the
+converter is held off the same way. A power-on boot has no
+retained state and starts with the [stale limits](#stale-cell-data).
+The stop logs `backoff 4s [stale-full]`, and `status` adds
+`OFF (BMS stale near full)` to the charger state.
+
+With the cell data gone, neither the repeated runs nor a power-on boot need a
+second limit to keep a full pack in range. Both charge under the stale limit,
+`vout_offset_max` below `vout_max_fallback`, where a full pack takes almost no
+current. They charge it past `vout_max_fallback` only when the Vout reading is
+also low by more than `vout_offset_max`. A cell that then rises to its limit
+still trips the BMS's own over-voltage cut-off, which does not depend on the
+data feed.

@@ -231,7 +231,7 @@ Requires a battery emulator on the output.
 ### 4.5 BMS cell-voltage coupling vs fallback
 - **Setup**: publish a high cell voltage over MQTT, then stop publishing (let it go stale > 180 s).
 - **Expected**: charger uses BMS max-cell while fresh; once stale, the output limit falls to
-  `vout_max_fallback` − `vout_offset_max` (see [stale cell data](../internals/charger.md#stale-cell-data)).
+  `vout_max_fallback` − `vout_offset_max` (see [stale cell data](../internals/bms-feeds.md#stale-cell-data)).
 
 ---
 

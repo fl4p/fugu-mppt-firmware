@@ -23,7 +23,10 @@ const TOPICS = {
   'internals/pwm-drivers.md': [/\bMCPWM\b|\bLEDC\b/gi, 6],
   'internals/control-loop.md': /\bloopRT\b|PD controller|VinCTRL|VoutCTRL|IoutCTRL|PowerCTRL/gi,
   'internals/lfp-longevity.md': /calendar ag|LFP longevity|cycle life/gi,
-  'internals/charger.md': /CV hold|top balanc|load-follow/gi,
+  'internals/charger.md': /top balanc/gi,
+  'internals/cv-hold.md': /CV hold/gi,
+  'internals/partial-charge-hold.md': /load-follow|partial-charge hold/gi,
+  'internals/recharge-release.md': /recharge release/gi,
   'guide/charging/lfp-charging.md': /\bcv_eoc\b|\bcv_float\b|charge termination/gi,
   'guide/charging/bms-integration.md': /BMS (data|topic|feed|integration)|cell voltage/gi,
   'development/sync/beacon-sync.md': /\bbsync\b/gi,
@@ -50,6 +53,10 @@ const TOPICS = {
 };
 // A link to one of these pages also counts as a link to the target.
 const ALSO = {
+  'internals/charger.md': ['internals/cv-hold.md', 'internals/recharge-release.md', 'internals/partial-charge-hold.md', 'internals/bms-feeds.md'],
+  'internals/cv-hold.md': ['internals/charger.md'],
+  'internals/partial-charge-hold.md': ['internals/charger.md'],
+  'internals/recharge-release.md': ['internals/charger.md'],
   'internals/global-sweep.md': ['internals/mppt-tracker.md'],
   'internals/perturb-observe.md': ['internals/mppt-tracker.md'],
   'internals/peak-scan.md': ['internals/mppt-tracker.md'],

@@ -493,7 +493,7 @@ After termination it lowers its voltage target to `vout_max_fallback` (by defaul
 loop can pull the target further down, by at most `vout_offset_max`. This regulates a voltage,
 not the pack current. Charging is allowed again once the pack has discharged
 `recharge_dod × bat_c` since the full point, or once its highest cell stays
-`recharge_vfloor_band` below `cv_float`. [Recharge release](charger.md#recharge-release)
+`recharge_vfloor_band` below `cv_float`. [Recharge release](recharge-release.md)
 describes the logic in detail.
 
 A voltage target near the rest voltage of a full cell keeps the charge current small, so while

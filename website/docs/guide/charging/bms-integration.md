@@ -186,7 +186,7 @@ the total. See [Output-current limit](../../reference/config/mqtt.md#output-curr
 - [`mqtt.conf`](../../reference/config/mqtt.md) and [`ha.conf`](../../reference/config/ha.md): the topic and entity keys.
 - [BMS feeds](../../internals/bms-feeds.md): payload checks, the advert fallback, how the charger uses the data and
   every stale-data case.
-- [Charger internals](../../internals/charger.md#stale-cell-data): stale data, holds and parallel chargers.
+- [Charger internals](../../internals/bms-feeds.md#stale-cell-data): stale data, holds and parallel chargers.
 - [`bms.conf`](../../reference/config/bms.md) and [`ble.conf`](../../reference/config/ble.md): the Bluetooth BMS and
   the advert key.
 - [MQTT topics](../../reference/mqtt.md): what the device publishes itself.

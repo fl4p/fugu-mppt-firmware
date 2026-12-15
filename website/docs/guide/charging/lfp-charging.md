@@ -104,7 +104,7 @@ A higher `recharge_dod` means deeper cycles and less time at full; 0.10–0.30 i
 on one pack, set `mqtt.conf::bat_charge_topic` so they all count from the BMS and release together. A software reset
 (restart, crash, OTA) keeps the termination while `bat_charge_topic` reports and the last full charge is younger
 than `full_charge_interval`; a power loss starts the charger not terminated
-([Termination after a reboot](../../internals/charger.md#termination-after-a-reboot)).
+([Termination after a reboot](../../internals/recharge-release.md#termination-after-a-reboot)).
 
 ## Missing data
 
@@ -116,7 +116,7 @@ open-loop on the Vout reading, and the highest cell is not individually limited.
 Cell data older than 180 s counts as stale. The output limit then drops to `vout_max_fallback − vout_offset_max`
 (over 600 s when the last highest cell was below `cv_float` + 50 mV), and
 a pack that is terminated, in a CV hold or near `cv_eoc` gets no charge until the data returns: the converter switches
-off. [Stale cell data](../../internals/charger.md#stale-cell-data) gives the rules.
+off. [Stale cell data](../../internals/bms-feeds.md#stale-cell-data) gives the rules.
 
 ## Optional features
 
@@ -127,7 +127,7 @@ All are off by default.
 At high current the cell's internal resistance crosses the line before the pack is full. With `cv_hold_max_s` > 0
 the charger holds the highest cell at `cv_eoc` and lets the current taper; it terminates once the current stays below
 the tail current for `tail_hold_s` (180 s), or after `cv_hold_max_s`. `status` shows `CV HOLD (<s>s, ilim <A>A)`.
-See [CV hold](../../internals/charger.md#cv-hold).
+See [CV hold](../../internals/cv-hold.md).
 
 ### Top balancing {#top-balancing}
 
@@ -142,14 +142,14 @@ with `bat_temp_topic`, a pack above 35 °C defer the run. `balance` shows the st
 A lower average state of charge is the best-evidenced lever for LFP life ([LFP longevity](../../internals/lfp-longevity.md)).
 With `partial_charge` (for example `0.8`) the charger stops a recharge at that fraction of full and holds the pack
 there, covering the loads. It charges to full every `full_charge_interval` days for balancing. `status` shows
-`PARTIAL HOLD (load-following)`. See [Partial-charge hold](../../internals/charger.md#partial-charge-hold).
+`PARTIAL HOLD (load-following)`. See [Partial-charge hold](../../internals/partial-charge-hold.md).
 
 ### Holiday mode {#holiday-auto-mode-holiday_charge}
 
 With `holiday_charge` and `holiday_ibat` set, the charger detects days on which the pack barely discharges and then
 applies `holiday_charge` as the ceiling (`0.6` cycles the pack between about 50 and 60 %). Set `holiday_ibat` to
 about 1.5 × the pack's idle discharge current. `holiday on|off|auto` overrides the detection. See
-[Holiday detection](../../internals/charger.md#holiday-detection).
+[Holiday detection](../../internals/partial-charge-hold.md#holiday-detection).
 
 ### Pack temperature {#pack-temperature-bat_temp_}
 

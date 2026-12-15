@@ -46,7 +46,7 @@ A failed check also makes the loop call `stopAndBackoff(4)`:
 The converter restarts once both timers have expired and the [start conditions](#start-conditions) pass, so a 5 s or
 30 s trip restarts after 5 s or 30 s. In MPPT mode the restart is a new sweep. It waits while a fresh BMS report says
 the battery is full ([Start while full](charger.md#start-while-full)) or the charger holds the converter off on stale
-cell data ([Stale near full](charger.md#stale-near-full)), and up to 12 s for the first BMS report when a BMS source is
+cell data ([Stale near full](bms-feeds.md#stale-near-full)), and up to 12 s for the first BMS report when a BMS source is
 configured.
 
 A sweep that finds no usable power ends with `backoff 30s [sweep-no-mpp]`, logged at info level. It uses the same
@@ -128,8 +128,8 @@ These stops come from outside `protect()` and `protectLf()`:
 | `who` tag | Condition | Backoff |
 |---|---|---|
 | `ctrl-nan` | A PD controller output is not finite while the converter switches above 1 % duty | 5 s |
-| `stale-full` | The converter runs or sweeps while the charger holds it off on stale BMS cell data near full, see [Stale near full](charger.md#stale-near-full). Not in PSU mode or manual PWM | 4 s |
-| `term-restored` | The converter runs or sweeps when a termination latch kept across a software reset returns with fresh cell data, unless the charger joined a discharging pack, see [Termination after a reboot](charger.md#termination-after-a-reboot). Not in PSU mode or manual PWM | 4 s |
+| `stale-full` | The converter runs or sweeps while the charger holds it off on stale BMS cell data near full, see [Stale near full](bms-feeds.md#stale-near-full). Not in PSU mode or manual PWM | 4 s |
+| `term-restored` | The converter runs or sweeps when a termination latch kept across a software reset returns with fresh cell data, unless the charger joined a discharging pack, see [Termination after a reboot](recharge-release.md#termination-after-a-reboot). Not in PSU mode or manual PWM | 4 s |
 | `calib` | Sensor calibration is running. No `backoff` line | none |
 | `stop` | A switch to manual PWM at duty 0 that stops at once, without a ramp: `ota <url>`, coil measurement, backflow switch test. No `backoff` line | none |
 | `stopAndBackoff` | An OTA push over BLE stops the converter before it halts the sampler | 5 s, start held 10 s |
@@ -484,7 +484,7 @@ watchdogs run in the low-frequency loop on core 0.
 | No sample | No sample at all 20 s after the sampler started | Disable the converter, switching or not, and log `Never got a sample! Please check ADC` at most every 5 s. The loop keeps running at the sample rate, so a slow calibration can still finish. The ADC stall watchdog resets the ADC and restarts the system |
 | [Loop latency](../development/debugging/real-time-latency.md) | While switching: Vout sample rate below half its nominal rate for 3 consecutive 3 s windows. Always on, unless Vout is a virtual sensor | Stop with a 4 s backoff (100 ms in PSU mode) |
 | Calibration failure | Sensor calibration fails | `stopAndBackoff(4, "calib-fail")`: hold the start for 4 s (100 ms in PSU mode). During a sweep, end the sweep and log `backoff 4s [calib-fail] mid-sweep`. A failed idle re-zero ([MPPT tracker](mppt-tracker.md)) keeps the old zeros without a hold |
-| Stuck output | Average Iout within ±0.3 A despite input headroom (buck: average Vin more than 8 V above average Vout; boost: more than 2 V above Vin min), outside manual PWM, a no-MPP backoff and a pending pack detection (`vout_max=auto`). In PSU mode Vout must also be more than 2 V below the setpoint and the output not latched off; otherwise the charger must not be holding the charge (for example terminated, in a CV hold, too cold or held off on stale cell data) or capping bulk on a [late cell frame](charger.md#late-cell-frames) | After 30 s, not in PSU mode: release the CV-floor latch, which also clears the backoff. After 2 h: restart the system |
+| Stuck output | Average Iout within ±0.3 A despite input headroom (buck: average Vin more than 8 V above average Vout; boost: more than 2 V above Vin min), outside manual PWM, a no-MPP backoff and a pending pack detection (`vout_max=auto`). In PSU mode Vout must also be more than 2 V below the setpoint and the output not latched off; otherwise the charger must not be holding the charge (for example terminated, in a CV hold, too cold or held off on stale cell data) or capping bulk on a [late cell frame](bms-feeds.md#late-cell-frames) | After 30 s, not in PSU mode: release the CV-floor latch, which also clears the backoff. After 2 h: restart the system |
 
 The latency watchdog ignores manual PWM, the first 2 s after a calibration, and the first samples after boot. A single
 slow window logs a warning without stopping the converter.

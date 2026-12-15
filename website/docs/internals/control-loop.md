@@ -62,7 +62,7 @@ A CV limiter that lowers the duty does not end a sweep return pass or a fade tow
 
 The protection checks also run on every new sample of the other channels; only the control step waits for a new
 `Vout` sample. Outside PSU and PV emulator mode, a converter that is switching or sweeping while the charger reports
-the pack full after a restored termination or its [cells stale near full](charger.md#stale-near-full) is stopped at the
+the pack full after a restored termination or its [cells stale near full](bms-feeds.md#stale-near-full) is stopped at the
 start of the control step (`backoff 4s [term-restored]` or `[stale-full]`). [Protection](protection.md) describes the protection step and its trip conditions.
 
 A due sweep (periodic, retry or power-doubled) waits while the charger holds the charge (full, cold, CV,
