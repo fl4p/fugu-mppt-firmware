@@ -104,26 +104,19 @@ whose cells are missing or stale lowers it by `vout_offset_max`: a reading that 
 keeps the pack at or below float, and a full pack carries the load until the data returns. The effective limit is
 never above `charger.conf::vout_max`.
 
-A CV hold at `cv_eoc` pauses with the converter off and resumes on fresh data within 600 s
-([stale pause](cv-hold.md#stale-pause)). See also [stale cell data](#stale-cell-data).
+With stale cell data a CV hold at `cv_eoc` pauses with the converter off; with only `ibat` stale it pauses at float.
+It resumes on fresh data within 600 s ([stale pause](cv-hold.md#stale-pause)).
 
 Termination, the `partial_charge` hold, and recharge counting need a fresh `ibat` feed. Without it, the temperature
 policy falls back to an output-current limit.
 
 ### Stale cell limits {#stale-cell-data}
 
-Cell voltages older than 180 s count as stale, and the output is limited to
-`vout_max_fallback` − `vout_offset_max`, open-loop on the Vout reading. The
-margin covers a Vout reading that is low by up to `vout_offset_max`, which
-would otherwise charge a full pack past float with no cell feedback to stop
-it.
-
-If the data goes stale
-before termination (with `bat_c` set) and the last highest cell was below
-`cv_float` + 50 mV, the limit ramps instead of dropping at once: it starts at the bus
-voltage plus 0.1 V (at most the previous limit) and ramps down to
-`vout_max_fallback` − `vout_offset_max` over 600 s, so the charger does not fall below a charging
-pack.
+With stale cells the output limit of `vout_max_fallback` − `vout_offset_max` applies open-loop to the Vout reading,
+with no cell feedback to keep a full pack from charging past float. If the data goes stale before termination (with `bat_c` set)
+and the last highest cell was below `cv_float` + 50 mV, the limit does not drop there at once. It starts at the bus
+voltage plus 0.1 V (at most the previous limit) and ramps down to `vout_max_fallback` − `vout_offset_max` over
+600 s, so the charger does not fall below a charging pack.
 
 ### Late cell frames
 
@@ -162,7 +155,7 @@ switches off when the cell data goes stale and one of these holds:
 - the last highest cell was within 50 mV of `cv_eoc`;
 - after a software reset, a kept termination latch waits for its first cell frame.
 
-Loads run from the pack while it is off. A release needs no person and
+Loads run from the pack while it is off. A release needs no manual step and
 repeats for as long as the cell data stays stale:
 
 | Release | Condition | Runs until |

@@ -18,11 +18,13 @@ holds the highest cell at `cv_eoc` and lets the current taper.
 
 The crossing enters the hold only with the highest cell within `cv_hold_band`
 of `cv_eoc`, where the tail exit can end it. At a low `ibat` the line sits near
-`cv_float`: a load or a cloud takes most of the PV current, or a restart or a
-BMS data gap has cleared the line's peak-current memory. A cell still relaxing
-from a higher current then crosses it far below the top. Below the band the
-charger keeps charging, and the [approach](#approach) limits the current on
-the way up.
+`cv_float`: a load or a cloud takes most of the PV current, a restart has
+cleared the line's peak-current memory, or a BMS data gap has let it decay. A
+cell still relaxing from a higher current then crosses the line far below the
+top. Below the band the charger keeps charging, and the [approach](#approach)
+limits the current on the way up.
+
+## Control loops
 
 The hold regulates the pack charge current from BMS data only. The output
 voltage limit stays at `vout_max` as a protection ceiling, so an error of the
@@ -34,21 +36,8 @@ loops run on the BMS frames:
   $r = (cv\_eoc - cv\_float)/(tail\_c\_rate \cdot bat\_c)$ is the cell
   resistance implied by the termination line (12.5 mΩ for 280 Ah with the
   defaults, see [Termination line](charger.md#termination-line)).
-  $K$ is 1.5 with the cell above `cv_eoc` and 0.5 below it.
-- Look-ahead, part of the cell loop: the polarization of a nearly full cell
-  builds over minutes, so a cell below `cv_eoc` that still rises has no room
-  left. Within 60 mV of `cv_eoc`, a cell that rose faster than 0.25 mV/s
-  (3 mV per 12 s frame) on two frame pairs in a row, beyond the ohmic step of
-  the `ibat` change (1.5 mΩ, the cell's step within a frame), uses its voltage
-  projected 36 s ahead at that rate instead of the present one. $K$ follows the sign of this projected
-  error, so a cell still below `cv_eoc` can get the downward gain. The rate is
-  taken over the frames' arrival times. A pair less than 3 s or more than 30 s
-  apart (lost frames, a burst) starts the count of two pairs again. The 3 s
-  bound leaves room for the jitter of a BMS that sends every 4 s. A falling
-  cell is never a rise: after a current cut the ohmic step can overstate the
-  drop, and such a pair starts the count again. When `ibat` and the cell both
-  rose but the ohmic step turns the pair into a fall, the pair is skipped: no
-  look-ahead on it, and the next pair counts with the one before.
+  $K$ is 1.5 with the cell above `cv_eoc` and 0.5 below it. A
+  [look-ahead](#look-ahead) can replace the present cell voltage.
 - Current loop, on each `ibat` frame: the converter's output-current limit
   moves by 0.25 × (target − `ibat`). Upward steps are at most 2 A, and the limit
   stays at most 2 A above the converter's own output current, so it does not
@@ -58,17 +47,41 @@ loops run on the BMS frames:
   zero output current, which would otherwise pull the limit down to 2 A. A hold
   or approach that begins during a sweep starts at the tail current.
 
-The output current includes the house load ($i_{out} = i_{bat} + i_{load}$);
-regulating `ibat` with the limit as the integrator lets a load step settle
+The output current includes the house load ($i_{out} = i_{bat} + i_{load}$).
+With the limit as the integrator, the `ibat` regulation settles a load step
 within a few `ibat` frames, without waiting for the cell voltage to move. The
 limit starts at the output current when the hold begins, or keeps the limit of
-the [approach](#approach), so entering the hold does not step the output. In PSU mode the limit stays where it is. A colder or
-hotter pack than the temperature policy allows lowers the target to its
-pack-current limit, and `ibat_pack_max` caps it as well.
+the [approach](#approach), so entering the hold does not step the output. In
+PSU mode the limit stays where it is. A colder or hotter pack than the
+temperature policy allows lowers the target to its pack-current limit, and
+`ibat_pack_max` caps it as well.
 
 The target is the constant `cv_eoc`, for the same reason as in
 [Absorption target](charger.md#absorption-target):
 a target that follows the current would walk the current down to zero.
+
+### Look-ahead
+
+The polarization of a nearly full cell builds over minutes, so a cell below
+`cv_eoc` that still rises has no room left. Within 60 mV of `cv_eoc`, the cell
+loop therefore uses the cell voltage projected 36 s ahead in place of the
+present one when the cell rose faster than 0.25 mV/s (3 mV per 12 s frame) on
+two frame pairs in a row. The rise counts beyond the ohmic step of the `ibat`
+change (1.5 mΩ, the cell's step within a frame), and the projection uses that
+rate. $K$ follows the sign of this projected error, so a cell still below
+`cv_eoc` can get the downward gain.
+
+The rate is taken over the frames' arrival times. These pairs restart the count
+of two pairs, or are skipped:
+
+- A pair less than 3 s or more than 30 s apart (lost frames, a burst) starts the
+  count again. The 3 s bound leaves room for the jitter of a BMS that sends
+  every 4 s.
+- A falling cell is never a rise: after a current cut the ohmic step can
+  overstate the drop, and such a pair starts the count again.
+- When `ibat` and the cell both rose but the ohmic step turns the pair into a
+  fall, the pair is skipped: no look-ahead on it, and the next pair counts with
+  the one before.
 
 ## Approach
 
@@ -89,11 +102,14 @@ discharges. It applies only where a line crossing enters the hold
 A hold that begins at a low `ibat` starts without an approach limit, and its
 cell loop alone would let the limit follow the output current when the sun
 returns. Such a hold keeps the cut pending and applies it once, the same way,
-when the pack current rises above the tail current with the cell in the band.
+when the pack current rises above the tail current with the cell within 30 mV
+of `cv_eoc`.
 
 ## Hold exits
 
-The hold ends in one of these ways:
+The hold ends in one of these ways. During a
+[top-balancing run](charger.md#top-balancing) the tail and timeout exits do not
+apply.
 
 - Tail: the BMS pack current stays below `tail_c_rate × bat_c` and the highest
   cell stays within `cv_hold_band` (default 0.02 V) of `cv_eoc` for
@@ -111,16 +127,23 @@ The hold ends in one of these ways:
   The charger returns to charging without terminating, so a cloudy afternoon
   does not end in a false "full".
 
+When the hold ends in termination, the output voltage limit starts from the bus
+voltage as the converter reads it, so the output does not step up. From there
+the terminated rules take it to float: while the highest cell is above
+`cv_float`, the [EOC feedback](charger.md#absorption-target) lowers it on each
+cell frame, otherwise it glides to the float voltage. After termination the
+float and [recharge](recharge-release.md) rules apply unchanged. `status`
+reports `CV HOLD (<seconds>s, ilim <amps>A)` during the hold.
+
 ## Missing BMS frames
 
-While BMS frames are missing, the hold runs blind: neither loop nor the ceiling check
-sees the pack. Once the newest cell or current frame is older than 20 s, the
-current limit decays from `iout_max` towards its 0.25 A floor with a 20 s time
-constant (with the default `iout_max` of 20 A, below 1 A about 80 s after
+While BMS frames are missing, the hold runs blind: neither loop nor the ceiling
+check sees the pack. Once the newest cell or current frame is older than 20 s,
+the current limit decays from `iout_max` towards its 0.25 A floor with a 20 s
+time constant (with the default `iout_max` of 20 A, below 1 A about 80 s after
 the last frame), during the hold and its approach.
 
-The
-floor is safe however many chargers share the pack, and it matches where the
+The floor is safe however many chargers share the pack, and it matches where the
 180 s expiry ends anyway. Fresh frames resume the regulation from the decayed
 limit, so the current ramps back up at the upward step limit instead of
 stepping. The 180 s expiry and its exits do not change.
@@ -139,9 +162,10 @@ $$v_{pred} = vcell\_high + R \cdot (ibat - ibat_{cell})$$
   a pack-current step of 10 A or more within 1–5 s (median 1.37 mΩ).
 - $ibat_{cell}$ is the current frame just before the cell frame. The two
   topics arrive independently, so a step between that frame and the next one
-  may already be in the cell value. If the cell rose by at least half of
-  $R$ times that step since the previous cell frame, $ibat_{cell}$ is the
-  frame after the cell frame instead. The step counts once.
+  may already be in the cell value. If the cell's rise since the previous cell
+  frame exceeds $R$ times the current change up to $ibat_{cell}$ by at least
+  half of $R$ times that step, $ibat_{cell}$ is the frame after the cell frame
+  instead. The step counts once.
 - If $ibat_{cell}$ is 4 A or more above the current paired with the previous
   cell frame, the cell's rise per ampere between the two cell frames
   (limited to 1.5–4.5 mΩ) replaces $R$ until the next cell frame.
@@ -187,6 +211,8 @@ The share assumes the pack current is the converters' output. With a load
 still on the bus the pack current is lower, so each converter's share is
 overstated: two converters can together cut up to twice the excess.
 
+## Overshoot limits
+
 The hold has two known overshoot limits:
 
 - Re-entry: a BMS data gap or a cloud dip lets the highest cell fall below
@@ -201,11 +227,7 @@ The hold has two known overshoot limits:
   frame on it stayed at or below 3.525 V (3.543 V without the prediction).
   The peak itself does not change.
 
-When the hold ends in termination, the output voltage limit glides from the
-bus voltage as the converter reads it to the float voltage, so the output does
-not step. After termination the float and [recharge](recharge-release.md) rules apply
-unchanged. `status` reports `CV HOLD (<seconds>s, ilim <amps>A)` during the
-hold.
+## Parallel chargers
 
 Parallel chargers on one pack each run their own hold on the same BMS data,
 without coordination. The gains are sized for that:
@@ -239,12 +261,11 @@ without coordination. The gains are sized for that:
 When the BMS cell voltage or pack current goes stale (older than 180 s)
 during a hold, the hold pauses instead of terminating:
 
-- The charger leaves the hold. With stale cell data it switches the
-  converter off ([stale near full](bms-feeds.md#stale-near-full)) and loads run from the
-  pack; with only the pack current stale it holds the float fallback, as a
-  termination would: the output voltage limit glides from the bus voltage to
-  the float voltage and the hold's current limit is dropped. It does not mark
-  the pack full.
+- The charger leaves the hold without marking the pack full. With stale cell
+  data it switches the converter off ([stale near full](bms-feeds.md#stale-near-full))
+  and loads run from the pack. With only the pack current stale it holds float
+  as a termination would: the output voltage limit starts from the bus voltage
+  and the hold's current limit is dropped.
 - With fresh cell and current data again, the hold resumes on the next cell
   frame. Its current limit restarts at the output current and ramps up, so
   the output does not step. The hold time stops during the pause, so
@@ -257,10 +278,8 @@ during a hold, the hold pauses instead of terminating:
 A broker, network or BMS-publisher outage of a few minutes thus costs the
 hold only the gap. During the pause, `status` reports
 `CV HOLD paused, BMS stale (<seconds>s, ilim <amps>A)` with the hold time
-before the pause, and the telemetry
-field `chg` reports 1.
+before the pause, and the telemetry field `chg` reports 1.
 
 A software reset ends the pause. After the reset the hold starts anew, with
 a new hold time, once the BMS data is fresh and the highest cell crosses the
 line within the band again.
-

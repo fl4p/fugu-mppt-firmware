@@ -19,8 +19,8 @@ charge. The charger oscillates between "terminated" and "charging" every few
 minutes while the cells barely move.
 
 To measure that discharge, the charger integrates `-ibat` over time (positive =
-pack discharging) and tracks Ah-since-the-last-full event. Termination releases
-when either of these conditions holds:
+pack discharging) and tracks the Ah since the last full charge. Termination
+releases when either of these conditions holds:
 
 - Ah condition (primary): `ahSinceFull > recharge_dod * Cbat`. With the
   default `recharge_dod = 0.20` and a 280 Ah pack, this is ~56 Ah of net
@@ -34,14 +34,13 @@ when either of these conditions holds:
 
 ## Deficit from the BMS
 
-With `mqtt.conf:bat_charge_topic` set, the charger takes the deficit from the
-BMS remaining-charge counter instead, as long as that value is fresh (a frame
-within the last 120 s). The charge is sampled on every cell frame, and the
+With a BMS remaining charge (`mqtt.conf::bat_charge_topic`, or the charge value
+of a Home Assistant or BLE BMS source), the charger takes the deficit from that
+counter instead, as long as the value is fresh (a frame within the last 120 s). The charge is sampled on every cell frame, and the
 reference is the sample on the frame that latched termination.
 
-Chargers that
-share one BMS therefore compute the same deficit and release on the same cell
-frame. With independent integrators, small differences let one charger release
+Chargers that share one BMS therefore compute the same deficit and release on
+the same cell frame. With independent integrators, small differences let one charger release
 first. Its charging then pulls the other's deficit back below the threshold, so
 that one stays terminated until the next full charge. The release compares the
 deepest deficit since the last full charge, so a sibling that starts charging
@@ -55,8 +54,7 @@ deficit is cleared. Two chargers on one BMS that both see that peak thus end on
 the same reference, even when only one of them latched again after more
 charge, for example on the cell ceiling or a hold timeout.
 
-A charger that
-misses the peak frame (stale BMS data) keeps its lower reference. The
+A charger that misses the peak frame (stale BMS data) keeps its lower reference. The
 `ibat` integrator fallback does not follow. After the release the reference
 stays where it is, so charge added during a recharge does not delay the next
 release. The raised reference is the one saved for a reboot.
@@ -126,7 +124,7 @@ in RTC memory. The charger comes back terminated when all of these hold:
 
 - it was terminated at the reset;
 - the BMS reference of that full charge and the last BMS remaining charge were
-  kept (`mqtt.conf:bat_charge_topic` reporting);
+  kept (a BMS remaining charge reporting, such as `mqtt.conf::bat_charge_topic`);
 - the full charge is younger than `full_charge_interval`. Its age includes the
   time the converter was down, and later saves keep that time in it. The
   downtime comes from the RTC tick count since the last save before the reset,
@@ -138,8 +136,9 @@ The latch is kept only between builds that store it in the same RTC layout.
 The first OTA update to a build with a new layout, and a rollback to a build
 with an older one, start not terminated.
 
-The latch returns with the first cell frame. Until then the output glides to the
-float voltage as on any boot, and a further reset keeps the saved latch. From
+The latch returns with the first cell frame. Until then the converter stays
+off, held off as with [stale cells near full](bms-feeds.md#stale-near-full),
+and a further reset keeps the saved latch. From
 that frame on the output stays at float, also during the `ibat` warm-up. Both
 release conditions apply from the first evaluated frame, and the DoD counts from
 the full charge before the reset, not from the boot.
@@ -150,15 +149,15 @@ missing or has gone stale, and when the BMS remaining charge is not live once
 `ibat` is fresh.
 
 A restored latch blocks the start-up sweep like any other latch while the BMS
-data is fresh (see [Start while full](charger.md#start-while-full) for the exception).
-While the latch is pending, the boot sweep waits for the BMS
-data, as a start after a shutdown does. When the first cell frame arrives after
-that 12 s wait, the converter may already run, and the restore then stops it.
+data is fresh (see [Start while full](charger.md#start-while-full) for the
+exception). While the latch is pending, the boot sweep is deferred and the
+hold-off keeps the converter off. If a release of that hold-off (discharge or
+idle voltage) has started the converter by the time the first cell frame
+arrives, the restore stops it.
 
 The control loop stops any start while a restored latch holds with fresh cell
 data and the pack is not discharging, so the converter stays off until the latch
-releases or a start while full is allowed. The sweep would
-stop at the float cap, but a Vout reading that is low while converting would put
+releases or a start while full is allowed. The sweep would stop at the float cap, but a Vout reading that is low while converting would put
 the real bus above float and charge the full pack.
 
 In all other cases the charger starts not terminated, as after a power loss. It

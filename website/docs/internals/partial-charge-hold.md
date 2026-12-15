@@ -8,15 +8,16 @@ description: "How the charger stops short of full and holds the pack there by lo
 
 *Configuration: [`charger.conf`](../reference/config/charger.md), [`mqtt.conf`](../reference/config/mqtt.md)*
 
-The hold is part of the [charger](charger.md); [LFP charging](../guide/charging/lfp-charging.md#partial-charge-ceiling-partial_charge)
-describes the settings and [holiday mode](../guide/charging/lfp-charging.md#holiday-auto-mode-holiday_charge).
+The hold is part of the [charger](charger.md). LFP charging describes the
+[ceiling settings](../guide/charging/lfp-charging.md#partial-charge-ceiling-partial_charge)
+and [holiday mode](../guide/charging/lfp-charging.md#holiday-auto-mode-holiday_charge).
 
 The charger can stop short of full to lower the average SoC, which is the
 best-evidenced LFP lifetime lever (see
 [LFP longevity](lfp-longevity.md)). Recharge hysteresis alone
 keeps the pack in the 80–100 % window.
 
-The partial-charge ceiling works as follows:
+## Charge ceiling
 
 - After a termination (the only point where the Ah counter is known to be at
   zero), charging stops once `ahSinceFull <= (1 - partial_charge) * Cbat`. The
@@ -38,9 +39,9 @@ The partial-charge ceiling works as follows:
 - Every `full_charge_interval` days, the charger drops the ceiling and charges
   the pack to full for BMS balancing.
 - A software reset (restart, crash, OTA update) keeps the age of the last full
-  charge and the BMS remaining charge at that point in RTC memory. With
-  `mqtt.conf:bat_charge_topic` reporting, the hold continues after such a reset
-  from the BMS charge. Otherwise, and after a power loss, the deficit counter
+  charge and the BMS remaining charge at that point in RTC memory. With a BMS
+  remaining charge reporting (such as `mqtt.conf::bat_charge_topic`), the hold
+  continues after such a reset from the BMS charge. Otherwise, and after a power loss, the deficit counter
   starts unknown and the charger charges to full first.
 - The hold needs live BMS data. If the cell-voltage or the `ibat` stream stops
   (180 s), the charger drops the hold and falls back to its ordinary behaviour.
@@ -54,9 +55,8 @@ and peak scans run once the converter has tracked below the load for 60 s
 without a sustained limit; while the Vout limiter holds the pin they wait (see
 [sweep gating](mppt-tracker.md#when-the-tracker-does-not-sweep)).
 
-The configuration must satisfy `0 < recharge_dod < partial_charge`. Otherwise,
-the release band would reach below 0 % SoC. Without `bat_c`, the ceiling is
-disabled.
+With `partial_charge` set, setup fails unless `0 < recharge_dod < partial_charge`,
+which keeps the release band above 0 % SoC. Without `bat_c`, the ceiling is disabled.
 
 ## Holiday detection
 
@@ -110,6 +110,6 @@ The console command `holiday on|off|auto` overrides the detection: `on` applies
 the holiday ceiling now, `off` disables it, and `auto` returns to the detection.
 `status` shows the holiday state, the mode, the quiet-day streak, the
 unevaluated windows and the discharge time and mean current of the running
-window. The configuration must satisfy `0 < holiday_band < holiday_charge`;
-without `bat_c` the auto mode is disabled.
+window. Setup fails unless `0 < holiday_band < holiday_charge`; without `bat_c`
+the auto mode is disabled.
 
