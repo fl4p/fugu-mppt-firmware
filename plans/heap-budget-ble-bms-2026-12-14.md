@@ -45,6 +45,10 @@ Unused stack today (high-water free bytes, `tasks`, fry / flat):
 1. **Stack trim round 2, ~4.5 KB.** The rows above. Keep ≥ 1.5 KB over the lowest high-water mark seen, with the
    known heavy paths exercised: Wi-Fi teardown/AP loss for mqtt_task and sys_evt; a tele restart with binary=1 for
    teleflush; BLE console connect plus OTA for nimble_host.
+   **Result 2026-12-14 (committed with these sizes):** mqtt_task 7168, sys_evt 3072, arduino_events 3072. bench139c A/B, same
+   sequence (HA restart, 2x `wifi off 1`), 47 min each: free 25.5 -> 28.6 KB (+3.1 KB, flat in both runs),
+   min-ever 8.2 -> 12.9 KB (one dip each, likely noise). Stack left after the teardowns: 4632 / 2280 / 1876 B.
+   teleflush (cut reverted after review, 53b2a3f6) and nimble_host (flat 1056 B free on 11-24) stay at 4096.
 2. **mDNS, ~5.3 KB.** Users are host-side discovery (`etc/fugu/discover.py` browses `_scope._tcp`; `ota.py` and
    `fugu_console.py` use it) plus the telnet record. fry/flat are reached by MQTT, fixed DHCP leases and the NAT
    scan, so mDNS may be dispensable on the fleet. Option: a `tele.conf`/`board.conf` switch, off on fry/flat.

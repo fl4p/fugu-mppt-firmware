@@ -152,6 +152,9 @@ if (EXISTS "${_fugu_sdkconfig}")
     set(_fugu_sdkconfig_existed 1)
 endif ()
 
+# arduino_events: 1.2 KB used at most (12-14), default 4096
+idf_build_set_property(COMPILE_DEFINITIONS "ARDUINO_NETWORK_EVENT_TASK_STACK_SIZE=3072" APPEND)
+
 project(fugu-firmware)
 
 # sdkconfig.defaults* only seed options the live sdkconfig doesn't set yet, so a changed default is silently

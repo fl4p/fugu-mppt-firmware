@@ -18,8 +18,8 @@ CONFIG_ARDUINO_UDP_RUN_CORE0=y
 # The IDF default-loop task (sys_evt) dispatches WiFi/IP events incl. arduino's _eventCallback.
 # Our esp_log hook (vprintf_mux) emits on the caller's stack with a 300 B buffer + mirror, which
 # overflows the 2304 B default during a WiFi-reconnect storm and corrupts esp_event's handler-list
-# walk (LoadProhibited in esp_event_loop_run). Give it headroom.
-CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+# walk (LoadProhibited in esp_event_loop_run). 3072: 1.4 KB used at most (11-24..12-14).
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=3072
 
 # Trimmed task stacks (plans/stack-trim-proposal-2026-11-27.md; loopRt is set in setup.cpp).
 # Defaults 8192 / 3584 / 2048; fleet readings used at most 3.7 KB / 1.1 KB / 0.7 KB (IDF adds 512 B to esp_timer).

@@ -446,7 +446,7 @@ bool MqttService::init(const ConfFile &conf) {
 
     esp_mqtt_client_config_t mqtt_cfg{};
     mqtt_cfg.broker.address.uri = brokerUri.c_str();
-    mqtt_cfg.task.stack_size = 8192; // default ~6 KB overflows during the transport-error storm on WiFi teardown
+    mqtt_cfg.task.stack_size = 7168; // 8 KB was for a log-recursion overflow (fixed a4cf19d); 12-14 high-water 2.6 KB used
 #if CONFIG_FUGU_WITH_HTTPS
     if (auto ca = conf.getString("ca_file", ""); !ca.empty() && brokerUri.starts_with("mqtts:")) {
         if (ca[0] != '/') ca = "/littlefs/conf/" + ca;
