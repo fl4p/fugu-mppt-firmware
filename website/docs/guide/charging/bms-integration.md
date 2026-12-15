@@ -169,7 +169,8 @@ policy falls back to an output-current limit. Check that both feeds are live in 
 ### Several chargers on one battery
 
 Point every charger at the same BMS topics. Each charger regulates independently on the same highest cell voltage.
-Set `bat_charge_topic` as well, so that all chargers count the same charge deficit and leave termination together.
+Set `bat_charge_topic` as well (with Home Assistant, `ha.conf::bat_charge_entity`), so that all chargers count the same
+charge deficit and leave termination together.
 Their `charger.conf::iout_max` limits add up; to cap the pack charge current of all of them together, set
 `charger.conf::ibat_pack_max` on each charger (needs `ibat_topic`, see
 [Total charge current](../../reference/config/charger.md#total-charge-current)).

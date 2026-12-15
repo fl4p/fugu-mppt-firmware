@@ -79,13 +79,14 @@ cell frame in bulk caps the output at the bus voltage and halves the current.
 ## Recharge release
 
 With fresh BMS cell and current data, a terminated charger charges again after a net discharge of `recharge_dod` ×
-`bat_c`, taken from the BMS remaining charge (`bat_charge_topic`) or else its own `ibat` integrator, or once the
+`bat_c`, taken from the BMS remaining charge (`bat_charge_topic`, or the charge of a Home Assistant or BLE BMS source)
+or else its own `ibat` integrator, or once the
 highest cell stays below `cv_float` − `recharge_vfloor_band` for 4 consecutive cell frames.
 [Recharge release](recharge-release.md) covers the counters and BMS re-seeds.
 
 ## Termination after a reboot
 
-A software reset keeps the termination latch in RTC memory. With `bat_charge_topic` reporting and a full charge
+A software reset keeps the termination latch in RTC memory. With the BMS remaining charge reporting and a full charge
 younger than `full_charge_interval`, the latch returns on the first cell frame, unless the update changed the RTC
 layout; see [Termination after a reboot](recharge-release.md#termination-after-a-reboot) for all conditions and the
 start-up.
@@ -106,7 +107,8 @@ to the floor once the pack current rises above +0.5 A, or when the BMS current
 goes stale. The join target is fixed, so a converter that is off overnight
 does not build up a higher setpoint.
 
-Set `bat_charge_topic` so that all chargers leave termination together (see
+Set `bat_charge_topic` (with Home Assistant, `ha.conf::bat_charge_entity`) so that all chargers leave termination
+together (see
 [Recharge release](recharge-release.md#deficit-from-the-bms)).
 
 ## Start while full

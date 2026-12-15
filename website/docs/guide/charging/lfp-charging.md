@@ -101,8 +101,9 @@ charges again when either condition holds:
 - The highest cell stays below `cv_float − recharge_vfloor_band` (default 0.05 V) for 4 BMS frames.
 
 A higher `recharge_dod` means deeper cycles and less time at full; 0.10–0.30 is common off-grid. With several chargers
-on one pack, set `mqtt.conf::bat_charge_topic` so they all count from the BMS and release together. A software reset
-(restart, crash, OTA) keeps the termination while `bat_charge_topic` reports and the last full charge is younger
+on one pack, set `mqtt.conf::bat_charge_topic` (with Home Assistant, `ha.conf::bat_charge_entity`) so they all count
+from the BMS and release together. A software reset (restart, crash, OTA) keeps the termination while the BMS remaining
+charge reports and the last full charge is younger
 than `full_charge_interval`; a power loss starts the charger not terminated
 ([Termination after a reboot](../../internals/recharge-release.md#termination-after-a-reboot)).
 
