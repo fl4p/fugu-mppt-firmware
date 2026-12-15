@@ -57,6 +57,9 @@ rm -f "$wt/build/fleet/sdkconfig" "$wt/build/fleet/sdkconfig.fugu-baseline"
 frag=sdkconfig.d/fleet; [ -e "$wt/$frag" ] || frag=sdkconfig.fleet
 (
     cd "$wt"
+    # keep the python env build/fleet was configured with: another caller's PATH picks another one
+    py=$(sed -n 's#^PYTHON:UNINITIALIZED=\(.*\)/bin/python$#\1#p' build/fleet/CMakeCache.txt 2>/dev/null || :)
+    case "$py" in */idf6.0_py*) [ -x "$py/bin/python" ] && export IDF_PYTHON_ENV_PATH=$py ;; esac
     . ./idf-export.sh esp32s3 >/dev/null
     idf.py -B build/fleet -DSDKCONFIG=build/fleet/sdkconfig \
         -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;$frag" build
