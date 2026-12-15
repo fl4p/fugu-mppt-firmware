@@ -24,7 +24,7 @@ BLE is kept while a failed [bootloader update](#bootloader-update) blocks restar
 A watchdog limits the download to 5 minutes. When it expires, the device restarts into the image it was running.
 
 An `https://` URL needs a build with `CONFIG_FUGU_WITH_HTTPS`; the server must have a certificate from the built-in CA
-bundle. See [`https://` OTA](../guide/getting-started/build-options.md#https-ota) for heap figures and the URLs that fail.
+bundle. See [`https://` OTA](../development/tls-heap.md#https-ota) for heap figures and the URLs that fail.
 
 The command is refused before anything is stopped while a backflow self-test or a `measure-coil` run is active,
 when Wi-Fi is not connected, or while the running image is still *pending verify* (see

@@ -57,7 +57,7 @@ The server accepts one client at a time:
 
 The TLS context is allocated only while a client is connected. The listening socket and the PSK configuration stay
 allocated while the service runs. An open session costs about 2 KB of heap with `CONFIG_MBEDTLS_DYNAMIC_BUFFER=y` and
-about 24.6 KB with the default static buffers (see [TLS heap](../../guide/getting-started/build-options.md#tls-heap)).
+about 24.6 KB with the default static buffers (see [TLS heap](../../development/tls-heap.md)).
 The handshake needs more at its peak, about 11 KB with dynamic and 29–33.5 KB with static buffers. The log reports
 the free heap when a client connects and the lowest free heap during its handshake.
 
