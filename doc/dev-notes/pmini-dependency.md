@@ -200,3 +200,23 @@ alloc hook records each allocation after which DMA or INTERNAL free is below eve
   min-ever drops instead (on the branch, QEMU-booted) has not run on the bench yet.
 
 Not verified: fry/flat (no hook there), the 804 B transient's source.
+
+## 128 B stdio buffer + min-ever variant, bench139c run 3 2026-12-15
+
+Image `fry-brk1-1812-g47353e9a` (A2 flags + `CONFIG_FUGU_HEAP_LOWS`, min-ever recorder, `smallBuf()` on conf,
+stats, staging, CA and console file opens; boot-guard record 8 B to match the bench's Dec-11 bootloader). Same
+fry-like services. Steps: boot, 10 min idle, set-config alone, get-config alone, tele restart, the watcher's reads,
+10 min idle; each ends with `heap lows reset`. Log `/tmp/heaplow/run3.log` (not kept).
+
+- No 4096 B allocation in any step. The conf read's stdio buffer is now 128 B (`__bufio_buffer_allocate_locked`);
+  opening a conf file costs 664 B littlefs fd + 76 B FILE + 92 B lock + 128 B buffer, freed at close.
+- Every min-ever drop is one of: Wi-Fi RX buffers (`esf_buf_alloc_dynamic`, 1700 B, up to 4 within 1 ms = 6.8 KB
+  DMA), the MQTT TLS transport's `select()` (168 + 24 B), lwIP pbufs, a `std::string` in loopTask (513/445 B), or
+  the conf parse's strings/map. The deepest lows are a Wi-Fi burst on top of a resident conf parse.
+- Lowest DMA min-ever per step: 6724 (boot), 4780, 7212, 4676, 3244 (tele restart), 3020 (idle) B. The 804 B low
+  of runs 1-2 did not recur; with the 4 KB buffer gone it was most likely that buffer plus a Wi-Fi burst.
+- The reading perturbs itself: the reply to `heap lows` goes out over MQTT and its Wi-Fi burst lowers the minimum
+  right after the reset (e.g. reset at 11 KB, `heap` 0.5 s later 4.2 KB).
+
+Landed on main 83e33593 (smallBuf + `CONFIG_FUGU_HEAP_LOWS`, bench-only, off by default). fry/flat get the
+128 B buffer with their next OTA; not measured there yet.
