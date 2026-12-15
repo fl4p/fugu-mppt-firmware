@@ -8,6 +8,3 @@ CONFIG_BT_NIMBLE_MAX_CONNECTIONS=2
 # Controller instances stay at 3 (sdkconfig.d/ble): one advert or the console link, the BMS link, one discovery
 # (NimBLE runs one at a time and none while connecting). A 4th (WITH_BLE_ADV broadcast while both links are up, plus
 # a `bms scan` or the BMS_ADV scan) fails to start; each step costs ~1.1 KB heap.
-# BLE 5.0 off: +5.4 KB heap (controller IRAM). Costs only the console's 2M PHY request; BLE OTA is as fast on 1M
-# (receiver-paced, plans/heap-budget-ble-bms-2026-12-14.md). Extended advertising and Coded PHY are unused.
-CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=n

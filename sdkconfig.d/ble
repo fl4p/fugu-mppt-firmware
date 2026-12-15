@@ -69,3 +69,6 @@ CONFIG_BT_CTRL_BLE_SCAN=n
 CONFIG_BT_CTRL_DTM_ENABLE=n
 CONFIG_BT_NIMBLE_PRINT_ERR_NAME=n
 CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
+# BLE 5.0 off (all BLE builds since 2026-12-15): +5.4 KB heap (controller IRAM). Costs only the console's 2M PHY request; BLE OTA is as fast on 1M
+# (receiver-paced, plans/heap-budget-ble-bms-2026-12-14.md). Extended advertising and Coded PHY are unused.
+CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=n
