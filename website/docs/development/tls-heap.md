@@ -45,22 +45,35 @@ smaller).
 
 ## `https://` OTA
 
-The `ota <url>` command shuts BLE down before the download, which returns about 65 KB
-(see [OTA over Wi-Fi](../guide/updating/ota-wifi.md#manual-update)). Measured on an ESP32-S3 (`HTTPS` and `tlscon`
-compiled in, plain MQTT connected, a 1.8 MB image at about 63 KB/s), internal heap in bytes:
+The `ota <url>` command shuts BLE down before the download (see
+[OTA over Wi-Fi](../guide/updating/ota-wifi.md#manual-update)). The command takes about 1.9 KB before the release,
+and the release then raises the free heap from about 42 800 to 106 300 bytes. Measured on an ESP32-S3 (`HTTPS` and
+`tlscon` compiled in, plain MQTT connected, a simulated converter, a 1.86 MB image at 63–67 KB/s, two runs per
+setting), internal heap in bytes:
 
-| mbedTLS buffers | before the command, free / largest | lowest free, internal / DMA | smallest largest block | result |
-|---|---|---|---|---|
-| static | 51 700 / 31 700 | 41 100–44 200 / 33 400–36 500 | 31 700 | 2 of 2 |
-| dynamic | 51 600 / 31 700 | 41 100–45 000 / 33 400–37 300 | 31 700 | 2 of 2 |
+| mbedTLS buffers | before the command, free / largest | after the BLE release, free / largest | after the TLS connect, free | lowest sampled during the download, internal / DMA | result |
+|---|---|---|---|---|---|
+| static | 44 600–44 700 / 31 700 | 106 200–106 300 / 49 200 | 74 500–74 600 | 61 100–63 200 / 53 300–55 400 | 2 of 2 |
+| dynamic | 44 700–44 800 / 31 700 | 106 400 / 49 200 | 96 600 | 65 700–67 700 / 58 000–59 900 | 2 of 2 |
 
-"Lowest free" is the minimum from the `ota` command to the end of the download, including the TLS handshake.
+The values after the connect and during the download are samples, taken once the handshake completes and at every
+10 % of the download. The heap's minimum over the whole command never falls below about 42 800, its value just
+before the release: that bounds the handshake from below but does not measure its peak.
 
-Firmware that kept BLE running during the download had only about 40 KB free and a 29 KB largest block. There, an
-`https://` OTA with dynamic buffers failed every time on the 16.4 KB record buffer, and with static buffers it
-succeeded only with the MQTT service stopped; with MQTT running, certificate verification ran out of memory. The same
-limits still apply when BLE is kept: `ota bootloader <url>` does not release it, and `ota <url>` keeps it when a
-connected BLE client does not disconnect within 5 s or a failed bootloader update blocks restart.
+At the sampled points the download holds about 43–45 KB of the heap the release returns with static buffers, and
+39–41 KB with dynamic buffers. The largest free block falls from 49 200 to 31 700 bytes during the download, with
+static buffers already at the connect.
+
+Firmware that kept BLE running during the download had about 40 KB free and a 29 KB largest block (the time of that
+reading was not recorded). There, an `https://` OTA with dynamic buffers failed every time on the 16.4 KB record
+buffer, and with static buffers it succeeded only with the MQTT service stopped; with MQTT running, certificate
+verification ran out of memory.
+
+The same limits still apply when BLE is kept:
+
+- `ota bootloader <url>` does not release it;
+- `ota <url>` keeps it when a connected BLE client does not disconnect within 5 s, or while a failed bootloader update
+  blocks restart.
 
 The download verifies the server against the built-in CA bundle and checks its host name. `mqtt.conf` `ca_file`
 applies to the broker only, so a server with a certificate from a private CA cannot serve OTA images. The build
