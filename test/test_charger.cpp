@@ -1221,3 +1221,84 @@ void test_mqtt_bat_temp_topics() {
     TEST_ASSERT_FLOAT_WITHIN(0.01f, -3.0f, charger.tempMin());
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 12.5f, charger.tempMax());
 }
+
+// Enabled floored sibling (!authority, holdWakeV = vout) wakes up to vout + 0.25 V on discharge without ratcheting down
+// on charge, while a disabled converter at night (holdWakeV = NAN) stays completely frozen.
+void test_partial_hold_shared_bus_wake() {
+    BatteryCharger c;
+    ChargerRtc r{};
+    holidaySetup(c, 1); // 4S, Vbat_max 14.6, cv_min 3.37 -> partial floor 12.68 V
+    r = ChargerRtc{ChargerRtc::MAGIC, 3600, 280.f, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0.f, 0, 0, 0, 0};
+    r.sum = r.checksum();
+    r.offSum = r.offChecksum();
+    loopWallClockUs_ = 10'000'000ULL;
+    c.attachRtc(&r);
+    for (int k = 0; k < 20; ++k) c.batSt.update(12.70f, 0.f);
+    for (int k = 0; k < 10; ++k) {
+        loopWallClockUs_ += 4'000'000ULL;
+        c.batSt.coulombCounter.setBmsCharge(270.f, wallClockTicks());
+        c.batSt.setVcellHigh(3.32f);
+        c.batSt.updateBatCurrent(0.f);
+        c.update(12.70f, 0.f, false, false, false, 12.70f);
+    }
+    TEST_ASSERT_TRUE(c.partialHold());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 12.70f, c.Vout_max());
+
+    // Sibling raises bus to 13.30 V and pushes +4 A: floored unit (!authority) must not step down
+    for (int k = 0; k < 8; ++k) {
+        loopWallClockUs_ += 4'000'000ULL;
+        c.batSt.coulombCounter.setBmsCharge(270.f, wallClockTicks());
+        c.batSt.setVcellHigh(3.33f);
+        c.batSt.updateBatCurrent(4.f);
+        c.update(13.30f, 0.f, false, false, false, 13.30f);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 12.70f, c.Vout_max());
+
+    // Night (holdWakeV = NAN) with -5 A discharge: pin stays frozen at 12.70 V
+    for (int k = 0; k < 20; ++k) {
+        loopWallClockUs_ += 4'000'000ULL;
+        c.batSt.coulombCounter.setBmsCharge(270.f, wallClockTicks());
+        c.batSt.setVcellHigh(3.31f);
+        c.batSt.updateBatCurrent(-5.f);
+        c.update(13.20f, 0.f, false, false, false, NAN);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 12.70f, c.Vout_max());
+
+    // Enabled floored sibling (holdWakeV = 13.20 V) with -5 A discharge: ramps from 13.20 - 0.25 = 12.95 V + step,
+    // never snapping across a +0.20 V idle offset, and caps at 13.45 V.
+    loopWallClockUs_ += 4'000'000ULL;
+    c.batSt.coulombCounter.setBmsCharge(270.f, wallClockTicks());
+    c.batSt.setVcellHigh(3.31f);
+    c.batSt.updateBatCurrent(-5.f);
+    c.update(13.20f, 0.f, false, false, false, 13.20f);
+    TEST_ASSERT_TRUE(c.Vout_max() > 12.95f && c.Vout_max() <= 12.971f);
+
+    for (int k = 0; k < 40; ++k) {
+        loopWallClockUs_ += 4'000'000ULL;
+        c.batSt.coulombCounter.setBmsCharge(270.f, wallClockTicks());
+        c.batSt.setVcellHigh(3.31f);
+        c.batSt.updateBatCurrent(-5.f);
+        c.update(13.20f, 0.f, false, false, false, 13.20f);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 13.45f, c.Vout_max());
+
+    // Cold-blocked (-5 C): !authority never wakes, and authority upward windup stays <= Vout + 0.01 V
+    BatteryCharger cold;
+    cold.params = makeLfpParams();
+    cold.batSt.setTemp(0, -5.f);
+    for (int k = 0; k < 12; ++k) {
+        loopWallClockUs_ += 4'000'000ULL;
+        cold.batSt.setVcellHigh(3.25f);
+        cold.batSt.updateBatCurrent(-5.f);
+        cold.update(13.00f, 0.f, false, false, false, 13.00f);
+    }
+    TEST_ASSERT_TRUE(cold.chargeBlocked());
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 13.00f, cold.Vout_max());
+    for (int k = 0; k < 40; ++k) {
+        loopWallClockUs_ += 4'000'000ULL;
+        cold.batSt.setVcellHigh(3.25f);
+        cold.batSt.updateBatCurrent(-5.f);
+        cold.update(13.00f, 0.35f, true, false, false, 13.00f);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 13.01f, cold.Vout_max());
+}

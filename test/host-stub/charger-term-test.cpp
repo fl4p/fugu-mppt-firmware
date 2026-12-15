@@ -2776,13 +2776,356 @@ static void test_partial_hold_no_above_ceiling_drain() {
               "partial hold in CV HOLD cuts ilim on the first ibat frame (%.3f -> %.3f A)", limBefore, cv.Iout_max());
     }
 
-    // Malformed iout_max (< 0 or non-finite) fails BatChargerParams::load()
+        // Malformed iout_max (< 0 or non-finite) fails BatChargerParams::load()
     for (const char *badVal : {"-2", "nan", "inf"}) {
         ConfFile cf{{{"vout_max", "29"}, {"cv_eoc", "3.5"}, {"cv_float", "3.35"}, {"bat_c", "245"}, {"iout_max", badVal}}};
         BatChargerParams bp;
         bool threw = false;
         try { bp.load(cf); } catch (...) { threw = true; }
         CHECK(threw, "iout_max='%s' rejected by load()", badVal);
+    }
+}
+
+// Shared-bus partial/cold hold wake-up (flat/fry 2026-12-15): a sibling charger holding the bus higher floors this
+// converter's duty (authority=false, iout=0). It must stay quiet while the sibling covers the load (no downward ratchet,
+// no hunting), ramp onto the bus once ibat falls below target - deadband, stay strictly capped at Vout + 0.25 V when
+// shaded, stay frozen when disabled at night (wakeV=NAN) or cold-blocked, cap cold authoritative wind-up at Vout + 0.05 V,
+// and re-seed cleanly after PSU mode or missing Vout.
+static void test_partial_hold_shared_bus_wake() {
+    auto makePartialUnit = [](ChargerRtc &r, float ahSinceFull = 10.f, float bootVout = 26.27f) {
+        auto u = std::make_unique<BatteryCharger>();
+        u->params = holdParams(1800); // 8s, Vbat_max 29.0, cv_min 3.35, Cbat 280, vout_offset_max 0.6 -> floor 25.80
+        u->params.recharge_dod = 0.15f;
+        u->params.holiday_charge = 0.6f; // ceiling 112 Ah
+        u->params.holiday_ibat = 7.f;
+        r = {};
+        r.magic = ChargerRtc::MAGIC;
+        r.fullAgeS = 27 * 3600;
+        r.bmsRef = 280.f;
+        r.override_ = 1; // holiday on
+        r.sum = r.checksum();
+        r.bmsOff = 0.f;
+        r.offSum = r.offChecksum();
+        u->attachRtc(&r);
+        u->beginBms(true, false);
+        u->termCond.reset();
+        // Seed vout_avg low (boot idle before sibling raised bus) as on flat at 41.4 s uptime
+        for (int k = 0; k < 20; ++k) u->batSt.update(bootVout, 0.f);
+        for (int k = 0; k < 10; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            u->bmsCharge(280.f - ahSinceFull);
+            u->bmsVcellHigh(3.32f);
+            u->bmsIbat(0.f);
+            u->update(bootVout, 0.f, false, false, false, bootVout);
+        }
+        return u;
+    };
+
+    // 1. Two converters on a shared bus with real buck authority (iout > 0.02 A => duty > minAuthorityPwm) and Vout offset
+    setWallClockUs(10'000'000ULL);
+    ChargerRtc r1{}, r2{};
+    auto fry = makePartialUnit(r1, 10.f, 26.60f);
+    auto flat = makePartialUnit(r2, 10.f, 26.27f);
+    CHECK(fry->partialHold() && flat->partialHold(), "both units entered partial hold");
+
+    Plant pl;
+    pl.pack.set(3.32f, 0.005f);
+    pl.off[0] = -0.25f;
+    pl.off[1] = 0.0f;
+    pl.ipv[0] = 15.f;
+    pl.ipv[1] = 15.f;
+    BatteryCharger *units[2] = {fry.get(), flat.get()};
+    bool en[2] = {true, true};
+
+    auto runBus = [&](int sec) {
+        for (int k = 0; k < sec; ++k) {
+            ++pl.t;
+            setWallClockUs(loopWallClockUs_ + 1'000'000ULL);
+            if (pl.flatOff) pl.off[1] = pl.iout[0] > 1.f ? -0.1f : -0.9f;
+            const float saveIpv0 = pl.ipv[0], saveIpv1 = pl.ipv[1];
+            if (!en[0]) pl.ipv[0] = 0.f;
+            if (!en[1]) pl.ipv[1] = 0.f;
+            pl.solve(units, 2);
+            pl.ipv[0] = saveIpv0, pl.ipv[1] = saveIpv1;
+            pl.pack.step(pl.ibat, 1.f);
+            pl.bms.poll(pl.t, pl.ibat, pl.vcell());
+            for (int i = 0; i < 2; ++i) {
+                if (pl.bms.dueI) units[i]->bmsCharge(270.f);
+                pl.bms.deliver(*units[i]);
+                const float vout = pl.vbus + pl.off[i];
+                const bool auth = en[i] && pl.iout[i] > 0.02f;
+                const float wakeV = en[i] ? vout : NAN;
+                units[i]->update(vout, pl.iout[i], auth, false, false, wakeV);
+            }
+        }
+    };
+
+    // Phase A: 6 A load (< fry's 15 A PV). fry covers all 6 A; flat sits floored at 0 A without hunting.
+    pl.iload = 6.f;
+    runBus(240);
+    CHECK(pl.iout[0] > 5.5f && pl.iout[1] < 0.05f && std::fabs(pl.ibat) <= 0.25f,
+          "phase A (6 A load): fry=%.2f A covers load, flat=%.2f A yielded, ibat=%.2f A",
+          pl.iout[0], pl.iout[1], pl.ibat);
+
+    const float flatPinBeforePulse = flat->Vout_max();
+    for (int k = 0; k < 6; ++k) {
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        flat->bmsVcellHigh(3.32f);
+        flat->bmsCharge(270.f);
+        flat->bmsIbat(3.0f);
+        flat->update(pl.vbus + pl.off[1], 0.f, false, false, false, pl.vbus + pl.off[1]);
+    }
+    CHECK(std::fabs(flat->Vout_max() - flatPinBeforePulse) < 1e-4f,
+          "!authority never ratchets pin down on +3 A ibat (%.3f -> %.3f V)", flatPinBeforePulse, flat->Vout_max());
+
+    // Push flat down to the 25.80 V floor (2 s spacing = 100 s < 180 s BMS expiry on fry)
+    for (int k = 0; k < 50; ++k) {
+        setWallClockUs(loopWallClockUs_ + 2'000'000ULL);
+        flat->bmsVcellHigh(3.32f);
+        flat->bmsCharge(270.f);
+        flat->bmsIbat(6.0f);
+        flat->update(25.80f, 2.f, true, false, false, 25.80f);
+    }
+    CHECK(std::fabs(flat->Vout_max() - 25.80f) < 0.01f, "flat parked at 25.80 V floor (got %.3f V)", flat->Vout_max());
+    runBus(60); // still 6 A load: fry covers it, flat stays at 25.80 V / 0 A
+    CHECK(pl.iout[1] < 0.02f && std::fabs(flat->Vout_max() - 25.80f) < 0.01f,
+          "while fry covers load, flat stays yielded at 25.80 V (iout=%.2f A, pin=%.3f V)",
+          pl.iout[1], flat->Vout_max());
+
+    // Phase B: Load rises to 21 A (> fry's 15 A PV). Controlled ramp skips to Vout - 0.25 V and ramps onto the bus
+    // within ~60 s (without snapping across a load-dependent Vout offset) to hold ibat ~ 0 A.
+    pl.iload = 21.f;
+    runBus(75);
+    CHECK(pl.iout[1] > 0.4f, "controlled wake from 25.80 V floor: flat delivering %.2f A within 75 s", pl.iout[1]);
+    runBus(150);
+    CHECK(pl.iout[0] > 14.5f && pl.iout[1] > 5.5f && std::fabs(pl.ibat) <= 0.25f,
+          "phase B (21 A load): fry=%.2f A + flat=%.2f A hold ibat=%.2f A", pl.iout[0], pl.iout[1], pl.ibat);
+
+    // Phase C: Load drops back to 6 A -> flat yields cleanly back to ~0 A, ibat settles in [-0.25, +0.25] A without hunting
+    pl.iload = 6.f;
+    runBus(240);
+    float ibMin = 99.f, ibMax = -99.f;
+    for (int k = 0; k < 60; ++k) {
+        runBus(1);
+        ibMin = std::min(ibMin, pl.ibat);
+        ibMax = std::max(ibMax, pl.ibat);
+    }
+    CHECK(ibMin >= -0.25f && ibMax <= 0.25f, "phase C (back to 6 A): settled without hunting (ibat %.2f..%.2f A)", ibMin, ibMax);
+
+    // Phase D: fry shuts off with flatOff (-0.90 V idle offset executed in runBus): flat wakes and covers the 6 A load
+    pl.flatOff = true;
+    en[0] = false;
+    runBus(240);
+    CHECK(std::fabs(pl.off[1] - (-0.9f)) < 1e-4f && pl.iout[1] > 5.5f && std::fabs(pl.ibat) <= 0.25f,
+          "phase D (fry off, flat %.2f V idle offset): flat=%.2f A covers 6 A load, ibat=%.2f A",
+          pl.off[1], pl.iout[1], pl.ibat);
+
+    // 2. Vout-capped no-MPP sweep backoff: wakeV is strictly live Vout (never bootstrapped by prior _capV), so even
+    // 1 h of repeated Vout-capped backoffs stays strictly <= Vout + 0.25 V while clearing any cap <= Vout + 0.04 V.
+    {
+        ChargerRtc rb{};
+        auto c = makePartialUnit(rb, 10.f, 25.80f);
+        const float vout = 26.35f;
+        for (int k = 0; k < 900; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            if ((k & 7) == 0) { c->bmsCharge(270.f); c->bmsVcellHigh(3.32f); }
+            c->bmsIbat(-5.0f);
+            c->update(vout, 0.f, false, false, false, vout);
+        }
+        CHECK(c->Vout_max() > 26.55f && std::fabs(c->Vout_max() - (vout + 0.25f)) < 1e-3f,
+              "no-MPP cap backoff wake lifts to Vout + 0.25 V = %.3f V without bootstrapping (got %.3f V)",
+              vout + 0.25f, c->Vout_max());
+    }
+
+    // 3. 14 h night (wakeV=NAN) vs 14 h enabled zero-PV (wakeV=26.10 V) on partial hold
+    {
+        ChargerRtc rn{};
+        auto c = makePartialUnit(rn, 10.f, 26.10f);
+        const float p0 = c->Vout_max();
+        for (int k = 0; k < 10; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            c->bmsCharge(270.f);
+            c->bmsVcellHigh(3.32f);
+            c->bmsIbat(-6.0f);
+            c->update(12.0f, 3.f, true, /*psu=*/true, false, NAN);
+        }
+        CHECK(std::fabs(c->Vout_max() - p0) < 1e-4f, "PSU mode freezes partial-hold pin (%.3f -> %.3f V)", p0, c->Vout_max());
+
+        for (int k = 0; k < 14 * 900; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            if ((k & 7) == 0) { c->bmsCharge(270.f); c->bmsVcellHigh(3.30f); }
+            c->bmsIbat(-2.5f);
+            c->update(26.10f, 0.f, false, false, false, NAN);
+        }
+        CHECK(std::fabs(c->Vout_max() - p0) < 1e-4f, "14 h night (wakeV=NAN) freezes pin (%.3f -> %.3f V)", p0, c->Vout_max());
+
+        for (int k = 0; k < 14 * 900; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            if ((k & 7) == 0) { c->bmsCharge(270.f); c->bmsVcellHigh(3.30f); }
+            c->bmsIbat(-2.5f);
+            c->update(26.10f, 0.f, false, false, false, 26.10f);
+        }
+        CHECK(std::fabs(c->Vout_max() - 26.35f) < 1e-3f,
+              "14 h zero-PV enabled caps at Vout + 0.25 V = 26.350 V (got %.3f V)", c->Vout_max());
+    }
+
+    // 4. Cold-blocked (-5 C) 14 h advancing-pack discharge + 15 A PV recovery across:
+    //    disabled night (wakeV=NAN), enabled without authority (wakeV=vout), weak-PV (0.35 A) with authority at 2.5 A
+    //    AND 0.6 A load, plus partial-hold -> cold-block transitions (from 0.35 A PV and 0 A PV).
+    for (int mode = 0; mode < 6; ++mode) {
+        Plant cp;
+        cp.pack.set(3.265f, 0.005f); // ~26.12 V OCV, advances via pack.step() over 14 h
+        cp.iload = mode == 3 ? 0.6f : 2.5f;
+        cp.ipv[0] = (mode == 2 || mode == 3 || mode == 4) ? 0.35f : 0.f;
+        ChargerRtc rc{};
+        auto holder = mode >= 4 ? makePartialUnit(rc, 10.f, 26.10f) : std::make_unique<BatteryCharger>();
+        BatteryCharger &cold = *holder;
+        if (mode < 4) {
+            cold.params = holdParams(1800);
+            cold.beginBms(true, false);
+            cold.termCond.reset();
+            cold.batSt.setTemp(0, -5.f);
+        }
+        BatteryCharger *cu[1] = {&cold};
+        cp.solve(cu, 1);
+        for (int k = 0; k < 12; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            cp.solve(cu, 1);
+            cp.pack.step(cp.ibat, 4.f);
+            if (mode < 4) cold.batSt.setTemp(0, -5.f);
+            else cold.bmsCharge(270.f);
+            cold.bmsVcellHigh(cp.vcell());
+            cold.bmsIbat(cp.ibat);
+            const bool auth0 = mode == 2 || mode == 3 || mode == 4;
+            cold.update(cp.vbus, cp.iout[0], auth0, false, false, mode == 0 ? NAN : cp.vbus);
+        }
+        // Modes 4 & 5: run in partial hold for 1 h first (elevating vpack_pin to ~29 V in mode 4, ~26.35 V in mode 5),
+        // then transition into -5 C cold block!
+        const int hrs = mode >= 4 ? 2 : 14;
+        for (int k = 0; k < hrs * 300; ++k) {
+            setWallClockUs(loopWallClockUs_ + 12'000'000ULL);
+            cp.solve(cu, 1);
+            cp.pack.step(cp.ibat, 12.f);
+            if (mode >= 4 && k == 300) cold.batSt.setTemp(0, -5.f);
+            if (mode < 4 || k >= 300) cold.batSt.setTemp(0, -5.f);
+            if (mode >= 4) cold.bmsCharge(270.f);
+            cold.bmsVcellHigh(cp.vcell());
+            cold.bmsIbat(cp.ibat);
+            const bool auth0 = mode == 2 || mode == 3 || mode == 4;
+            cold.update(cp.vbus, cp.iout[0], auth0, false, false, mode == 0 ? NAN : cp.vbus);
+        }
+        CHECK(cold.chargeBlocked(), "cold mode %d blocked before PV recovery", mode);
+        const float pinBeforeSun = cold.Vout_max();
+        CHECK(pinBeforeSun <= cp.vbus + 0.02f,
+              "cold mode %d pin before PV recovery tracks advancing bus (pin %.3f V vs bus %.3f V)",
+              mode, pinBeforeSun, cp.vbus);
+        // Restore 15 A PV: verify 0 s above +0.20 A!
+        cp.ipv[0] = 15.f;
+        int secAboveDeadband = 0;
+        float peakIbat = -99.f;
+        for (int s = 0; s < 600; ++s) {
+            ++cp.t;
+            setWallClockUs(loopWallClockUs_ + 1'000'000ULL);
+            cp.solve(cu, 1);
+            cp.pack.step(cp.ibat, 1.f);
+            peakIbat = std::max(peakIbat, cp.ibat);
+            if (cp.ibat > 0.20f) ++secAboveDeadband;
+            cp.bms.poll(cp.t, cp.ibat, cp.vcell());
+            if (mode >= 4 && cp.bms.dueI) cold.bmsCharge(270.f);
+            cp.bms.deliver(cold);
+            if ((s & 15) == 0) cold.batSt.setTemp(0, -5.f);
+            const bool auth = cp.iout[0] > 0.02f;
+            cold.update(cp.vbus, cp.iout[0], auth, false, false, cp.vbus);
+        }
+        CHECK(secAboveDeadband == 0 && peakIbat <= 0.20f,
+              "cold mode %d PV recovery: 0 s above +0.20 A (got %d s, peak ibat %+.2f A)",
+              mode, secAboveDeadband, peakIbat);
+    }
+
+    // 5. Hold seeding across prior Vout history (27.4 V / 25.9 V / empty) + 12 V / 48 V PSU + releaseVoutPinning,
+    //    zero-Vout entry followed by valid 26.20 V without authority, and CV HOLD -> PARTIAL HOLD exit at 26.40 V.
+    for (float priorV : {NAN, 27.40f, 25.90f}) {
+        for (float psuV : {12.0f, 48.0f, (float) NAN}) {
+            BatteryCharger c;
+            c.params = holdParams(1800);
+            if (std::isfinite(priorV))
+                for (int k = 0; k < 30; ++k) c.batSt.update(priorV, 2.f);
+            c.batSt.setTemp(0, -5.f);
+            const bool isPsu = std::isfinite(psuV);
+            for (int k = 0; k < 10; ++k) {
+                setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+                c.bmsVcellHigh(3.28f);
+                c.bmsIbat(-1.0f);
+                c.update(psuV, isPsu ? 2.f : 0.f, isPsu, isPsu, false, NAN);
+            }
+            if (isPsu) c.releaseVoutPinning("psu off");
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            c.bmsVcellHigh(3.28f);
+            c.bmsIbat(-1.0f);
+            c.update(26.20f, 0.f, false, false, false, NAN);
+            CHECK(std::fabs(c.Vout_max() - 26.20f) < 0.01f,
+                  "priorV=%g psuV=%g re-seeds at live 26.20 V (got %.3f V)",
+                  (double) priorV, (double) psuV, c.Vout_max());
+        }
+    }
+
+    // Zero-voltage cold entry pins at 0.10 V while Vout=0, then re-seeds at 26.20 V as soon as valid Vout arrives
+    {
+        BatteryCharger cold;
+        cold.params = holdParams(1800);
+        cold.batSt.setTemp(0, -5.f);
+        for (int k = 0; k < 10; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            cold.bmsVcellHigh(3.25f);
+            cold.bmsIbat(0.f);
+            cold.update(0.f, 0.f, false, false, false, NAN);
+        }
+        CHECK(cold.chargeBlocked() && std::fabs(cold.Vout_max() - 0.1f) < 1e-3f,
+              "cold hold at vout=0 V pins at 0.10 V floor, never Vbat_max (got %.3f V)", cold.Vout_max());
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        cold.bmsVcellHigh(3.25f);
+        cold.bmsIbat(0.f);
+        cold.update(26.20f, 0.f, false, false, false, NAN);
+        CHECK(std::fabs(cold.Vout_max() - 26.20f) < 0.01f,
+              "cold hold after vout=0 V seeds to live 26.20 V on first valid sample (got %.3f V)", cold.Vout_max());
+    }
+
+    // CV HOLD (27.80 V history) -> PARTIAL HOLD exit at live 26.40 V seeds at 26.40 V, not stale 27.6+ V vout_avg
+    {
+        ChargerRtc rcv{};
+        BatteryCharger cv;
+        cv.params = holdParams(1800);
+        cv.params.recharge_dod = 0.15f;
+        cv.params.holiday_charge = 0.6f;
+        cv.params.holiday_ibat = 7.f;
+        rcv.magic = ChargerRtc::MAGIC;
+        rcv.fullAgeS = 27 * 3600;
+        rcv.bmsRef = 280.f;
+        rcv.override_ = 2; // holiday off during CV HOLD
+        rcv.sum = rcv.checksum();
+        rcv.bmsOff = 0.f;
+        rcv.offSum = rcv.offChecksum();
+        cv.attachRtc(&rcv);
+        cv.beginBms(true, false);
+        cv.termCond.reset();
+        for (int k = 0; k < 20; ++k) {
+            setWallClockUs(loopWallClockUs_ + 12'000'000ULL);
+            cv.bmsCharge(275.f);
+            cv.bmsIbat(4.f);
+            cv.bmsVcellHigh(k < 10 ? 3.45f : 3.49f);
+            cv.update(27.80f, 4.f, true);
+        }
+        CHECK(cv.termCond.cvHold(), "CV hold active at 27.80 V");
+        // Drop cell below cv_min - recharge_vfloor_band or reset cvHold + holiday on at live 26.40 V
+        cv.termCond.reset();
+        cv.setHolidayOverride(1);
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        cv.bmsCharge(275.f);
+        cv.bmsVcellHigh(3.30f);
+        cv.bmsIbat(0.f);
+        cv.update(26.40f, 0.f, true);
+        CHECK(cv.partialHold() && cv.Vout_max() >= 26.375f && cv.Vout_max() <= 26.401f,
+              "CV HOLD -> PARTIAL HOLD seeds at live 26.40 V, not stale 27.8 V vout_avg (got %.3f V)", cv.Vout_max());
     }
 }
 
@@ -2889,6 +3232,7 @@ int main() {
     test_hot_terminated_stays_float();
     test_reboot_unevaluable_releases();
     test_partial_hold_no_above_ceiling_drain();
+    test_partial_hold_shared_bus_wake();
     printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

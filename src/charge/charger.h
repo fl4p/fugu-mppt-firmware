@@ -642,7 +642,9 @@ class BatteryCharger {
     volatile bool _coldBlocked = false; // pack below bat_temp_min: hold ibat at 0 (loads are still served)
     volatile bool _partialHold = false; // Ah ceiling reached: hold SoC by following the load (ibat -> 0)
     float _hotScale = NAN; // derate factor for Iout_lim above bat_temp_derate (NAN = none)
-    bool _wasHold = false;
+    bool _wasHold = false, _wasCold = false;
+    bool _holdSeeded = false; // hold seeded from a non-PSU positive bus voltage
+    std::atomic<float> _wakeIlim{NAN}; // [A] load-follow wake current follower (NAN = inactive)
     time_us _lastFullUs = 0; // last termination latch (0 = none since boot)
     time_us _hStartUs = 0, _hLastUs = 0; // holiday: current 24 h bucket start, last tick
     float _hCovS = 0.f, _hDisS = 0.f, _hDisAh = 0.f; // bucket coverage [s], discharge time [s] and charge [Ah]
@@ -1203,26 +1205,81 @@ public:
     void setHolidayOverride(uint8_t o) { _hOverride = o; }
     [[nodiscard]] uint8_t holidayOverride() const { return _hOverride; }
 
+    [[nodiscard]] float _holdFloor() const {
+        // keep > 0: Vout_max() ignores a non-positive pin and would release to Vbat_max
+        const float f = _partialHold && !_coldBlocked
+                            ? params.n_cells * (params.cv_min - params.recharge_vfloor_band) - params.vout_offset_max
+                            : 0.1f;
+        return fmaxf(f, 0.1f);
+    }
+
     // Load-following: nudge vpack_pin so the BMS pack current goes to ibatTarget (0: the converter
     // covers the load, nothing goes into the pack). One capped step per ibat frame; ibat is already
     // smoothed over IBAT_MIN_SAMPLES frames, so the step must stay small against the stiff pack
-    // (tens of mΩ including cables) or the loop hunts. Only steps while this converter drives the
-    // bus: a disabled converter (night) would otherwise integrate the house load up to Vbat_max and
-    // charge for minutes at dawn. The partial hold has a floor (the termination-release voltage minus
-    // the Vout tolerance: a pack at partial SoC rests above it); a cold pack may sit at any SoC, so
-    // the cold/hot holds have none.
-    void _loadFollowStep(float ibat, float ibatTarget, bool authority) {
+    // (tens of mΩ including cables) or the loop hunts. Without authority: never step down (0 A output
+    // cannot lower ibat and only buries the pin), stay frozen while disabled at night (wakeV = NAN),
+    // track a discharging cold pack's Vout downward without ever waking upward, and when enabled or
+    // held in a Vout-capped no-MPP backoff (wakeV = Vout > 0) while ibat is below target - deadband,
+    // arm a current follower (_wakeIlim) and ramp vpack_pin from max(vpack_pin, wakeV - WAKE_CAP_V)
+    // up to wakeV + WAKE_CAP_V so a floored sibling wakes smoothly even across a negative-slope
+    // load-dependent Vout offset. When cold-blocked with authority, discharging steps stay within
+    // Vout + COLD_CAP_V (and follow Vout down as the pack discharges).
+    void _loadFollowStep(float ibat, float ibatTarget, bool authority, float wakeV = NAN, float voutNow = NAN,
+                         float ioutNow = NAN, bool psu = false, bool sweep = false) {
         constexpr float DEADBAND_A = 0.2f, GAIN_V_PER_A = 0.004f, STEP_MAX_V = 0.02f;
+        constexpr float WAKE_CAP_V = 0.25f, COLD_CAP_V = 0.01f;
+        if (psu || _coldBlocked) _wakeIlim.store(NAN, RLX);
+        if (psu) return;
+        const float floor = _holdFloor();
+        vpack_pin = fminf(fmaxf(vpack_pin, floor), params.Vbat_max);
         uint32_t frame = batSt.ibat_t;
-        if (!authority || frame == _lastIbatFrameUs) return;
-        _lastIbatFrameUs = frame;
-        // keep > 0: Vout_max() ignores a non-positive pin and would release to Vbat_max
-        float floor = _partialHold && !_coldBlocked
-                          ? params.n_cells * (params.cv_min - params.recharge_vfloor_band) - params.vout_offset_max
-                          : 0.1f;
-        floor = fmaxf(floor, 0.1f);
+        if (frame == _lastIbatFrameUs) return;
         float err = ibat - ibatTarget;
-        float step = fabsf(err) > DEADBAND_A + DEADBAND_EPS_A ? fminf(fmaxf(-err * GAIN_V_PER_A, -STEP_MAX_V), STEP_MAX_V) : 0.f;
+        float step = fabsf(err) > DEADBAND_A + DEADBAND_EPS_A
+                         ? fminf(fmaxf(-err * GAIN_V_PER_A, -STEP_MAX_V), STEP_MAX_V)
+                         : 0.f;
+        const float io = std::isfinite(ioutNow) ? fmaxf(ioutNow, 0.f) : 0.f;
+        if (!authority) {
+            if (_coldBlocked) {
+                if (step > 0.f && std::isfinite(voutNow) && voutNow > 0.f) {
+                    _lastIbatFrameUs = frame;
+                    vpack_pin = fminf(vpack_pin, fmaxf(voutNow, floor));
+                }
+                return;
+            }
+            if (!(step > 0.f) || !(wakeV > 0.f) || !std::isfinite(wakeV)) {
+                if (!(step > 0.f)) _wakeIlim.store(NAN, RLX);
+                return;
+            }
+            if (std::isnan(_wakeIlim.load(RLX)))
+                _wakeIlim.store(fminf(fmaxf(io + 0.5f, IOUT_LIM_FLOOR), params.Iout_lim), RLX);
+            const float cap = fminf(fmaxf(wakeV + WAKE_CAP_V, floor), params.Vbat_max);
+            if (!(vpack_pin < cap)) return;
+            _lastIbatFrameUs = frame;
+            const float prev = vpack_pin, base = fmaxf(vpack_pin, wakeV - WAKE_CAP_V);
+            vpack_pin = fminf(fmaxf(base + step, floor), cap);
+            if (vpack_pin - prev > STEP_MAX_V + 1e-4f)
+                ESP_LOGI("charger", "hold wake: vpPin %.3f -> %.3fV (wake %.3fV, ibat %.1fA)",
+                         prev, vpack_pin, wakeV, ibat);
+            return;
+        }
+        _lastIbatFrameUs = frame;
+        if (const float wl = _wakeIlim.load(RLX); std::isfinite(wl) && !sweep) {
+            constexpr float G = 0.25f, STEP_LIM_A = 2.f;
+            if (step > 0.f && wl >= io + 0.75f * HEADROOM_A) {
+                _wakeIlim.store(NAN, RLX); // PV-limited, not current-limited: free for sweeps
+            } else if (step != 0.f) {
+                const float d = fminf(fmaxf(-G * err, -STEP_LIM_A), STEP_LIM_A);
+                const float next = fminf(fmaxf(wl + d, IOUT_LIM_FLOOR), fminf(io + HEADROOM_A, params.Iout_lim));
+                _wakeIlim.store(next, RLX);
+            }
+        }
+        if (_coldBlocked && step > 0.f) {
+            if (!(voutNow > 0.f) || !std::isfinite(voutNow)) return;
+            const float coldCap = fminf(fmaxf(voutNow + COLD_CAP_V, floor), params.Vbat_max);
+            vpack_pin = fminf(fmaxf(fminf(vpack_pin, coldCap) + step, floor), coldCap);
+            return;
+        }
         vpack_pin = fminf(fmaxf(vpack_pin + step, floor), params.Vbat_max);
     }
 
@@ -1367,7 +1424,7 @@ public:
     }
 
     void _updatePackVoltagePinning(bool voutAuthority = true, float vbat = INFINITY, float voutNow = NAN,
-                                   bool psu = false, float ioutNow = NAN, bool sweep = false) {
+                                   bool psu = false, float ioutNow = NAN, bool sweep = false, float holdWakeV = NAN) {
         // Pack-voltage-pinning regimes (first match wins):
         //   1) EOC feedback — cells above v_eoc: closed loop on vcell_high → v_eoc.
         //      Doubles as the over-target corrector during terminated float; pulls
@@ -1503,19 +1560,39 @@ public:
             _floatGlide.reset();
             _wasTerminated = false;
             _wasHold = false; // a load-follow hold after this one starts at the bus
+            _wasCold = false;
+            _holdSeeded = false;
+            _wakeIlim.store(NAN, RLX);
             _cvHoldStep(!psu && !sweep, ioutNow, _holdIbatTarget()); // a sweep's own current dip must not pull it down
             return;
         }
 
         // hot: derates the charge only, a terminated pack holds float
         bool hold = ibatFresh() && (_partialHold || _coldBlocked || (std::isfinite(_hotScale) && !nowTerm));
+        const bool coldEdge = hold && _coldBlocked && !_wasCold;
+        _wasCold = hold && _coldBlocked;
+        if (!hold || psu || coldEdge) {
+            _holdSeeded = false;
+            _wakeIlim.store(NAN, RLX);
+        }
+        auto seedHoldPin = [&]() {
+            if (psu || _holdSeeded) return;
+            if (std::isfinite(voutNow) && voutNow > 0.f) {
+                const float bus = fminf(fmaxf(voutNow, _holdFloor()), params.Vbat_max);
+                vpack_pin = coldEdge && std::isfinite(vpack_pin) ? fminf(vpack_pin, bus) : bus;
+                _holdSeeded = true;
+                return;
+            }
+            const float avg = batSt.vout_avg.get();
+            const float fallback = std::isfinite(avg) && avg > 0.f ? avg : _holdFloor();
+            vpack_pin = fminf(fmaxf(fallback, _holdFloor()), params.Vbat_max);
+        };
         if (hold != _wasHold) {
             if (hold) {
-                // start at the bus voltage the pack sits at now (the bulk pin is far above it)
-                float bus = batSt.vout_avg.get();
-                if (std::isfinite(bus)) vpack_pin = std::isfinite(vpack_pin) ? fminf(vpack_pin, bus) : bus;
+                seedHoldPin();
                 ESP_LOGI("charger", "hold (%s): load-following from vpPin %.3fV, ibat -> %.1fA",
-                         _coldBlocked ? "cold" : _partialHold ? "partial" : "hot", vpack_pin, _holdIbatTarget());
+                         _coldBlocked ? "cold" : _partialHold ? "partial" : "hot",
+                         std::isfinite(vpack_pin) ? vpack_pin : _holdFloor(), _holdIbatTarget());
             } else {
                 float from = std::isfinite(vpack_pin) ? vpack_pin : params.Vbat_max;
                 _floatGlide.start(from, params.Vbat_max, nowUs);
@@ -1528,8 +1605,9 @@ public:
             _fallbackGlide.reset();
             _floatGlide.reset();
             _wasTerminated = false;
-            if (std::isnan(vpack_pin)) vpack_pin = params.Vbat_max;
-            _loadFollowStep(ibat, _holdIbatTarget(), voutAuthority);
+            seedHoldPin();
+            if (std::isnan(vpack_pin)) vpack_pin = _holdSeeded ? params.Vbat_max : _holdFloor();
+            _loadFollowStep(ibat, _holdIbatTarget(), voutAuthority, holdWakeV, voutNow, ioutNow, psu, sweep);
             return;
         }
 
@@ -1869,10 +1947,12 @@ public:
 
     void capacitySaved(float ah) { _cbatSaved = ah; }
 
-    void update(float vout, float iout, bool voutAuthority = true, bool psu = false, bool sweep = false) {
+    void update(float vout, float iout, bool voutAuthority = true, bool psu = false, bool sweep = false,
+                float holdWakeV = NAN) {
         if (params.cbatAuto())
             if (const float ah = _cbatIn.exchange(NAN); !std::isnan(ah)) setCapacity(ah);
-        batSt.update(vout, iout);
+        if (psu) batSt.vout_avg.y = NAN;
+        else if (std::isfinite(vout) && vout > 0.f) batSt.update(vout, iout);
         const bool wasTerm = bool(termCond); // a restored latch released for stale data still holds off
         _updateTermination();
         _updateStaleFull(vout, iout, psu, wasTerm);
@@ -1881,7 +1961,7 @@ public:
         _updateBalance();
         _updatePartialHold();
         _packCapStep(iout, psu || sweep);
-        _updatePackVoltagePinning(voutAuthority, INFINITY, vout, psu, iout, sweep);
+        _updatePackVoltagePinning(voutAuthority, INFINITY, vout, psu, iout, sweep, holdWakeV);
         _saveRtc();
     }
 
@@ -1939,6 +2019,10 @@ public:
         _fallbackGlide.reset();
         _floatGlide.reset();
         _wasTerminated = false; // force a fresh float glide on re-entry instead of jumping to the stale target
+        _wasHold = false;
+        _wasCold = false;
+        _holdSeeded = false;
+        _wakeIlim.store(NAN, RLX);
         if (changed)
             ESP_LOGW("charger", "release Vout pinning%s%s%s: %.3f -> %.3f",
                      why ? " [" : "", why ? why : "", why ? "]" : "", prev, target);
@@ -1971,6 +2055,7 @@ public:
         if (const float v = _cvIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
         if (const float v = _capIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
         if (const float v = _joinIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
+        if (const float v = _wakeIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
         if (const float v = _lateIlim.load(RLX); std::isfinite(v)) lim = min(lim, v);
         lim = fminf(lim, _pLim.load(RLX));
 #if CONFIG_FUGU_WITH_WIRE_GUARD

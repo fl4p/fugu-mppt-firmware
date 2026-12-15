@@ -294,7 +294,7 @@
 //     SIM_TR  SIM_PACK_RP=x (scales the pack's polarization, lfp_pack.h topOfCharge())
 //     SIM_CLOUD=t,len,light,ramp_s  (cv-hold-* but -day: one cloud on both units, light 0..1, linear edges)
 //     SIM_IBAT_NOISE=A (alternating +-A on the BMS ibat frames)  SIM_CELL_DT=s[,s..][@t] (cell frame intervals from t)
-//   cv-hold-partial-shade, -sun, -steps: the charger's partial hold on this fixture ("== PARTIAL"), see runPartialHold
+//   cv-hold-partial-shade, -sun, -steps, -pair, -pair-dyn, -pair-buried: the charger's partial hold ("== PARTIAL")
 //
 #include <algorithm>
 #include <cmath>
@@ -812,11 +812,20 @@ static void lfStuckWatchdog() {
     systemRestart();
 }
 
-// main.cpp's charger.update() call; an older charger.h (sensitivity runs) has no sweep argument
+// main.cpp's charger.update() call; older charger.h revisions lack holdWakeV or sweep (sensitivity runs)
 template<class C>
-static void chargerUpdate(C &c, float vout, float iout, bool authority, bool psu, bool sweep) {
-    if constexpr (requires { c.update(vout, iout, authority, psu, sweep); }) c.update(vout, iout, authority, psu, sweep);
+static void chargerUpdate(C &c, float vout, float iout, bool authority, bool psu, bool sweep, float holdWakeV = NAN) {
+    if constexpr (requires { c.update(vout, iout, authority, psu, sweep, holdWakeV); })
+        c.update(vout, iout, authority, psu, sweep, holdWakeV);
+    else if constexpr (requires { c.update(vout, iout, authority, psu, sweep); })
+        c.update(vout, iout, authority, psu, sweep);
     else c.update(vout, iout, authority, psu);
+}
+
+template<class M>
+static float noMppVoutCap(const M &m) {
+    if constexpr (requires { m.noMppVoutCap(); }) return m.noMppVoutCap();
+    else return 0.f;
 }
 
 // main.cpp's vout_max=auto detection; true while the charger waits for it (an older tree has none)
@@ -841,10 +850,14 @@ static void lfControl() {
         const uint16_t minAuthorityPwm = mppt.converter.getCtrlOnPwmMin() + pwmMargin;
         const bool currentShowsAuthority = std::isfinite(iout) && (iout > 0.5f || mppt.charger.chargeHold());
         const bool voutAuthority = !mppt.converter.disabled()
+                                   && !g_app.manualPwm()
                                    && mppt.converter.getCtrlOnPwmCnt() > minAuthorityPwm
                                    && currentShowsAuthority;
+        const bool holdCanWake = !g_app.manualPwm() && !g_app.psuMode()
+                                 && (!mppt.converter.disabled() || noMppVoutCap(mppt) > 0.f);
+        const float holdWakeV = holdCanWake && std::isfinite(vout) && vout > 0.f ? vout : NAN;
         if (batDetect(mppt)) return;
-        chargerUpdate(mppt.charger, vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping());
+        chargerUpdate(mppt.charger, vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping(), holdWakeV);
     }
 }
 
@@ -4784,8 +4797,9 @@ static void topTick() {
     T.vcell = T.pack.vcellHigh(T.ibat);
     if (T.vcell >= mppt.charger.params.cv_eoc - mppt.charger.params.cv_hold_band) T.tTop += dt;
     const float *L = T.load;
-    T.iload = T.base + (T.loadW >= 0 ? T.loadW / vbus
-              : L[0] > 0 && t >= L[3] && std::fmod(t - L[3], (double) (L[1] + L[2])) < L[1] ? L[0] / vbus : 0.f);
+    const float extraW = T.loadW >= 0 ? T.loadW
+                         : L[0] > 0 && t >= L[3] && std::fmod(t - L[3], (double) (L[1] + L[2])) < L[1] ? L[0] : 0.f;
+    T.iload = T.base + extraW / vbus;
     bool gap = false;
     for (int k = 0; k < 4; k += 2) gap |= T.gap[k] >= 0 && t >= T.gap[k] && t < T.gap[k] + T.gap[k + 1];
     T.bms.cells = !gap, T.bms.ibatOn = !gap || T.gapCellsOnly;
@@ -4814,7 +4828,8 @@ static void topTick() {
     }
     if (c2 && t >= T.boot2 + MQTT_S) {
         if (T.bms.dueI) // the BMS remaining charge with each ibat frame
-            c2->batSt.coulombCounter.setBmsCharge(240.f + (float) T.ah, wallClockTicks(), (uint64_t) ((t + T.rtcOff) * 1e6), 1.f);
+            c2->batSt.coulombCounter.setBmsCharge((T.seed1 ? T.q0 : 240.f) + (float) T.ah, wallClockTicks(),
+                                                  (uint64_t) ((t + T.rtcOff) * 1e6), 1.f);
         T.bms.deliver(*c2);
     }
     T.err1 = T.err[0].at(i1, T.i2) + (T.rip > 0 ? T.rip * (float) (std::fmod(t / T.ripP, 1.0) - 0.5) : 0.f);
@@ -4837,8 +4852,9 @@ static void topTick() {
     if (c2 && t >= T.lf2) {
         T.lf2 = t + lfPeriod * 1e-6;
         g_hostRtcUs = (uint64_t) ((t + T.rtcOff) * 1e6);
-        chargerUpdate(*c2, v2, T.i2, T.st2 >= TopBus::SWEEP && (T.i2 > 0.5f || c2->chargeHold()), false,
-                      T.st2 == TopBus::SWEEP);
+        const bool on2 = T.st2 >= TopBus::SWEEP;
+        const bool auth2 = on2 && (c2->partialHold() ? T.i2 > 0.05f : (T.i2 > 0.5f || c2->chargeHold()));
+        chargerUpdate(*c2, v2, T.i2, auth2, false, T.st2 == TopBus::SWEEP, on2 ? v2 : NAN);
     }
     // a kept latch back with fresh cells, or stale cells near full: stopped as mppt.update() does, the start gate then holds it
     if (c2 && (restoredFull(*c2) || staleFull(*c2)) && T.st2 >= TopBus::SWEEP) T.st2 = TopBus::WAIT, T.i2 = 0;
@@ -4861,11 +4877,21 @@ static const char *topState(const BatteryCharger *c) {
 //   cv-hold-partial-sun    house load 4 A, string 600 W: the Vout limiter holds the pack at the hold target
 //   cv-hold-partial-steps  house load 2 A + 400 W on 120 s / off 120 s from 300 s, string 400 W: the bus flips
 //     between the Vout limiter (PV above the load) and MPPT (PV below), 3000 s
+//   cv-hold-partial-pair   two units (220 W PV each, unit 2 reads -0.25 V): after a +0.55 V Vout shift leaves unit 1
+//     floored (!voutAuthority, 0 A) while unit 2 covers the 4 A base load, +200 W load steps 300 s on / 300 s off from
+//     600 s wake unit 1 onto the bus, 1800 s
+//   cv-hold-partial-pair-dyn  load-dependent Vout offset (+0.20 V idle -> 0 V at 2 A on unit 1, -0.25 V on unit 2),
+//     0.6 A base load + 220 W from 450..600 s: settles after the load step without hunting, 1500 s
+//   cv-hold-partial-pair-buried  same load-dependent Vout offset at steady 9.5 A load (unit 1 must supply ~1.2 A inside
+//     its negative-slope [0, 2] A region after waking from a buried pin at 300 s): _wakeIlim holds CC without hunting, 1500 s
 //   "== PARTIAL" lines: sweeps and scans started in the hold, harvest of the reachable GMPP per window, wrong-peak
 //   time, pack current and Vout pin in the hold. SIM_BASE_A SIM_PV_W SIM_T SIM_LOAD SIM_HOLD_END
 static int runPartialHold(const std::string &name, const std::string &sc) {
-    const bool shade = sc == "cv-hold-partial-shade", sun = sc == "cv-hold-partial-sun", steps = sc == "cv-hold-partial-steps";
-    if (!shade && !sun && !steps) {
+    const bool shade = sc == "cv-hold-partial-shade", sun = sc == "cv-hold-partial-sun",
+               steps = sc == "cv-hold-partial-steps", pair = sc == "cv-hold-partial-pair",
+               pairDyn = sc == "cv-hold-partial-pair-dyn", pairBuried = sc == "cv-hold-partial-pair-buried",
+               twoUnits = pair || pairDyn || pairBuried;
+    if (!shade && !sun && !steps && !twoUnits) {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4873,13 +4899,20 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
     g_top = &top;
     auto &T = top;
     topOfCharge(T.pack, -180.f);
-    T.bal = false, T.boot2 = 1e9, T.seed1 = true;
+    T.bal = false, T.boot2 = twoUnits ? 0 : 1e9, T.seed1 = true;
     T.bms.phaseI = 1.3f, T.bms.phaseC = 5.1f, T.bms.qV = 0.001f;
     T.q0 = 240.f - 97.6f; // 97.6 Ah since full, ceiling 98 Ah
-    double tEnd = shade ? 2400 : steps ? 3000 : 2400, holdEnd = shade ? 2315 : -1;
+    double tEnd = shade ? 2400 : steps ? 3000 : pair ? 1800 : (pairDyn || pairBuried) ? 1500 : 2400, holdEnd = shade ? 2315 : -1;
     const double shadeAt = 1200, shadeLen = 360;
-    T.base = shade ? 10.f : sun ? 4.f : 2.f, T.pv = shade ? 220.f : sun ? 600.f : 400.f;
+    T.base = shade ? 10.f : (sun || pair) ? 4.f : pairDyn ? 0.6f : pairBuried ? 9.5f : 2.f;
+    T.pv = (shade || twoUnits) ? 220.f : sun ? 600.f : 400.f;
     if (steps) T.load[0] = 400, T.load[1] = 120, T.load[2] = 120, T.load[3] = 300;
+    if (pair) T.err[1] = {-0.25f, -0.25f, -0.25f}, T.load[0] = 200, T.load[1] = 300, T.load[2] = 300, T.load[3] = 600;
+    if (pairDyn)
+        T.err[0] = {0.20f, 0.f, 0.f}, T.err[1] = {-0.25f, -0.25f, -0.25f},
+        T.load[0] = 260, T.load[1] = 150, T.load[2] = 2000, T.load[3] = 450;
+    if (pairBuried)
+        T.err[0] = {0.f, 0.f, 0.f}, T.err[1] = {-0.25f, -0.25f, -0.25f}, T.base = 4.f;
     if (const char *e = getenv("SIM_BASE_A")) T.base = atof(e);
     if (const char *e = getenv("SIM_PV_W")) T.pv = atof(e);
     if (const char *e = getenv("SIM_T")) tEnd = atof(e);
@@ -4903,6 +4936,7 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
         r.rtcLo = (uint32_t) saved, r.rtcHi = (uint32_t) (saved >> 32), r.termSum = ~r.termChecksum();
         T.q1.ah = T.q0, T.q1.off = 0, T.q1.t = saved, T.q1.sum = T.q1.checksum();
         mppt.charger.attachRtc(&T.rtc1, &T.q1);
+        if (twoUnits) T.rtc2 = T.rtc1, T.q2 = T.q1;
     }
     mppt.charger.beginMqtt(ConfFile{{"cell_voltages_max_topic", "bms"}});
     g_topPrevSense = g_simSenseHook, g_simSenseHook = topSense;
@@ -4915,12 +4949,33 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
     struct Win { double t0, t1, ePv, eG, wrong; } win[3] = {{300, shade ? shadeAt : tEnd}, {shadeAt, holdEnd}, {holdEnd, tEnd}};
     const int nWin = shade ? 3 : 1;
     double holdAt = -1, nextG = 0, ibS = 0, ibN = 0, ahIn = 0, pinPath = 0, tIb1 = 0;
+    double pairFloorS = 0, pairFloorN = 0, pairWake1S = 0, pairWake1N = 0, pairWake2S = 0, pairWake2N = 0;
+    double dynSettleN = 0;
+    float dynIbMin = 99, dynIbMax = -99;
+    int dynAuthFlips = 0;
+    bool dynWasAuth = false, dynInit = false;
+    // Last load-transition time so the settling window is always after all load pulses
+    double lastLoadEdge = pairBuried ? 450. : 0.;
+    if (T.load[0] > 0 && T.load[1] > 0 && T.load[1] + T.load[2] > 0 && tEnd > T.load[3]) {
+        const double period = T.load[1] + T.load[2];
+        const double k = std::floor((tEnd - 1e-6 - T.load[3]) / period);
+        const double onEdge = T.load[3] + k * period, offEdge = onEdge + T.load[1];
+        lastLoadEdge = std::max(lastLoadEdge, offEdge < tEnd ? offEdge : onEdge);
+    }
+    const double settleT0 = std::max(760., lastLoadEdge + 160.);
     float pG = 0, vG = 0, ibMax = -99, ibMin = 99, pinMin = 99, pinMax = 0, pinLast = NAN;
     std::vector<double> sweepT, scanT;
     bool wasSw = false, wasScan = false;
     const size_t trips0 = g_trips.size(), scans0 = g_scanT.size();
+    bool shifted300 = false, shifted450 = false;
     for (double nextTr = 0; tNow() < tEnd;) {
         const double tb = tNow();
+        // At 300 s shift unit 1's Vout frame +0.55 V above its pin so even the +200 W sag stays above its old pin
+        if (pair && !shifted300 && tb >= 300) shifted300 = true, T.err[0] = {0.55f, 0.55f, 0.55f};
+        // pairBuried: at 300 s shift unit 1's Vout +0.60 V idle / +0.40 V active (+0.20 V negative slope over 0..2 A!)
+        // so unit 1 floors while unit 2 carries 4 A; at 450 s raise steady load to 9.5 A (> unit 2's 8.3 A PV)
+        if (pairBuried && !shifted300 && tb >= 300) shifted300 = true, T.err[0] = {0.60f, 0.40f, 0.40f};
+        if (pairBuried && !shifted450 && tb >= 450) shifted450 = true, T.base = 9.5f;
         if (holdEnd >= 0 && tb >= holdEnd && tb < holdEnd + 0.02) {
             mppt.charger.setHolidayOverride(2);
             printf("%9.2f >>> holiday off (partial hold %d)\n", tb, (int) mppt.charger.partialHold());
@@ -4952,6 +5007,26 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
             pinMin = std::min(pinMin, pin), pinMax = std::max(pinMax, pin);
             if (!std::isnan(pinLast)) pinPath += std::fabs(pin - pinLast);
             pinLast = pin;
+            if (pair) {
+                const float i1 = g_vconv.getIoutAvg();
+                if (tb >= 450 && tb < 590) pairFloorS += i1 * dt, pairFloorN += dt;
+                if (tb >= 660 && tb < 890) pairWake1S += i1 * dt, pairWake1N += dt;
+                if (tb >= 1260 && tb < 1490) pairWake2S += i1 * dt, pairWake2N += dt;
+            }
+            if (pairDyn || pairBuried) {
+                const float i1 = g_vconv.getIoutAvg();
+                if (pairDyn && tb >= 480 && tb < 590) pairWake1S += i1 * dt, pairWake1N += dt;
+                if (pairBuried && tb >= 350 && tb < 445) pairFloorS += i1 * dt, pairFloorN += dt;
+                if (pairBuried && tb >= settleT0) pairWake1S += i1 * dt, pairWake1N += dt;
+                if (tb >= settleT0) {
+                    dynSettleN += dt;
+                    dynIbMin = std::min(dynIbMin, T.ibat), dynIbMax = std::max(dynIbMax, T.ibat);
+                    const uint16_t minPwm = mppt.converter.getCtrlOnPwmMin() + std::max<uint16_t>(8, mppt.converter.pwmCtrlMax / 256);
+                    const bool auth1 = !mppt.converter.disabled() && mppt.converter.getCtrlOnPwmCnt() > minPwm;
+                    if (dynInit && auth1 != dynWasAuth) ++dynAuthFlips;
+                    dynWasAuth = auth1, dynInit = true;
+                }
+            }
         }
         if (tb >= nextTr) {
             printf("%8.0f cell %.3f ibat %6.1f bus %6.3f load %4.1f | Vin %5.1f Ppv %6.1f GMPP %5.1f V %6.1f W | out %5.1f A"
@@ -4990,6 +5065,29 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
     if (steps) need(!scanT.empty() && scanT.size() - std::min(nScanV, scanT.size()) <= std::max<size_t>(1, scanT.size() / 4),
                     "no scan, or most scans aborted (gate flapping)");
     if (steps) need(ahIn <= 1.25, "more than 1.25 Ah charged in the hold");
+    if (pair) {
+        const double iFloor = pairFloorN > 0 ? pairFloorS / pairFloorN : 99.;
+        const double iW1 = pairWake1N > 0 ? pairWake1S / pairWake1N : 0.;
+        const double iW2 = pairWake2N > 0 ? pairWake2S / pairWake2N : 0.;
+        printf("== PARTIAL %s: unit 1 Iout: yielded %.2f A (450..590 s), wake 1 %.2f A (660..890 s), wake 2 %.2f A"
+               " (1260..1490 s)\n", name.c_str(), iFloor, iW1, iW2);
+        need(iFloor < 0.15, "unit 1 did not yield while unit 2 covered the base load");
+        need(iW1 >= 2.0 && iW2 >= 2.0, "floored unit 1 failed to wake onto the bus under load steps");
+        need(ibN > 0 && std::fabs(ibS / ibN) <= 0.5, "pair mean pack current off the hold target by > 0.5 A");
+    }
+    if (pairDyn || pairBuried) {
+        const double iW = pairWake1N > 0 ? pairWake1S / pairWake1N : 0.;
+        const double iFloor = pairFloorN > 0 ? pairFloorS / pairFloorN : 99.;
+        printf("== PARTIAL %s: unit 1 Iout %.2f A%s; settle %.0f..%.0f s (%.0f s): ibat %.2f..%.2f A,"
+               " authority flips %d\n", name.c_str(), iW,
+               pairBuried ? (" (yielded " + std::to_string(iFloor).substr(0, 4) + " A at 350..445 s)").c_str() : " (480..590 s)",
+               settleT0, tEnd, dynSettleN, dynIbMin, dynIbMax, dynAuthFlips);
+        need(dynInit && dynSettleN >= 60. && dynIbMin <= dynIbMax, "settling window unevaluable (< 60 s after last load transition)");
+        if (pairBuried) need(iFloor < 0.15, "unit 1 did not yield at 350..445 s before 9.5 A load");
+        need(iW >= 0.8, "unit 1 did not supply the required load share");
+        need(dynAuthFlips == 0 && dynIbMin >= -0.35f && dynIbMax <= 0.35f,
+             "load-dependent Vout offset hunted in the settling window");
+    }
     printf("== PARTIAL %s: %s%s%s\n", name.c_str(), ok ? "PASS" : "FAIL", ok ? "" : ": ", why.c_str());
     return ok ? 0 : 1;
 }

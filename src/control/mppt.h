@@ -548,6 +548,8 @@ public:
 
     [[nodiscard]] bool inBackoff() const { return wallClockUs() < _backoffUntilUs; }
     [[nodiscard]] bool noMppBackoff() const { return _noMpp.armed && inBackoff(); }
+    // Vout cap that cut the last sweep into a still-active no-MPP backoff, 0 if none.
+    [[nodiscard]] float noMppVoutCap() const { return noMppBackoff() ? _capV : 0.f; }
 
     [[nodiscard]] float boardPowerSupplyVoltage() const {
         constexpr auto diodeFwdVoltage = 0.3f;

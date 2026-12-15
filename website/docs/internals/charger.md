@@ -235,8 +235,12 @@ charger limits the pack current by temperature:
 - If the coldest sensor is below `bat_temp_min` (default 0 °C), the same
   load-follower as the partial hold holds the pack current at zero. Loads are
   still served from PV, and discharging a cold pack is fine. The cold hold has
-  no voltage floor, so a cold pack may sit at any SoC. The hold releases 2 °C
-  above `bat_temp_min`.
+  no voltage floor, so a cold pack may sit at any SoC; on cold entry and while
+  discharging, the pin tracks within 0.01 V of `Vout` while driving the bus and
+  never steps up without bus authority, preventing `vpack_pin` wind-up to
+  `Vbat_max` during overnight or weak-PV discharge (a sudden downward shift in
+  the `Vout` reading still takes BMS frames to pull down). The hold releases
+  2 °C above `bat_temp_min`.
 - If the hottest sensor is above `bat_temp_derate` (45 °C), the load-follower
   regulates the BMS *pack* current to `iout_max` scaled linearly down to zero
   at `bat_temp_max` (55 °C). Because it

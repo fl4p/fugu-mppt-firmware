@@ -32,8 +32,19 @@ keeps the pack in the 80–100 % window.
   converter drives the bus without a tighter limit, a small discharge or a
   negative `ibat` drift in the measured deficit refills instead of walking down
   to the release point over the week.
-- The hold starts from the measured bus voltage and only steps while the
-  converter drives the bus (not at night).
+- The hold starts from the live measured bus voltage and steps across the full
+  range while the converter drives the bus. When the converter is off at night
+  (or in manual PWM or PSU mode), the pin freezes so overnight load does not
+  wind it up to `Vbat_max`. When a converter is enabled (or held in a
+  Vout-capped no-MPP sweep backoff) without bus authority because a sibling
+  charger holds the bus higher, the pin never steps down; if `ibat` falls more
+  than the 0.2 A deadband below the target, an output-current follower arms and
+  the pin ramps by up to 20 mV per frame (4 mV/A) from
+  `max(vpack_pin, Vout - 0.25 V)` up to `Vout + 0.25 V` (leaving an
+  already-higher pin unchanged; a saved sweep cap at or below `Vout + 0.05 V`
+  clears the backoff early, while a higher cap waits out its normal timer) so
+  the floored sibling wakes onto the bus without hunting on a load-dependent
+  Vout offset.
 - The pin may fall to
   `n_cells * (cv_float - recharge_vfloor_band) - vout_offset_max` and rise to
   `Vbat_max`. If the load exceeds the PV, the pin sits at `Vbat_max` and the

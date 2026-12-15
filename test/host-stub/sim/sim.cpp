@@ -335,9 +335,13 @@ static void loopLF() {
     uint16_t pwmMargin = std::max<uint16_t>(8, mppt.converter.pwmCtrlMax / 256);
     const uint16_t minAuthorityPwm = mppt.converter.getCtrlOnPwmMin() + pwmMargin;
     const bool currentShowsAuthority = std::isfinite(iout) && (iout > 0.5f || mppt.charger.chargeHold());
-    const bool voutAuthority = !mppt.converter.disabled() && mppt.converter.getCtrlOnPwmCnt() > minAuthorityPwm
+    const bool voutAuthority = !mppt.converter.disabled() && !g_app.manualPwm()
+                               && mppt.converter.getCtrlOnPwmCnt() > minAuthorityPwm
                                && currentShowsAuthority;
-    mppt.charger.update(vout, iout, voutAuthority);
+    const bool holdCanWake = !g_app.manualPwm() && !g_app.psuMode()
+                             && (!mppt.converter.disabled() || mppt.noMppVoutCap() > 0.f);
+    const float holdWakeV = holdCanWake && std::isfinite(vout) && vout > 0.f ? vout : NAN;
+    mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping(), holdWakeV);
     mppt.charger.updateWire(vout, iout, !mppt.converter.disabled());
     if (g_verbose >= 2)
         UART_LOG("V=%.2f/%.2f I=%.3f/%.3fA %.2fW D=%u|%u bf=%d st=%s", sensors.Vin->ewm.avg.get(), vout,

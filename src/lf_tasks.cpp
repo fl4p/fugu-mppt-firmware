@@ -249,11 +249,15 @@ static void lfControl() {
         const uint16_t minAuthorityPwm = mppt.converter.getCtrlOnPwmMin() + pwmMargin;
         const bool currentShowsAuthority = std::isfinite(iout) && (iout > 0.5f || mppt.charger.chargeHold());
         const bool voutAuthority = !mppt.converter.disabled()
+                                   && !g_app.manualPwm()
                                    && mppt.converter.getCtrlOnPwmCnt() > minAuthorityPwm
                                    && currentShowsAuthority;
+        const bool holdCanWake = !g_app.manualPwm() && !g_app.psuMode()
+                                 && (!mppt.converter.disabled() || mppt.noMppVoutCap() > 0.f);
+        const float holdWakeV = holdCanWake && std::isfinite(vout) && vout > 0.f ? vout : NAN;
         mppt.batDetectLf();
         if (!mppt.charger.params.awaitingDetect())
-            mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping());
+            mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping(), holdWakeV);
         static time_ms cbatTryMs = 0;
         if (const float c = mppt.charger.capacityToSave();
             !std::isnan(c) && flashWriteSafe() && (!cbatTryMs || wallClockMs() - cbatTryMs >= 600000)) {
