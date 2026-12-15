@@ -118,7 +118,7 @@ IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
 
 void heapLowsPrint(bool reset) {
     if (reset) heap_caps_monitor_local_minimum_free_size_start(); // allocates once, asserts on failure
-    HeapLow c[N_LOWS];
+    static HeapLow c[N_LOWS]; // console task only; keeps 1.4 KB off its stack
     uint32_t n, skip;
     portENTER_CRITICAL(&s_mux);
     n = s_lowN, skip = s_lowSkip;
