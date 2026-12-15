@@ -287,5 +287,35 @@ class StoreImage(unittest.TestCase):
             self.assertIn('ERROR: the ELF of this image is not in the archive', out.getvalue())
 
 
+class FleetImage(unittest.TestCase):
+    """etc/fleet-build.sh refuses a build without the bootguard app component (fleet_image_problems)."""
+
+    def problems(self, cfg):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, 'sdkconfig.json')
+            if cfg is not None:
+                with open(p, 'w') as f:
+                    f.write(cfg if isinstance(cfg, str) else __import__('json').dumps(cfg))
+            return C.fleet_image_problems(p)
+
+    def test_guarded_build_passes(self):
+        self.assertEqual(self.problems(dict(BOOTGUARD_ENABLE=True, BOOTGUARD_ACTION_COUNT=True)), [])
+
+    def test_guardless_build_refused(self):
+        self.assertIn('CONFIG_BOOTGUARD_ENABLE', self.problems(dict(BOOTLOADER_CUSTOM_RESERVE_RTC=True))[0])
+        self.assertTrue(self.problems(dict(BOOTGUARD_ENABLE=False)))
+
+    def test_unreadable_refused(self):
+        self.assertIn('unreadable', self.problems(None)[0])
+        self.assertIn('unreadable', self.problems('{not json')[0])
+
+    def test_build_bootguard(self):
+        self.assertEqual(C.build_bootguard(None), (None, None))
+        self.assertEqual(C.build_bootguard({}), (False, (0, False)))
+        self.assertEqual(C.build_bootguard(dict(BOOTGUARD_ENABLE=True, BOOTLOADER_CUSTOM_RESERVE_RTC=True,
+                                                BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC=True,
+                                                BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE=16)), (True, (16, True)))
+
+
 if __name__ == '__main__':
     unittest.main()

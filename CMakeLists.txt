@@ -121,7 +121,8 @@ endif ()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 # esp-bootguard (S3 only, optional dev tool): the bootloader parks the chip in download mode after 3 crash
-# resets. Used when found at the default path or ESP_BOOTGUARD_DIR, else the stock bootloader is built.
+# resets. Used from ESP_BOOTGUARD_DIR, else ../../esp/esp-bootguard of this tree or of the main checkout (so git
+# worktrees elsewhere find it), else the stock bootloader is built and the app lacks the guard component.
 # An app OTA leaves the old bootloader in place; `ota bootloader <url>` or a serial flash replaces it.
 if (IDF_TARGET STREQUAL "esp32s3")
     if (NOT ESP_BOOTGUARD_DIR AND DEFINED ENV{ESP_BOOTGUARD_DIR})
@@ -131,15 +132,34 @@ if (IDF_TARGET STREQUAL "esp32s3")
         if (NOT EXISTS "${ESP_BOOTGUARD_DIR}/bootloader_components")
             message(FATAL_ERROR "esp-bootguard not found at ESP_BOOTGUARD_DIR=${ESP_BOOTGUARD_DIR}")
         endif ()
-    elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../esp/esp-bootguard/bootloader_components")
-        set(ESP_BOOTGUARD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../esp/esp-bootguard")
+    else ()
+        set(_fugu_bg_roots "${CMAKE_CURRENT_SOURCE_DIR}")
+        find_package(Git QUIET)
+        if (GIT_FOUND)
+            execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${CMAKE_CURRENT_SOURCE_DIR}" rev-parse
+                            --path-format=absolute --git-common-dir
+                            OUTPUT_VARIABLE _fugu_gitdir OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
+                            RESULT_VARIABLE _fugu_rc)
+            if (_fugu_rc EQUAL 0 AND _fugu_gitdir)
+                get_filename_component(_fugu_main "${_fugu_gitdir}" DIRECTORY)
+                list(APPEND _fugu_bg_roots "${_fugu_main}")
+            endif ()
+        endif ()
+        foreach (_r IN LISTS _fugu_bg_roots)
+            if (EXISTS "${_r}/../../esp/esp-bootguard/bootloader_components")
+                get_filename_component(ESP_BOOTGUARD_DIR "${_r}/../../esp/esp-bootguard" ABSOLUTE)
+                break ()
+            endif ()
+        endforeach ()
     endif ()
     if (ESP_BOOTGUARD_DIR)
         message(STATUS "esp-bootguard: ${ESP_BOOTGUARD_DIR}")
         list(APPEND EXTRA_COMPONENT_DIRS "${ESP_BOOTGUARD_DIR}/components")
         idf_build_set_property(BOOTLOADER_EXTRA_COMPONENT_DIRS "${ESP_BOOTGUARD_DIR}/bootloader_components" APPEND)
     else ()
-        message(STATUS "esp-bootguard: not found, using the stock bootloader")
+        message(WARNING "esp-bootguard: not found (ESP_BOOTGUARD_DIR, ../../esp/esp-bootguard of this tree or of "
+                "the main checkout): building the stock bootloader, and the app lacks the bootguard component. Never "
+                "put this image on a board with a bootguard bootloader: every software restart counts as a crash there.")
     endif ()
 endif ()
 

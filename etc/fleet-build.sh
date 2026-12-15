@@ -7,7 +7,7 @@
 # Prints the .bin path, version and sha256; feed it to `etc/ota_mqtt.py --bin <path>`. A copy that the next
 # build does not overwrite (bin, elf, <name>.sdkconfig.json sidecar) goes to <main checkout>/build/fleet-keep/<version>-<sha8>/.
 # The ELF also goes into the ELF archive (no flash row), so a core of the image decodes however it is flashed;
-# a failed store exits 1.
+# a failed store exits 1, and so does an image without CONFIG_BOOTGUARD_ENABLE (esp-bootguard not found).
 set -eu
 etc=$(cd "$(dirname "$0")" && pwd)
 main=$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)
@@ -64,6 +64,14 @@ frag=sdkconfig.d/fleet; [ -e "$wt/$frag" ] || frag=sdkconfig.fleet
     idf.py -B build/fleet -DSDKCONFIG=build/fleet/sdkconfig \
         -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;$frag" build
 )
+
+# fleet images carry the bootguard app component: without it the fleet bootloader counts every restart
+if ! python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import ota_common as o
+p = o.fleet_image_problems(sys.argv[2]); [print(x, file=sys.stderr) for x in p]; sys.exit(bool(p))' \
+        "$etc" "$wt/build/fleet/config/sdkconfig.json"; then
+    echo "fleet-build: refusing the image of ${rev:0:8} (above); is esp-bootguard where CMakeLists.txt looks?" >&2
+    exit 1
+fi
 
 bin=$wt/build/fleet/fugu-firmware.bin
 ver=$(python3 - "$bin" <<'EOF'

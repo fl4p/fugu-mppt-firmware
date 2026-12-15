@@ -136,6 +136,34 @@ def build_gate_driver(bin_path):
     return None
 
 
+def build_bootguard(cfg):
+    """(BOOTGUARD_ENABLE, record layout) of an sdkconfig dict: whether the app links the bootguard component, and
+    (custom RTC reserve bytes, reserve in the CRC), which bootloader and app must share; (None, None) without one."""
+    if cfg is None:
+        return None, None
+    on = bool(cfg.get('BOOTLOADER_CUSTOM_RESERVE_RTC'))
+    return bool(cfg.get('BOOTGUARD_ENABLE')), \
+        (int(cfg.get('BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE') or 0) if on else 0,
+         on and bool(cfg.get('BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC')))
+
+
+def fmt_rtc_layout(layout):
+    return f"reserve {layout[0]} bytes{'' if layout[1] else ' (not in the CRC)'}"
+
+
+def fleet_image_problems(sdkconfig_json):
+    """Why the build with this config/sdkconfig.json must not be a fleet image ([] = none); unreadable counts."""
+    try:
+        with open(sdkconfig_json) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError) as e:
+        return [f'build config unreadable ({e})']
+    if not build_bootguard(cfg)[0]:
+        return ['CONFIG_BOOTGUARD_ENABLE is not set: the app lacks the bootguard component (esp-bootguard not '
+                'found by CMakeLists.txt?), so under the fleet bootloader every software restart counts as a crash']
+    return []
+
+
 def image_is_dirty(version):
     """True for a git-describe --dirty version: built from a tree with uncommitted changes."""
     return bool(version) and 'dirty' in version
@@ -201,17 +229,23 @@ def parse_uptime(lines):
 RE_BOOT_UPTIME = re.compile(r'uptime:\s*(\d+)\s*s,\s*app\s+(\S+)\s+v\S+\s+(\S+)\s+\(built (.+?),\s*IDF\s+(\S+)\)')
 RE_BOOT_RUNNING = re.compile(r'running:\s*(\S+)\s+@\S+\s+\(\S+\)\s+rollback=(\S+)')
 RE_BOOTLOADER_LINE = re.compile(r'bootloader:\s+(.*?)\s*$')
+RE_BOOTGUARD_LINE = re.compile(r'bootguard:\s+(on|off|no record)\b')
 
 
 def parse_bootinfo(lines):
-    """{uptime, project, version, built, idf, partition, rollback} from a `bootinfo` reply, or None
-    without the uptime line."""
+    """{uptime, project, version, built, idf, partition, rollback, bootloader, bootguard} from a `bootinfo`
+    reply, or None without the uptime line. bootguard: 'on', 'off' or 'none' (no record); absent without the
+    line (the running app lacks the component)."""
     out = {}
     for l in lines:
         if m := RE_BOOT_UPTIME.search(l):
             out.update(uptime=int(m[1]), project=m[2], version=m[3], built=m[4], idf=m[5])
         elif m := RE_BOOT_RUNNING.search(l):
             out.update(partition=m[1], rollback=m[2])
+        elif m := RE_BOOTGUARD_LINE.search(l):
+            out['bootguard'] = 'none' if m[1] == 'no record' else m[1]
+        elif m := RE_BOOTLOADER_LINE.search(l):
+            out['bootloader'] = m[1]
     return out if 'uptime' in out else None
 
 
