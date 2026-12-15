@@ -16,8 +16,9 @@ input capacitors through both FETs, so Vin collapses and `Vout>2Vin` or an over-
 
 With both switches off, the high-side body diode blocks current from the input to the output. A forward
 output current while the converter is off therefore means the high-side FET conducts. This check runs on every new
-sample of a buck that has been off for at least 0.5 s, only on boards that declare `board.conf::bflow_bat=1`: a backflow
-switch between the converter output and the battery, and the current sensor on the battery side. Without that switch,
+sample of a buck that has been off for at least 0.5 s, only on boards with `board.conf::bflow_bat=1` (a backflow
+switch between the converter output and the battery, and the current sensor on the battery side), a configured
+backflow switch and a real output current sensor, not a virtual one computed from the input side. Without that switch,
 the battery discharges into the panel through the high-side body diode at night, so the check could not learn its zero.
 
 The check judges the raw current, before the idle offset calibration subtracts its zero. That calibration accepts a
@@ -58,9 +59,10 @@ A latch:
 - turns all gates off. With the low-side clamp armed, the clamp then waits for a low input voltage.
 
 The latch is written to flash right away (the converter is off then) and is restored after a reboot, with all gates
-off. A stored record from an older firmware keeps its latches; one that cannot be read counts as a latched high-side
+off; a restored latch never engages the low-side clamp. A stored record from an older firmware keeps its latches; one that cannot be read counts as a latched high-side
 short. A latch stored on a board that now runs as a boost is dropped. Only `selftest clear` clears it, on any topology.
-After a clear, the start stays blocked until a clean sample has been seen.
+After a clear, a board that runs the check keeps the start blocked until a clean sample has been seen; on any other
+board the start is free at once.
 
 Unevaluable samples (any input NaN) give no verdict and hold the start; they never count as clean. A start within 0.5 s
 of a stop, for example a sweep restart, is not held, because the converter was switching up to then. Any other start
@@ -73,7 +75,7 @@ side and the low side instead of into the battery. It is off by default.
 
 At a high input voltage the clamp would discharge the input capacitors through the shorted high side and the low side,
 at a peak current above the low-side pulse rating. It therefore engages only at night: a latch turns all gates off and
-leaves the clamp pending. The clamp is armed when all of these hold:
+leaves the clamp pending, but only if all of these hold at the latch; a latch that misses one stays all gates off:
 
 - `board.conf::hs_clamp=1` and `bflow_bat=1`, a backflow switch is fitted and the converter is a buck,
 - the output current sensor can read reverse current (see [Toggle variant](backflow-test.md#toggle-variant)), because the clamp is
@@ -81,7 +83,7 @@ leaves the clamp pending. The clamp is armed when all of these hold:
 - not PSU mode, where a stiff supply would be shorted,
 - the latch came from the voltage criterion, or the check has learnt its zero, so a sensor offset cannot clamp,
 - the blocks phase of the [backflow switch test](backflow-test.md) passed within the last 36 hours (a toggle
-  variant pass does not count), no `bf-fail`
+  variant pass does not count; after a reboot the stored pass needs the wall clock, else it counts as unverified), no `bf-fail`
   is latched, and
 - no clamp has met battery current since the last blocks pass.
 
@@ -100,7 +102,8 @@ LEDC) support it.
 Battery current below −0.5 A when the ramp is about to start means the backflow switch already conducts. The ramp
 then does not start; all gates stay off and the clamp is disarmed as after a release.
 
-While ramping or clamped, a current below −0.5 A, or more than 0.5 A above its value at the start of the ramp, for two
+While ramping or clamped, a current below −0.5 A, or more than 0.5 A above its value at the start of the ramp (taken as
+0 when it was negative), for two
 finite samples in a row releases the clamp and turns all gates off. Such a current means the backflow switch conducts
 and the clamp is shorting the battery. NaN samples hold the count. A release is written to flash right away and
 discards the last blocks pass, so the clamp stays disarmed, across reboots and `selftest clear`, until a new blocks
@@ -122,8 +125,6 @@ runs, at an input voltage just below 9 V.
 :::
 
 ### Limits
-
-The high-side short check and the clamp have these limits:
 
 - Without a learnt zero, a sensor offset above the 0.3 A threshold reads as a short when Vin is near Vout (dawn, dusk).
   A board that boots at such a time can latch falsely, without the clamp. The zero is learnt during the first night.

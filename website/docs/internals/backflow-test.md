@@ -49,7 +49,8 @@ short latches, a step times out or `selftest abort` is given. After a mode chang
 test keeps backoffs and the charger's latches as they were.
 
 A failed phase latches `bf-fail`: every start is refused until `selftest clear`, also after a reboot. A stored `bf-fail`
-on a board that now has `board.conf::bflow_bat=0` is dropped at boot, because the test cannot run there to clear it.
+is dropped at boot where the test cannot run to clear it: with `board.conf::bflow_bat=0`, on a boost, without a
+configured backflow switch, or with a virtual output current sensor.
 
 ### Toggle variant
 
@@ -101,9 +102,9 @@ The variant never lowers the duty with the switch on. The real-time loop owns th
 reverse current through the closed switch is invisible to a one-direction sensor:
 
 - with a battery, a stop when y falls below −0.3 V, and with the switch on, when the current falls below 30 % of the
-  last on reading. The current check starts after the median filter's depth plus the gate's turn-on time in fresh
+  last on reading, at least 0.3 A. The current check starts after the median filter's depth plus the gate's turn-on time in fresh
   current samples (3 + 10 ms × the sample rate).
-- without a battery, a stop at a current above 0.5 A, at Vin 3 % above its value at the start, which only energy
+- without a battery, a stop at a current beyond ±0.5 A, at Vin more than 3 % plus 0.5 V above its value at the start, which only energy
   from the output side can cause, and with the switch on in forced PWM at y below −1 V. Vin and y use the raw
   samples, two in a row, not the filtered values.
 
@@ -115,7 +116,7 @@ Without a battery, the test runs only on request, never as the daily run. It ref
 - a battery has been seen since boot: [BMS data](../guide/charging/bms-integration.md), or Vout above 9 V with the converter off for 2 minutes, so a pack may
   sit behind an open BMS,
 - Vbat max is unknown, or
-- min(Vin/2, 0.8 × Vbat max) is below Vout + 5 V.
+- min(Vin/2, 0.8 × Vbat max) is below Vout + 5 V, or below D × Vin at the minimum duty plus 4 V.
 
 It aborts when BMS data arrives or Vout does not rise within 3 s of the duty reaching its probe limit: a pack holds the output, or an open Vout divider reads
 no rise and may hide one. Without the low side, a switch stuck closed cannot pull reverse current from such a pack. A
@@ -137,11 +138,12 @@ when all of these hold for 60 s:
 - the live operating point in CCM, with the current at least 1.5 × the CCM boundary (half the coil ripple), the
   current the test needs: with the switch on, its ramp may climb to this live duty,
 - Vin at least 1.2 × Vout and 3 V above it,
-- no rectifier calibration, coil measurement, OTA or USB drive.
+- no rectifier calibration, coil measurement, OTA, USB drive or [bsync](../development/sync/beacon-sync.md) owning the PWM period.
 
-The next run is due 20 hours after the last run with two verdicts, at the first opportunity with enough power. An
-aborted conducts phase does not count as a run; the blocks pass it may have produced still counts for the verified
-state. An aborted run retries after 30 minutes, at most four times, then waits 20 hours. A refused start waits
+The next run is due 20 hours after the last run with a verdict for each phase it ran (two, or one for the toggle
+variant) or with a FAIL, at the first opportunity with enough power. An aborted conducts phase does not count as a
+run; the blocks pass it may have produced still counts for the verified state. An aborted run, manual or daily,
+retries after 30 minutes; the fourth abort in a row waits 20 hours. A refused start waits
 5 minutes. The time of the last blocks pass is stored in flash. Without a pass for 36 hours, for example after days
-without sun, the switch counts as unverified: the low-side clamp is off, but conversion continues.
+without sun, the switch counts as unverified (also after a reboot without the wall clock): the low-side clamp is off, but conversion continues.
 
