@@ -6,7 +6,7 @@ INA226 keys ina22x_* to ina226_* (board.conf alert/addr, sensor.conf resistor/co
 rename board.conf adc_fake_freq, the vconv.conf keys and the converter.conf PV emulator keys pv_* to
 pvemu_* (RENAMED_KEYS) with mode=pv to mode=pvemu, and move the wired-sync keys of converter.conf
 (sync_role, sync_phase_deg/_ns -> wired_*) and all of bsync.conf into sync.conf (SYNC_KEYS).
-setup_blockers() lists the keys a given image fails setup on (etc/ota_mqtt.py pre-flight).
+setup_blockers() lists the keys a given image fails setup on (etc/ota.py pre-flight).
 
 Firmware from the sensor-hv-lv change on reads only side keys (src/converter/conv_side.h). A sensor.conf or
 limits.conf that still has a role key (vin_ch, iout_factor, vin_max, ...) fails setup at boot, so

@@ -205,7 +205,7 @@ connects get no backlog of those lines, so their absence does not mean the code 
 
 ## OTA
 
-`etc/ota.py` (Wi-Fi; flags in [OTA over Wi-Fi](../guide/updating/ota-wifi.md)) refuses dirty
+`etc/ota.py` (Wi-Fi; flags in [Host tools](../reference/host-tools.md#otapy)) refuses dirty
 images, `CONFIG_FUGU_WITH_NETW=n` builds, `CONFIG_FUGU_WITH_VCONV=y` plant-sim builds and a gate-driver
 change (unless `--allow-driver-change`) when it runs non-interactively.
 Scripted shells are not a tty, so commit (or `git stash push -- <unrelated paths>`) before a Wi-Fi

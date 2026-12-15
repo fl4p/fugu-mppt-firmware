@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host tests for etc/checkout_fresh.py and its use in fleet-build.sh and ota_mqtt.py; throwaway git repos.
+"""Host tests for etc/checkout_fresh.py and its use in fleet-build.sh and ota.py; throwaway git repos.
 Run: .venv/bin/python3 -m pytest etc/test_checkout_fresh.py"""
 import os
 import shutil
@@ -217,8 +217,8 @@ class OtaMqtt(Repos):
     @classmethod
     def setUpClass(cls):
         sys.modules.setdefault("serial", types.ModuleType("serial"))
-        import ota_mqtt
-        cls.M = ota_mqtt
+        import ota
+        cls.M = ota
 
     def check(self, dry=False, allow=False, version='v1-g0000000'):
         args = NS(dry_run=dry, allow_stale_tools=allow, would_refuse=False)
@@ -244,9 +244,9 @@ class OtaMqtt(Repos):
         self.assertEqual(self.check(allow=True), (True, False))
 
     def test_main_runs_the_check(self):
-        src = open(os.path.join(ETC, 'ota_mqtt.py')).read()
-        main = src[src.index('def main():'):]
-        self.assertLess(main.index('tools_fresh(args, image)'), main.index('broker_endpoint('))
+        src = open(os.path.join(ETC, 'ota.py')).read()
+        main = src[src.index('def main('):]
+        self.assertLess(main.index('tools_fresh(args'), main.index('broker_endpoint('))
 
 
 if __name__ == '__main__':

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host tests for etc/ota_mqtt.py and fugu_console's app-OTA handling; no device.
+"""Host tests for etc/ota.py (the MQTT pipeline) and fugu_console's app-OTA handling; no device.
 Run: .venv/bin/python3 etc/test_ota_mqtt.py"""
 import contextlib
 import io
@@ -18,7 +18,7 @@ from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.modules.setdefault("serial", types.ModuleType("serial"))
 
-import ota_mqtt as M  # noqa: E402
+import ota as M  # noqa: E402
 import fugu_console as F  # noqa: E402
 from etc.fugu.console import Console  # noqa: E402
 from etc.fugu.transport import Transport  # noqa: E402

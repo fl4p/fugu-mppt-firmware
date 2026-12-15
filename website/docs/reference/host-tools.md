@@ -25,8 +25,8 @@ The following table lists the tools and their purpose.
 |------------------------------------------------------------|--------------------------------------------------|
 | [`etc/fugu_console.py`](#fugu_consolepy)                   | Console client over serial, telnet, BLE, MQTT    |
 | [`etc/fugu_health.py`](#fugu_healthpy)                     | Read-only health check table                     |
-| [`etc/ota.py`](#otapy)                                     | OTA update over Wi-Fi                            |
-| [`etc/ota_mqtt.py`](#ota_mqttpy)                           | OTA update through the MQTT console              |
+| [`etc/ota.py`](#otapy)                                     | OTA update over Wi-Fi via the MQTT, telnet or serial console |
+| [`etc/ota_mqtt.py`](#ota_mqttpy)                           | `ota.py --via mqtt`                              |
 | [`etc/ota_ble.py`](#ota_blepy)                             | OTA update over BLE                              |
 | [`provision.py`](#provisionpy)                             | Write a board config to the `littlefs` partition |
 | [`etc/dump_littlefs.py`](#dump_littlefspy)                 | Read the `littlefs` partition back               |
@@ -121,54 +121,28 @@ flags), plus `--plain` (borderless table) and `--timeout` (per command, default 
 
 ## ota.py
 
-`ota.py` updates devices over Wi-Fi in the following steps:
+`ota.py` updates devices through their console, one after the other, and stops at the first failure. `--via`
+picks the console:
 
-1. It discovers devices by the `scope` service's mDNS record (`_scope._tcp`), plus the port-forwarded telnet
-   endpoints listed in `etc/nat.env`.
-2. It reads their running version over telnet (port 23), so the `telnet` service must be running.
-3. It serves `build/fugu-firmware.bin` over HTTP on port 9000. If the port is free, it starts
-   `python3 -m http.server` from the repo root.
-4. It sends `ota <url>` to each device that needs it.
-5. It prints a before/after version table.
+| `--via`          | Console                                     | Targets                                                  | Image served from this host when          |
+|------------------|---------------------------------------------|----------------------------------------------------------|-------------------------------------------|
+| `mqtt` (default) | MQTT console (`cmd_input=1`, see [MQTT topics](mqtt.md)) | `--name`, or `-m` over the hostnames the broker has seen | this host is on the broker's /24           |
+| `ip`             | Telnet (port 23, the `telnet` service must run) | `--ip HOST[:PORT]`, or `--name`/`-m` over [discovered devices](#ip-discovery) | the connection is direct (the URL uses this host's address as the device sees it) |
+| `serial`         | Serial port `-p` (default `$ESPPORT` or the first USB port), `--baud` | The device on that port                     | the device's `ip` reply is on this host's /24 |
 
-`ota.py` records successful pushes in the [ELF archive](#elf_archivepy).
+Otherwise the image is staged on the relay host (`etc/ota-via-relay.sh`); a telnet connection through an ssh
+tunnel always uses the relay. The MQTT broker and its credentials come from `$MQTT_HOST`, `$MQTT_PORT`,
+`$MQTT_USER` and `$MQTT_PASS` (filled from `etc/mqtt.env`); when the broker is not directly reachable, `ota.py`
+opens an ssh tunnel to it.
 
-Run a dry run first, then the update. The `./ota.sh` variant builds before it updates:
-
-```bash
-PYTHONPATH=./ python3 etc/ota.py -n -m <hostname>   # dry run first
-PYTHONPATH=./ python3 etc/ota.py -m <hostname>
-./ota.sh -m <hostname>                                        # idf.py build, then ota.py with these args
-```
-
-`ota.py` accepts the following flags.
-
-| Flag                  | Meaning                                                    |
-|-----------------------|------------------------------------------------------------|
-| `-m`, `--match REGEX` | Only devices whose hostname matches                         |
-| `-n`, `--dry-run`     | Show what would be updated, send nothing                   |
-| `-f`, `--force`       | Update even if the device already runs the local version (a `-dirty` version never counts as current) |
-| `--allow-driver-change` | Push non-interactively across a gate-driver change          |
-| `--bootloader`        | Push `build/bootloader/bootloader.bin` instead of the app. The device refuses unless conversion was stopped with `dc 0`; a power loss during the final copy bricks it until a serial flash |
-
-:::warning
-Without `-m`, `ota.py` updates every discovered device. `./ota.sh` forwards its arguments to `ota.py` and refuses
-(exit 2) unless they contain `-n` or `-m`. `ota.py` asks for confirmation (and refuses when not
-interactive) for a build without networking, a simulator (`CONFIG_FUGU_WITH_VCONV`) build, an uncommitted
-(`-dirty`) build, or a gate driver that differs from the one the device runs (MCPWM vs. LEDC/VCONV, read with a
-no-argument `pwm-freq`) or can't be determined. See [OTA over Wi-Fi](../guide/updating/ota-wifi.md).
-:::
-
-## ota_mqtt.py
-
-`ota_mqtt.py` updates devices through their MQTT console (`cmd_input=1`, see [MQTT topics](mqtt.md)), one after
-the other, and stops at the first failure. Broker and credentials come from `$MQTT_HOST`, `$MQTT_PORT`,
-`$MQTT_USER` and `$MQTT_PASS` (filled from `etc/mqtt.env`).
+<a id="ip-discovery"></a>With `--via ip`, `--name` and `-m` pick from the devices found by the `scope` service's
+mDNS record (`_scope._tcp`) and the port-forwarded endpoints in `etc/nat.env`.
 
 Before the first device it fetches `origin/main` and refuses to run when its own checkout is older:
 
-- behind `origin/main` in the OTA tooling (`ota_mqtt.py`, `ota_common.py`, `ota-via-relay.sh`, `fugu_console.py`,
-  `migrate_side_keys.py`, `checkout_fresh.py`, `protected-devices`, or the `etc/fugu` and `etc/idf-devtools` pins)
+- behind `origin/main` in the OTA tooling (`ota.py`, `ota_mqtt.py`, `ota_common.py`, `ota-via-relay.sh`,
+  `fugu_console.py`, `migrate_side_keys.py`, `checkout_fresh.py`, `protected-devices`, or the `etc/fugu` and
+  `etc/idf-devtools` pins)
 - `etc/fugu` or `etc/idf-devtools` checked out at an older commit than the checkout pins, or not checked out
 - no `origin/main` to compare with
 
@@ -177,50 +151,84 @@ last fetched `origin/main` and says so.
 
 For each device it:
 
-1. Locks onto the exact hostname and reads `bootinfo`.
-2. Runs pre-flight checks: image flags, an unconfirmed running image, a `-dirty` image, conf keys the new image
-   fails setup on, a calibration, sweep or balance run in progress, and the `--check` commands. Conf keys that fail
-   setup (a renamed key, a role key, a sync key still in `converter.conf` or `bsync.conf`, a key set under both its
-   old and new name, `wire_protect=2` for an image without the wire guard, `bms_source=ha` for one without the Home
-   Assistant BMS source) refuse the OTA even with `--yes` and print the `etc/migrate_side_keys.py` fix; a conf file
-   that cannot be read asks first. A `-dirty` image is refused for the live converters named in the script unless
-   `--allow-dirty`, or unless the tree it was built in has no uncommitted firmware inputs.
-3. Serves the image over HTTP, sends `ota <url>`, and follows the download (retrying a failed one with backoff)
-   and the reboot into the new image.
+1. Locks onto the exact hostname (with `--ip` or `serial` and no `--name`, the hostname it reads, which must match
+   `-m` if given) and reads `bootinfo`.
+2. Runs pre-flight checks: the device's own lock (held by another caller or parked), image flags, an unconfirmed
+   running image, a `-dirty` image, conf keys the new image fails setup on, a calibration, sweep or balance run in
+   progress, and the `--check` commands. Conf keys that fail setup (a renamed key, a role key, a sync key still in
+   `converter.conf` or `bsync.conf`, a key set under both its old and new name, `wire_protect=2` for an image
+   without the wire guard, `bms_source=ha` for one without the Home Assistant BMS source) refuse the OTA even with
+   `--yes` and print the `etc/migrate_side_keys.py` fix; a conf file that cannot be read asks first. A `-dirty`
+   image is refused for the live converters named in the script unless `--allow-dirty`, or unless the tree it was
+   built in has no uncommitted firmware inputs.
+3. Serves the image over HTTP (see the table above), sends `ota <url>` and follows the download (retrying a
+   failed one with backoff) and the reboot into the new image. Over telnet and serial, the reboot ends the link
+   and the tool reconnects.
 4. With verification on (the default), waits for [`rollback=VALID`](../internals/ota.md#rollback-and-boot-watchdog), watches the new boot's log for faults, and
-   diffs the `--check` outputs. When the console log it receives has a gap since the new boot (no line for 60 s,
-   or this host was asleep), it reads the log on the relay host instead (`--relay-log`); a gap there too makes the
-   result UNVERIFIED. A device uptime that grew less than the wall-clock time since `rollback=VALID` counts as a
-   restart.
+   diffs the `--check` outputs. A device uptime that grew less than the wall-clock time since `rollback=VALID`
+   counts as a restart. With `mqtt`, when the console log it receives has a gap since the new boot (no line for
+   60 s, or this host was asleep), it reads the log on the relay host instead (`--relay-log`); a gap there too makes
+   the result UNVERIFIED. With `ip` and `serial`, the gap counts from the `OTA Succeed` line, so a
+   reconnect that took more than 60 s makes the result UNVERIFIED; after a reconnect, the result notes that lines
+   before it were not seen.
+
+Real runs hold the system locks `ota-<device>` and `ota-relay` and record every OTA in
+`elf-archive/ota-owners.jsonl`. A run without `-n`, `--name`, `-m`, `--ip` or `--via serial` is refused.
 
 It exits with 0 when updated, already current or a dry run passed, 1 when an OTA or verification failed or was
-refused, and 2 on an error before `ota` was sent: no broker, MQTT connect failed, wrong hostname or project, no
+refused, and 2 on an error before `ota` was sent: no broker, connect failed, wrong hostname or project, no
 `bootinfo` reply, an unusable image or ELF, failed staging, or a link lost before `ota`.
 
 ```bash
-.venv/bin/python3 etc/ota_mqtt.py --name <hostname> --bin build/fugu-firmware.bin -n   # dry run first
-.venv/bin/python3 etc/ota_mqtt.py --name <hostname> --bin build/fugu-firmware.bin
+.venv/bin/python3 etc/ota.py --name <hostname> --bin build/fugu-firmware.bin -n   # dry run first
+.venv/bin/python3 etc/ota.py --name <hostname> --bin build/fugu-firmware.bin
+.venv/bin/python3 etc/ota.py --via ip -m <regex> -n                               # telnet, by discovery
+./ota.sh -n --name <hostname>                                                     # idf.py build, then ota.py
 ```
 
-`ota_mqtt.py` accepts the following main flags (`--help` lists the timeouts and the relay and gateway options).
+`./ota.sh` forwards its arguments to `ota.py` and refuses (exit 2) unless they contain `-n`, `-m`, `--name`, `--ip`
+or `--via serial`.
+
+`ota.py` accepts the following main flags (`--help` lists the timeouts and the relay and gateway options).
 
 | Flag                        | Meaning                                                                    |
 |-----------------------------|----------------------------------------------------------------------------|
-| `--name HOST[,HOST…]`       | Exact hostnames, updated in this order (required)                          |
-| `--bin PATH`                | App image, default `build/fugu-firmware.bin`                               |
+| `--via mqtt\|ip\|serial`     | Console transport, default `mqtt`                                          |
+| `--name HOST[,HOST…]`       | Exact hostnames, updated in this order                                     |
+| `-m`, `--match REGEX`       | Devices whose hostname matches (`re.search`); with `--name`, a check on the named devices |
+| `--ip HOST[:PORT]`          | `--via ip`: one device's telnet address                                    |
+| `-p`, `--serial-port PORT`  | `--via serial`: the port                                                   |
+| `--bin PATH`                | Image, default `build/fugu-firmware.bin` (`build/bootloader/bootloader.bin` with `--bootloader`) |
 | `-n`, `--dry-run`           | Connect, read `bootinfo`, run the checks and stage the image; do not send `ota`. Without a terminal or `--yes`, a guard prompt the real run would stop at makes it exit 1 |
 | `-f`, `--force`             | Update even when the device already runs the image version (a `-dirty` version never counts as current) |
 | `--check CMD`               | Read-only command run before and after, shown as a diff; repeatable        |
 | `--no-verify`               | Skip the `rollback=VALID` wait (`--valid-timeout`, 90 s) and log watch (`--watch`, 120 s) |
 | `--retries N`               | Retries after a failed download, default 2 (`--retry-backoff`, default `30,90` s). A broker link lost after `ota` was sent is not retried (see `--relink-timeout`) |
-| `--relink-timeout S`        | A link lost after `ota` was sent: reconnect for about S s (default 900) and judge the result from `bootinfo`; no reply in time is recorded as `lost` |
-| `--relay-log PATH`          | Console log on the relay host that the boot-log watch reads after such a loss, or after a gap in the received log, from the `ota` command on. Unreadable or without that command: the result is UNVERIFIED |
-| `--yes`                     | Accept the guard prompts                                                   |
+| `--relink-timeout S`        | `mqtt`: a broker link lost after `ota` was sent: reconnect for about S s (default 900) and judge the result from `bootinfo`; no reply in time is recorded as `lost` |
+| `--relay-log PATH`          | `mqtt`: console log on the relay host that the boot-log watch reads after such a loss, or after a gap in the received log, from the `ota` command on. Unreadable or without that command: the result is UNVERIFIED |
+| `--yes`                     | Accept the guard prompts (not the bootloader prompt)                       |
 | `--allow-driver-change`     | Push across a gate-driver change or an unverified driver                   |
 | `--allow-stale-tools`       | Run although this checkout's OTA tooling is older than `origin/main`        |
 | `--allow-dirty`             | Push a `-dirty` image with uncommitted firmware inputs to a live converter |
-| `--lock-wait S`             | Wait up to S s for a held `ota-<device>` or `ota-relay` lock (default 0: refuse) |
+| `--lock-wait S`             | Wait up to S s for a held device, `ota-<device>` or `ota-relay` lock (default 0: refuse) |
+| `--ignore-device-lock`      | Push although another caller holds the device's own lock                   |
 | `--broker`, `--port`        | MQTT broker, default `$MQTT_HOST`, `$MQTT_PORT`                            |
+| `--bootloader`              | Push a bootloader instead of the app, see below                            |
+
+### Bootloader
+
+`--bootloader` sends `ota bootloader <url>` with a bootloader image. Per device it prints the current
+bootloader (the `bootinfo` `bootloader:` line) next to the new one, skips a device that already has it (unless
+`-f`), and runs the device-lock check. A device whose running image is not confirmed yet (`PENDING_VERIFY`) is
+refused. The device itself refuses unless conversion was stopped with `dc 0`; a power loss during the final copy
+bricks it until a serial flash. The push asks first and is refused without a terminal (`--yes` does not accept
+it). It takes the same locks and writes the same record as an app OTA. The result is OK only when the `bootinfo`
+`bootloader:` line, read from flash after the push, shows the image's SHA-256; otherwise it is FAILED or
+UNVERIFIED. The new bootloader runs after the next reset.
+
+## ota_mqtt.py
+
+`ota_mqtt.py` runs [`ota.py`](#otapy) with `--via mqtt` and takes the same flags.
 
 ## ota_ble.py
 
@@ -342,7 +350,7 @@ etc/idf-devtools/flash-diff.sh -p $ESPPORT
 
 `elf_archive.py` keeps one zstd-compressed ELF per unique build, deduplicated by the app ELF SHA-256, plus an
 `index.jsonl` flash log, so a later coredump can be decoded against the exact build. `idf.py flash`/`app-flash`,
-`ota.py`, `ota_mqtt.py` and `ota_ble.py` archive automatically; `ota_mqtt.py` also archives a failed push (method `ota-mqtt-failed`,
+`ota.py` and `ota_ble.py` archive automatically; `ota.py` also archives a failed push (method `ota-<via>-failed`,
 skipped by the `--device` fallback), since a rolled-back image may have crashed first. The archive lives in
 `$ELF_ARCHIVE_DIR`, else in `elf-archive/` of the main checkout, found from any directory inside the repository; a git
 worktree uses the main checkout's archive. Retention keeps the 30 most recently flashed builds (`$ELF_ARCHIVE_KEEP`),

@@ -11,22 +11,24 @@ For devices without Wi-Fi, see [OTA over BLE](ota-ble.md).
 
 ## Quick start
 
-From the repository root (ESP-IDF exported, submodules checked out, `pip install requests` once):
+From the repository root (ESP-IDF exported, submodules checked out, `pip install rich paho-mqtt` once, plus `zeroconf` for `--via ip` discovery and `pyserial` for `--via serial`):
 
 ```bash
 idf.py build
-PYTHONPATH=. python etc/ota.py -n              # dry run: discover + show versions only
-PYTHONPATH=. python etc/ota.py -m <hostname>   # update devices whose hostname matches
+python etc/ota.py --name <hostname> -n            # dry run through the MQTT console: checks, no update
+python etc/ota.py --name <hostname>               # update, then verify the new boot
+python etc/ota.py --via ip -m <regex> -n          # telnet instead, devices found by discovery
 ```
 
-`etc/ota.py` discovers the devices, serves `build/fugu-firmware.bin` on port 9000, sends `ota <url>` to each and
-prints the versions before and after. `./ota.sh <args>` builds first and refuses to run without `-n` or `-m`. Before
-it pushes an image without networking, a simulation build, an uncommitted build or one with another gate driver,
+`etc/ota.py` connects to each device's console (`--via mqtt`, the default, `ip` for telnet or `serial`), runs its
+pre-flight checks, serves `build/fugu-firmware.bin` over HTTP, sends `ota <url>` and waits until the new image
+confirms itself. `./ota.sh <args>` builds first and refuses to run without `-n`, `-m`, `--name`, `--ip` or `--via serial`. Before it pushes
+an image without networking, a simulation build, an uncommitted build or one with another gate driver,
 `etc/ota.py` asks for confirmation.
 
 :::warning Live converters
 An OTA reboots the device into the new image. On converters connected to panels and a battery, run `-n` first
-and scope the update with `-m`.
+and scope the update with `--name` or `-m`.
 :::
 
 ## Manual update
@@ -69,8 +71,8 @@ repository root:
 
 ```bash
 idf.py build
-PYTHONPATH=. python etc/ota.py --bootloader -n -m <hostname>   # current vs new bootloader
-PYTHONPATH=. python etc/ota.py --bootloader -m <hostname>      # asks for confirmation
+python etc/ota.py --bootloader --name <hostname> -n   # current vs new bootloader
+python etc/ota.py --bootloader --name <hostname>      # asks for confirmation
 ```
 
 :::danger No recovery bootloader
@@ -79,15 +81,15 @@ loss during it leaves the device unbootable until it is reflashed over serial. T
 second (a few seconds with worst-case flash erase times); run it only with a stable supply.
 :::
 
-The new bootloader runs after the next reset; the `bootloader:` line of `bootinfo` shows it right away. Without
+The new bootloader runs after the next reset; the `bootloader:` line of `bootinfo` shows it right away, and
+`etc/ota.py` reports success only when that line shows the image's SHA-256. Without
 `etc/ota.py`, serve the build directory as in [Manual update](#manual-update) and send `dc 0`,
 `ota bootloader http://<host-ip>:9000/bootloader/bootloader.bin`, `restart`.
 [Bootloader update](../../internals/ota.md#bootloader-update) lists the checks the device runs first.
 
 ## Further reading
 
-- [`ota.py`](../../reference/host-tools.md#otapy) and [`ota_mqtt.py`](../../reference/host-tools.md#ota_mqttpy):
-  flags, confirmations and the MQTT update path.
+- [`ota.py`](../../reference/host-tools.md#otapy): transports, flags, confirmations and the checks it runs.
 - [OTA and rollback](../../internals/ota.md): the `ota` command, rollback and the bootloader copy.
 - [Debugging](../../development/debugging/index.md#coredumps): the ELF archive that `etc/ota.py` fills after each
   verified OTA, for decoding coredumps.

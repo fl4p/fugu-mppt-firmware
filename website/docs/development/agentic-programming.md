@@ -230,9 +230,11 @@ config edit + read-back) instead of random input.
 
 ## 7. OTA automation (`etc/ota.py`)
 
-`ota.py` discovers devices (mDNS scope broadcast, plus configured fallback hosts), serves the build
-binary over HTTP on port 9000 (using this host's IP as the device sees it, so it also works through
-a NAT), and tells each matching device to pull and flash the new image.
+`ota.py` reaches each device through its console (`--via mqtt`, the default, `ip` for telnet or `serial`),
+runs pre-flight checks (device lock, image flags, conf keys, running activity), serves the image over HTTP from
+this host or a relay, tells the device to pull and flash it, and verifies the new boot. Targets are exact
+hostnames (`--name`) or a regex (`-m`) over the hostnames the broker has seen or, with `--via ip`, those found by
+the mDNS scope broadcast and the configured fallback hosts.
 
 An agent builds first, then runs a scoped dry run before the live push:
 
@@ -244,18 +246,17 @@ python3 etc/ota.py -m <name> -f       # only if the same version must be re-push
 ```
 
 :::danger `./ota.sh` OTAs right after the build
-`./ota.sh <args>` builds, then runs `etc/ota.py <args>`. It refuses an unscoped run (exit 2 without `-n` or
-`-m`), but `./ota.sh -m <name>` pushes to every matching device immediately. Run `./ota.sh -n -m <name>` first.
+`./ota.sh <args>` builds, then runs `etc/ota.py <args>`. It refuses an unscoped run (exit 2 without `-n`, `-m`,
+`--name`, `--ip` or `--via serial`), but `./ota.sh -m <name>` pushes to every matching device immediately. Run `./ota.sh -n -m <name>`
+first.
 :::
 
 Run with `-n` / `--dry-run` first to confirm the target device, current version, and what would
-change. A live run prints a before/after version table at the end.
-
-`etc/ota_mqtt.py` pushes over the MQTT console instead, one device after the other, with pre-flight checks and a
-post-OTA health watch; see [Host tools](../reference/host-tools.md#ota_mqttpy).
+change. A live run prints a before/after table per device and the result of the post-OTA health watch; see
+[Host tools](../reference/host-tools.md#otapy). `etc/ota_mqtt.py` is the same tool with `--via mqtt`.
 
 OTA archives the flashed ELF automatically, so a coredump from any build flashed since then can be
-symbolicated, even months later. `etc/ota.py`, `etc/ota_mqtt.py` and `etc/ota_ble.py` call
+symbolicated, even months later. `etc/ota.py` and `etc/ota_ble.py` call
 `etc/idf-devtools/elf_archive.py`, and `idf_ext.py` does the same for serial flashes.
 
 ---

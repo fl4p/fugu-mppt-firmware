@@ -53,9 +53,9 @@ The host tools in `etc/` include:
 | Path | Purpose |
 |---|---|
 | `etc/fugu_console.py` | Console client over serial, telnet, BLE, BLE proxy or MQTT |
-| `etc/ota.py`, `etc/ota_mqtt.py`, `etc/ota_ble.py` | Firmware updates over Wi-Fi (HTTP or the MQTT console) and BLE |
+| `etc/ota.py`, `etc/ota_mqtt.py`, `etc/ota_ble.py` | Firmware updates over Wi-Fi (through the MQTT, telnet or serial console; `ota_mqtt.py` is `ota.py --via mqtt`) and BLE |
 | `etc/fleet-build.sh` | Builds the production image (`sdkconfig.d/fleet`) of a commit in a clean worktree; refuses a default `HEAD` behind `origin/main`; keeps a copy of each image with its config in `build/fleet-keep/` and stores its ELF in the ELF archive |
-| `etc/checkout_fresh.py` | Compares a checkout or a revision with `origin/main`; used by `fleet-build.sh` and `ota_mqtt.py` |
+| `etc/checkout_fresh.py` | Compares a checkout or a revision with `origin/main`; used by `fleet-build.sh` and `ota.py` |
 | `etc/realign-checkout.py` | Moves a shared checkout's branch to `origin/main` and 3-way merges the uncommitted edits, with backups |
 | `etc/e2e-test/` | End-to-end test suite, see [Testing](testing.md) |
 | `etc/config-tool/` | `conf-editor.html` single-page [config editor](../reference/config-editor.md), `conf-tool.py` |

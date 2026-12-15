@@ -57,7 +57,7 @@ input/output capacitance, and per-channel noise.
   battery. See [Build options](../guide/getting-started/build-options.md).
 - An OTA reboots the device into the new image. The app `ota <url>` command stops conversion itself before the
   download; a bootloader OTA refuses until conversion was stopped with `dc 0`. With `etc/ota.py`, always dry-run
-  (`-n`) and scope the target (`-m REGEX`) first.
+  (`-n`) and scope the target (`--name` or `-m REGEX`) first.
 - Rollback needs the serial-flashed bootloader. A board that has only ever been updated over the air keeps its
   old bootloader and will not revert from a bad image. See [OTA over Wi-Fi](../guide/updating/ota-wifi.md).
 - Match the profile to the output. An open-output profile raises the output over-voltage threshold. Never keep

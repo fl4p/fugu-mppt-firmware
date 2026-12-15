@@ -5,7 +5,7 @@ Never talks to the converters. Per device it prints the last telemetry age, powe
 (`chg`), the balance counter (`bal`/--hold), the BMS highest cell (latest and max over --since), its age
 and Ah since full. Flags: cell above --vmax, BMS data stale (the firmware omits vcell then), no telemetry, silent for 120 s
 (20 min below 5 W, where telemetry thins to ~4 points/h), no charger row while converting,
-and console log lines `ota_mqtt.RE_FAULT` matches (ADC stall, INA timeout, loop latency, protection backoff
+and console log lines `ota.RE_FAULT` matches (ADC stall, INA timeout, loop latency, protection backoff
 other than sweep-no-mpp/term-restored and an idle (< 0.5 A) minpulse-M stop at dusk, panic, non-SW reset), and
 the charger's stale-BMS lines (stale-full hold-off, its releases, a restored latch dropped for BMS data n/a).
 A failed InfluxDB query or log read is a flag too, never OK. Exit 1 when anything is flagged.
@@ -26,7 +26,7 @@ SILENT_S = 120
 IDLE_W, IDLE_SILENT_S = 5.0, 1200  # idle converters send ~4 points/h, the every-40th charger row far less
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ota_mqtt import RE_FAULT  # noqa: E402  same fault lines the OTA verify watch flags
+from ota import RE_FAULT  # noqa: E402  same fault lines the OTA verify watch flags
 # the buck's LS min pulse stop (mppt.h) at dusk, Vin near Vout and ~0 A: designed, not a fault
 MINPULSE = re.compile(r"\(I ([-\d.]+)\) at the LS min pulse ratio limit")
 MINPULSE_IDLE_A, MINPULSE_PAIR_S = 0.5, 1.0

@@ -11,9 +11,9 @@ import subprocess
 import sys
 
 UPSTREAM = 'origin/main'
-TOOL_PATHS = ('etc/ota_mqtt.py', 'etc/ota_common.py', 'etc/ota-via-relay.sh', 'etc/fugu_console.py',
-              'etc/migrate_side_keys.py', 'etc/checkout_fresh.py', 'etc/protected-devices', 'etc/fugu',
-              'etc/idf-devtools')
+TOOL_PATHS = ('etc/ota.py', 'etc/ota_mqtt.py', 'etc/ota_common.py', 'etc/ota-via-relay.sh',
+              'etc/fugu_console.py', 'etc/migrate_side_keys.py', 'etc/checkout_fresh.py', 'etc/protected-devices',
+              'etc/fugu', 'etc/idf-devtools')
 TOOL_SUBMODULES = ('etc/fugu', 'etc/idf-devtools')
 
 

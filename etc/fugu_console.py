@@ -652,13 +652,13 @@ def scan_ble(timeout=5.0):
     return asyncio.run(_scan())
 
 
-def scan_mqtt(timeout=5.0):
+def scan_mqtt(timeout=5.0, host=None, port=None):
     """ Returns Hostnames a broker has seen publishing under `pv/log/<hostname>`.
 
-    Needs a broker (no default is compiled in): `$MQTT_HOST` (`$MQTT_PORT`/`$MQTT_USER`/`$MQTT_PASS`
+    Needs a broker (no default is compiled in): `host`/`port`, else `$MQTT_HOST` (`$MQTT_PORT`/`$MQTT_USER`/`$MQTT_PASS`
     refine it). Returns None when no broker is configured or `paho-mqtt` isn't installed.
     """
-    host = os.environ.get("MQTT_HOST")
+    host = host or os.environ.get("MQTT_HOST")
     if not host:
         return None
     try:
@@ -679,7 +679,7 @@ def scan_mqtt(timeout=5.0):
         c.username_pw_set(user, os.environ.get("MQTT_PASS") or "")
     c.on_message = on_message
     try:
-        c.connect(host, int(os.environ.get("MQTT_PORT", "1883")), 60)
+        c.connect(host, int(port or os.environ.get("MQTT_PORT", "1883")), 60)
         c.subscribe(MqttTransport.LOG_ROOT + "#")
         c.loop_start()
         time.sleep(timeout)

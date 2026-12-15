@@ -47,24 +47,23 @@ together with the firmware** by `idf.py flash`. To target a different board, eit
 `CMakeLists.txt` before `idf.py flash`, or use `app-flash` and provision the littlefs partition separately (see
 below).
 
-**OTA update over Wi-Fi:** `./ota.sh` builds, then runs `etc/ota.py`, which serves `build/` over HTTP on port 9000 and tells
-the device (via MQTT/serial) to pull the new image. The device must already have network and an `ota.conf`/MQTT broker
-configured.
+**OTA update over Wi-Fi:** `etc/ota.py` (one tool; `etc/ota_mqtt.py` is a shim for `etc/ota.py --via mqtt` with the
+same flags). `--via mqtt` (default) talks to the MQTT console, `--via ip` to telnet (`--ip HOST[:PORT]`, or `--name`/`-m`
+over the scope-server broadcast + NAT-router scan), `--via serial` to `-p PORT` (default `$ESPPORT`/autodetect).
+Targets: `--name a,b` (exact hostnames) or `-m REGEX` (mqtt: hostnames the broker has seen; ip: discovery); with
+`--ip`/serial and no `--name` the hostname it reads is the target. A real run without `--name`, `-m`, `--ip` or
+`--via serial` is refused. The image is served from this host when the device can reach it (mqtt: this host on the
+broker's /24; ip: a URL built from *this* host's IP as the device sees it, an ssh-tunnelled connection uses the relay;
+serial: the device's `ip` reply), else staged on the relay. Every check, lock and record below runs for every `--via`;
+only the broker tunnel, the relink after a lost broker link and the relay-log boot watch are MQTT-only (over
+telnet/serial the reboot ends the link and the tool reconnects, checking the hostname; a log gap of 60 s from `OTA Succeed` on is UNVERIFIED). `./ota.sh` builds, then
+runs `etc/ota.py` with its args, and refuses to run without `-n`, `-m`, `--name`, `--ip` or `--via serial`. Old `ota.py` flags keep
+their meaning (`-m` now picks from the broker's hostnames unless `--via ip`; with `--name` too, the device must match both): `-m REGEX`/`--match`, `-n`/`--dry-run`, `-f`/`--force` (push even if the device already runs the image version;
+a `-dirty` version never counts as already there: rebuilds keep it and the image's build time), `--bootloader`,
+`--allow-driver-change`.
 
-`etc/ota.py` discovers devices (scope-server broadcast + NAT-router scan), serves
-`build/fugu-firmware.bin` on :9000 with a URL built from *this* host's IP as the device sees it (so it works through the
-NAT router), sends `ota <url>` to each, then prints a before/after version table. Run it from the repo root
-(`PYTHONPATH=./ .venv/bin/python3 etc/ota.py`, or `./ota.sh -n|-m <regex>` to build first; it forwards its args to
-`ota.py` and refuses to run without `-n` or `-m`). Flags:
-
-- `-m REGEX` / `--match` — target only devices whose hostname matches (e.g. `-m flat` for a single board). **Always
-  scope with `-m` when you don't intend to update every discovered device.**
-- `-n` / `--dry-run` — discover + show the version delta and which hosts *would* update, without sending anything.
-- `-f` / `--force` — push even if the device already reports the local build's version (a `-dirty` version
-  never counts as already there: rebuilds keep it and the image's build time).
-
-**Always `-n` first, and `-m <name>` to target, before OTAing `fry`/`flat`** — they're live converters and an OTA
-reboots them into the new image. Confirm versions in the after-table.
+**Always `-n` first, and `--name <name>` (or `-m`) to target, before OTAing `fry`/`flat`** — they're live converters
+and an OTA reboots them into the new image. Confirm versions in the after-table.
 
 **fry/flat image: `etc/fleet-build.sh [rev]`** (default HEAD) builds the production config (`sdkconfig.d/fleet`, IDF 6.0.3)
 in a clean, reused detached worktree `../fugu-fleet-wt` (`build/fleet/`), refuses a dirty worktree and a default HEAD
@@ -76,8 +75,8 @@ use the copy it also keeps in `build/fleet-keep/<version>-<sha8>/` of the main c
 `fugu-firmware.sdkconfig.json` sidecar bound to the image's sha256, newest 12 kept), e.g. to restore a device later. Never ship a
 main-checkout build: it carries other sessions' uncommitted edits.
 
-**OTA over the MQTT console (preferred for fry/flat):** `.venv/bin/python3 etc/ota_mqtt.py --name fry,flat --bin
-../fugu-fleet-wt/build/fleet/fugu-firmware.bin -n`, then without `-n`. Devices go one after the other; a failure stops
+**OTA over the MQTT console (preferred for fry/flat):** `.venv/bin/python3 etc/ota.py --name fry,flat --bin
+../fugu-fleet-wt/build/fleet/fugu-firmware.bin -n`, then without `-n` (`etc/ota_mqtt.py` takes the same args). Devices go one after the other; a failure stops
 the rest. It reads the broker and credentials from `etc/mqtt.env` (main checkout's as fallback), tunnels through
 `havan-ts` when the broker is not directly reachable, locks onto the exact hostname and runs pre-flight checks (also in
 `-n`): the device's own `lock.sh` lock held by another caller or parked, also with a dead holder pid (refused, prints the park reason; `--ignore-device-lock`), the last `fugu` channel messages of the past 72 h naming the device (information only; `channel: unverified` when the log is unreadable), its own checkout behind origin/main in the OTA tooling or with `etc/fugu`/`etc/idf-devtools` checked out
@@ -133,8 +132,11 @@ bootloader and will **brick, not revert**, on a bad image. To put rollback on a 
 (bootloader + app, omitting littlefs to keep its config) once, or push the bootloader over Wi-Fi (below); OTAs after that
 self-revert.
 
-**Bootloader OTA (unsafe, no recovery bootloader on S3).** `ota bootloader <url>` (host: `etc/ota.py --bootloader -m
-<name>`, `-n` shows current vs new from the `bootinfo` `bootloader:` line). Refuses unless conversion was stopped with
+**Bootloader OTA (unsafe, no recovery bootloader on S3).** `ota bootloader <url>` (host: `etc/ota.py --bootloader --name
+<name>`, any `--via`, default image `build/bootloader/bootloader.bin`; `-n` shows current vs new from the `bootinfo`
+`bootloader:` line; device lock, `ota-*` locks and the owner record as for an app OTA; asks first, refused
+non-interactively even with `--yes`; success only when the `bootinfo` `bootloader:` line read after the push shows the
+image's sha, else FAILED/UNVERIFIED). Refuses unless conversion was stopped with
 `dc 0` (manual target 0, converter disabled), the app is confirmed, flash encryption/secure boot are off, no restart
 is pending (restart and copy share one claim, `src/sys/restart_req.h`). Stages the
 image in unallocated flash after the last partition (never the passive slot), checks chip id, appended SHA-256 (IDF only
@@ -152,13 +154,13 @@ boot-time stack/cache traps that cause such hangs.
 (github.com/fl4p/idf-devtools — generic ESP-IDF tooling); it keeps that ELF around per flash so a later coredump can
 still be symbolicated. `idf_ext.py` at the repo root is a thin shim delegating to it.
 
-- **OTA** (`etc/ota.py`, `etc/ota_ble.py`, `etc/ota_mqtt.py`) archives automatically after each successful push;
-  `ota_mqtt.py` also archives a failed one (method `ota-mqtt-failed`), since a rolled-back image may have dumped.
-  Each copies the image and its ELF when it picks the image (`ota_mqtt.py` serves that copy and refuses when the ELF
+- **OTA** (`etc/ota.py`, `etc/ota_ble.py`) archives automatically after each successful push;
+  `ota.py` also archives a failed one (method `ota-<via>-failed`, e.g. `ota-mqtt-failed`), since a rolled-back image
+  may have dumped. Each copies the image and its ELF when it picks the image (`ota.py` serves that copy and refuses when the ELF
   does not hash to the image's `app_elf_sha256`), so a rebuild of the build dir during the push cannot be archived
   in its place (2026-11-29: fry's 1286 row got the 1289 rebuild's sha).
 - **Store at pick time:** the OTA tools `store()` the ELF (blob, no index row) right after the snapshot, before
-  anything is sent (not with `-n`; `ota_mqtt.py` refuses when that fails), and `etc/fleet-build.sh` stores each image
+  anything is sent (not with `-n`; `ota.py` refuses when that fails), and `etc/fleet-build.sh` stores each image
   (exit 1 on failure), so a killed push or a hand-flashed fleet image still decodes.
 - **Serial:** `idf.py flash`/`app-flash` archive automatically — the `idf_ext.py` shim snapshots the image before
   the stock flash callback and archives it after a successful flash (so `idf.py flash monitor` still works; archiving
@@ -409,7 +411,7 @@ from stdin over one connection (best for scripted/agent use — one connect, rep
 auto-selected when no mode flag is given and stdin is piped, so a heredoc just works),
 and the default (a transport but no mode flag) is an
 interactive REPL. With no args at all it scans every transport for devices.
-**Trials on fry/flat:** a trial or experiment that outlasts the session (a conf trial watched by a timer, a multi-day soak) takes the device lock and parks it: `lock.sh acquire fry "<trial>"`, then `lock.sh park fry "<trial> until <UTC>"`. `ota_mqtt.py` refuses a parked lock even after the parking session has ended; a memory note or channel message alone does not (2026-12-14: an OTA ended a 2-day trial on fry). Other tools do not check parking (`lock.sh acquire` of a lock whose holder pid is dead takes it without printing the park reason), so read `ls /tmp/claude-locks/fry.lock/parked` before taking fry's lock. Locks and the channel log are local to this Mac. At the end, the parking session runs `lock.sh unpark fry` and `lock.sh release fry`; a later session ends it with `lock.sh acquire fry` (takes over the dead holder) and `lock.sh release fry`.
+**Trials on fry/flat:** a trial or experiment that outlasts the session (a conf trial watched by a timer, a multi-day soak) takes the device lock and parks it: `lock.sh acquire fry "<trial>"`, then `lock.sh park fry "<trial> until <UTC>"`. `ota.py` (every `--via`, and `ota_mqtt.py`) refuses a parked lock even after the parking session has ended; a memory note or channel message alone does not (2026-12-14: an OTA ended a 2-day trial on fry). Other tools do not check parking (`lock.sh acquire` of a lock whose holder pid is dead takes it without printing the park reason), so read `ls /tmp/claude-locks/fry.lock/parked` before taking fry's lock. Locks and the channel log are local to this Mac. At the end, the parking session runs `lock.sh unpark fry` and `lock.sh release fry`; a later session ends it with `lock.sh acquire fry` (takes over the dead holder) and `lock.sh release fry`.
 
 **Lock guard:** state-changing commands (anything not in the firmware's `kRoCmds` list in
 `src/console/con_guard.h` plus host-side `peek`/`sym`/`coredump info|get`/`pwr` reads; unknown commands
@@ -418,14 +420,14 @@ overrides) are refused before sending unless the caller holds the device lock (`
 `ota-<dev>` counts for `ota`/`ota-ble` only, and refuses everything else while another caller holds it); to any
 other device (bench139c) only while another live caller holds its lock. `--take-lock [--lock-note WHY]` takes it for the run,
 `--no-lock-guard` sends anyway. Every state-changing command sent to fry/flat is recorded (masked) in
-`elf-archive/console-commands.jsonl` with the same `who` as `ota-owners.jsonl`. `ota_mqtt.py` uses
+`elf-archive/console-commands.jsonl` with the same `who` as `ota-owners.jsonl`. `ota.py` uses
 `Console` directly with its own `ota-*` locks and is not guarded. The PASS/FAIL/SKIP
 command exerciser moved out of the client into the e2e suite
 (`etc/e2e-test/test_console_plan.py`, with `--mock`/`--include-network` flags). Transport +
 line-console mechanics live in the vendored `etc/fugu/` package (its own repo, `fl4p/fugu-py`):
 `transport.py` (`SerialTransport`/`SocketTransport`/`BleTransport`/`EspHomeBleTransport`/
 `MqttTransport`), `console.py` (`Console`: line assembly, `command()→Reply`); `fugu.py::FuguDevice`
-wraps `Console` for the PWM-aware `etc/ota.py`.
+wraps `Console` with PWM-state tracking.
 
 In-firmware debug: `rtcount(label)` macros (`src/rt/rt.h`) accumulate per-section timings; `sprofiler` is a sampling
 profiler (only useful with OpenOCD attached, configured by `pprof.conf::sprofiler_hz`); `scope` streams raw ADC over TCP
