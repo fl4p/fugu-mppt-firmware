@@ -107,6 +107,8 @@ int main() {
     CHECK(apply({"@-,-,-,-,-,-,47,-,-,-,-,-,-,-,-,-,40,-,-,-,-,-,-,-"}, ConfFile{})); // compact encoding of the reverse swap
     const auto livePins = EnableGpios::fromBoard(ConfFile(boardPath));
     CHECK(apply({"gate=39"}, ConfFile{})); // file edits take effect on reboot
+    CHECK(!apply({"fan=39"}, ConfFile{})); // stale client proposes the newly occupied gate
+    CHECK(ConfFile(boardPath).getLong("fan_pwm")==40);
     for (bool tx : {false,true}) {
         bool refused=false;
         try { livePins.checkUart(tx ? 47 : 4, tx ? -1 : 47); }

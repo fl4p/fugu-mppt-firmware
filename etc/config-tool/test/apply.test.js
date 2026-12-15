@@ -109,6 +109,24 @@ test('a gate taking a UART pin waits for the confirmed release', async () => {
     ['board: set-config extport.conf tx_pin 39','board: board-pins gate=40']);
 });
 
+test('a UART start deferred until reboot stays deferred on retry', async () => {
+  const {window:w}=await loadEditor();
+  let reject=true;
+  mqttDevices(w,{board:{'board.conf':{pwm_driver_logic:'HiLi',pwm_enable_pin:'47',pwm_enable_level:'high'},
+    'extport.conf':{enabled:'0',mode:'vedirect',tx_pin:'47'}}},
+    {test: msg => reject && String(msg)==='set-config extport.conf enabled 1'});
+  await w.mqttConnectAndImport('board');
+  showTab(w,'conf/board.conf'); edit(w,'pwm_enable_pin','39');
+  showTab(w,'conf/extport.conf'); toggle(w,'enabled');
+  await w.uploadChanged({reviewed:true});
+  assert.equal(w.pendingCount(),1);
+  reject=false;
+  await w.uploadChanged({reviewed:true});
+  assert.equal(w.pendingCount(),0);
+  assert.deepEqual(sent(w).filter(s=>s.includes('enabled 1') || s.includes('svc on extport')),
+    Array(2).fill('board: set-config extport.conf enabled 1'));
+});
+
 test('a cross-file GPIO exchange explains the staged handoff before sending', async () => {
   const {window:w} = await loadEditor();
   mqttDevices(w,{board:{'board.conf':{pwm_driver_logic:'HiLi',pwm_enable_pin:'47',pwm_enable_level:'high'},

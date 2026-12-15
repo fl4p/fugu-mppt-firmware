@@ -3474,7 +3474,14 @@ function transferProblem() {
   return pinTransfer()==="swap" ? "To exchange board and VE.Direct GPIOs, turn off extport in Services first. Push the pin changes, reboot, then turn extport back on." : "";
 }
 function deviceWrites(changes) {
-  const writes=boardWrites(changes), transfer=pinTransfer();
+  const transfer=pinTransfer(), ext=extportFile();
+  const live=state.apply?.link===pushTarget() && state.apply?.liveEnablePins;
+  const defer=transfer==="board-first" || (ext && live && sharedPin(live,uartOwners(k=>pinValue(ext,k))));
+  const writes=boardWrites(changes).map(c=>{
+    if (defer && c.svc==="extport" && c.key==="enabled" && c.cur.trim()==="1")
+      return {...c,str:"set-config extport.conf enabled 1",svc:null,when:"reboot",stopOnFailure:true};
+    return c;
+  });
   if (!transfer || transfer==="swap") return writes;
   const board=writes.filter(c=>c.base==="board.conf" && Object.hasOwn(BOARD_PIN_ARGS,c.key));
   const port=writes.filter(c=>c.base==="extport.conf" && ["tx_pin","rx_pin","mode","enabled"].includes(c.key));
@@ -3484,13 +3491,7 @@ function deviceWrites(changes) {
     : c.key==="mode" ? (c.cur.trim()==="vedirect" ? 1 : -1) : 0;
   port.sort((a,b)=>rank(a)-rank(b));
   const group=transfer==="port-first" ? [...port,...board] : [...board,...port];
-  const ordered=group.map(c=> {
-    if (transfer==="board-first" && c.svc==="extport" && c.key==="enabled" && c.cur.trim()==="1") {
-      // The old gate still owns this pin until reboot.
-      return {...c,str:"set-config extport.conf enabled 1",svc:null,when:"reboot",stopOnFailure:true};
-    }
-    return {...c,stopOnFailure:true};
-  });
+  const ordered=group.map(c=>({...c,stopOnFailure:true}));
   const first=writes.find(c=>group.includes(c));
   return writes.flatMap(c=>c===first ? ordered : group.includes(c) ? [] : [c]);
 }
@@ -3529,6 +3530,8 @@ async function pushCommands(target, cmds){
     : (state.apply = {link:target, reboot:false, svcs:new Set(), whenOn:new Set()});
   need.ok = false;
   const writes = deviceWrites(cmds);
+  const board=fileOf("board.conf");
+  const bootPins=board && enableOwners(k=>board.original[k] ?? "");
   ulOpen(`sending ${writes.length} command(s) to ${targetName(target)}`);
   try {
     await ensureConnection(target);
@@ -3553,6 +3556,8 @@ async function pushCommands(target, cmds){
           r = await send();
         }
         if (!r){ failed.push(c.label); if (c.fields || c.stopOnFailure) break; continue; }
+        if (bootPins && !need.liveEnablePins && c.base==="board.conf" && Object.hasOwn(BOARD_PIN_ARGS,c.key))
+          need.liveEnablePins=bootPins;
         for (const field of c.fields || [c]){
           if (field.del) delete field.f.original[field.key];
           else {
@@ -3605,7 +3610,7 @@ function svcSeen(t, name, on){
 function applyDone(t, name){
   const a = state && state.apply;
   if (!a || a.link!==t) return;
-  if (name) a.svcs.delete(name); else { a.reboot = false; a.svcs.clear(); }
+  if (name) a.svcs.delete(name); else { a.reboot = false; a.svcs.clear(); delete a.liveEnablePins; }
 }
 // A restart of a switched-off service would start it (service.h:100-103 ignores enabled): its
 // change instead applies when it is turned on.

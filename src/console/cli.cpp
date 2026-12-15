@@ -2055,6 +2055,28 @@ static const char *secretVal(const char *key, const char *v) {
     return *v && (isSecretKey(key) || secretCut(v) >= 0) ? "***" : v;
 }
 
+static bool boardPinSetting(const std::string &file, const char *key) {
+    return file.ends_with("/board.conf") && std::any_of(std::begin(boardPinKeys), std::end(boardPinKeys),
+        [&](const auto &pin) { return strcmp(pin.second, key) == 0; });
+}
+
+// Caller holds ConfWriteLock across reading the current files, validation and rename.
+static void saveDeviceBoardPins(ConfFile &boardConf, const BoardPinEdits &edits) {
+#if !CONFIG_FUGU_WITH_EXTPORT
+    const ConfFile ext;
+#else
+    const ConfFile ext{"/littlefs/conf/extport.conf", true};
+#endif
+    return saveBoardPins(boardConf, edits, ext);
+}
+
+static void writeSingleBoardPin(const char *key, const char *value) {
+    ConfFile boardConf{"/littlefs/conf/board.conf"};
+    BoardPinEdits edits;
+    updateBoardPin(boardConf, edits, key, value);
+    saveDeviceBoardPins(boardConf, edits);
+}
+
 // set-config <file> <key> <value...>  — value may contain spaces, so join the trailing tokens.
 //   set-config coil.conf L0 50            set-config mqtt.conf broker_uri mqtt://192.168.1.134:1882
 //   set-config limits.conf lv_i_max 35    set-config charger.conf cv_eoc 3.53
@@ -2077,7 +2099,10 @@ static void cmdSetConfig(cmd *c) {
         catch (const std::exception &e) { CMD_FAIL_RETURN("set-config: %s", e.what()); }
     }
 #endif
-    if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
+    if (oldVal != val.c_str() && boardPinSetting(fn, key.c_str())) {
+        try { writeSingleBoardPin(key.c_str(), val.c_str()); }
+        catch (const std::exception &e) { CMD_FAIL_RETURN("set-config: %s", e.what()); }
+    } else if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
         CMD_FAIL_RETURN("set-config: cannot write %s, '%s' unchanged", fn.c_str(), key.c_str());
     confEdited(fn, key);
     ESP_LOGI("main", "Set conf '%s:%s' = '%s' (was %s)", fn.c_str(), key.c_str(), secretVal(key.c_str(), val.c_str()),
@@ -2092,15 +2117,10 @@ static void cmdBoardPins(cmd *c) {
     ConfFile candidate("/littlefs/conf/board.conf");
     if (!candidate || !args.countArgs()) CMD_FAIL_RETURN("board-pins: expected pin edits and an existing board.conf");
     try {
-#if !CONFIG_FUGU_WITH_EXTPORT
-        const ConfFile ext;
-#else
-        const ConfFile ext{"/littlefs/conf/extport.conf", true};
-#endif
         BoardPinEdits edits;
         for (int i = 0; i < args.countArgs(); ++i)
             applyBoardPinEdit(candidate, edits, args.getArg(i).getValue().c_str());
-        saveBoardPins(candidate, edits, ext);
+        saveDeviceBoardPins(candidate, edits);
     } catch (const std::exception &e) { CMD_FAIL_RETURN("board-pins: %s", e.what()); }
 }
 
@@ -2111,10 +2131,14 @@ static void cmdDelConfig(cmd *c) {
         CMD_FAIL_RETURN("del-config: expected <file> <key>");
     auto fn = confFile(cc.getArg(0).getValue());
     auto key = cc.getArg(1).getValue();
+    ConfWriteLock lock;
     ConfFile conf{fn.c_str()};
     if (!conf.has(key.c_str()))
         CMD_FAIL_RETURN("del-config: key '%s' not found in %s", key.c_str(), fn.c_str());
-    if (!conf.remove(key.c_str()))
+    if (boardPinSetting(fn, key.c_str())) {
+        try { writeSingleBoardPin(key.c_str(), ""); }
+        catch (const std::exception &e) { CMD_FAIL_RETURN("del-config: %s", e.what()); }
+    } else if (!conf.remove(key.c_str()))
         CMD_FAIL_RETURN("del-config: cannot write %s, '%s' kept", fn.c_str(), key.c_str());
     confEdited(fn, key);
     ESP_LOGI("main", "Deleted conf '%s:%s'", fn.c_str(), key.c_str());
@@ -2245,7 +2269,10 @@ static void cmdConfStage(cmd *c) {
     if (p.empty()) CMD_FAIL_RETURN("conf-stage: cannot stage %s", n.c_str());
     ConfFile conf{p.c_str()};
     auto oldVal = conf.getString(key.c_str(), "");
-    if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
+    if (oldVal != val.c_str() && boardPinSetting(fn, key.c_str())) {
+        try { writeSingleBoardPin(key.c_str(), val.c_str()); }
+        catch (const std::exception &e) { CMD_FAIL_RETURN("set-config: %s", e.what()); }
+    } else if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
         CMD_FAIL_RETURN("conf-stage: cannot write %s, '%s' unchanged", p.c_str(), key.c_str());
     UART_LOG("Staged '%s:%s' = '%s' (was %s)", n.c_str(), key.c_str(), secretVal(key.c_str(), val.c_str()),
              secretVal(key.c_str(), oldVal.c_str()));
