@@ -82,10 +82,14 @@ struct HeapLow {
 };
 static constexpr unsigned N_LOWS = 24;
 static HeapLow s_lows[N_LOWS];
-static uint32_t s_lowN, s_lowDma = UINT32_MAX, s_lowInt = UINT32_MAX;
+static uint32_t s_lowN, s_lowDma = UINT32_MAX, s_lowInt = UINT32_MAX, s_lowSkip;
 
 IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
-    if (!spi_flash_cache_enabled() || xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) return;
+    if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) return;
+    if (!spi_flash_cache_enabled()) { // free sizes are flash code
+        s_lowSkip = s_lowSkip + 1;
+        return;
+    }
     const uint32_t d = heap_caps_get_free_size(MALLOC_CAP_DMA), in = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     if (d >= s_lowDma && in >= s_lowInt) return;
     HeapLow l{};
@@ -110,17 +114,18 @@ IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
 
 void heapLowsPrint(bool reset) {
     HeapLow c[N_LOWS];
-    uint32_t n;
+    uint32_t n, skip;
     portENTER_CRITICAL(&s_mux);
-    n = s_lowN;
+    n = s_lowN, skip = s_lowSkip;
     memcpy(c, s_lows, sizeof c);
     if (reset) {
-        s_lowN = 0;
+        s_lowN = s_lowSkip = 0;
         s_lowDma = heap_caps_get_free_size(MALLOC_CAP_DMA);
         s_lowInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     }
     portEXIT_CRITICAL(&s_mux);
-    UART_LOG("heap lows: %lu since reset (last %u): ms dma int size caps task bt", (unsigned long) n, N_LOWS);
+    UART_LOG("heap lows: %lu since reset (last %u), %lu allocs unchecked (cache off): ms dma int size caps task bt",
+             (unsigned long) n, N_LOWS, (unsigned long) skip);
     for (uint32_t i = n > N_LOWS ? n - N_LOWS : 0; i < n; ++i) {
         const HeapLow &l = c[i % N_LOWS];
         UART_LOG("  %lu %lu %lu %lu 0x%lx %s 0x%08lx 0x%08lx 0x%08lx 0x%08lx", (unsigned long) l.ms,
