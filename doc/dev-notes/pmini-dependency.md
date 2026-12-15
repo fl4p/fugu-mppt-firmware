@@ -214,8 +214,9 @@ each ends with `heap lows reset`. Log `/tmp/heaplow/run3.log` (not kept). Review
   allocations that set a new minimum, the ring kept 139 of 528, and a 4 KB allocation with enough free heap
   leaves no record.
 - The write path was not exercised: `set-config tele.conf pmini 0` found the value already 0 and skips the write.
-  The 128 B buffer on writes is covered by the code change only. FTP (RETR/APPE/STOR) still opens littlefs files
-  without `smallBuf()` and gets the 4 KB buffer during a transfer.
+  The 128 B buffer on writes is covered by the code change only. FTP (RETR/APPE/STOR) got `smallBuf()` afterwards:
+  its 1024 B reads and writes of 128 B or more bypass the stdio buffer (picolibc fast path), so only small `recv`
+  chunks are copied; not measured on hardware.
 - Recorded min-ever drops come from Wi-Fi buffers (`wifi_malloc` -> `esf_buf_alloc_dynamic`, 1700 B, up to 4 in
   1 ms), the MQTT TLS transport's `select()` (168 + 24 B), lwIP pbufs, `std::string`s in loopTask (513/445 B),
   conf parsing, and smaller ones (NimBLE, `String` in teleflush, timers). The IDF minimum is a sum of per-region

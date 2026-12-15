@@ -1,4 +1,5 @@
 #include "ftp_server.h"
+#include "conf/small_buf.h"
 
 #include <cctype>
 #include <cerrno>
@@ -261,11 +262,11 @@ void FtpServer::xfer(Session &s, char *arg, uint8_t kind) {
     s.bufLen = s.bufOff = 0;
     s.bytes = 0;
     if (kind <= X_MLSD) s.d = opendir(fs);
-    else if (kind == X_RETR) s.f = fopen(fs, "rb");
-    else if (kind == X_APPE) s.f = fopen(fs, "ab");
+    else if (kind == X_RETR) s.f = smallBuf(fopen(fs, "rb"));
+    else if (kind == X_APPE) s.f = smallBuf(fopen(fs, "ab"));
     else {
         tmpPath(s, fs);
-        s.f = fopen(fs, "wb");
+        s.f = smallBuf(fopen(fs, "wb"));
     }
     if (!s.d && !s.f) return finish(s, false, "550 Can't open file");
 
