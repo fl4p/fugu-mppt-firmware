@@ -965,5 +965,17 @@ class BootloaderBootguard(BgBase):
         self.assertTrue(a.would_refuse)
 
 
+class RecordWhat(unittest.TestCase):
+    def test_bootloader_record_names_the_bootloader(self):
+        # known-bad: printed "None" for a bootloader push (2026-12-15, bench139c)
+        r = {'method': 'ota-bootloader-mqtt', 'app_version': 'fry-brk1-1804-g5a2cd5f2',
+             'bootloader': 'idf v6.0.3 v1, Dec 15 2026 19:19:42, len 22704, sha 2ff104f0fab29287'}
+        self.assertEqual(M.record_what(r), 'bootloader sha 2ff104f0fab29287')
+
+    def test_app_record_and_unknown(self):
+        self.assertEqual(M.record_what({'version': 'v1'}), 'v1')
+        self.assertEqual(M.record_what({}), '?')
+
+
 if __name__ == '__main__':
     unittest.main()

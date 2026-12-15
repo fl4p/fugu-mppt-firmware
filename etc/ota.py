@@ -519,6 +519,15 @@ def tools_fresh(args, image):
     return False
 
 
+def record_what(r):
+    """What an ota-owners/flash record put on the device: its app version, or the bootloader it wrote."""
+    if r.get('version'):
+        return r['version']
+    if r.get('bootloader'):
+        return f"bootloader {r['bootloader'].rsplit(', ', 1)[-1]}"
+    return '?'
+
+
 def last_record(device):
     """Newest ota-owners.jsonl record of `device`, else its newest ELF-archive flash entry."""
     for path in (OWNERS, elf_archive.INDEX):
@@ -1054,7 +1063,7 @@ def preflight(args, con, tap, name, image, before):
     ok = bootguard_check(args, name, before, rtc) and ok
     prev = last_record(name)
     if prev:
-        print(f"{name}: last OTA record {prev.get('ts')} {prev.get('version')} by "
+        print(f"{name}: last OTA record {prev.get('ts')} {record_what(prev)} by "
               f"{prev.get('who') or prev.get('method')} ({prev.get('result', 'flashed')})")
     return ok
 
@@ -1529,7 +1538,7 @@ def ota_bootloader(args, name, bl, servers, gw, locks, addr=None):
               'The device refuses unless conversion was stopped with `dc 0`.')
         prev = last_record(name)
         if prev:
-            print(f"{name}: last OTA record {prev.get('ts')} {prev.get('version')} by "
+            print(f"{name}: last OTA record {prev.get('ts')} {record_what(prev)} by "
                   f"{prev.get('who') or prev.get('method')} ({prev.get('result', 'flashed')})")
         if not ok and not args.dry_run:
             return 1
