@@ -17,6 +17,7 @@
 
 #include <lwip/sockets.h>
 #include <esp_sntp.h>
+#include <optional>
 
 //#include <Preferences.h>
 
@@ -342,19 +343,30 @@ void disconnect_wifi(bool off) {
 
 static bool timeSyncAsync(const char *ntpServer1, const char *ntpServer2 = nullptr,
                    const char *ntpServer3 = nullptr) {
-    static unsigned long tSyncStarted = 0;
+    static std::optional<unsigned long> tSyncStarted;
 
-    if (tSyncStarted && time(nullptr) > 1000000000l) {
-        // fall through to the success branch: a sync that completed just before a link
-        // drop still counts, no need to restart it
-    } else if (!WiFi.isConnected()) {
-        tSyncStarted = 0; // don't let a link drop age into a bogus timeout
+    // A warm reboot can retain a plausible but incorrect epoch. Read the one-shot
+    // SNTP completion before checking Wi-Fi so a reply just before a link drop counts.
+    if (tSyncStarted && esp_sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
+        struct tm timeinfo;
+        time_t nowSecs = time(nullptr);
+        if (nowSecs <= 1000000000L) {
+            tSyncStarted.reset();
+            return false;
+        }
+        gmtime_r(&nowSecs, &timeinfo);
+        ESP_LOGI("tele", "Time synced! %s UTC", asctime(&timeinfo));
+        tSyncStarted.reset();
+        return true;
+    }
+    if (!WiFi.isConnected()) {
+        tSyncStarted.reset(); // don't let a link drop age into a bogus timeout
         return false;
     }
 
     if (!tSyncStarted) {
         ESP_LOGI("tele", "Starting time sync");
-        tSyncStarted = millis() + 1;
+        tSyncStarted = millis();
         // not configTzTime(): without CONFIG_LWIP_TCPIP_CORE_LOCKING it runs lwIP's sntp (udp pcb,
         // sys_timeout list) on this task, racing the tcpip thread; esp_sntp_* post to that thread
         esp_sntp_stop();
@@ -362,17 +374,11 @@ static bool timeSyncAsync(const char *ntpServer1, const char *ntpServer2 = nullp
         esp_sntp_setservername(0, ntpServer1);
         esp_sntp_setservername(1, ntpServer2);
         esp_sntp_setservername(2, ntpServer3);
+        esp_sntp_set_sync_status(SNTP_SYNC_STATUS_RESET);
         esp_sntp_init();
-    } else if (time(nullptr) > 1000000000l) {
-        struct tm timeinfo;
-        time_t nowSecs = time(nullptr);
-        gmtime_r(&nowSecs, &timeinfo);
-        ESP_LOGI("tele", "Time synced! %s UTC", asctime(&timeinfo));
-        tSyncStarted = 0;
-        return true;
-    } else if ((millis() - tSyncStarted) > (20 * 1000)) {
+    } else if ((millis() - *tSyncStarted) > (20 * 1000)) {
         ESP_LOGW("tele", "Timeout syncing time! (%s)", ntpServer1);
-        tSyncStarted = 0;
+        tSyncStarted.reset();
     }
     return false;
 }
