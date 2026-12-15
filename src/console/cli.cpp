@@ -2269,10 +2269,7 @@ static void cmdConfStage(cmd *c) {
     if (p.empty()) CMD_FAIL_RETURN("conf-stage: cannot stage %s", n.c_str());
     ConfFile conf{p.c_str()};
     auto oldVal = conf.getString(key.c_str(), "");
-    if (oldVal != val.c_str() && boardPinSetting(fn, key.c_str())) {
-        try { writeSingleBoardPin(key.c_str(), val.c_str()); }
-        catch (const std::exception &e) { CMD_FAIL_RETURN("set-config: %s", e.what()); }
-    } else if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
+    if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
         CMD_FAIL_RETURN("conf-stage: cannot write %s, '%s' unchanged", p.c_str(), key.c_str());
     UART_LOG("Staged '%s:%s' = '%s' (was %s)", n.c_str(), key.c_str(), secretVal(key.c_str(), val.c_str()),
              secretVal(key.c_str(), oldVal.c_str()));
