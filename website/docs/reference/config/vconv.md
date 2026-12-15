@@ -159,7 +159,7 @@ late-side tails of rect-cal sweeps. The ring shapes two measurements:
   DCM](../../lab/coil-inductance.md#switch-node-ringing-in-dcm);
 - the non-monotonic late side of a rect-cal sweep, where a reverse current at low-side turn-off
   lifts the node to `Vin`, see [switch-node ringing in the rectifier timing
-  calibration](../../internals/rect-cal.md#switch-node-ringing).
+  calibration](../../internals/rect-cal-signal.md#switch-node-ringing).
 
 The console commands `vconv set ring_c <F>` and `vconv set ring_q <Q>` change them at runtime.
 

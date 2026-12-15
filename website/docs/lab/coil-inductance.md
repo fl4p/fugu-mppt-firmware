@@ -535,7 +535,7 @@ returning a little charge to the input.
 
 The same ring, started by a reverse current at low-side turn-off, shapes the late side of the
 rect-cal sweep (see [switch-node ringing in the rectifier timing
-calibration](../internals/rect-cal.md#switch-node-ringing)). The converter model implements it
+calibration](../internals/rect-cal-signal.md#switch-node-ringing)). The converter model implements it
 with `vconv.conf::ring_c` and `ring_q` (see [vconv.conf](../reference/config/vconv.md#switch-node-ring)).
 [DCM coil ringing](../internals/dcm-ringing.mdx) covers the tank, the node capacitance per board and
 how to reduce the ring.
