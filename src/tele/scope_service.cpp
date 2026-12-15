@@ -18,7 +18,7 @@ bool ScopeService::onStart() {
         ESP_LOGE("scope", "scope setup failed");
         return false;
     }
-    if (!MDNS.addService("_scope", "_tcp", 24))
+    if (mdnsOn() && !MDNS.addService("_scope", "_tcp", 24))
         ESP_LOGE("scope", "scope MDNS add failed");
     ESP_LOGI("scope", "Scope server listening on port 24");
     return true;

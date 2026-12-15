@@ -31,6 +31,8 @@ void connect_wifi_async();
 // doesn't run against a freed netif when `off` deinits the stack. `off` mirrors WiFi.disconnect().
 void disconnect_wifi(bool off);
 
+bool mdnsOn(); // the mDNS responder runs (wifi.conf mdns, started on each Wi-Fi connect)
+
 bool wait_for_wifi();
 
 void wifi_retry_now(); // skip the backoff after a failed attempt

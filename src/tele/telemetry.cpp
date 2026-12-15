@@ -14,6 +14,7 @@
 #include <esp_heap_caps.h>
 //#include <WiFiUdp.h>
 #include <ESPmDNS.h>
+#include <mdns.h>
 
 #include <lwip/sockets.h>
 #include <esp_sntp.h>
@@ -378,6 +379,11 @@ static bool timeSyncAsync(const char *ntpServer1, const char *ntpServer2 = nullp
 }
 
 
+bool mdnsOn() {
+    char hn[MDNS_NAME_BUF_LEN];
+    return mdns_hostname_get(hn) != ESP_ERR_INVALID_STATE;
+}
+
 static void _wifiConnected() {
     if (!WiFi.isConnected()) return;
 
@@ -385,6 +391,10 @@ static void _wifiConnected() {
 
     haFindMdnsEnd();
     MDNS.end();
+    if (!ConfFile{"/littlefs/conf/wifi.conf", true}.getByte("mdns", 1)) {
+        ESP_LOGI("tele", "mDNS off (wifi.conf mdns=0)");
+        return;
+    }
     if (!MDNS.begin(hostname.c_str())) {
         // abc.local
         ESP_LOGE("tele", "Error setting up MDNS responder!");

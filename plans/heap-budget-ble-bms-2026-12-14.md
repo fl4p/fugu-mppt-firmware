@@ -106,11 +106,52 @@ boot each, no console or BLE activity, `heap` 6× at 600-810 s uptime. Base hB: 
   came from BMS_ADV soaks with a scan running. BLE BMS images now keep 3 (peak 3 live activities without
   WITH_BLE_ADV, see `sdkconfig.d/ble_bms`).
 - BLE 5.0 off: the controller code it drops runs from IRAM, which shares DIRAM with the heap. It also drops the
-  2M PHY the console requests for BLE OTA (`console_ble.cpp` `ble_gap_set_prefered_le_phy`); Coded PHY alone saves
-  nothing. BLE OTA throughput on 1M PHY not measured yet. Legacy scan and connect cover the BMS boards.
+  2M PHY the console requests after connect (`console_ble.cpp` `ble_gap_set_prefered_le_phy`); BLE OTA is no
+  slower without it (below). Coded PHY alone saves nothing. Legacy scan and connect cover the BMS boards.
 - Event pool: a non-discardable HCI event that finds no buffer asserts (`esp_nimble_hci.c:321`), i.e. reboots.
   Needs a stress test (BLE tele stream + console flood + BLE OTA) before use; min-ever gain partly noise.
 - mDNS off: matches the ~5.3 KB estimate. Host-side discovery (`_scope._tcp`, telnet record,
   `homeassistant.local` lookup) goes with it.
 - hC + hE together ≈ +10 KB free, about what BLE BMS costs (−9.4 KB); with stack trim 2 (+3.1 KB) the fleet would
   sit near today's 12 KB min-ever plus a few KB. Not yet combined, not soaked.
+
+## BLE OTA throughput, BLE 5.0 on vs off (2026-12-15, bench139c)
+
+Raw pushes (`etc/ota_ble.py -f --xform raw`) from havan's onboard adapter (hci0, CYW43455, BT 5.0, bonded by
+passkey), MTU 247, 244-byte writes, alternating the receiver. Time from `OTAB READY` to the last byte sent.
+
+| Push | Receiver | PHY | Bytes | Time | Throughput |
+|---|---|---|---|---|---|
+| 1 | hB (BLE 5.0 on) | 2M (`phy: done=1 tx=2 rx=2`) | 1774384 | 43.2 s | 41.1 kB/s |
+| 2 | hC (BLE 5.0 off) | 1M | 1790176 | 40.8 s | 43.9 kB/s |
+| 3 | hB | 2M requested (line not logged) | 1774384 | 40.1 s | 44.2 kB/s |
+| 4 | hC | 1M | 1790176 | 40.7 s | 44.0 kB/s |
+
+No difference: the push is paced by the receiver's credit window (flash writes), not by the PHY. Matches the
+earlier flu measurement (2026-09-08, ~37 s either way, comment in `console_ble.cpp`). BLE 5.0 off costs the
+console's 2M request only.
+
+Side observations: the device's bond for havan hci1 (`0c:ef:15:47:4a:46`, listed under the A2 image at 09:04Z)
+was missing after the MQTT OTA to hB: its first connect at 09:10Z logged `no bond, new bonds need the setup code`,
+and `ble` listed one bond. Cause not traced (A2 = 1676 → hB = 1754 image change, or the store). The host tool then
+hung in an acked command write for 10 min (bounded since esp-ota-ble ee88a32). Opening bench139c's USB-Serial-JTAG port on havan (Linux) with
+pyserial reset the chip, also with DTR/RTS left untouched.
+
+## Combined image hG: BLE 5.0 off + `wifi.conf mdns` switch (2026-12-15, bench139c)
+
+hC's config plus the `mdns` key (this commit), built from e2ad9bbb. Same method as above (`heap` 6× at 620-820 s,
+`bms_source=mqtt`, BLE BMS service off), one boot per setting, `restart` between them.
+
+| Image, setting | INTERNAL free | INTERNAL min-ever | DMA min-ever | vs hB free / min-ever |
+|---|---|---|---|---|
+| hG, `mdns=1` (default) | 30540 B | 24564-25200 B | 16808-17444 B | +5.4 KB / +6.3-6.9 KB (= hC) |
+| hG, `mdns=0` | 35540 B | 29616 B | 21860 B | +10.4 KB / +11.3 KB |
+
+mDNS off adds +5.0 KB free and +4.4-5.1 KB min-ever on top of BLE 5.0 off, as hE predicted. Together they cover
+the measured BLE BMS cost (−9.4 KB free, −8.8 to −9.4 KB min-ever, fleet-matched config): a BLE BMS image with both
+would sit at about today's fleet heap (12.0-12.2 KB min-ever on fry/flat), plus stack trim 2 (+3.1 KB, landed as
+4cf53b6b after hG was built). Bench idle only; the 6 h soak with the feature on is still the gate.
+
+Function with `mdns=0`: `ha find` answers `mdns not running`, no `_telnet._tcp` record (zeroconf browse from havan),
+telnet runs, `svc on scope` starts without an mDNS error. With `mdns=1`: `ha find` found Home Assistant, havan
+resolved `bench139c._telnet._tcp`.

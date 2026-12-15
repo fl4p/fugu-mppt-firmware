@@ -9,6 +9,7 @@
 
 #include "console/console.h"
 #include "console/logging.h"
+#include "tele/telemetry.h"   // mdnsOn
 
 namespace {
 constexpr uint8_t kHaFindMax = 4;
@@ -83,8 +84,7 @@ static bool hafCollect(HaFind *f, const mdns_result_t *res) {
 
 const char *haFindStart(uint32_t ms, const char *line) {
     if (s_haf) return "busy";
-    char hn[MDNS_NAME_BUF_LEN];
-    if (mdns_hostname_get(hn) == ESP_ERR_INVALID_STATE) return "mdns not running";
+    if (!mdnsOn()) return "mdns not running";
     const int64_t t0 = esp_timer_get_time();
     auto *f = new(std::nothrow) HaFind{line, t0, t0 + (ms + 3000) * 1000LL};
     if (!f) return "out of memory";

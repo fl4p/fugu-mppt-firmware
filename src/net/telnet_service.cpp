@@ -67,7 +67,7 @@ bool TelnetService::setupTelnet() {
     Serial.print("- Telnet: ");
     telnet.stop();
     if (telnet.begin(23)) {
-        MDNS.addService("telnet", "tcp", 23);
+        if (mdnsOn()) MDNS.addService("telnet", "tcp", 23);
         ESP_LOGI("telnet", "Telnet server running.");
         return true;
     }

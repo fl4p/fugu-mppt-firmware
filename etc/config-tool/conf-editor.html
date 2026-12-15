@@ -979,6 +979,7 @@ const META = {
 
   // wifi.conf
   switch_delay:{unit:"s",desc:"Keep retrying the lost AP (router reboot) before roaming to another network; 0=immediate",type:"int"},
+  mdns:{desc:"Run the mDNS responder (<hostname>.local, telnet and scope records). 0 = off, saves ~5 KB heap; mDNS discovery no longer finds the device. Read at each Wi-Fi connect",type:"bool"},
   improv_offline_s:{unit:"s",desc:"Wi-Fi down this long before Improv over BLE is offered; while the BLE pairing window is open, at most 20 s. 0 = only while no network is configured; negative = Improv off (no GATT service). Read when BLE first starts after boot",type:"int"},
 
   // pprof.conf
@@ -1263,7 +1264,7 @@ const FILE_KEYS = {
   "ble.conf":["ble_passkey","ble_security","bms_adv_key","enabled","idle_adv_ms","log_level",
     "pair_window_s"],
   "pprof.conf":["sprofiler_hz"],
-  "wifi.conf":["improv_offline_s","switch_delay"],
+  "wifi.conf":["improv_offline_s","mdns","switch_delay"],
   "bms.conf":["address","enabled","log_level","poll_s","type"],
   "extport.conf":["enabled","log_level","mode","pid","rx_pin","tx_pin"],
   "ha.conf":["bat_capacity_entity","bat_charge_entity","bat_temp_entity","bat_voltage_entity",
@@ -1288,10 +1289,10 @@ const TYPE_KEYS = {
     "bflow_stuck","channel","cmd_input","enabled","esp32adc1_inl","fan_pwm","forced_pwm",
     "fpwm_gate","hs_clamp","hs_short","hw_only","i2c_port","i2c_scl","i2c_sda","i_unidir",
     "ignore_calibration_constraints","in_bf","in_bf_ho","ina226_addr","ina226_alert",
-    "led_WS2812","led_simple","lv_pgood","notch_adaptive","ntc_ch","pv_substrings","pwm_en",
-    "pwm_fault_active_high","pwm_fault_pin","pwm_hi","pwm_in","pwm_li","pwm_sd","pwm_sync_pin",
-    "rect_cal_auto","rect_offset_cal","reverse_current_paranoia","scan_trigger","skip_assert",
-    "trusted","vbat_ac_shape","wire_protect"]),
+    "led_WS2812","led_simple","lv_pgood","mdns","notch_adaptive","ntc_ch","pv_substrings",
+    "pwm_en","pwm_fault_active_high","pwm_fault_pin","pwm_hi","pwm_in","pwm_li","pwm_sd",
+    "pwm_sync_pin","rect_cal_auto","rect_offset_cal","reverse_current_paranoia","scan_trigger",
+    "skip_assert","trusted","vbat_ac_shape","wire_protect"]),
   long: new Set(["adc_freq","adv_ms","ap_after","balance_hold_s","binary","ble","ble_passkey",
     "cv_hold_max_s","esp32adc1_avg","esp32adc1_sr","fpwm_gate_hold","holiday_days","i2c_freq",
     "i2c_hs_freq","i2c_scl","idle_adv_ms","idle_cpu_mhz","idle_interval_ms","improv_offline_s",
@@ -1393,7 +1394,7 @@ const DEFAULTS = {
   // pprof.conf
   "sprofiler_hz":"0",
   // wifi.conf
-  "improv_offline_s":"600","switch_delay":"30",
+  "improv_offline_s":"600","mdns":"1","switch_delay":"30",
   // bms.conf
   "address":"\"\"","poll_s":"2","type":"\"\"",
   // extport.conf
