@@ -199,6 +199,18 @@ int main() {
               && ConfFile{path.c_str()}.getString("rect_offset", "x") == "x", "remove");
         CHECK(!c.remove("nope"), "remove of an absent key");
     }
+    {
+        const char *before = "# gate driver\npwm_sd=40\npwm_sd=47\nother=1\n";
+        put(path, before);
+        ConfFile board{path.c_str()};
+        std::vector<std::pair<std::string,std::string>> edits{
+            {"pwm_sd",""}, {"pwm_enable_pin","47"}, {"pwm_enable_level","low"}};
+        g_fault = Rename;
+        CHECK(!board.patch(edits) && slurp(path) == before && !board.has("pwm_enable_pin"), "failed pin patch");
+        g_fault = None;
+        CHECK(board.patch(edits) && !board.has("pwm_sd") &&
+              slurp(path) == "# gate driver\nother=1\npwm_enable_pin=47\npwm_enable_level=low\n", "pin patch");
+    }
     // a line longer than the read buffer stays one line
     {
         std::string longv(600, 'v');

@@ -54,6 +54,7 @@ using LegacyPwm = PWM_Mock;
 #endif
 
 #include "conf/conf.h"
+#include "pwm/enable_pin.h"
 #include "util.h"
 #include "console/logging.h"
 #include "pwm/mcpwm_timing.h"   // rectOffset{Counts,Ns} helpers (no hardware deps)
@@ -124,7 +125,7 @@ class SynchronousConverter {
     const char *driverName = "?";
 
     bool pwmEnLogic = false; // whether the driver has a IN/SD input logic (instead of HI/LO)
-    uint8_t pinSd = 255;
+    EnablePin gateEnable;
     bool dcmHysteresis = false;
     bool syncRectEnabled = false;
 
@@ -317,7 +318,7 @@ class SynchronousConverter {
                 assert_throw(syncPin != 255, "pwm_sync_pin missing in board.conf");
                 assert_throw(syncFollower ? GPIO_IS_VALID_GPIO(syncPin) : GPIO_IS_VALID_OUTPUT_GPIO(syncPin),
                              "pwm_sync_pin invalid");
-                assert_throw(syncPin != pinCtrl && syncPin != pinRect && syncPin != pinSd
+                assert_throw(syncPin != pinCtrl && syncPin != pinRect && syncPin != gateEnable.gpio
                              && syncPin != faultPin, "pwm_sync_pin collides");
             }
 #if CONFIG_SOC_USB_SERIAL_JTAG_SUPPORTED
@@ -428,7 +429,7 @@ class SynchronousConverter {
 #endif
             mcpwmDrv.start();
             // Boot latched-low (consistent with disabled(), pwmCtrl==0); first protected
-            // pwmPerturb(+) clears it. Without this, InEn boards (no pwm_sd) would switch early.
+            // pwmPerturb(+) clears it. Without this, InEn boards would switch early.
             mcpwmDrv.forceShutdown();
             driverPwmMax = mcpwmDrv.pwmMax;
             driverName = mcpwmDrv.name;
@@ -465,11 +466,11 @@ class SynchronousConverter {
                 legacyDrv.update_pwm(pwmCh_Ctrl, pwmCtrl);
                 legacyDrv.update_pwm(pwmCh_Rect, pwmCtrl + pwmRect);
             } else {
-                if (pinSd != 255) digitalWrite(pinSd, 1);
+                if (gateEnable.gpio != 255) gateEnable.set(false);
                 else legacyDrv.update_pwm(pwmCh_Rect, 0);
                 legacyDrv.update_pwm(pwmCh_Ctrl, pwmCtrl);
                 legacyDrv.update_pwm(pwmCh_Rect, pwmCtrl, pwmRect);
-                if (pinSd != 255) digitalWrite(pinSd, 0);
+                gateEnable.set(true);
             }
         } else if (direction < 0) {
             // update EN/LS before IN/HS on a decrease
@@ -1260,6 +1261,7 @@ public:
         uint8_t pinCtrl, pinRect;
 
 
+        gateEnable = EnablePin::hili(boardConf);
         if (drvInpLogic == "InEn") {
             // e.g. Infineon ir2814
 
@@ -1287,16 +1289,15 @@ public:
             pinRect = boardConf.getByte(pnRect);
             if (pinCtrl == 255 || pinRect == 255)
                 throw std::runtime_error(std::string("board.conf: ") + (pinCtrl == 255 ? pnCtrl : pnRect) + " not set");
-            pinSd = boardConf.getByte("pwm_sd", 255); // DIS
-
             assert_throw(pinCtrl != pinRect, "");
-            assert_throw(pinCtrl != pinSd, "");
-            assert_throw(pinRect != pinSd, "");
+            assert_throw(pinCtrl != gateEnable.gpio, "");
+            assert_throw(pinRect != gateEnable.gpio, "");
 
             if (!boardConf.getByte("skip_assert", 0)) {
                 assertPinState(pinCtrl, false, pnCtrl, false);
                 assertPinState(pinRect, false, pnRect, false);
-                if (pinSd != 255) assertPinState(pinSd, true, "pwm_sd", false);
+                if (gateEnable.gpio != 255) assertPinState(gateEnable.gpio, !gateEnable.activeHigh,
+                    boardConf.has("pwm_enable_pin") ? "pwm_enable_pin" : "pwm_sd", false);
             }
         } else {
             throw std::runtime_error("unrecognized pwm_driver_logic " + drvInpLogic);
@@ -1342,16 +1343,12 @@ public:
 
         // rect_offset is stored as a time (rect_offset_ns) and converted to counts below, so it
         // survives the LEDC<->MCPWM resolution change without re-measuring.
+        gateEnable.initDisabled();
         drvInit(pinCtrl, pinRect, boardConf, syncRole, syncPhaseNs);
         ESP_LOGI("converter", "gate driver: %s (pwmMax=%u)", driverName, (unsigned) driverPwmMax);
         if (!converterConf.getString("pwm_driver", "").empty()) // obsolete: build-time choice now
             ESP_LOGW("converter", "converter.conf::pwm_driver=%s ignored, gate driver is %s",
                      converterConf.getString("pwm_driver", "").c_str(), driverName);
-
-        if (pinSd != 255) {
-            pinMode(pinSd, OUTPUT);
-            digitalWrite(pinSd, 1);
-        }
 
         // Minimum LS on-time refreshing the HS gate-driver bootstrap cap when the switch node is
         // not otherwise pulled low (high duty, or DCM/zero coil current). Fixed time, not a duty
@@ -1469,7 +1466,7 @@ public:
             }
             enables.fetch_add(1, std::memory_order_acq_rel);
             UART_LOG("Converter enabled");
-            if (pinSd != 255) digitalWrite(pinSd, 0);
+            gateEnable.set(true);
         }
 
         const int32_t ctrl0 = pwmCtrl, thr = driverPwmMax / 50;
@@ -1561,7 +1558,7 @@ public:
         lsClampCount.fetch_add(1, std::memory_order_relaxed);
         manualRect = -1;
         const bool clamp = lsClamp.load(std::memory_order_seq_cst);
-        if (pinSd != 255) digitalWrite(pinSd, !clamp);
+        gateEnable.set(clamp);
         if (clamp) drvShortLs();
         else drvShutdown();
 
@@ -1591,7 +1588,7 @@ public:
     // below the period. Ends with disable(). False if not disabled or the clamp is held.
     bool lsPulse(uint32_t ticks) {
         if (isBoost || !disabled() || lsClamp.load(std::memory_order_relaxed)) return false;
-        if (pinSd != 255) digitalWrite(pinSd, 0);
+        gateEnable.set(true);
         const uint32_t top = driverPwmMax - 1u;
 #if HAVE_MCPWM
         if (useMcpwm) {
@@ -1970,7 +1967,7 @@ public:
     void shortLs() {
         disable();
         drvShortLs();
-        if (pinSd != 255)digitalWrite(pinSd, 0);
+        gateEnable.set(true);
     }
 
     [[nodiscard]] const uint16_t &pwmCounts()  const { return driverPwmMax; }

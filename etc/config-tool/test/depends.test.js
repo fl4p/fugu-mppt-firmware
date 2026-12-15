@@ -32,20 +32,85 @@ async function boardWith(conf, converter = ''){
   return window;
 }
 
-test('HiLi: gate block with pwm_hi/pwm_li required and pwm_sd optional; InEn pins hidden', async () => {
-  const window = await boardWith('pwm_freq=39000\npwm_driver_logic=HiLi\npwm_hi=1\n');
-  assert.deepEqual(gateKeys(window), ['pwm_driver_logic', 'pwm_hi', 'pwm_li', 'pwm_sd']);
-  assert.equal(gateNote(window), 'Buck (converter.conf topo): pwm_hi switches, pwm_li rectifies.');
-  assert.equal(dep(window, 'pwm_li'), 'required for pwm_driver_logic=HiLi');
-  assert.equal(dep(window, 'pwm_hi'), '');
-  assert.equal(dep(window, 'pwm_sd'), '');
-  assert.ok(row(window, 'pwm_li').closest('details.kgroup').open, 'a required key is in sight');
-  assert.match(row(window, 'pwm_hi').querySelector('.klabel').textContent, /^HI, high-side input$/);
-  assert.match(row(window, 'pwm_sd').querySelector('.klabel').textContent, /optional/);
-  for (const k of ['pwm_in', 'pwm_en']) assert.ok(!shown(window).includes(k), k);
-  showAll(window);
-  for (const k of ['pwm_in', 'pwm_en']) assert.ok(!shown(window).includes(k), k + ' stays hidden under Show all');
-  assert.ok(shown(window).includes('pwm_fault_pin'));
+test('HiLi exposes one control GPIO and requires an explicit enable level for GPIO 0', async () => {
+  const w = await boardWith('pwm_freq=39000\npwm_driver_logic=HiLi\npwm_hi=1\n');
+  assert.deepEqual(gateKeys(w), ['pwm_driver_logic','pwm_hi','pwm_li','pwm_enable_pin']);
+  assert.equal(dep(w,'pwm_li'), 'required for pwm_driver_logic=HiLi');
+  showAll(w);
+  for (const k of ['pwm_in','pwm_en','pwm_sd','pwm_enable_level']) assert.ok(!shown(w).includes(k), k);
+  edit(w,'pwm_enable_pin','0');
+  assert.ok(gateKeys(w).includes('pwm_enable_level'));
+  assert.ok(w.gateConflict());
+  edit(w,'pwm_enable_level','low');
+  assert.equal(w.gateConflict(),'');
+  const changes = w.pendingCommands();
+  assert.deepEqual(Array.from(w.deviceWrites(changes), c=>c.str), ['board-pins gate_on=low gate=0']);
+  edit(w,'pwm_driver_logic','InEn');
+  assert.match(w.gateConflict(), /requires HiLi/);
+});
+
+test('board pin checks match firmware for GPIO aliases, blank entries and active wiring', async () => {
+  const w = await boardWith('pwm_driver_logic=HiLi\npwm_hi=0x8\npwm_enable_pin=8\npwm_enable_level=high\n');
+  assert.match(w.gateConflict(), /shares GPIO 8 with pwm_hi/);
+  edit(w,'pwm_hi','264'); assert.match(w.gateConflict(), /valid GPIO for pwm_hi/);
+  edit(w,'pwm_hi','2');
+  edit(w,'bflow_enable_pin','8'); edit(w,'bflow_enable_level','low');
+  assert.match(w.gateConflict(), /shares GPIO 8 with bflow_enable_pin/);
+  row(w,'bflow_enable_pin').querySelector('.clear-btn').click();
+  assert.equal(w.gateConflict(),'');
+  const blank = await boardWith('pwm_driver_logic=HiLi\npwm_enable_pin=\n');
+  assert.match(blank.gateConflict(), /remove the empty pwm_enable_pin/);
+  row(blank,'pwm_enable_pin').querySelector('.clear-btn').click();
+  assert.equal(blank.gateConflict(),'');
+});
+
+test('a complete set of pin edits fits the USB and BLE console line', async () => {
+  const w = await boardWith('pwm_driver_logic=HiLi\npwm_enable_pin=47\npwm_enable_level=low\n');
+  const f = w._state.files['conf/board.conf'];
+  const keys = ['pwm_driver_logic','pwm_hi','pwm_li','pwm_sd','pwm_in','pwm_en','pwm_enable_pin',
+                'pwm_enable_level','bflow_en','bflow_sd','bflow_enable_pin','bflow_enable_level'];
+  const changes = keys.map(key=>({base:'board.conf',f,key,cur:key.endsWith('logic') ? 'HiLi' :
+      key.endsWith('level') ? 'high' : '0b11111110'}));
+  const [write] = w.deviceWrites(changes);
+  assert.equal(write.fields.length,keys.length);
+  assert.ok(write.str.length<=127,write.str);
+  assert.ok(write.str.includes('gate=254'));
+});
+
+test('existing shutdown pins keep their assignments until explicitly replaced', async () => {
+  const w = await boardWith('pwm_driver_logic=HiLi\npwm_sd=47\nbflow_sd=40\n');
+  assert.equal(w.pendingCommands().length,0);
+  assert.ok(w.document.getElementById('f-pwm_enable_pin').disabled);
+  assert.ok(w.document.getElementById('f-bflow_enable_pin').disabled);
+  row(w,'pwm_sd').querySelector('.clear-btn').click();
+  edit(w,'pwm_enable_pin','47'); edit(w,'pwm_enable_level','low');
+  assert.equal(w.gateConflict(),'');
+  const [write] = w.deviceWrites(w.pendingCommands());
+  assert.match(write.str,/^board-pins /);
+  for (const edit of ['sd=', 'gate=47', 'gate_on=low']) assert.ok(write.str.split(' ').includes(edit));
+});
+
+test('backflow pin locking uses nonzero GPIOs and releases the old assignment before a swap', async () => {
+  const w = await boardWith('bflow_en=0\nbflow_sd=40\n');
+  showAll(w);
+  const field = key => w.document.getElementById('f-' + key);
+  assert.ok(field('bflow_en').disabled);
+  for (const zero of ['0','00','0x00','0b0','-0']){
+    edit(w, 'bflow_sd', zero);
+    assert.equal(field('bflow_en').disabled, false);
+  }
+  for (const assigned of ['1','255','999999999','bad']){
+    edit(w, 'bflow_sd', assigned);
+    assert.ok(field('bflow_en').disabled);
+  }
+  edit(w, 'bflow_sd', '0');
+  edit(w, 'bflow_en', '18');
+  assert.ok(field('bflow_sd').disabled);
+  assert.deepEqual(Array.from(w.pendingCommands(), c=>c.str), ['set-config board.conf bflow_sd 0','set-config board.conf bflow_en 18']);
+  const conflict = await boardWith('bflow_sd=40\nbflow_en=18\n');
+  conflict.openReview();
+  assert.ok(conflict.document.getElementById('download').disabled);
+  assert.match(conflict.document.getElementById('review-body').textContent, /both bflow_sd and bflow_en/);
 });
 
 test('InEn: pwm_in/pwm_en required, a set pwm_hi is faded, unset HiLi pins hidden', async () => {
@@ -61,7 +126,7 @@ test('InEn: pwm_in/pwm_en required, a set pwm_hi is faded, unset HiLi pins hidde
 
 test('switching the driver logic re-renders at once and opens the group', async () => {
   const window = await boardWith('pwm_freq=39000\npwm_driver_logic=HiLi\npwm_hi=1\npwm_li=2\npwm_in=3\npwm_en=4\n');
-  // HiLi complete: the group starts folded, the InEn pins (set) are faded
+  // HiLi complete: the group starts folded, the configured pwm_in is faded
   assert.equal(row(window, 'pwm_hi').closest('details.kgroup').open, false);
   assert.ok(row(window, 'pwm_in').classList.contains('unused'));
   window.document.getElementById('f-pwm_driver_logic').focus();
@@ -84,7 +149,7 @@ test('pwm_driver_logic unset or unknown: required, pins left alone', async () =>
   assert.ok(!row(window, 'pwm_hi').classList.contains('unused'));
   assert.ok(!shown(window).includes('pwm_li'), 'short view as before');
   showAll(window);
-  for (const k of ['pwm_li', 'pwm_in', 'pwm_en', 'pwm_sd']) assert.ok(shown(window).includes(k), k);
+  for (const k of ['pwm_li', 'pwm_in', 'pwm_en', 'pwm_enable_pin']) assert.ok(shown(window).includes(k), k);
   assert.match(gateNote(window), /Set pwm_driver_logic/);
 
   window = await boardWith('pwm_freq=39000\npwm_driver_logic=Foo\n');
@@ -118,7 +183,7 @@ test('needs: hs_clamp, bflow_bat and the buck topology', async () => {
   assert.equal(dep(window, 'hs_clamp'), 'needs bflow_bat on (non-zero)');
   window.document.getElementById('f-bflow_bat').click();
   assert.equal(dep(window, 'hs_clamp'), '');
-  assert.equal(dep(window, 'bflow_bat'), 'needs bflow_en or bflow_sd set to a pin (non-zero)');
+  assert.equal(dep(window, 'bflow_bat'), 'needs a backflow switch pin');
   const input = window.document.getElementById('f-bflow_en');
   edit(window, 'bflow_en', '5');                     // text input: notes refresh in place, no re-render
   assert.equal(dep(window, 'bflow_bat'), '');
@@ -198,7 +263,7 @@ test('Show all sits at the bottom of the pane; its count matches the rows it rev
   assert.equal(moreBtn(window).tagName, 'BUTTON');
   const n = +moreBtn(window).textContent.match(/\d+/)[0];
   const nAll = window._state.files['conf/board.conf'].order.length;
-  assert.ok(n < nAll, 'pwm_in/pwm_en are not used with HiLi and not counted');
+  assert.ok(n < nAll, 'pwm_in is unused with HiLi and excluded from the count');
   assert.match(moreBtn(window).title, new RegExp(`^${nAll - n} more not used`));
   moreBtn(window).focus();
   moreBtn(window).click();

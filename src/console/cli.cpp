@@ -465,7 +465,7 @@ static void cmdLed(cmd *c) { led.setRGB(Command(c).getArg(0).getValue().c_str())
 static bool boardOwnsPin(int pin) {
     try {
         ConfFile board{"/littlefs/conf/board.conf", true};
-        for (auto k: {"pwm_hi", "pwm_li", "pwm_in", "pwm_en", "pwm_sd", "bflow_sd", "bflow_en", "lv_pgood", "pwm_fault_pin", "pwm_sync_pin",
+        for (auto k: {"pwm_hi", "pwm_li", "pwm_in", "pwm_en", "pwm_enable_pin", "bflow_enable_pin", "pwm_sd", "bflow_sd", "bflow_en", "lv_pgood", "pwm_fault_pin", "pwm_sync_pin",
                       "i2c_sda", "i2c_scl", "ina226_alert", "ads_alert", "fan_pwm", "led_WS2812", "led_simple"})
             if (board.getLong(k, -1) == pin) return true;
         return false;
@@ -2075,6 +2075,38 @@ static void cmdSetConfig(cmd *c) {
 }
 
 
+// Update the pin, polarity and any replaced wiring keys together.
+static void cmdBoardPins(cmd *c) {
+    Command args(c);
+    ConfWriteLock lock;
+    ConfFile candidate("/littlefs/conf/board.conf");
+    std::vector<std::pair<std::string,std::string>> edits;
+    if (!candidate || !args.countArgs()) CMD_FAIL_RETURN("board-pins: expected pin edits and an existing board.conf");
+    for (int i = 0; i < args.countArgs(); ++i) {
+        std::string arg = args.getArg(i).getValue().c_str();
+        auto eq = arg.find('=');
+        const auto name = arg.substr(0, eq);
+        static constexpr std::pair<const char *, const char *> keys[] = {
+            {"logic","pwm_driver_logic"}, {"hi","pwm_hi"}, {"li","pwm_li"}, {"in","pwm_in"},
+            {"en","pwm_en"}, {"sd","pwm_sd"}, {"gate","pwm_enable_pin"}, {"gate_on","pwm_enable_level"},
+            {"bf_en","bflow_en"}, {"bf_sd","bflow_sd"}, {"bf","bflow_enable_pin"}, {"bf_on","bflow_enable_level"}
+        };
+        auto match = std::find_if(std::begin(keys), std::end(keys), [&](auto &k) { return name == k.first; });
+        if (match == std::end(keys) || eq == std::string::npos) CMD_FAIL_RETURN("board-pins: expected pin name=value");
+        const std::string key = match->second;
+        auto val = arg.substr(eq + 1);
+        if (val.find_first_of("#=\r\n") != std::string::npos || val.size() > 16)
+            CMD_FAIL_RETURN("board-pins: invalid value");
+        for (const auto &edit : edits) if (edit.first == key) CMD_FAIL_RETURN("board-pins: duplicate key");
+        if (val.empty()) candidate.erase(key);
+        else candidate.set(key, val);
+        edits.emplace_back(key, val);
+    }
+    try { checkEnablePinRoles(candidate); }
+    catch (const std::exception &e) { CMD_FAIL_RETURN("board-pins: %s", e.what()); }
+    if (!candidate.patch(edits)) CMD_FAIL_RETURN("board-pins: could not replace board.conf");
+}
+
 // del-config <file> <key>  — remove a key; the whole line (incl. inline comment) is deleted.
 static void cmdDelConfig(cmd *c) {
     Command cc(c);
@@ -3261,6 +3293,7 @@ void setupCli() {
 #endif
 
     cli.addBoundlessCmd("hostname,hn", cmdHostname);
+    cli.addBoundlessCmd("board-pins", cmdBoardPins);
     cli.addBoundlessCmd("set-config,setc", cmdSetConfig);
     cli.addBoundlessCmd("del-config,delc", cmdDelConfig);
     cli.addBoundlessCmd("get-config,getc", cmdGetConfig);

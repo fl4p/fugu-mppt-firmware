@@ -12,7 +12,6 @@ below.
 
 The INA226 measurement settings (`ina226_resistor`, `ina226_conv_time_us`, `ina226_ov`) are in
 [sensor.conf](sensor.md#ina226); see [Moving the INA226 keys](sensor.md#moving-the-ina226-keys).
-The backflow switch pins were renamed; see [Backflow switch keys](#backflow-switch-keys).
 
 ## MCU
 
@@ -65,9 +64,7 @@ With both set, the firmware uses the new one and logs a warning that the old one
 
 `etc/migrate_side_keys.py dir <dir>` renames the keys in a config directory, keeping comments. For a
 live board, capture `get-config board.conf` and `get-config sensor.conf`, then run
-`etc/migrate_side_keys.py live board.log`. It prints the same two steps as the
-[backflow switch rename](#backflow-switch-keys), and moves a `board.conf` measurement key to
-`sensor.conf` under its new name.
+`etc/migrate_side_keys.py live board.log`. The script also moves board measurement settings to sensor.conf.
 
 ## Gate driver
 
@@ -76,18 +73,23 @@ These keys set the switching frequency and the wiring of the half-bridge gate dr
 
 | key                     | unit | type   | default | description                                    |
 |-------------------------|------|--------|---------|------------------------------------------------|
-| `pwm_freq`              | Hz   | int    | —       | Converter PWM switching frequency at boot, 5–500 kHz (exclusive); 0.95 · `pwm_freq` · `coil.conf::L0` must lie between 1 and 20 Ω. The `pwm-freq` console verb changes it for the session without persisting |
+| `pwm_freq`              | Hz   | int    | —       | PWM switching frequency |
 | `pwm_driver_logic`      | `HiLi`, `InEn` | enum   | —       | Gate driver input logic; any other value fails converter setup |
 | `pwm_hi`                | GPIO | int    | —       | High-side gate driver pin (HiLi mode, required) |
 | `pwm_li`                | GPIO | int    | —       | Low-side gate driver pin (HiLi mode, required)  |
-| `pwm_sd`                | GPIO | int    | 255     | Gate driver shutdown (DIS) pin (HiLi mode); 255 = none |
+| `pwm_enable_pin` | GPIO | int | unset | Optional HiLi driver enable or shutdown input |
+| `pwm_enable_level` | `high`, `low` | enum | — | Required with `pwm_enable_pin`. Choose the level that allows switching |
 | `pwm_in`                | GPIO | int    | —       | Gate driver IN pin (InEn mode, required)       |
-| `pwm_en`                | GPIO | int    | —       | Gate driver EN pin (InEn mode, required)       |
+| `pwm_en`                | GPIO | int    | —       | Required EN switching input in InEn mode. Low turns both gates off.       |
 | `boot_refresh_ns`       | ns   | float  | 2000    | Min *realized* LS on-time to refresh HS bootstrap cap; `pwm_deadtime_hl_ns` is reserved on top. Also sets the buck's highest Vout/Vin ratio in DCM ([LS minimum pulse](../../internals/diode-emulation.md#ls-minimum-pulse-near-unity-ratio)) |
 | `bf_pump`               | of period less dead time | float | 0.2 | Boost only: HS (rectifier) pulse width while sync rect is still off, which pumps a backflow gate charged from the HS driver output (boards with D8 on HO). Pulses only in automatic duty, while the HV side reads above 3 V (filtered and its last two samples; a short gets none) and 1 V below the LV side; 0 = off, capped at 0.3 and at the free part of the period ([details](../../internals/diode-emulation.md#backflow-gate-pump-in-boost)) |
 | `pwm_fault_pin`         | GPIO | int    | 255     | GPIO for HW OST brake (MCPWM); 255 = disabled  |
 | `pwm_fault_active_high` |      | bool   | 0       | 1 if fault asserts high, 0 if low              |
 | `pwm_sync_pin`          | GPIO | int    | 255     | Wired-sync pulse pin (`CONFIG_FUGU_WITH_WSYNC`); output on the leader, input on a follower. Required when `sync.conf::wired_role` ≠ `none`. See [Wired clock sync](../../development/sync/wired-sync.md) |
+
+Choose `pwm_freq` above 5 kHz and below 500 kHz. The coil also limits the frequency.
+0.95 · `pwm_freq` · `coil.conf::L0` must be greater than 1 Ω and less than 20 Ω.
+The `pwm-freq` console command changes the frequency for the current session.
 
 A lower `boot_refresh_ns` improves light-load efficiency. Before lowering it, validate the
 high-side gate voltage at maximum duty with no load.
@@ -127,37 +129,10 @@ restart
 
 | key                     | unit | type   | default | description                                    |
 |-------------------------|------|--------|---------|------------------------------------------------|
-| `bflow_en`              | GPIO | int    | 0       | Backflow switch enable pin, driven high to turn the switch on; 0 = no switch. Set either `bflow_en` or `bflow_sd`; both set fails setup |
-| `bflow_sd`              | GPIO | int    | 0       | Backflow switch shutdown pin, driven high to turn the switch off; 0 = no switch |
-| `bflow_bat`             |      | bool   | 0       | Declares that the backflow switch (`bflow_en` or `bflow_sd`) sits between the converter output and the battery, and that the output current sensor is on the battery side. Enables the idle [high-side short check](../../internals/hs-short-check.md), `selftest bflow` and its daily run ([backflow switch test](../../internals/backflow-test.md)). Ignored on a boost, without a backflow switch, or with a virtual output current sensor |
+| `bflow_enable_pin` | GPIO | int | unset | Backflow switch control pin. Omit for a board without a switch |
+| `bflow_enable_level` | `high`, `low` | enum | — | Required with `bflow_enable_pin`. Choose the level that turns the switch on |
+| `bflow_bat`             |      | bool   | 0       | Declares that the backflow switch (`bflow_enable_pin`) sits between the converter output and the battery, and that the output current sensor is on the battery side. Enables the idle [high-side short check](../../internals/hs-short-check.md), `selftest bflow` and its daily run ([backflow switch test](../../internals/backflow-test.md)). Ignored on a boost, without a backflow switch, or with a virtual output current sensor |
 | `hs_clamp`              |      | bool   | 0       | On a latched high-side short, clamp the low-side FET on once Vin has stayed below 9 V for 60 s, through a 20 ms pulse-width ramp; until then all gates are off ([low-side clamp](../../internals/hs-short-check.md#low-side-clamp)). Needs `bflow_bat=1`, an output current sensor that reads reverse current, and a passed blocks phase of the backflow switch test within the last 36 h (not the toggle variant). Validate on a bench first: grounding the switch node can turn the backflow switch on, which the ramp is meant to avoid |
-
-### Backflow switch keys
-
-Earlier firmware read the backflow switch pins as `panel_en` and `panel_sd`. The switch can sit on
-the battery side, so the keys now share the `bflow_` prefix with `bflow_bat`:
-
-| Old key    | New key    |
-|------------|------------|
-| `panel_en` | `bflow_en` |
-| `panel_sd` | `bflow_sd` |
-
-A `board.conf` that has an old key without its new one stops setup, and the converter stays off:
-
-```
-board.conf: panel_sd was renamed to bflow_sd
-```
-
-With both keys set, the firmware uses the new one and logs a warning that the old one is ignored.
-
-`etc/migrate_side_keys.py dir <dir>` renames the keys in a config directory, keeping comments. For a
-live board, capture `get-config board.conf` and run `etc/migrate_side_keys.py live board.log`. It
-prints two steps:
-
-1. `set-config board.conf bflow_sd ...` before the update. Earlier firmware does not read it.
-2. `del-config board.conf panel_sd` after the update.
-
-Between the two steps both keys are set, so either firmware finds its pin across the reboot.
 
 ## LV power-good
 

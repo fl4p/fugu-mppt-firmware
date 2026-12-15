@@ -34,7 +34,7 @@ sample rate `0sps`. The firmware keeps the first error message, which is usually
 tend to be consequences of it. It shows up in these places:
 
 - `bootinfo` and `status` print `setup: FAILED: <reason>`, for example
-  `setup: FAILED: board.conf: panel_sd was renamed to bflow_sd`.
+  `setup: FAILED: pwm_enable_pin and pwm_enable_level require HiLi`.
 - The periodic `V=… st=…` status line ends with ` SETUP-ERR`.
 - The message is logged again at error level once MQTT is connected, so the MQTT log mirror receives it too.
 
@@ -155,6 +155,7 @@ Hardware and runtime parameters live in `.conf` files on the device's littlefs p
 
 | Command | Description |
 | --- | --- |
+| `board-pins key=value …` | Save PWM and backflow wiring together. For example, `board-pins gate=47 gate_on=low bf=40 bf_on=high`. Use `logic`, `hi`, `li`, `in`, and `en` for the driver logic and switching inputs. An empty value removes the setting. Restart to apply. |
 | `set-config <file> <key> <value>` (alias `setc`) | Set a key in a config file and persist it to flash. |
 | `del-config <file> <key>` (alias `delc`) | Remove a key; the whole line, including any inline comment, is deleted. |
 | `get-config <file> [<key>]` (alias `getc`) | Print a single key, or dump every key if `<key>` is omitted. |
@@ -414,7 +415,7 @@ The following commands require manual PWM mode.
 | Command | Description |
 | --- | --- |
 | `sync [on\|1\|off\|0\|forced\|forced!]` | Disable/enable the low-side switch (diode emulation / synchronous rectification). `forced` requests forced-PWM mode. Some protections relax on the *request* (the `Vr-sensor-fail` test, because a board asking for forced PWM is telling you its current sensor is unusable); the diode-emulation behaviour changes only once the gate actually engages: with `converter.conf::fpwm_gate` on, it stays diode-emulating until the duty is above the voltage ratio. `forced!` engages immediately, bypassing that gate. Bare `sync` reports the state and the duty the gate is waiting for, and is the one form that also works outside manual PWM. |
-| `bf <0\|1>`, `panel <0\|1>` | Disable/enable the backflow switch. When enabled it allows current to flow from output to input (battery to solar). Requires `board.conf::bflow_en` or `bflow_sd`. |
+| `bf <0\|1>`, `panel <0\|1>` | Disable/enable the backflow switch. When enabled it allows current to flow from output to input (battery to solar). Requires `board.conf::bflow_enable_pin`. |
 
 ## Service Commands
 

@@ -101,7 +101,8 @@ test('row description renders " · default: <value>" when a default is known', a
 test('board.conf backflow keys have meta', async () => {
   const { window } = await loadEditor();
   assert.equal(window.lookupMeta('conf/board.conf', 'bflow_sd', '').unit, 'GPIO');
-  assert.equal(window.lookupType('bflow_en'), 'byte');
+  assert.equal(window.lookupType('bflow_enable_pin'), 'long');
+  assert.deepEqual(Array.from(window.lookupMeta('board.conf', 'bflow_enable_level').opts), ['high', 'low']);
   assert.equal(window.lookupDefault('conf/board.conf', 'bflow_sd'), '0');
 });
 
