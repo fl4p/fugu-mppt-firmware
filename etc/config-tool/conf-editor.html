@@ -2212,6 +2212,29 @@ function gatePinBlock(base, f, key){
   const other = group && group.find(k=>k!==key && pinAssigned(k,pinValue(f,k)));
   return other ? `Clear ${other} before setting ${key}.` : "";
 }
+function enableOwners(read) {
+  const gate = read("pwm_driver_logic")==="InEn" ? ["pwm_en"] : ["pwm_enable_pin","pwm_sd"];
+  return [...gate,"bflow_enable_pin","bflow_en","bflow_sd"].flatMap(key=>{
+    const value = read(key), gpio = gpioNumber(value);
+    return pinAssigned(key,value) && gpio>=0 && gpio<255 ? [{key,gpio}] : [];
+  });
+}
+function uartOwners(read) {
+  if (read("mode")!=="vedirect" || !(gpioNumber(read("enabled")) & 255)) return [];
+  return ["tx_pin","rx_pin"].map(key=>({key,gpio:gpioNumber(read(key))})).filter(p=>p.gpio>=0);
+}
+function sharedPin(a,b) {
+  for (const owner of a) {
+    const other = b.find(p=>p.gpio===owner.gpio);
+    if (other) return {owner,other};
+  }
+  return null;
+}
+function extportFile() {
+  const target = pushTarget(), listed = svcListed(target);
+  if ((listed && !listed.has("extport")) || (target && svcMissing.link===target && svcMissing.names.has("extport"))) return null;
+  return fileOf("extport.conf");
+}
 function gateConflict(){
   for (const path of state?.confPaths || []){
     if (path.split("/").pop() !== "board.conf") continue;
@@ -2225,15 +2248,10 @@ function gateConflict(){
         if (!Number.isInteger(n) || n<0 || n>255) return `Choose a valid GPIO for ${key}.`;
       }
     }
-    const ext = fileOf("extport.conf");
-    if (ext && gpioNumber(pinValue(ext,"enabled")) > 0 && pinValue(ext,"mode")==="vedirect") {
-      const gate = pinValue(f,"pwm_driver_logic")==="InEn" ? ["pwm_en"] : ["pwm_enable_pin","pwm_sd"];
-      for (const key of [...gate,"bflow_enable_pin","bflow_en","bflow_sd"]) {
-        const value = pinValue(f,key), gpio = gpioNumber(value);
-        if (!pinAssigned(key,value) || !(gpio >= 0 && gpio < 255)) continue;
-        for (const role of ["tx_pin","rx_pin"])
-          if (gpio===gpioNumber(pinValue(ext,role))) return `${key} shares GPIO ${gpio} with extport.conf ${role}.`;
-      }
+    const ext = extportFile();
+    if (ext) {
+      const match = sharedPin(enableOwners(k=>pinValue(f,k)),uartOwners(k=>pinValue(ext,k)));
+      if (match) return `${match.owner.key} shares GPIO ${match.owner.gpio} with extport.conf ${match.other.key}.`;
     }
     for (const group of pinGroups){
       const assigned = group.filter(k=>pinAssigned(k,pinValue(f,k)));
@@ -3405,18 +3423,29 @@ function pendingCommands(){
 }
 // Keep pin/level pairs together on device. Older firmware rejects board-pins
 // before changing any wiring; it can still accept edits to legacy-only boards.
-const BOARD_PIN_ARGS = {pwm_driver_logic:"logic", pwm_hi:"hi", pwm_li:"li", pwm_in:"in", pwm_en:"en",
+const GATE_PIN_ARGS = {pwm_driver_logic:"logic", pwm_hi:"hi", pwm_li:"li", pwm_in:"in", pwm_en:"en",
   pwm_sd:"sd", pwm_enable_pin:"gate", pwm_enable_level:"gate_on", bflow_en:"bf_en", bflow_sd:"bf_sd",
-  bflow_enable_pin:"bf", bflow_enable_level:"bf_on", i2c_sda:"sda", i2c_scl:"scl",
+  bflow_enable_pin:"bf", bflow_enable_level:"bf_on"};
+const BOARD_PIN_ARGS = {...GATE_PIN_ARGS, i2c_sda:"sda", i2c_scl:"scl",
   ina226_alert:"ina", ads_alert:"ads", fan_pwm:"fan", led_WS2812:"rgb", led_simple:"led",
   lv_pgood:"pg", pwm_fault_pin:"fault", pwm_sync_pin:"sync", panel_en:"panel_en", panel_sd:"panel_sd"};
 function gpioNumber(v){
   if (/^0[0-7]+$/.test(v)) return parseInt(v,8);
   return /^(0b[01]+|0x[0-9a-fA-F]+|[+-]?(0|[1-9]\d*))$/.test(v) ? Number(v) : NaN;
 }
-function deviceWrites(changes){
-  const pins = changes.filter(c=>c.base==="board.conf" && Object.hasOwn(BOARD_PIN_ARGS,c.key));
-  if (!pins.length || !pinGroups.some(([pin])=>[pin,levelKey(pin)].some(key=>keyHas(pins[0].f,key)))) return changes;
+function boardWrites(changes){
+  const wiring = changes.filter(c=>c.base==="board.conf" && Object.hasOwn(BOARD_PIN_ARGS,c.key));
+  if (!wiring.length) return changes;
+  // Include all board roles when one edit transfers a GPIO between roles. Standalone
+  // fan, I2C and LED changes retain set-config compatibility with earlier firmware.
+  const swapping = wiring.some(to=>{
+    const gpio = gpioNumber(to.cur.trim());
+    return gpio>=0 && gpio<255 && pinAssigned(to.key,to.cur) && wiring.some(from=>
+      from.key!==to.key && pinAssigned(from.key,from.f.original[from.key]) &&
+      gpio===gpioNumber(from.f.original[from.key].trim()));
+  });
+  const pins = swapping ? wiring : wiring.filter(c=>Object.hasOwn(GATE_PIN_ARGS,c.key));
+  if (!pins.length || (!swapping && !pinGroups.some(([pin])=>[pin,levelKey(pin)].some(key=>keyHas(pins[0].f,key))))) return changes;
   // Short argument names and decimal GPIOs fit one 127-byte USB or BLE console line.
   const fields = pins.map(c=>{
     const v=c.cur.trim(), n=gpioNumber(v);
@@ -3430,13 +3459,48 @@ function deviceWrites(changes){
   const batch = {...pins[0], str:command, label:"board.conf enable pins", fields};
   return changes.flatMap(c=>c===pins[0] ? [batch] : pins.includes(c) ? [] : [c]);
 }
+// A board edit takes effect after reboot. Use the saved assignments to release
+// a UART pin before its new owner is written; keep the upload retryable.
+function pinTransfer() {
+  const board=fileOf("board.conf"), ext=extportFile();
+  if (!board || !ext) return "";
+  const oldGate=enableOwners(k=>board.original[k] ?? ""), newGate=enableOwners(k=>pinValue(board,k));
+  const oldPort=uartOwners(k=>ext.original[k] ?? ""), newPort=uartOwners(k=>pinValue(ext,k));
+  const releasePort=sharedPin(newGate,oldPort), releaseBoard=sharedPin(oldGate,newPort);
+  if (releasePort && releaseBoard) return "swap";
+  return releasePort ? "port-first" : releaseBoard ? "board-first" : "";
+}
+function transferProblem() {
+  return pinTransfer()==="swap" ? "To exchange board and VE.Direct GPIOs, turn off extport in Services first. Push the pin changes, reboot, then turn extport back on." : "";
+}
+function deviceWrites(changes) {
+  const writes=boardWrites(changes), transfer=pinTransfer();
+  if (!transfer || transfer==="swap") return writes;
+  const board=writes.filter(c=>c.base==="board.conf" && Object.hasOwn(BOARD_PIN_ARGS,c.key));
+  const port=writes.filter(c=>c.base==="extport.conf" && ["tx_pin","rx_pin","mode","enabled"].includes(c.key));
+  if (!board.length || !port.length) return writes;
+  // Deactivation first, pin values next, activation last.
+  const rank=c=>c.key==="enabled" ? (c.cur.trim()==="1" ? 2 : -2)
+    : c.key==="mode" ? (c.cur.trim()==="vedirect" ? 1 : -1) : 0;
+  port.sort((a,b)=>rank(a)-rank(b));
+  const group=transfer==="port-first" ? [...port,...board] : [...board,...port];
+  const ordered=group.map(c=> {
+    if (transfer==="board-first" && c.svc==="extport" && c.key==="enabled" && c.cur.trim()==="1") {
+      // The old gate still owns this pin until reboot.
+      return {...c,str:"set-config extport.conf enabled 1",svc:null,when:"reboot",stopOnFailure:true};
+    }
+    return {...c,stopOnFailure:true};
+  });
+  const first=writes.find(c=>group.includes(c));
+  return writes.flatMap(c=>c===first ? ordered : group.includes(c) ? [] : [c]);
+}
 const TRANSPORT_NAME = {serial:"USB serial", ble:"Bluetooth", mqtt:"MQTT"};
 const targetName = t => `${state.deviceName} over ${TRANSPORT_NAME[t.transport]}`;
 const otherLinks = t => Object.keys(TRANSPORT_NAME).filter(k=>k!==t.transport).map(k=>TRANSPORT_NAME[k]).join(" or ");
 
 async function uploadChanged(opts){
   if (!state || devBusy) return;
-  const conflict = gateConflict();
+  const conflict = gateConflict() || transferProblem();
   if (conflict) return showErr(conflict);
   const target = pushTarget();
   if (!target){ showErr("Nothing to push to: read the config from a device first"); return; }
@@ -3488,7 +3552,7 @@ async function pushCommands(target, cmds){
           c.str = `set-config ${c.base} ${c.key} ${c.cur}`; c.when = "reboot"; c.svc = null;
           r = await send();
         }
-        if (!r){ failed.push(c.label); if (c.fields) break; continue; }
+        if (!r){ failed.push(c.label); if (c.fields || c.stopOnFailure) break; continue; }
         for (const field of c.fields || [c]){
           if (field.del) delete field.f.original[field.key];
           else {
@@ -3504,12 +3568,12 @@ async function pushCommands(target, cmds){
         const on = c.svc && c.key==="enabled" ? c.cur.trim()==="1" : null;
         if (on!==null) svcSeen(target, c.svc, on);
         const why = on && startFailure(lines, c.svc);
-        if (why){ failed.push(`${c.label} (${c.svc} did not start: ${why})`); continue; }
+        if (why){ failed.push(`${c.label} (${c.svc} did not start: ${why})`); if (c.stopOnFailure) break; continue; }
         ok += c.fields?.length || 1; addNeed(need, c.when);
       } catch(e){
         ulLine("resp err", `(no marker after ${e.message}; ${lines.length} line(s) received)`);
         failed.push(c.label+" ("+e.message+")");
-        if (c.fields) break;
+        if (c.fields || c.stopOnFailure) break;
       }
     }
   } catch(e){
@@ -3681,9 +3745,9 @@ function renderReview(){
   document.getElementById("review-sub").textContent = cmds.length
     ? `${cmds.length} change${cmds.length>1?"s":""} in ${files.length} file${files.length>1?"s":""}`+(nbad ? `, ${nbad} invalid` : "") : "";
   const dl=document.getElementById("download"), up=document.getElementById("upload"), note=document.getElementById("review-note");
-  const conflict = gateConflict();
+  const conflict = gateConflict(), uploadConflict = conflict || (target && transferProblem());
   const warns = cmds.length ? depWarnings(cmds) : [];
-  if (conflict) warns.unshift(conflict);
+  if (uploadConflict) warns.unshift(uploadConflict);
   if (warns.length){
     const w=document.createElement("ul"); w.className="rwarn";
     for (const t of warns){ const li=document.createElement("li"); li.textContent=t; w.appendChild(li); }
@@ -3731,7 +3795,7 @@ function renderReview(){
   dl.disabled = !!conflict;
   dl.textContent = dirty ? "Download .zip" : "Download backup .zip";
   dl.classList.toggle("primary", !target || !dirty);
-  up.style.display = target && dirty ? "" : "none"; up.disabled = !!devBusy || !!conflict;
+  up.style.display = target && dirty ? "" : "none"; up.disabled = !!devBusy || !!uploadConflict;
   if (target) up.textContent = `Push ${cmds.length} change${cmds.length>1?"s":""} to ${targetName(target)}`;
   const need = {svcs:new Set(), reboot:false}; cmds.forEach(c=>addNeed(need, c.when));
   document.getElementById("review-when").textContent = !(target && dirty) ? ""
@@ -3842,7 +3906,7 @@ function ulRefreshInputState(){
   document.querySelector("#uploadlog-input button").disabled = i.disabled;
   i.placeholder = !activeWrite ? "connect to a device first"
                 : devBusy ? `waiting for ${devBusy} …` : "type a console command and press Enter";
-  const up=document.getElementById("upload"); if (up) up.disabled = !!devBusy || !!gateConflict();
+  const up=document.getElementById("upload"); if (up) up.disabled = !!devBusy || !!gateConflict() || !!transferProblem();
   refreshConn();
 }
 async function consoleSend(cmd){

@@ -2092,7 +2092,11 @@ static void cmdBoardPins(cmd *c) {
     ConfFile candidate("/littlefs/conf/board.conf");
     if (!candidate || !args.countArgs()) CMD_FAIL_RETURN("board-pins: expected pin edits and an existing board.conf");
     try {
+#if !CONFIG_FUGU_WITH_EXTPORT
+        const ConfFile ext;
+#else
         const ConfFile ext{"/littlefs/conf/extport.conf", true};
+#endif
         BoardPinEdits edits;
         for (int i = 0; i < args.countArgs(); ++i)
             applyBoardPinEdit(candidate, edits, args.getArg(i).getValue().c_str());

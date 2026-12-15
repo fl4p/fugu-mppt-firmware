@@ -74,6 +74,12 @@ test('a gate and fan pin swap is one device write', async () => {
   assert.match(writes[0].str,/\bfan=47\b/);
 });
 
+test('a standalone fan move still works with earlier firmware', async () => {
+  const w = await boardWith('pwm_driver_logic=HiLi\npwm_enable_pin=47\npwm_enable_level=high\nfan_pwm=40\n');
+  edit(w,'fan_pwm','39');
+  assert.deepEqual(Array.from(w.deviceWrites(w.pendingCommands()),c=>c.str),['set-config board.conf fan_pwm 39']);
+});
+
 test('VE.Direct TX and RX cannot claim an active enable pin', async () => {
   const {window:w} = await loadEditor();
   for (const role of ['tx_pin','rx_pin']) {
@@ -102,10 +108,12 @@ test('all board ownership edits fit together, including disabled GPIOs', async (
   const keys = Object.keys(w.eval('BOARD_PIN_ARGS'));
   const changes = keys.map(key=>({base:'board.conf',f,key,cur:key.endsWith('logic') ? 'HiLi' :
       key.endsWith('level') ? 'high' : '0b11111111'}));
+  // Moving the fan to the former gate GPIO makes the complete batch necessary.
+  changes.find(c=>c.key==='fan_pwm').cur='47';
   const [write] = w.deviceWrites(changes);
   assert.equal(write.fields.length,keys.length);
   assert.ok(write.str.length<=127,write.str);
-  assert.equal(write.str.slice('board-pins @'.length).split(',')[keys.indexOf('fan_pwm')], '255');
+  assert.equal(write.str.slice('board-pins @'.length).split(',')[keys.indexOf('fan_pwm')], '47');
 });
 
 test('existing shutdown pins keep their assignments until explicitly replaced', async () => {
