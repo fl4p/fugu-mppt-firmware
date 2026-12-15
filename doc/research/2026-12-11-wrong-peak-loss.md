@@ -436,9 +436,13 @@ sweep interrupted `ff+++o` in probe. Its curve still favored 71.0 V / 29.5 W, wi
 at 33.2 V. The next scan at 08:48:29 used the same mask and moved from 72.1 V to the ordinary
 m = 3 probe at 33.2 V (×1.205), 2.2 V above the floor. Telemetry at 08:48:35 showed 33.4 V /
 40.8 W. The 08:53 sweep landed at 33.4 V / 45.7 W against a curve MPP of 33.9 V / 45.6 W
-without a formal verification line. Estimated loss before the move was 0.33 Wh. F1 could have
-advanced the scan by roughly half a minute if its reference condition held. The crossover time
-is unknown, so an earlier win is unproven.
+without a formal verification line. Estimated loss before the move was 0.33 Wh.
+
+**F1 timing, checked in independent review.** The sweep reset the 300 s timer around 08:42:53.
+At 08:47:53, 36 s before the actual scan, telemetry showed 33.04 W. That exceeds the likely
+29.5 W reference and falls below the usual 1.15 × 29.5 ≈ 33.9 W rising-light threshold.
+F1 likely would have admitted a scan then. The filtered reference was unlogged and no curve
+shows whether the low hump already led at that instant.
 
 The two largest estimates (1.23 Wh each) came from changes between scans above fry’s 50 W
 F1 threshold. The 09:00 sweep verified 46.5 V / 92 W (+1%). At 09:05 `ff+o++` moved from
