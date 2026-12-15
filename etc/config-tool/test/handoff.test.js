@@ -35,6 +35,30 @@ test('parseHandoff: MQTT and BLE fragments; a password in the fragment is never 
   assert.equal(window.parseHandoff('#section-2'), null);
 });
 
+test('a shareable MQTT link opens a file, survives reload and uses the recipient login', async () => {
+  const broker = 'ws://broker:9001';
+  const devA = firmware('devA');
+  const storage = { 'mqtt-url': broker, 'mqtt-user': 'pv', 'mqtt-pass': 'test-only',
+    'mqtt-pass-for': JSON.stringify({url:broker, user:'pv'}) };
+  const {window} = await loadEditor({url:'http://localhost/#device=devA&file=charger', storage,
+    beforeParse:w => mqttHook(w, {devA})});
+  await until(() => window._state?.fromDevice);
+  assert.equal(window._state.active, 'conf/charger.conf');
+  const link = window.document.querySelector('.tab[aria-current="page"]').href;
+  const params = new URL(link).hash.slice(1);
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(params)), {device:'devA', file:'charger', broker, user:'pv'});
+  assert.equal(window.location.href, link);
+  const reopened = (await loadEditor({url:link, beforeParse:w => mqttHook(w, {devA})})).window;
+  assert.equal($(reopened, 'mqtt-pass').value, '');
+  assert.equal($(reopened, 'mqtt-go').textContent, 'Read devA');
+  $(reopened, 'mqtt-pass').value = 'recipient';
+  $(reopened, 'mqtt-go').click();
+  await until(() => reopened._state?.fromDevice);
+  assert.equal(reopened._state.active, 'conf/charger.conf');
+  assert.equal(reopened._mqttClients[0].opts.password, 'recipient');
+  assert.deepEqual(pushed(devA.sent), []);
+});
+
 test('MQTT handoff with a stored password: fragment cleared at once, config read, nothing pushed', async () => {
   const devA = firmware('devA');
   const dom = await loadEditor({

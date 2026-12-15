@@ -4,6 +4,39 @@
 const { test, expect } = require('@playwright/test');
 const { installFakeMqtt } = require('./_fake_mqtt');
 
+test('editor: Enter scans or reads, and the saved password survives reload until forgotten', async ({ page, context }) => {
+  await installFakeMqtt(context);
+  const open = async () => {
+    await page.locator('#start-connect').click();
+    await page.locator('#connect-mqtt').click();
+  };
+  await page.goto('/conf-editor.html');
+  await open();
+  await page.locator('#mqtt-url').fill('ws://fake:9001');
+  await page.locator('#mqtt-user').fill('pv');
+  const password = page.locator('#mqtt-pass');
+  await password.fill('test-only');
+  await password.press('Enter');
+  await expect(page.locator('#mqtt-status')).toContainText('listening');
+  await page.reload();
+  await open();
+  await expect(password).toHaveValue('test-only');
+  await page.locator('#mqtt-user').fill('another-user');
+  await expect(password).toHaveValue('');
+  await page.locator('#mqtt-user').fill('pv');
+  await expect(password).toHaveValue('test-only');
+  await page.locator('#mqtt-remember').uncheck();
+  await page.goto('/conf-editor.html#mqtt=ws%3A%2F%2Ffake%3A9001&user=pv&device=devA');
+  await expect(password).toHaveValue('');
+  await expect(page.locator('#mqtt-remember')).not.toBeChecked();
+  await password.fill('one-session');
+  await password.press('Enter');
+  await expect(page.locator('#conn')).toHaveText('Connected to devA over MQTT');
+  await page.reload();
+  await open();
+  await expect(password).toHaveValue('');
+});
+
 test('editor: #mqtt= handoff reads the device, clears the fragment, shows the live strip', async ({ page, context }) => {
   await installFakeMqtt(context);
   await page.goto('/conf-editor.html#mqtt=ws%3A%2F%2Ffake%3A9001&device=devA');
