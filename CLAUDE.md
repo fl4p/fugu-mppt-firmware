@@ -34,6 +34,12 @@ idf.py -p $ESPPORT app-flash
 Extra build directories (variants, tests, review or experiment builds) go under `build/<name>/`, never `build-<name>/` in
 the repo root. Note that `idf.py fullclean` of the default `build/` deletes them too.
 
+esp32s3 builds link esp-bootguard (bootloader and app component) from `ESP_BOOTGUARD_DIR`, else
+`../../esp/esp-bootguard` of the tree or of the main checkout (via `git rev-parse --git-common-dir`, so worktrees
+under /tmp find it). Not found (CI): a CMake WARNING, stock bootloader, and an app without the component, which
+must never go to a board with a bootguard bootloader (every software restart counts as a crash there; 2026-12-15 it
+parked bench139c in download mode 3 times).
+
 Default build target is `esp32s3`. Classic `esp32`: own build dir and sdkconfig, target from the environment
 (`IDF_TARGET=esp32 . ./idf-export.sh` does not stick; `-DIDF_TARGET=esp32` alone clashes with the exported esp32s3):
 `. ./idf-export.sh esp32 && idf.py -B build/esp32 -DSDKCONFIG=build/esp32/sdkconfig build`, or prefix each command
@@ -72,7 +78,8 @@ the main checkout's module store lacks (the worktree clones submodules from ther
 path, version and sha256. Builds queue on the `lock.sh` lock `fleet-wt` (`FLEET_LOCK_WAIT`, default 1800 s), so two
 sessions never build there at once; the .bin there is only stable until the next build, so OTA it right after or
 use the copy it also keeps in `build/fleet-keep/<version>-<sha8>/` of the main checkout (bin, elf and a
-`fugu-firmware.sdkconfig.json` sidecar bound to the image's sha256, newest 12 kept), e.g. to restore a device later. Never ship a
+`fugu-firmware.sdkconfig.json` sidecar bound to the image's sha256, newest 12 kept), e.g. to restore a device later. It
+refuses (exit 1) an image whose config lacks `CONFIG_BOOTGUARD_ENABLE=y` (esp-bootguard not found). Never ship a
 main-checkout build: it carries other sessions' uncommitted edits.
 
 **OTA over the MQTT console (preferred for fry/flat):** `.venv/bin/python3 etc/ota.py --name fry,flat --bin
@@ -86,7 +93,11 @@ uncommitted firmware inputs; non-firmware dirt does not block), conf keys the im
 keys, `wire_protect=2` for an image without the wire guard, `bms_source=ha` for one without HA BMS, from `get-config`; refused even with `--yes`, prints the `migrate_side_keys.py` two-step fix; an unreadable conf
 file asks), rect-cal running/unsaved, a sweep or top-balance run
 (need `--yes`), the RTC symbol layout vs the running build's archived ELF (UNVERIFIED, never "unchanged", when that ELF
-is missing or is another build), the device's previous OTA record, and
+is missing or is another build), bootguard (`bootinfo` `bootguard: on` = a guarded bootloader with the running app's
+record layout: an image without `BOOTGUARD_ENABLE`, or with another `BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE`/`_IN_CRC` than
+the running build's, from its fleet-keep sidecar, ota-owners record or archived ELF, is refused, `--allow-bootguard-mismatch`
+overrides, `--yes` does not; `no record`, `off`, no line or an unknown config print `bootguard: UNVERIFIED`; with
+`--bootloader` a guarded bootloader with another reserve than the running app's is refused), the device's previous OTA record, and
 `--check CMD` outputs (repeatable, read-only commands, diffed after the OTA). A real OTA holds the `lock.sh` locks
 `ota-<device>` and `ota-relay` (refuses when held, `--lock-wait S` queues), stages the image on the relay with
 `etc/ota-via-relay.sh` when this host cannot serve it (own staging dir, `<name>-<sha8>.bin`, first free port

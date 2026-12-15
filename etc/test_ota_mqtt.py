@@ -37,7 +37,8 @@ class Bootinfo(unittest.TestCase):
         b = M.parse_bootinfo(BOOTINFO)
         self.assertEqual(b, dict(uptime=7, project='fugu-firmware', version='fry-brk1-120-geecc43a',
                                  built='Nov 12 2026 10:00:00', idf='v6.0.3',
-                                 partition='ota_1', rollback='VALID'))
+                                 partition='ota_1', rollback='VALID',
+                                 bootloader='idf v6.0.3 v1, Nov 12 2026, len 1, sha 00'))
         self.assertIsNone(M.parse_bootinfo(['reset reason: SW', 'OK: bootinfo']))
 
     def test_judge(self):

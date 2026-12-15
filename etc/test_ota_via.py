@@ -524,5 +524,255 @@ class Cli(unittest.TestCase):
         self.assertIn('refusing an unscoped OTA', r.stderr)
 
 
+BG_ON = 'bootguard: on crashes=0 trips=0 rom=0x0c hint=0 wdt_pc1=0x00000000'
+BG_NONE = 'bootguard: no record (stock bootloader?)'
+RUNNING = 'fry-110-gaaaaaaa'
+RETAIN16 = {'s_bootloader_retain_mem$0': ('.rtc_reserved', 0x600fffe0, 32)}
+RETAIN8 = {'s_bootloader_retain_mem$0': ('.rtc_reserved', 0x600fffe8, 24)}
+
+
+def bg_cfg(guard=True, reserve=16, crc=True):
+    c = dict(BOOTLOADER_CUSTOM_RESERVE_RTC=reserve > 0, BOOTLOADER_RESERVE_RTC_MEM=True,
+             BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC=crc)
+    if reserve:
+        c['BOOTLOADER_CUSTOM_RESERVE_RTC_SIZE'] = reserve
+    if guard:
+        c.update(BOOTGUARD_ENABLE=True, BOOTGUARD_ACTION_COUNT=True)
+    return c
+
+
+def put_image(path, cfg, data=b'image'):
+    """A .bin at path plus its sha-bound sidecar (no sidecar when cfg is None)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        f.write(data)
+    if cfg is not None:
+        import hashlib
+        import json
+        with open(M.build_config_sidecar(path), 'w') as f:
+            json.dump({'bin_sha256': hashlib.sha256(data).hexdigest(), 'sdkconfig': cfg}, f)
+    return path
+
+
+class BgBase(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = self.dir.name
+        for p in (patch.object(M, 'main_checkout', lambda: self.root), patch.object(M, 'REPO_ROOT', self.root),
+                  patch.object(M, 'OWNERS', os.path.join(self.root, 'ota-owners.jsonl'))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def keep(self, cfg, version=RUNNING, sha8='abcd1234'):
+        return put_image(os.path.join(self.root, 'build', 'fleet-keep', f'{version}-{sha8}', 'fugu-firmware.bin'),
+                         cfg, data=sha8.encode())
+
+    def image(self, cfg):
+        return put_image(os.path.join(self.root, 'new', 'fugu-firmware.bin'), cfg, data=b'new')
+
+    def before(self, bg=BG_ON):
+        lines = [l.format(sha='00') for l in OLD] + ([bg] if bg else [])
+        return M.parse_bootinfo(lines)
+
+    def check(self, img_cfg, bg=BG_ON, rtc=None, **kw):
+        a = args(bin=self.image(img_cfg), dry_run=True, **kw)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ok = M.bootguard_check(a, 'fry', self.before(bg), rtc)
+        return ok, a, out.getvalue()
+
+
+
+class Bootguard(BgBase):
+    """bootinfo `bootguard:` + the image's build config vs the device's bootguard bootloader (2026-12-15: guard-less
+    and 16-byte apps under an 8-byte ACTION_DOWNLOAD bootloader parked a board in download mode)."""
+
+    def test_parse_bootguard_line(self):
+        self.assertEqual(self.before(BG_ON)['bootguard'], 'on')
+        self.assertEqual(self.before(BG_NONE)['bootguard'], 'none')
+        self.assertNotIn('bootguard', self.before(None))
+        self.assertEqual(self.before(None)['bootloader'], 'idf v6.0.3 v1, Nov 1 2026, len 1, sha 00')
+
+    def test_guardless_image_to_guarded_device_refused(self):
+        # known-bad: ota.py before this check pushed it (preflight read no bootguard line)
+        self.keep(bg_cfg())
+        for dry in (True, False):
+            with self.subTest(dry_run=dry):
+                a = args(bin=self.image(bg_cfg(guard=False)), dry_run=dry, yes=True)
+                with quiet() as out:
+                    ok = M.bootguard_check(a, 'fry', self.before(), None)
+                self.assertFalse(ok)
+                self.assertTrue(a.would_refuse)
+                self.assertIn('lacks the bootguard component', out.getvalue())
+
+    def test_guardless_image_refused_through_preflight(self):
+        self.keep(bg_cfg())
+        a = args(bin=self.image(bg_cfg(guard=False)), dry_run=True)
+        dev = FakeDev(boots=[Reply([l.format(sha='00') for l in OLD] + [BG_ON], ok=True)])
+        out = io.StringIO()
+        with patch.object(M, 'connect', lambda *x: dev), patch.object(M, 'device_lock_check', lambda *x: True), \
+                patch.object(M, 'print_channel_mentions', lambda n: None), \
+                patch.object(M, 'guards', lambda *x, **k: True), patch.object(M, 'conf_keys_check', lambda *x: True), \
+                patch.object(M, 'rtc_layout_check', lambda *x: None), patch.object(M, 'last_record', lambda n: None), \
+                contextlib.redirect_stdout(out):
+            rc = M.ota_device(a, 'fry', IMAGE, Servers(), None, Locks(), addr=('10.0.0.2', 23))
+        self.assertEqual(rc, 1, out.getvalue())
+        self.assertTrue(a.would_refuse)
+        self.assertIn('lacks the bootguard component', out.getvalue())
+        self.assertFalse([c for c in dev.sent if c.startswith('ota')], dev.sent)
+
+    def test_reserve_mismatch_refused(self):
+        self.keep(bg_cfg(reserve=8))
+        ok, a, out = self.check(bg_cfg(reserve=16), yes=True)
+        self.assertFalse(ok, out)
+        self.assertIn('image RTC reserve 16 bytes, bootloader reserve 8 bytes', out)
+
+    def test_crc_coverage_mismatch_refused(self):
+        self.keep(bg_cfg())
+        ok, _, out = self.check(bg_cfg(crc=False))
+        self.assertFalse(ok, out)
+        self.assertIn('(not in the CRC)', out)
+
+    def test_matching_image_passes(self):
+        self.keep(bg_cfg())
+        ok, a, out = self.check(bg_cfg())
+        self.assertTrue(ok, out)
+        self.assertFalse(a.would_refuse)
+        self.assertIn('bootguard: ok', out)
+        self.assertIn('fleet-keep', out)
+
+    def test_owner_record_is_a_source(self):
+        with open(M.OWNERS, 'w') as f:
+            f.write('{"version": "%s", "bootguard": true, "rtc_reserve": 16, "ts": "t0"}\n' % RUNNING)  # no rtc_in_crc
+            f.write('{"version": "%s", "bootguard": true, "rtc_reserve": 8, "rtc_in_crc": true, "ts": "t1"}\n'
+                    % RUNNING)
+        ok, _, out = self.check(bg_cfg(reserve=16))
+        self.assertFalse(ok, out)
+        self.assertIn('ota record t1', out)
+
+    def test_disagreeing_sources_unverified(self):
+        self.keep(bg_cfg(reserve=16), sha8='11111111')
+        self.keep(bg_cfg(reserve=8), sha8='22222222')
+        ok, a, out = self.check(bg_cfg())
+        self.assertIn('UNVERIFIED', out)
+        self.assertIn('disagree', out)
+        self.assertNotIn('bootguard: ok', out)
+        self.assertTrue(a.would_refuse)  # dry run, non-interactive: the real run would stop at the prompt
+
+    def test_other_version_keep_not_used(self):
+        self.keep(bg_cfg(), version=RUNNING + '-dirty')
+        ok, _, out = self.check(bg_cfg())
+        self.assertIn('UNVERIFIED', out)
+        self.assertNotIn('bootguard: ok', out)
+
+    def test_no_record_warns_unverified(self):
+        ok, a, out = self.check(bg_cfg(guard=False), bg=BG_NONE)
+        self.assertTrue(ok)
+        self.assertIn('reports no record', out)
+        self.assertIn('bootguard: UNVERIFIED', out)
+        self.assertNotIn('bootguard: ok', out)
+
+    def test_absent_line_unverified(self):
+        ok, _, out = self.check(bg_cfg(), bg=None)
+        self.assertTrue(ok)
+        self.assertIn('bootguard: UNVERIFIED (no bootguard line', out)
+
+    def test_image_without_sidecar_unverified(self):
+        self.keep(bg_cfg())
+        ok, a, out = self.check(None)
+        self.assertIn('bootguard: UNVERIFIED', out)
+        self.assertNotIn('bootguard: ok', out)
+        self.assertTrue(a.would_refuse)
+        a.dry_run = False
+        with quiet() as o2:
+            self.assertFalse(M.bootguard_check(a, 'fry', self.before(), None))  # non-interactive real run stops
+        self.assertIn('refused non-interactively', o2.getvalue())
+
+    def test_running_config_unknown_unverified(self):
+        ok, a, out = self.check(bg_cfg())
+        self.assertIn('bootguard: UNVERIFIED', out)
+        self.assertIn('no build config of the running', out)
+
+    def test_archived_elf_fallback(self):
+        ok, _, out = self.check(bg_cfg(), rtc=dict(old=RETAIN16, new=RETAIN16))
+        self.assertTrue(ok, out)
+        self.assertIn('archived ELF', out)
+        ok, _, out = self.check(bg_cfg(), rtc=dict(old=RETAIN8, new=RETAIN16))
+        self.assertFalse(ok, out)
+        self.assertIn('0x600fffe0+32', out)
+        ok, a, out = self.check(bg_cfg(), rtc=dict(old=RETAIN16, new=RETAIN16, builds=2))
+        self.assertIn('UNVERIFIED', out)
+        self.assertIn('several archived builds', out)
+        self.assertTrue(a.would_refuse)
+
+    def test_override_flag_and_not_yes(self):
+        self.keep(bg_cfg())
+        ok, _, out = self.check(bg_cfg(guard=False), yes=True)
+        self.assertFalse(ok)
+        ok, a, out = self.check(bg_cfg(guard=False), allow_bootguard_mismatch=True)
+        self.assertTrue(ok, out)
+        self.assertFalse(a.would_refuse)
+        self.assertIn('--allow-bootguard-mismatch: going ahead', out)
+        self.assertTrue(M.parse_args(['--allow-bootguard-mismatch', '-n']).allow_bootguard_mismatch)
+
+
+class BootloaderBootguard(BgBase):
+    """--bootloader: the new bootloader's reserve vs the running app's (an 8-byte app under a 16-byte bootloader
+    overlaps the record with its RTC timer data)."""
+
+    def bl(self, cfg, bg=BG_ON, **kw):
+        d = os.path.join(self.root, 'blbuild', 'bootloader')
+        b = put_image(os.path.join(d, 'bootloader.bin'), None, data=b'bl')
+        if cfg is not None:
+            os.makedirs(os.path.join(d, 'config'), exist_ok=True)
+            import json
+            with open(os.path.join(d, 'config', 'sdkconfig.json'), 'w') as f:
+                json.dump(cfg, f)
+        a = args(bin=b, dry_run=True, bootloader=True, **kw)
+        with quiet() as out:
+            ok = M.bootloader_bootguard_check(a, 'fry', self.before(bg))
+        return ok, a, out.getvalue()
+
+    def test_reserve_mismatch_refused(self):
+        self.keep(bg_cfg(reserve=8))
+        ok, a, out = self.bl(bg_cfg(reserve=16), yes=True)
+        self.assertFalse(ok, out)
+        self.assertIn('new bootloader RTC reserve 16 bytes, running app reserve 8 bytes', out)
+
+    def test_stock_bootloader_mismatch_only_warns(self):
+        self.keep(bg_cfg(reserve=8))
+        ok, a, out = self.bl(bg_cfg(guard=False, reserve=16))
+        self.assertTrue(ok, out)
+        self.assertIn('stock bootloader', out)
+        self.assertFalse(a.would_refuse)
+
+    def test_running_config_contradicts_device(self):
+        self.keep(bg_cfg(guard=False))
+        ok, a, out = self.bl(bg_cfg())
+        self.assertIn('UNVERIFIED', out)
+        self.assertNotIn('bootguard: ok', out)
+
+    def test_matching_bootloader_passes(self):
+        self.keep(bg_cfg())
+        ok, a, out = self.bl(bg_cfg())
+        self.assertTrue(ok, out)
+        self.assertIn('bootguard: ok', out)
+
+    def test_guarded_bootloader_under_guardless_app_refused(self):
+        self.keep(bg_cfg())
+        ok, _, out = self.bl(bg_cfg(), bg=None)
+        self.assertFalse(ok, out)
+        ok, _, out = self.bl(bg_cfg(), bg=None, allow_bootguard_mismatch=True)
+        self.assertTrue(ok, out)
+
+    def test_unknown_unverified(self):
+        ok, a, out = self.bl(None)
+        self.assertIn('bootguard: UNVERIFIED (no build config for the bootloader', out)
+        ok, a, out = self.bl(bg_cfg())
+        self.assertIn('bootguard: UNVERIFIED (new bootloader reserve 16 bytes, running app unknown', out)
+        self.assertTrue(a.would_refuse)
+
+
 if __name__ == '__main__':
     unittest.main()

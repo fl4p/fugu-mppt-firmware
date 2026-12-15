@@ -13,14 +13,18 @@ Bootguard is a development aid. The firmware runs the same with the stock ESP-ID
 
 ## Enable
 
-On `esp32s3` builds, the top-level `CMakeLists.txt` uses the guard when it finds it. The following table lists the
-sources it checks:
+On `esp32s3` builds, the top-level `CMakeLists.txt` uses the guard when it finds it. It checks these sources in order,
+and the first match wins:
 
 | Source | Behaviour |
 |---|---|
 | `ESP_BOOTGUARD_DIR` (environment or `idf.py -DESP_BOOTGUARD_DIR=…`) | Used; the build stops if the path has no `bootloader_components/` |
-| `../../esp/esp-bootguard` relative to the firmware repo | Used if it contains `bootloader_components/` |
-| neither | Stock bootloader, logged as `esp-bootguard: not found, using the stock bootloader` |
+| `../../esp/esp-bootguard` relative to the source tree | Used if it contains `bootloader_components/` |
+| `../../esp/esp-bootguard` relative to the main checkout | Same; found with `git rev-parse --git-common-dir`, so a git worktree in another directory finds it |
+| none of these | Stock bootloader and an app without the guard component, with a CMake warning |
+
+The configure step prints `esp-bootguard: <dir>` when it found the guard. A build without it must not go to a board
+that runs a bootguard bootloader (see [Mismatched builds](#mismatched-builds)).
 
 To clone the guard, point the build at it, and flash the bootloader and app, run the following commands:
 
@@ -47,6 +51,29 @@ data by 8 bytes. That costs time continuity across resets and lets the app's res
 To change the size on a device, update the app first, confirm it, then update the bootloader. A rollback to an older
 app brings the mismatch back.
 
+### Mismatched builds
+
+The bootloader marks every hand-over as loading. The app's guard component clears that mark at startup and clears
+the crash count once the boot is healthy. Two kinds of app cannot do either:
+
+- an app built without the component (`CONFIG_BOOTGUARD_ENABLE` unset);
+- an app with another reserve size than the bootloader, or another `CONFIG_BOOTLOADER_CUSTOM_RESERVE_RTC_IN_CRC`,
+  which finds no valid record (`bootguard: no record` in `bootinfo`).
+
+`esp_restart()` leaves no reset hint, so under such an app every software restart counts as a crash: `restart`, an OTA
+reboot, a configuration change that restarts. Only a power-on or a USB reset clears the count. At the limit, a
+bootloader built with ACTION_DOWNLOAD parks the chip in download mode; with ACTION_COUNT it only counts.
+
+The OTA and fleet build tools check for this:
+
+- `etc/ota.py` reads the `bootguard:` line before an app OTA. When the device reports `on`, it refuses an image without
+  the component or with another reserve size or CRC setting than the running build. `--allow-bootguard-mismatch` overrides. It
+  prints `bootguard: UNVERIFIED` when it cannot tell, for example after `no record` or without the image's build
+  config.
+- With `--bootloader`, it refuses a guarded bootloader whose reserve size or CRC setting differs from the running
+  app's.
+- `etc/fleet-build.sh` refuses an image built without the component.
+
 ## Behaviour in the firmware
 
 The guard and the firmware work together as follows:
@@ -58,7 +85,8 @@ The guard and the firmware work together as follows:
   healthy mark does not.
 - `bootinfo` on the console prints the guard state: `on`/`off`, crash count, trips, the last ROM reset reason and the
   [watchdog address](#watchdog-address). The limit and the action are build settings of the bootloader, which the app
-  cannot read. `no record (stock bootloader?)` means the board runs a bootloader without the guard. A firmware built
+  cannot read. `no record (stock bootloader?)` means the board runs a bootloader without the guard, or one with another
+  [reserve size](#reserve-size). A firmware built
   without the guard component (`CONFIG_BOOTGUARD_ENABLE` unset) prints no bootguard line.
 - The fleet build (`sdkconfig.d/fleet`) sets `CONFIG_BOOTGUARD_ACTION_COUNT`: at the limit the guard logs and counts
   the trip, then boots the app as usual. A parked converter would stay off until someone reflashes it.

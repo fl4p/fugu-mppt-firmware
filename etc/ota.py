@@ -51,8 +51,8 @@ from etc.fugu.console import Console, Reply  # noqa: E402
 from etc.fugu.transport import MqttTransport, SerialTransport, SocketTransport  # noqa: E402
 from etc.fugu_console import (LOCK_SH, Locks, autodetect_port, broker_endpoint, etc_file, free_port,  # noqa: E402
                               load_env_file, owner, relay_ssh_dest, run_ota, scan_mqtt, scan_nat_async, tcp_ok)
-from ota_common import (archive_elf, bootinfo_row, build_config, build_config_hint, build_config_sidecar,  # noqa: E402
-                        build_gate_driver,
+from ota_common import (archive_elf, bootinfo_row, build_bootguard, build_config, build_config_hint,  # noqa: E402
+                        build_config_sidecar, build_gate_driver, fmt_rtc_layout,
                         build_has_networking, build_is_plant_sim, device_driver_label,
                         gate_driver_verdict, image_is_dirty, is_current, is_pending_verify, judge, rebooted,
                         parse_bootinfo, parse_bootloader_line, parse_device_gate_driver, print_table,
@@ -542,10 +542,11 @@ def rtc_symbols(od, elf):
     return out
 
 
-def rtc_layout_check(device, running_version, bin_path, snap=None):
+def rtc_layout_check(device, running_version, bin_path, snap=None, seen=None):
     """Warn when RTC symbols (no-init state survives the OTA reboot) moved or changed size between
     the running build (from the ELF archive) and the image's ELF (`snap`, else a snapshot of
-    bin_path's build dir). Returns the warnings, or None when the layout could not be compared."""
+    bin_path's build dir). Returns the warnings, or None when the layout could not be compared.
+    `seen` (dict) gets both symbol maps (old, new) when they were read."""
     def unverified(why):
         print(f'⚠️  rtc layout: UNVERIFIED ({why})')
         return None
@@ -582,6 +583,8 @@ def rtc_layout_check(device, running_version, bin_path, snap=None):
             snap.close()
     if not old or not new:
         return unverified(f'no RTC symbols read from the {"running" if not old else "new"} build')
+    if seen is not None:
+        seen.update(old=old, new=new, builds=len({r['sha'] for r in rows}))
     shas = {r['sha'] for r in rows}
     note = f', {len(shas)} archived builds share this version, used the newest' if len(shas) > 1 else ''
     warns = []
@@ -597,6 +600,143 @@ def rtc_layout_check(device, running_version, bin_path, snap=None):
     for w in warns:
         print(f'  ⚠️  {w}')
     return warns
+
+
+def main_checkout():
+    gd = git('rev-parse', '--path-format=absolute', '--git-common-dir')
+    return os.path.dirname(gd.strip()) if gd else REPO_ROOT
+
+
+def running_bootguard(version):
+    """(component linked, record layout, source) of build `version` from its config: sha-bound fleet-keep
+    sidecars and ota-owners.jsonl records. (None, None, why) when none has it or they disagree."""
+    found = {}
+    for root in dict.fromkeys((main_checkout(), REPO_ROOT)):
+        for b in glob.glob(os.path.join(root, 'build', 'fleet-keep', '*', 'fugu-firmware.bin')):
+            if os.path.basename(os.path.dirname(b)).rsplit('-', 1)[0] != version:
+                continue
+            cfg, src = build_config(b)
+            if cfg is not None and src == build_config_sidecar(b):
+                found.setdefault(build_bootguard(cfg), []).append(os.path.relpath(src, root))
+    try:
+        with open(OWNERS) as f:
+            for r in map(json.loads, filter(str.strip, f)):
+                if r.get('version') == version and isinstance(r.get('rtc_reserve'), int) \
+                        and isinstance(r.get('rtc_in_crc'), bool) and isinstance(r.get('bootguard'), bool):
+                    found.setdefault((r['bootguard'], (r['rtc_reserve'], r['rtc_in_crc'])), []).append(
+                        f"ota record {r.get('ts')}")
+    except (OSError, ValueError):
+        pass
+    if not found:
+        return None, None, f'no build config of the running {version} (fleet-keep sidecar or ota-owners record)'
+    if len(found) > 1:
+        return None, None, f'build configs of the running {version} disagree: ' + '; '.join(
+            f'{v} in {", ".join(w)}' for v, w in found.items())
+    (guard, lay), where = next(iter(found.items()))
+    return guard, lay, where[-1]
+
+
+def retain_sym(syms):
+    """(section, addr, size) of ESP-IDF's retained RTC record (where the guard record lives) in rtc_symbols()."""
+    return next((v for k, v in (syms or {}).items() if k.startswith('s_bootloader_retain_mem')), None)
+
+
+def bootguard_refuse(args, name, why):
+    print(f'⛔  {name}: bootguard: {why}. Such an app never clears the crash count: every software restart '
+          f'counts as a crash, and a bootloader built with ACTION_DOWNLOAD parks the chip at the limit')
+    if getattr(args, 'allow_bootguard_mismatch', False):
+        print('   --allow-bootguard-mismatch: going ahead')
+        return True
+    print('   rebuild with esp-bootguard (CMake prints `esp-bootguard: <dir>`) and the same reserve, '
+          'or pass --allow-bootguard-mismatch')
+    args.would_refuse = True
+    return False
+
+
+def image_bootguard(args):
+    """build_bootguard() of the image, read once (the build dir may be reconfigured during the push)."""
+    if not hasattr(args, 'bg'):
+        args.bg = build_bootguard(build_config(args.bin)[0])
+    return args.bg
+
+
+def bootguard_check(args, name, before, rtc=None):
+    """App image vs the device's bootguard bootloader. `bootguard: on` means a guarded bootloader whose record
+    layout is the running app's. Refuses (False) when the image then lacks the component or uses another record
+    layout; prints UNVERIFIED when it cannot tell. `rtc`: rtc_layout_check()'s symbol maps (ELF fallback)."""
+    bl, state = before.get('bootloader') or '?', before.get('bootguard')
+
+    def unverified(why, ask=False):
+        print(f'⚠️  bootguard: UNVERIFIED ({why})')
+        return confirm('bootguard unverified', args) if ask else True
+
+    if state is None:
+        return unverified(f'no bootguard line in bootinfo: the running app lacks the component, bootloader {bl}')
+    if state == 'none':
+        print(f"⚠️  {name}: bootguard: the running app reports no record: its RTC reserve differs from the "
+              f"bootloader's ({bl}), or the bootloader is stock. Under a guarded bootloader every software "
+              f"restart counts as a crash now")
+        return unverified('device says no record, the bootloader layout is unknown')
+    if state != 'on':
+        return unverified(f'device says {state}: a record but no guarded hand-over this boot, bootloader {bl}')
+    img_guard, img_lay = image_bootguard(args)
+    if img_guard is None:
+        return unverified(f'the device runs a guarded bootloader; {build_config_hint(args.bin)}', ask=True)
+    if not img_guard:
+        return bootguard_refuse(args, name, 'the device runs a guarded bootloader and the image lacks the '
+                                            'bootguard component (CONFIG_BOOTGUARD_ENABLE unset)')
+    run_guard, run_lay, src = running_bootguard(before['version'])
+    if run_lay is not None and run_guard:
+        if run_lay != img_lay:
+            return bootguard_refuse(args, name, f'image RTC {fmt_rtc_layout(img_lay)}, bootloader '
+                                                f'{fmt_rtc_layout(run_lay)} (the running app\'s, {src})')
+        print(f"{name}: bootguard: ok (guarded bootloader {bl}; the image links the component, "
+              f"{fmt_rtc_layout(img_lay)} as the running app, {src})")
+        return True
+    if run_lay is not None:
+        src = f'the config of the running {before["version"]} ({src}) has no bootguard, the device says on'
+    rtc = rtc or {}
+    old, new = retain_sym(rtc.get('old')), retain_sym(rtc.get('new'))
+    if old and new and rtc.get('builds', 1) == 1:
+        if old[1:] != new[1:]:
+            return bootguard_refuse(args, name, f'the image keeps the retained record at 0x{new[1]:08x}+{new[2]}, '
+                                                f'the bootloader at 0x{old[1]:08x}+{old[2]} (the running app\'s '
+                                                f'archived ELF)')
+        print(f"{name}: bootguard: ok (guarded bootloader {bl}; the image links the component, retained record "
+              f"at 0x{new[1]:08x}+{new[2]} as the running app's archived ELF; CRC coverage not compared)")
+        return True
+    elf = 'several archived builds share the running version' if old and new else 'no archived ELF compared'
+    return unverified(f'layout of the guarded bootloader {bl} unknown: {src}; {elf}', ask=True)
+
+
+def bootloader_bootguard_check(args, name, before):
+    """--bootloader: the new bootloader vs the running app. Refuses (False) when a guarded bootloader's record
+    layout differs from the app's (with a smaller app reserve the app's RTC timer data also overwrites the
+    record) or it guards an app without the component; prints UNVERIFIED when it cannot tell."""
+    bl_guard, bl_lay = build_bootguard(build_config(args.bin)[0])
+    if bl_guard is None:
+        print(f'⚠️  bootguard: UNVERIFIED (no build config for the bootloader: {build_config_hint(args.bin)})')
+        return confirm('bootguard unverified', args)
+    if bl_guard and before.get('bootguard') is None:
+        return bootguard_refuse(args, name, 'the new bootloader is guarded and the running app has no bootguard '
+                                            'line (it lacks the component)')
+    run_guard, run_lay, src = running_bootguard(before['version'])
+    if run_lay is not None and run_guard is False and before.get('bootguard') is not None:
+        run_lay, src = None, f'the config of the running {before["version"]} ({src}) has no bootguard, the ' \
+                             f'device prints a bootguard line'
+    if run_lay is None:
+        print(f'⚠️  bootguard: UNVERIFIED (new bootloader {fmt_rtc_layout(bl_lay)}, running app unknown: {src})')
+        return confirm('bootguard unverified', args)
+    if run_lay != bl_lay:
+        why = (f'new bootloader RTC {fmt_rtc_layout(bl_lay)}, running app {fmt_rtc_layout(run_lay)} ({src}): '
+               f'they place the record differently')
+        if bl_guard:
+            return bootguard_refuse(args, name, why)
+        print(f'⚠️  {name}: bootguard: {why} (stock bootloader: nothing counts crashes)')
+        return True
+    print(f"{name}: bootguard: ok (new bootloader {'guarded' if bl_guard else 'stock'}, {fmt_rtc_layout(bl_lay)} "
+          f"as the running app, {src})")
+    return True
 
 
 def norm(lines):
@@ -826,7 +966,7 @@ def device_lock_check(args, name, run=subprocess.run):
 
 
 def preflight(args, con, tap, name, image, before):
-    """guards() plus device lock, activity, RTC layout and the last OTA record. Returns False to stop."""
+    """guards() plus device lock, activity, RTC layout, bootguard and the last OTA record. Returns False to stop."""
     ok = device_lock_check(args, name)
     print_channel_mentions(name)
     ok = guards(args, con, image, before, name) and ok
@@ -847,7 +987,9 @@ def preflight(args, con, tap, name, image, before):
         print(f'⚠️  {b}: the reboot interrupts it')
     if busy:
         ok = confirm(', '.join(busy), args) and ok
-    rtc_layout_check(name, before['version'], args.bin, args.snap)
+    rtc = {}
+    rtc_layout_check(name, before['version'], args.bin, args.snap, rtc)
+    ok = bootguard_check(args, name, before, rtc) and ok
     prev = last_record(name)
     if prev:
         print(f"{name}: last OTA record {prev.get('ts')} {prev.get('version')} by "
@@ -1178,6 +1320,8 @@ def ota_device(args, name, image, servers, gw, locks, addr=None):
                      device=name, who=args.who, method=f'ota-{args.via}', from_version=before['version'],
                      version=image['version'], bin_sha256=args.bin_sha, git=image_git_sha(image['version']),
                      dirty=args.dirt, result=None)
+        g, lay = image_bootguard(args)
+        entry.update(bootguard=g, rtc_reserve=lay and lay[0], rtc_in_crc=lay and lay[1])
         result, text, after, t_ota, log = 'failed', '', None, 0.0, None
         tries = 1 + max(0, args.retries)
         for n in range(tries):
@@ -1300,6 +1444,7 @@ def ota_bootloader(args, name, bl, servers, gw, locks, addr=None):
             print('⛔  the running image is not confirmed yet (PENDING_VERIFY): the device refuses a bootloader OTA')
             args.would_refuse = True
             ok = False
+        ok = bootloader_bootguard_check(args, name, before) and ok
         print('⚠️  the final copy rewrites the bootloader region in place: a reset or power loss during it '
               '(about half a second) leaves the device unbootable until it is reflashed over serial. '
               'The device refuses unless conversion was stopped with `dc 0`.')
@@ -1458,6 +1603,10 @@ def parse_args(argv=None):
     ap.add_argument('--yes', action='store_true',
                     help='accept the guard prompts (plant-sim image, unconfirmed running image, '
                          'rect-cal/sweep/balance in progress, ...; not the bootloader prompt)')
+    ap.add_argument('--allow-bootguard-mismatch', action='store_true',
+                    help='push an image that does not match the device\'s bootguard bootloader (no guard component, '
+                         'another RTC reserve; with --bootloader: a reserve other than the running app\'s); --yes '
+                         'does not cover this')
     ap.add_argument('--allow-driver-change', action='store_true',
                     help='push even if the gate driver differs or is unverified')
     ap.add_argument('--gw', default=default_gateway(),
@@ -1507,6 +1656,7 @@ def load_image(args):
         print('refusing: the ELF must be archived before the push')
         return None
     args.img, args.bin_sha = args.snap.bin, args.snap.bin_sha256
+    image_bootguard(args)
     image = read_local_app_desc(args.img)
     if not image:
         print(f'{args.bin}: missing or no app descriptor')
