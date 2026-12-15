@@ -178,10 +178,10 @@ No reboot (uptime rises in every row). The havan console log covers bench139c on
 no alloc-failure or panic line there; the hours before are unchecked. Min-ever fell in small steps over the first 1.6 h (20.5 → 18.6 KB), then
 by 2.0 KB once between the 14:39Z BLE session and the 14:44Z reading (INTERNAL and DMA by the same amount), and stayed
 unchanged for the last 4.32 h. Gate (min-ever ≥ 10 KB over ≥ 6 h, feature on): met with 6.5 KB to spare over
-5.94 h, 205 s short of the 6 h; whether that counts is Fab's call. It qualifies a scanning client only.
+5.94 h, 205 s short of the 6 h; accepted as passed (Fab, 2026-12-15). It qualifies a scanning client only.
 
 Not covered: a BMS that actually connects and streams (the client only scanned), BLE OTA during the soak, `tasks`
 high-water after the run (bench restored to A2 straight away), Wi-Fi loss. fry/flat already run BLE 5.0 off and
 `mdns=0` without BLE_BMS (1794 from 15:00 CET, 1805 from 20:05; `mppt.heap_min` flat 27.1 / fry 27.6 KB at 20:15 CET;
 that field is `MALLOC_CAP_DEFAULT`, the soak's figures are INTERNAL, so it does not track this gate directly).
-BLE_BMS on the fleet is Fab's call: their ANT BMS accepts one central, which batmon on havan holds today.
+BLE_BMS on the fleet: not yet (Fab, 2026-12-15); their ANT BMS accepts one central, which batmon on havan holds today.
