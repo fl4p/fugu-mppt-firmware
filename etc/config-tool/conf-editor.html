@@ -2225,6 +2225,16 @@ function gateConflict(){
         if (!Number.isInteger(n) || n<0 || n>255) return `Choose a valid GPIO for ${key}.`;
       }
     }
+    const ext = fileOf("extport.conf");
+    if (ext && gpioNumber(pinValue(ext,"enabled")) > 0 && pinValue(ext,"mode")==="vedirect") {
+      const gate = pinValue(f,"pwm_driver_logic")==="InEn" ? ["pwm_en"] : ["pwm_enable_pin","pwm_sd"];
+      for (const key of [...gate,"bflow_enable_pin","bflow_en","bflow_sd"]) {
+        const value = pinValue(f,key), gpio = gpioNumber(value);
+        if (!pinAssigned(key,value) || !(gpio >= 0 && gpio < 255)) continue;
+        for (const role of ["tx_pin","rx_pin"])
+          if (gpio===gpioNumber(pinValue(ext,role))) return `${key} shares GPIO ${gpio} with extport.conf ${role}.`;
+      }
+    }
     for (const group of pinGroups){
       const assigned = group.filter(k=>pinAssigned(k,pinValue(f,k)));
       if (assigned.length>1) return `board.conf has both ${assigned.join(" and ")} set. Clear one to continue.`;
@@ -2236,17 +2246,17 @@ function gateConflict(){
       }
       if (pin==="pwm_enable_pin" && pinValue(f,"pwm_driver_logic")!=="HiLi") return `${pin} requires HiLi.`;
       if (!v) return `Set ${pin} or clear ${level}.`;
-      if (valueProblem(pin,v,path) || Number(v)<0 || Number(v)>=255) return `Choose a valid GPIO for ${pin}.`;
+      if (valueProblem(pin,v,path) || gpioNumber(v)<0 || gpioNumber(v)>=255) return `Choose a valid GPIO for ${pin}.`;
       if (!["high","low"].includes(l)) return `Choose high or low for ${level}.`;
       const wiring = pinValue(f,"pwm_driver_logic")==="InEn" ? ["pwm_in","pwm_en"] : ["pwm_hi","pwm_li","pwm_sd"];
       const roles = [...wiring,"i2c_sda","i2c_scl","ina226_alert","ads_alert","fan_pwm","led_WS2812",
                      "led_simple","lv_pgood","pwm_fault_pin","pwm_sync_pin"];
-      if (pin==="pwm_enable_pin") roles.push("bflow_enable_pin",...(Number(v)===0 ? [] : ["bflow_en","bflow_sd"]));
+      if (pin==="pwm_enable_pin") roles.push("bflow_enable_pin",...(gpioNumber(v)===0 ? [] : ["bflow_en","bflow_sd"]));
       for (const role of roles) {
         if (!lineOf(f.model,role) && !pinValue(f,role)) continue;
         const assigned = gpioNumber(pinValue(f,role));
         if (!Number.isInteger(assigned) || assigned<0 || assigned>255) return `Choose a valid GPIO for ${role}.`;
-        if (assigned===Number(v)) return `${pin} shares GPIO ${assigned} with ${role}.`;
+        if (assigned===gpioNumber(v)) return `${pin} shares GPIO ${assigned} with ${role}.`;
       }
     }
   }
@@ -3397,7 +3407,9 @@ function pendingCommands(){
 // before changing any wiring; it can still accept edits to legacy-only boards.
 const BOARD_PIN_ARGS = {pwm_driver_logic:"logic", pwm_hi:"hi", pwm_li:"li", pwm_in:"in", pwm_en:"en",
   pwm_sd:"sd", pwm_enable_pin:"gate", pwm_enable_level:"gate_on", bflow_en:"bf_en", bflow_sd:"bf_sd",
-  bflow_enable_pin:"bf", bflow_enable_level:"bf_on"};
+  bflow_enable_pin:"bf", bflow_enable_level:"bf_on", i2c_sda:"sda", i2c_scl:"scl",
+  ina226_alert:"ina", ads_alert:"ads", fan_pwm:"fan", led_WS2812:"rgb", led_simple:"led",
+  lv_pgood:"pg", pwm_fault_pin:"fault", pwm_sync_pin:"sync", panel_en:"panel_en", panel_sd:"panel_sd"};
 function gpioNumber(v){
   if (/^0[0-7]+$/.test(v)) return parseInt(v,8);
   return /^(0b[01]+|0x[0-9a-fA-F]+|[+-]?(0|[1-9]\d*))$/.test(v) ? Number(v) : NaN;
@@ -3410,7 +3422,11 @@ function deviceWrites(changes){
     const v=c.cur.trim(), n=gpioNumber(v);
     return {...c, stored:Number.isInteger(n) ? String(n) : v};
   });
-  const command = "board-pins "+fields.map(c=>BOARD_PIN_ARGS[c.key]+"="+c.stored).join(" ");
+  let command = "board-pins "+fields.map(c=>BOARD_PIN_ARGS[c.key]+"="+c.stored).join(" ");
+  if (command.length>127) {
+    const values = new Map(fields.map(c=>[c.key,c.stored]));
+    command = "board-pins @"+Object.keys(BOARD_PIN_ARGS).map(key=>values.get(key) ?? "-").join(",");
+  }
   const batch = {...pins[0], str:command, label:"board.conf enable pins", fields};
   return changes.flatMap(c=>c===pins[0] ? [batch] : pins.includes(c) ? [] : [c]);
 }
@@ -3472,7 +3488,7 @@ async function pushCommands(target, cmds){
           c.str = `set-config ${c.base} ${c.key} ${c.cur}`; c.when = "reboot"; c.svc = null;
           r = await send();
         }
-        if (!r){ failed.push(c.label); continue; }
+        if (!r){ failed.push(c.label); if (c.fields) break; continue; }
         for (const field of c.fields || [c]){
           if (field.del) delete field.f.original[field.key];
           else {
@@ -3493,6 +3509,7 @@ async function pushCommands(target, cmds){
       } catch(e){
         ulLine("resp err", `(no marker after ${e.message}; ${lines.length} line(s) received)`);
         failed.push(c.label+" ("+e.message+")");
+        if (c.fields) break;
       }
     }
   } catch(e){

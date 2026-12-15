@@ -130,7 +130,7 @@ The following keys set this converter's output current and the pack current of a
 
 | key                 | unit | type  | default    | description                                                    |
 |---------------------|------|-------|------------|----------------------------------------------------------------|
-| `iout_max`          | A    | float | 20         | This converter's output-current limit in bulk, not the battery current: loads on the bus draw from it, and with several chargers on one pack their limits add up (see [Total charge current](#total-charge-current)). The board limit `limits.conf::lv_i_max` (buck) or `limits.conf::hv_i_max` (boost) also applies. `iset` and `mqtt.conf::iout_lim_topic` replace it at runtime. Old name `ibat_max`, still read with a boot warning; both set fails setup |
+| `iout_max`          | A    | float | 20         | This converter's output-current limit in bulk, not the battery current: loads on the bus draw from it, and with several chargers on one pack their limits add up (see [Total charge current](#total-charge-current)). The board limit `limits.conf::lv_i_max` (buck) or `limits.conf::hv_i_max` (boost) also applies. `iset` and `mqtt.conf::iout_lim_topic` replace it at runtime |
 | `ibat_pack_max`     | A    | float | unset (off) | Pack charge current of all chargers on the BMS together, measured by the BMS; see [Total charge current](#total-charge-current). Needs `mqtt.conf::ibat_topic` (`conf-check` warns without it). Must be >= 1 |
 
 ### Total charge current

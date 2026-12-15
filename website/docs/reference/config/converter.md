@@ -42,10 +42,6 @@ These keys apply with `mode=pvemu`.
 | `pvemu_shade`   |      | string | (unshaded) | Shaded string: 2..6 comma-separated Isc factors in (0,1], one per substring with a bypass diode, e.g. `1,1,0.4`; `off` or absent = one panel. An invalid value fails setup. See [PV emulator](../../guide/operating-modes.md#pv-emulator) |
 | `pvemu_iout_span` |    | float | 16      | EWMA span of the Iout feedback for the curve (min 1; separate from the Iout sensor `_filt_len`) |
 
-Older firmware named these keys `pv_*` and the mode `pv`. An old key without its new name, or
-`mode=pv`, fails setup with a message naming the replacement. `etc/migrate_side_keys.py dir <dir>`
-renames them in a config directory.
-
 ## Input capacitance
 
 | key          | unit | type  | default | description                                                |

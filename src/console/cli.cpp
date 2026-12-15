@@ -3,6 +3,7 @@
 #endif
 
 #include "cli.h"
+#include "board_pins.h"
 
 #include <Arduino.h>
 
@@ -2065,8 +2066,17 @@ static void cmdSetConfig(cmd *c) {
     auto key = cc.getArg(1).getValue();
     String val = cc.getArg(2).getValue();
     for (int i = 3; i < cc.countArgs(); ++i) val += " " + cc.getArg(i).getValue();
+    ConfWriteLock lock;
     ConfFile conf{fn.c_str()};
     auto oldVal = conf.getString(key.c_str(), "");
+#if CONFIG_FUGU_WITH_EXTPORT
+    if (fn.ends_with("/extport.conf") && (key == "tx_pin" || key == "rx_pin" || key == "mode" || key == "enabled")) {
+        ConfFile proposed{"/littlefs/conf/extport.conf", true};
+        proposed.set(key.c_str(), val.c_str());
+        try { EnableGpios::checkConfiguredUart(ConfFile("/littlefs/conf/board.conf"), proposed); }
+        catch (const std::exception &e) { CMD_FAIL_RETURN("set-config: %s", e.what()); }
+    }
+#endif
     if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
         CMD_FAIL_RETURN("set-config: cannot write %s, '%s' unchanged", fn.c_str(), key.c_str());
     confEdited(fn, key);
@@ -2080,31 +2090,14 @@ static void cmdBoardPins(cmd *c) {
     Command args(c);
     ConfWriteLock lock;
     ConfFile candidate("/littlefs/conf/board.conf");
-    std::vector<std::pair<std::string,std::string>> edits;
     if (!candidate || !args.countArgs()) CMD_FAIL_RETURN("board-pins: expected pin edits and an existing board.conf");
-    for (int i = 0; i < args.countArgs(); ++i) {
-        std::string arg = args.getArg(i).getValue().c_str();
-        auto eq = arg.find('=');
-        const auto name = arg.substr(0, eq);
-        static constexpr std::pair<const char *, const char *> keys[] = {
-            {"logic","pwm_driver_logic"}, {"hi","pwm_hi"}, {"li","pwm_li"}, {"in","pwm_in"},
-            {"en","pwm_en"}, {"sd","pwm_sd"}, {"gate","pwm_enable_pin"}, {"gate_on","pwm_enable_level"},
-            {"bf_en","bflow_en"}, {"bf_sd","bflow_sd"}, {"bf","bflow_enable_pin"}, {"bf_on","bflow_enable_level"}
-        };
-        auto match = std::find_if(std::begin(keys), std::end(keys), [&](auto &k) { return name == k.first; });
-        if (match == std::end(keys) || eq == std::string::npos) CMD_FAIL_RETURN("board-pins: expected pin name=value");
-        const std::string key = match->second;
-        auto val = arg.substr(eq + 1);
-        if (val.find_first_of("#=\r\n") != std::string::npos || val.size() > 16)
-            CMD_FAIL_RETURN("board-pins: invalid value");
-        for (const auto &edit : edits) if (edit.first == key) CMD_FAIL_RETURN("board-pins: duplicate key");
-        if (val.empty()) candidate.erase(key);
-        else candidate.set(key, val);
-        edits.emplace_back(key, val);
-    }
-    try { checkEnablePinRoles(candidate); }
-    catch (const std::exception &e) { CMD_FAIL_RETURN("board-pins: %s", e.what()); }
-    if (!candidate.patch(edits)) CMD_FAIL_RETURN("board-pins: could not replace board.conf");
+    try {
+        const ConfFile ext{"/littlefs/conf/extport.conf", true};
+        BoardPinEdits edits;
+        for (int i = 0; i < args.countArgs(); ++i)
+            applyBoardPinEdit(candidate, edits, args.getArg(i).getValue().c_str());
+        saveBoardPins(candidate, edits, ext);
+    } catch (const std::exception &e) { CMD_FAIL_RETURN("board-pins: %s", e.what()); }
 }
 
 // del-config <file> <key>  — remove a key; the whole line (incl. inline comment) is deleted.

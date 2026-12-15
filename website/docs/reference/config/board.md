@@ -39,32 +39,7 @@ The mock, simulator and dry-run profiles under `config/lab/` set `skip_assert=1`
 | `ina226_alert`          | GPIO | int    | —       | INA226 ALERT pin, required with the `ina226` backend (unset fails INA226 init) |
 | `ina226_addr`           |      | int    | 0x40    | INA226 I2C address                             |
 | `ads_alert`             | GPIO | int    | —       | ADS1x15 ALERT/RDY pin, required with the `ads1115`/`ads1015` backend (unset fails ADS init) |
-| `adc_freq`              | Hz   | int    | 3000    | Tick rate of both mock ADC backends, `fake` and `vconv` (every channel is sampled each tick); [`vconv.conf::adc_freq`](vconv.md) overrides it in a vconv build. Formerly `adc_fake_freq`; that key alone fails setup |
-
-### INA226 key prefix
-
-The INA226 keys were spelled `ina22x_*`. They now use the part number, matching the `ina226` ADC
-backend and the `ADC_INA226` driver:
-
-| Old key               | New key                | File          |
-|-----------------------|------------------------|---------------|
-| `ina22x_alert`        | `ina226_alert`         | `board.conf`  |
-| `ina22x_addr`         | `ina226_addr`          | `board.conf`  |
-| `ina22x_resistor`     | `ina226_resistor`      | `sensor.conf` |
-| `ina22x_conv_time_us` | `ina226_conv_time_us`  | `sensor.conf` |
-| `ina22x_ov`           | `ina226_ov`            | `sensor.conf` |
-
-An old key without its new one in either file stops setup, and the converter stays off:
-
-```
-ina22x_* was renamed to ina226_*: ina22x_alert is no longer read, use ina226_alert
-```
-
-With both set, the firmware uses the new one and logs a warning that the old one is ignored.
-
-`etc/migrate_side_keys.py dir <dir>` renames the keys in a config directory, keeping comments. For a
-live board, capture `get-config board.conf` and `get-config sensor.conf`, then run
-`etc/migrate_side_keys.py live board.log`. The script also moves board measurement settings to sensor.conf.
+| `adc_freq`              | Hz   | int    | 3000    | Tick rate of both mock ADC backends, `fake` and `vconv` (every channel is sampled each tick); [`vconv.conf::adc_freq`](vconv.md) overrides it in a vconv build |
 
 ## Gate driver
 

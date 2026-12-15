@@ -64,6 +64,25 @@ test('board pin checks match firmware for GPIO aliases, blank entries and active
   assert.equal(blank.gateConflict(),'');
 });
 
+test('a gate and fan pin swap is one device write', async () => {
+  const w = await boardWith('pwm_driver_logic=HiLi\npwm_enable_pin=47\npwm_enable_level=high\nfan_pwm=40\n');
+  edit(w,'pwm_enable_pin','40'); edit(w,'fan_pwm','47');
+  assert.equal(w.gateConflict(),'');
+  const writes = w.deviceWrites(w.pendingCommands());
+  assert.equal(writes.length,1);
+  assert.match(writes[0].str,/\bgate=40\b/);
+  assert.match(writes[0].str,/\bfan=47\b/);
+});
+
+test('VE.Direct TX and RX cannot claim an active enable pin', async () => {
+  const {window:w} = await loadEditor();
+  for (const role of ['tx_pin','rx_pin']) {
+    w.load(mk({'conf/board.conf':'pwm_driver_logic=HiLi\npwm_enable_pin=47\npwm_enable_level=high\n',
+      'conf/extport.conf':`enabled=1\nmode=vedirect\n${role}=47\n`}), 'demo');
+    assert.match(w.gateConflict(),new RegExp('GPIO 47.*'+role));
+  }
+});
+
 test('a complete set of pin edits fits the USB and BLE console line', async () => {
   const w = await boardWith('pwm_driver_logic=HiLi\npwm_enable_pin=47\npwm_enable_level=low\n');
   const f = w._state.files['conf/board.conf'];
@@ -75,6 +94,18 @@ test('a complete set of pin edits fits the USB and BLE console line', async () =
   assert.equal(write.fields.length,keys.length);
   assert.ok(write.str.length<=127,write.str);
   assert.ok(write.str.includes('gate=254'));
+});
+
+test('all board ownership edits fit together, including disabled GPIOs', async () => {
+  const w = await boardWith('pwm_driver_logic=HiLi\npwm_enable_pin=47\npwm_enable_level=low\n');
+  const f = w._state.files['conf/board.conf'];
+  const keys = Object.keys(w.eval('BOARD_PIN_ARGS'));
+  const changes = keys.map(key=>({base:'board.conf',f,key,cur:key.endsWith('logic') ? 'HiLi' :
+      key.endsWith('level') ? 'high' : '0b11111111'}));
+  const [write] = w.deviceWrites(changes);
+  assert.equal(write.fields.length,keys.length);
+  assert.ok(write.str.length<=127,write.str);
+  assert.equal(write.str.slice('board-pins @'.length).split(',')[keys.indexOf('fan_pwm')], '255');
 });
 
 test('existing shutdown pins keep their assignments until explicitly replaced', async () => {

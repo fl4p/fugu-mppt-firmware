@@ -71,6 +71,24 @@ test('pin and polarity change are confirmed together, including after a rejected
   assert.deepEqual(sent(window).filter(s=>s.includes('board-pins')), Array(2).fill('board: board-pins gate_on=low gate=47'));
 });
 
+test('a refused fan and gate swap keeps both edits pending for retry', async () => {
+  const {window} = await loadEditor();
+  let reject = true;
+  mqttDevices(window, {board:{'board.conf':{pwm_driver_logic:'HiLi',pwm_enable_pin:'47',
+    pwm_enable_level:'high',fan_pwm:'40'}}},
+    {test: msg => reject && String(msg).startsWith('board-pins ')});
+  await window.mqttConnectAndImport('board');
+  showTab(window,'conf/board.conf');
+  edit(window,'pwm_enable_pin','40'); edit(window,'fan_pwm','47');
+  await window.uploadChanged({reviewed:true});
+  assert.equal(window.pendingCount(),2);
+  assert.ok(sent(window).every(s=>!s.includes('set-config board.conf')));
+  reject = false;
+  await window.uploadChanged({reviewed:true});
+  assert.equal(window.pendingCount(),0);
+  assert.equal(sent(window).filter(s=>s.includes('board-pins ')).length,2);
+});
+
 test('enabled/log_level go as svc commands; the review lists exactly what is sent', async () => {
   const window = await connected();
   showTab(window, 'conf/tele.conf');

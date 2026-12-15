@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cmath>
+#include <optional>
+#include "pwm/enable_pin.h"
 #include <cstring>
 #include <driver/gpio.h>
 #include <driver/uart.h>
@@ -25,6 +27,7 @@ class ExtPortService : public Service {
     uint16_t _pid = 0;
     uint16_t _refused = 0; // first foreign RX byte + 1 (0 = none)
     bool _installed = false;
+    std::optional<EnableGpios> _enableGpios;
     uint32_t _blocks = 0, _lastMs = 0;
     char _ser[12]{};
 
@@ -41,7 +44,8 @@ class ExtPortService : public Service {
     }
 
     void release() {
-        if (_installed) uart_driver_delete(PORT);
+        if (!_installed) return;
+        uart_driver_delete(PORT);
         _installed = false;
         if (_tx >= 0) gpio_reset_pin((gpio_num_t) _tx);
         if (_rx >= 0) gpio_reset_pin((gpio_num_t) _rx);
@@ -131,6 +135,8 @@ protected:
             ESP_LOGE(_name, "tx_pin missing or invalid");
             return false;
         }
+        if (!_enableGpios) throw std::runtime_error("extport: board GPIO assignments unavailable");
+        _enableGpios->checkUart(_tx, _rx);
         if (_rx < 0) ESP_LOGW(_name, "no rx_pin: wrong-adapter guard off");
         uint8_t mac[6];
         esp_efuse_mac_get_default(mac);
@@ -167,6 +173,8 @@ protected:
     }
 
 public:
+    void setEnableGpios(EnableGpios pins) { _enableGpios = pins; }
+
     ExtPortService() : Service("extport", "/littlefs/conf/extport.conf", /*requiresNetwork*/ false,
                                /*enabledDefault*/ false) {}
 

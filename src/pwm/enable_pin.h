@@ -39,6 +39,14 @@ struct EnablePin {
 
     static EnablePin backflow(const ConfFile &boardConf) {
         const bool present = boardConf.has("bflow_enable_pin") || boardConf.has("bflow_enable_level");
+        // A canonical pair supersedes both generations of legacy keys.
+        if (!present) {
+            for (auto k : {"en", "sd"}) {
+                const std::string o = std::string("panel_") + k, n = std::string("bflow_") + k;
+                if (boardConf.has(o) && !boardConf.has(n))
+                    throw std::runtime_error("board.conf: " + o + " was renamed to " + n);
+            }
+        }
 #if CONFIG_FUGU_WITH_VCONV
         if (!present) return {}; // older simulator profiles ignore physical switch pins
 #endif
@@ -104,3 +112,31 @@ inline void checkEnablePinRoles(const ConfFile &board) {
         }
     }
 }
+
+// Snapshot the physical enable assignments at boot. Editing board.conf does not
+// release a live GPIO; UART restarts must keep using the same snapshot.
+struct EnableGpios {
+    long gate;
+    long backflow;
+
+    static EnableGpios fromBoard(const ConfFile &board) {
+        long gate = EnablePin::hili(board).gpio;
+        if (board.getString("pwm_driver_logic", "") == "InEn")
+            gate = board.getByte("pwm_en");
+        return {gate, EnablePin::backflow(board).gpio};
+    }
+
+    void checkUart(long tx, long rx) const {
+        for (long gpio : {gate, backflow})
+            if (gpio >= 0 && gpio < 255 && (gpio == tx || gpio == rx))
+                throw std::runtime_error("extport: " + std::string(gpio == tx ? "tx_pin" : "rx_pin") +
+                                         " shares enable GPIO " + std::to_string(gpio));
+    }
+
+    static void checkConfiguredUart(const ConfFile &board, const ConfFile &ext) {
+        if (ext.getByte("enabled", 0) && ext.getString("mode", "off") == "vedirect") {
+            if (!board) throw std::runtime_error("extport: board GPIO assignments unavailable");
+            fromBoard(board).checkUart(ext.getLong("tx_pin", -1), ext.getLong("rx_pin", -1));
+        }
+    }
+};
