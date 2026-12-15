@@ -11,6 +11,7 @@
 # FUGU_IDF selects another IDF directory name (default idf6.0.3).
 # Enables ccache for idf.py when installed (IDF_CCACHE_ENABLE=0 to opt out).
 # An ESPPORT already set is kept; otherwise the first USB serial port is picked (pass -p with 2+ boards).
+# On Apple Silicon it warns when cmake or ninja on PATH has no arm64 build.
 
 if [ -n "${ZSH_VERSION:-}" ]; then
     eval '_fugu_src=${(%):-%x}'
@@ -56,6 +57,20 @@ else
         echo "  git -C '$_fugu_root' -c protocol.file.allow=always submodule update --init --recursive --force" >&2
     fi
     unset _fugu_bad
+
+    # An x86_64-only cmake/ninja on PATH (old Intel Homebrew, IDF's own copies not installed) runs IDF's
+    # Python under Rosetta, which then fails to load its arm64 modules during configure.
+    if [ "$(uname -sm)" = "Darwin arm64" ]; then
+        for _fugu_t in cmake ninja; do
+            _fugu_w=$(command -v "$_fugu_t") || continue
+            case " $(lipo -archs "$_fugu_w" 2>/dev/null) " in
+                *" arm64 "* | *" arm64e "* | "  ") ;;
+                *) echo "idf-export.sh: $_fugu_t is $_fugu_w (no arm64); configure will fail. Run:" \
+                        "python3 \"\$IDF_PATH/tools/idf_tools.py\" install cmake ninja, then source idf-export.sh again" >&2 ;;
+            esac
+        done
+        unset _fugu_t _fugu_w
+    fi
 
     if [ -z "${ESPPORT:-}" ]; then
         ESPPORT=$(find /dev -maxdepth 1 \( -name 'cu.usbmodem*' -o -name 'cu.usbserial*' \) 2>/dev/null | sort | head -n1)
