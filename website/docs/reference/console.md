@@ -155,7 +155,7 @@ Hardware and runtime parameters live in `.conf` files on the device's littlefs p
 
 | Command | Description |
 | --- | --- |
-| `board-pins key=value …` | Save PWM and backflow wiring together. For example, `board-pins gate=47 gate_on=low bf=40 bf_on=high`. Use `logic`, `hi`, `li`, `in`, and `en` for the driver logic and switching inputs. An empty value removes the setting. Restart to apply. |
+| `board-pins key=value …` | Save board GPIO and enable-level changes together. For example, `board-pins gate=47 gate_on=low bf=40 bf_on=high`. Use `logic`, `hi`, `li`, `in`, and `en` for the driver logic and switching inputs. For a gate/fan swap, use one command such as `board-pins gate=40 fan=47`. An empty value removes the setting. Restart to apply. |
 | `set-config <file> <key> <value>` (alias `setc`) | Set a key in a config file and persist it to flash. |
 | `del-config <file> <key>` (alias `delc`) | Remove a key; the whole line, including any inline comment, is deleted. |
 | `get-config <file> [<key>]` (alias `getc`) | Print a single key, or dump every key if `<key>` is omitted. |
@@ -186,8 +186,7 @@ conf-check
 ```
 
 `sensor.conf` and `limits.conf` name their voltage and current keys by board side (`lv_i_max`,
-`lv_v_filt_len`); `converter.conf::topo` maps the sides to roles. A config from older firmware with role keys fails
-setup at boot until it is migrated; see [Migrating from role keys](config/sensor.md#migrating-from-role-keys).
+`lv_v_filt_len`); `converter.conf::topo` maps the sides to roles.
 
 ### Staged config changes
 

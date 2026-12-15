@@ -47,11 +47,3 @@ wired-sync follower or while a `pwm-freq` change is pending, and while it runs i
 | `hw_only`   |      | bool   | 0       | Accept only full-IE (hw TBTT) beacons; drops short injected frames |
 | `enabled`   |      | bool   | 0       | Start the `bsync` service at boot |
 | `log_level` |      | enum   | info    | Verbosity: `error`, `warn` or `info` |
-
-## Older keys
-
-Earlier firmware read the wired-sync keys from `converter.conf` (`sync_role`, `sync_phase_deg`,
-`sync_phase_ns`) and the beacon keys from `bsync.conf`. A key left in either place fails setup
-and names its new place, unless `sync.conf` holds the same value; then setup only warns.
-`etc/migrate_side_keys.py` moves them: `dir` for a conf directory, `live` for the console commands
-that migrate a running board in two steps around the update.

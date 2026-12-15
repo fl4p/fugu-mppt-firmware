@@ -36,11 +36,11 @@ bool confStageValidate(const char *tag, const std::vector<std::string> &names, c
 bool confStageApply(const char *tag, const std::vector<std::string> &names, const char *sfx,
                     const std::vector<std::string> &removed);
 
-#ifdef CONFIG_FUGU_WITH_USB_MSC
+#ifdef ESP_PLATFORM
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
-// Held by a ConfFile rewrite, the USB-drive commit and the console stage/commit: one replaces conf files at
+// Held by a ConfFile rewrite, GPIO validation and file commits: one writer replaces conf files at
 // a time. Recursive, so a holder can rewrite a ConfFile.
 struct ConfWriteLock {
     ConfWriteLock() { xSemaphoreTakeRecursive(mtx(), portMAX_DELAY); }

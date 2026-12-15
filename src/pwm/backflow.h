@@ -28,13 +28,6 @@ public:
     std::atomic<uint8_t> lockOff{0}; // owner bits; enable(true) is refused while any is set
 
     void init(const ConfFile &pin) {
-        // panel_en/panel_sd were renamed; an old key alone fails setup (etc/migrate_side_keys.py)
-        for (auto k: {"en", "sd"}) {
-            const std::string o = std::string("panel_") + k, n = std::string("bflow_") + k;
-            if (!pin.has(o)) continue;
-            if (!pin.has(n)) throw std::runtime_error("board.conf: " + o + " was renamed to " + n);
-            ESP_LOGW("bflow", "board.conf: %s ignored, %s is set; remove %s", o.c_str(), n.c_str(), o.c_str());
-        }
         control = EnablePin::backflow(pin);
 #if CONFIG_FUGU_WITH_VCONV
         control = {}; // never drive a physical switch in the simulated plant

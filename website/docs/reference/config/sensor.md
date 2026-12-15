@@ -28,12 +28,7 @@ role, so changing the topology does not require editing `sensor.conf`:
 | `hv_i_`         | Iin                      | Iout                      |
 | `lv_i_`         | Iout                     | Iin                       |
 
-An unknown `converter.conf::topo` fails sensor setup. The firmware no longer reads the old role
-prefixes (`vin_`, `vout_`, `iin_`, `iout_`): a file that still has one fails sensor setup at boot.
-See [Migrating from role keys](#migrating-from-role-keys).
-
-The NTC channel is read only from `sensor.conf`: a `board.conf::ntc_ch` left over from earlier
-firmware fails setup when `sensor.conf` has no NTC channel.
+An unknown `converter.conf::topo` fails sensor setup. Set the NTC channel in `sensor.conf`.
 
 The `vconv` and `fake` simulators' channels are fixed by role (`src/adc/vconv.h`: 0 = Vin, 1 = Vout,
 2 = Iout, 4 = NTC; `src/adc/mock.h`), not by board side. Their profiles use the side key that plays
@@ -212,70 +207,3 @@ notch_freq=0        # 0 = no notch filter at all
 
 The firmware marks this switch as a test setting. When it is on, the boot log shows
 `Skipping ADC range and noise checks.`
-
-## Migrating from role keys
-
-Firmware before the side keys read `vin_*`, `vout_*`, `iin_*`, `iout_*` here and `vin_max`,
-`vout_max`, `iin_max`, `iout_max` in [limits.conf](limits.md). The current firmware reads only
-side keys and stops sensor or limits setup on a leftover role key, naming its replacement:
-
-```
-sensor.conf: vout_ch is no longer read; with topo=boost use hv_v_ch
-```
-
-`etc/migrate_side_keys.py` converts both files under the board's `converter.conf::topo`
-(no `topo` = buck). In a boost it also flips the sign of the current `_factor`, because side
-factors are positive for HV → LV power. `vin_min`, `iout_short`, `p_max`, `ntc_*` and
-`charger.conf::vout_max` keep their names.
-
-- Config directory (profile or backup): the script rewrites `sensor.conf` and `limits.conf` in place,
-  keeping comments and order. Already migrated files stay unchanged; a role key next to its own
-  side key is refused. `--check` only reports.
-
-  ```
-  python3 etc/migrate_side_keys.py dir config/my_board
-  ```
-
-- Live board: migrate its configs *before* the OTA to the new firmware, otherwise sensor setup
-  fails at boot. Capture `get-config converter.conf`, `get-config sensor.conf` and
-  `get-config limits.conf` into a file, then print the console commands and run them over BLE or
-  telnet:
-
-  ```
-  python3 etc/migrate_side_keys.py live board.log      # set-config ... / del-config ... lines
-  python3 etc/migrate_side_keys.py live board.log --rollback
-  ```
-
-  The `set-config` lines come first, so an interrupted run leaves the role keys in place. The old
-  firmware reads the configs only at boot, so OTA right after migrating: rebooting the old
-  firmware on migrated configs leaves it without sensors. `--rollback` prints the inverse
-  sequence. Without a captured `converter.conf`, pass `--topo buck|boost`.
-
-## Moving the INA226 keys
-
-Earlier firmware read `ina226_resistor`, `ina226_conv_time_us` and `ina226_ov` from
-[board.conf](board.md). The current firmware reads them only from `sensor.conf`. A copy left in
-`board.conf` with the same value in `sensor.conf` only logs a warning. Any other copy in
-`board.conf` stops sensor setup:
-
-```
-board.conf ina226_resistor is no longer read, move it to sensor.conf
-```
-
-The keys were also renamed from the `ina22x_*` spelling, see
-[INA226 key prefix](board.md#ina226-key-prefix).
-
-`etc/migrate_side_keys.py` moves them as well. In a config directory it cuts the lines, with
-their comments, from `board.conf` and appends them to `sensor.conf`; a key that is in both files
-with different values is refused. For a live board, add `get-config board.conf` to the capture.
-The output has two steps:
-
-1. Before the update: `set-config sensor.conf ...` for each key that `sensor.conf` lacks or holds
-   with a different value. Earlier firmware reads these keys only from `board.conf` and ignores
-   the `sensor.conf` copy.
-2. After the update, once `bootinfo` shows the new image valid: `del-config board.conf ...`.
-
-Between the two steps both files hold the same value, so either firmware boots. Deleting the
-`board.conf` copy earlier would leave earlier firmware without its shunt value at the next reboot.
-A key whose `sensor.conf` value differs from `board.conf` is printed as a warning; step 1 sets it
-to the `board.conf` value, the one earlier firmware uses, so check which value is right first.

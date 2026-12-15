@@ -27,11 +27,6 @@ A missing limit names the key and the role it plays, for example
 source, the output, and the power path, not a side, and keep their role names. The battery limit
 `charger.conf::vout_max` is also unaffected: the battery is always on the output.
 
-An old role key for one of the four side ratings fails setup at boot and names its replacement, for
-example
-`limits.conf: vout_max is no longer read; with topo=boost use hv_max`. See
-[Migrating from role keys](sensor.md#migrating-from-role-keys).
-
 The following keys set the voltage, current and power limits:
 
 | key                        | unit | type  | default | description                                       |

@@ -441,7 +441,7 @@ Rules (with the firmware source they come from):
 | board `bflow_bat` | "needs a backflow switch pin" | `src/pwm/backflow.h:38-39,86` |
 | board `bflow_bat`, `hs_clamp` | need converter.conf `topo=buck` | `src/control/mppt.h:1632`, `src/control/mppt.cpp:638` |
 
-The pin and its enable level form a pair. The level becomes visible when a GPIO is assigned. Both polarity options are explicit. Live wiring edits involving a pair use one atomic board-pins command.
+The pin and its enable level form a pair. The level becomes visible when a GPIO is assigned. Both polarity options are explicit. Live board GPIO edits involving a pair use one atomic board-pins command, including both assignments in a pin swap. The editor blocks VE.Direct TX or RX on an enable GPIO when the service is enabled.
 
 `psu_slew_down` is read in every mode (`src/control/mppt.cpp:609`), so it has no rule.
 A `target_duty_cycle` that is absent (MPPT) or outside [0,1] (ignored with an

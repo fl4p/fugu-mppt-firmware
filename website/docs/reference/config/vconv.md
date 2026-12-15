@@ -286,20 +286,3 @@ The firmware reads `vconv.conf` once at boot. The console changes part of the pl
 
 The other keys (`ring_v`, `ring_cexp`, `ring_ct`, `t_dead`, `t_hs_ext`, `t_on_ofs`, `r_hs`, `r_ls`, `t_sw`,
 `pwm_clk`, `adc_freq`, `noise_*`, `out_d_i0`, `out_d_vt`, `in_bf`, `in_bf_tau`, `in_bf_iq`, `in_bf_ho`) need a reboot. See [Console](../console.md).
-
-## Renamed keys
-
-Four keys were renamed so they read as what they configure and stop colliding with
-[converter.conf](converter.md)'s keys:
-
-| old key   | new key       | why                                                              |
-|-----------|---------------|------------------------------------------------------------------|
-| `isc`     | `pv_isc`      | the `pv_` family `pv_k` already used, matching converter.conf      |
-| `voc`     | `pv_voc`      | as above                                                          |
-| `c_in`    | `plant_c_in`  | the plant's capacitor, not the real board's `converter.conf::c_in` |
-| `c_out`   | `plant_c_out` | the plant's capacitor                                             |
-
-An old key without its new one stops setup and names the replacement. `vconv set` accepts only
-the new names. `etc/migrate_side_keys.py` renames them in a config directory (`dir`) and prints the
-two-step console migration for a live board (`live`), as for `bf_model` and `bf_stuck` (now
-`bflow_model` and `bflow_stuck`).

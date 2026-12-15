@@ -18,6 +18,7 @@ inline void digitalWrite(uint8_t pin, int level) { levels[pin] = level; }
 
 #include "../../src/converter/buck.h"
 #include "pwm/backflow.h"
+#include "console/board_pins.h"
 
 void assertPinState(uint8_t, bool, const char *, bool) {}
 void UART_LOG(const char *, ...) {}
@@ -76,6 +77,59 @@ int main() {
     for (auto k : {"pwm_enable_pin","pwm_enable_level"}) { auto b=valid; b.erase(k); CHECK(rejected(b)); }
     auto mixed=valid; mixed.set("pwm_sd","47"); CHECK(rejected(mixed));
     auto inen=valid; inen.set("pwm_driver_logic","InEn"); CHECK(rejected(inen));
+
+    // Exercise the same parser, final-state check and file replacement as board-pins.
+    char boardPath[] = "/tmp/fugu-board-pins-XXXXXX";
+    int boardFd = mkstemp(boardPath);
+    CHECK(boardFd >= 0);
+    if (boardFd < 0) return 1;
+    close(boardFd);
+    ConfFile persisted(boardPath);
+    CHECK(persisted.add({{"pwm_driver_logic","HiLi"},{"pwm_enable_pin","47"},
+                         {"pwm_enable_level","high"},{"fan_pwm","40"}}, true));
+    auto apply = [&](std::initializer_list<const char *> args, const ConfFile &ext) {
+        ConfFile candidate(boardPath);
+        BoardPinEdits edits;
+        try {
+            for (auto arg : args) applyBoardPinEdit(candidate, edits, arg);
+            saveBoardPins(candidate, edits, ext);
+            return true;
+        } catch (const std::runtime_error &) { return false; }
+    };
+    ConfFile ext{{"mode","vedirect"},{"enabled","1"},{"tx_pin","40"}};
+    CHECK(!apply({"gate=40","fan=47"}, ext));
+    CHECK(!apply({"gate=40"}, ConfFile{}));
+    CHECK(ConfFile(boardPath).getLong("pwm_enable_pin")==47 && ConfFile(boardPath).getLong("fan_pwm")==40);
+    ext.set("enabled","0");
+    CHECK(apply({"gate=40","fan=47"}, ext));
+    CHECK(ConfFile(boardPath).getLong("pwm_enable_pin")==40 && ConfFile(boardPath).getLong("fan_pwm")==47);
+    CHECK(!apply({"@-,-,47"}, ConfFile{}));
+    CHECK(apply({"@-,-,-,-,-,-,47,-,-,-,-,-,-,-,-,-,40,-,-,-,-,-,-,-"}, ConfFile{})); // compact encoding of the reverse swap
+    const auto livePins = EnableGpios::fromBoard(ConfFile(boardPath));
+    CHECK(apply({"gate=39"}, ConfFile{})); // file edits take effect on reboot
+    CHECK(!apply({"fan=39"}, ConfFile{})); // stale client proposes the newly occupied gate
+    CHECK(ConfFile(boardPath).getLong("fan_pwm")==40);
+    for (bool tx : {false,true}) {
+        bool refused=false;
+        try { livePins.checkUart(tx ? 47 : 4, tx ? -1 : 47); }
+        catch (const std::runtime_error &) { refused=true; }
+        CHECK(refused);
+    }
+    livePins.checkUart(39, 4);
+    unlink(boardPath);
+    for (bool high : {false,true}) {
+        const char *legacy = high ? "bflow_en" : "bflow_sd";
+        ConfFile migrated{{high ? "panel_en" : "panel_sd","40"},{legacy,"40"}};
+        BackflowDriver bf;
+        bf.init(migrated); bf.enable(true); CHECK(levels[40]==high);
+        migrated.erase(legacy);
+        CHECK(rejected(migrated));
+        migrated.set("bflow_enable_pin","40");
+        migrated.set("bflow_enable_level",high ? "high" : "low");
+        checkEnablePinRoles(migrated);
+        bf.init(migrated); CHECK(levels[40]!=high);
+        bf.enable(true); CHECK(levels[40]==high);
+    }
 
     // dI = Vout/(f L) (1 - Vout/Vin), L = 0.95 L0
     const float ir = c.rippleCurrent(60, 30);

@@ -3,6 +3,7 @@
 #endif
 
 #include "cli.h"
+#include "board_pins.h"
 
 #include <Arduino.h>
 
@@ -2054,6 +2055,28 @@ static const char *secretVal(const char *key, const char *v) {
     return *v && (isSecretKey(key) || secretCut(v) >= 0) ? "***" : v;
 }
 
+static bool boardPinSetting(const std::string &file, const char *key) {
+    return file.ends_with("/board.conf") && std::any_of(std::begin(boardPinKeys), std::end(boardPinKeys),
+        [&](const auto &pin) { return strcmp(pin.second, key) == 0; });
+}
+
+// Caller holds ConfWriteLock across reading the current files, validation and rename.
+static void saveDeviceBoardPins(ConfFile &boardConf, const BoardPinEdits &edits) {
+#if !CONFIG_FUGU_WITH_EXTPORT
+    const ConfFile ext;
+#else
+    const ConfFile ext{"/littlefs/conf/extport.conf", true};
+#endif
+    return saveBoardPins(boardConf, edits, ext);
+}
+
+static void writeSingleBoardPin(const char *key, const char *value) {
+    ConfFile boardConf{"/littlefs/conf/board.conf"};
+    BoardPinEdits edits;
+    updateBoardPin(boardConf, edits, key, value);
+    saveDeviceBoardPins(boardConf, edits);
+}
+
 // set-config <file> <key> <value...>  — value may contain spaces, so join the trailing tokens.
 //   set-config coil.conf L0 50            set-config mqtt.conf broker_uri mqtt://192.168.1.134:1882
 //   set-config limits.conf lv_i_max 35    set-config charger.conf cv_eoc 3.53
@@ -2065,9 +2088,21 @@ static void cmdSetConfig(cmd *c) {
     auto key = cc.getArg(1).getValue();
     String val = cc.getArg(2).getValue();
     for (int i = 3; i < cc.countArgs(); ++i) val += " " + cc.getArg(i).getValue();
+    ConfWriteLock lock;
     ConfFile conf{fn.c_str()};
     auto oldVal = conf.getString(key.c_str(), "");
-    if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
+#if CONFIG_FUGU_WITH_EXTPORT
+    if (fn.ends_with("/extport.conf") && (key == "tx_pin" || key == "rx_pin" || key == "mode" || key == "enabled")) {
+        ConfFile proposed{"/littlefs/conf/extport.conf", true};
+        proposed.set(key.c_str(), val.c_str());
+        try { EnableGpios::checkConfiguredUart(ConfFile("/littlefs/conf/board.conf"), proposed); }
+        catch (const std::exception &e) { CMD_FAIL_RETURN("set-config: %s", e.what()); }
+    }
+#endif
+    if (oldVal != val.c_str() && boardPinSetting(fn, key.c_str())) {
+        try { writeSingleBoardPin(key.c_str(), val.c_str()); }
+        catch (const std::exception &e) { CMD_FAIL_RETURN("set-config: %s", e.what()); }
+    } else if (oldVal != val.c_str() && !conf.add({{key.c_str(), val.c_str()}}, true))
         CMD_FAIL_RETURN("set-config: cannot write %s, '%s' unchanged", fn.c_str(), key.c_str());
     confEdited(fn, key);
     ESP_LOGI("main", "Set conf '%s:%s' = '%s' (was %s)", fn.c_str(), key.c_str(), secretVal(key.c_str(), val.c_str()),
@@ -2080,31 +2115,13 @@ static void cmdBoardPins(cmd *c) {
     Command args(c);
     ConfWriteLock lock;
     ConfFile candidate("/littlefs/conf/board.conf");
-    std::vector<std::pair<std::string,std::string>> edits;
     if (!candidate || !args.countArgs()) CMD_FAIL_RETURN("board-pins: expected pin edits and an existing board.conf");
-    for (int i = 0; i < args.countArgs(); ++i) {
-        std::string arg = args.getArg(i).getValue().c_str();
-        auto eq = arg.find('=');
-        const auto name = arg.substr(0, eq);
-        static constexpr std::pair<const char *, const char *> keys[] = {
-            {"logic","pwm_driver_logic"}, {"hi","pwm_hi"}, {"li","pwm_li"}, {"in","pwm_in"},
-            {"en","pwm_en"}, {"sd","pwm_sd"}, {"gate","pwm_enable_pin"}, {"gate_on","pwm_enable_level"},
-            {"bf_en","bflow_en"}, {"bf_sd","bflow_sd"}, {"bf","bflow_enable_pin"}, {"bf_on","bflow_enable_level"}
-        };
-        auto match = std::find_if(std::begin(keys), std::end(keys), [&](auto &k) { return name == k.first; });
-        if (match == std::end(keys) || eq == std::string::npos) CMD_FAIL_RETURN("board-pins: expected pin name=value");
-        const std::string key = match->second;
-        auto val = arg.substr(eq + 1);
-        if (val.find_first_of("#=\r\n") != std::string::npos || val.size() > 16)
-            CMD_FAIL_RETURN("board-pins: invalid value");
-        for (const auto &edit : edits) if (edit.first == key) CMD_FAIL_RETURN("board-pins: duplicate key");
-        if (val.empty()) candidate.erase(key);
-        else candidate.set(key, val);
-        edits.emplace_back(key, val);
-    }
-    try { checkEnablePinRoles(candidate); }
-    catch (const std::exception &e) { CMD_FAIL_RETURN("board-pins: %s", e.what()); }
-    if (!candidate.patch(edits)) CMD_FAIL_RETURN("board-pins: could not replace board.conf");
+    try {
+        BoardPinEdits edits;
+        for (int i = 0; i < args.countArgs(); ++i)
+            applyBoardPinEdit(candidate, edits, args.getArg(i).getValue().c_str());
+        saveDeviceBoardPins(candidate, edits);
+    } catch (const std::exception &e) { CMD_FAIL_RETURN("board-pins: %s", e.what()); }
 }
 
 // del-config <file> <key>  — remove a key; the whole line (incl. inline comment) is deleted.
@@ -2114,10 +2131,14 @@ static void cmdDelConfig(cmd *c) {
         CMD_FAIL_RETURN("del-config: expected <file> <key>");
     auto fn = confFile(cc.getArg(0).getValue());
     auto key = cc.getArg(1).getValue();
+    ConfWriteLock lock;
     ConfFile conf{fn.c_str()};
     if (!conf.has(key.c_str()))
         CMD_FAIL_RETURN("del-config: key '%s' not found in %s", key.c_str(), fn.c_str());
-    if (!conf.remove(key.c_str()))
+    if (boardPinSetting(fn, key.c_str())) {
+        try { writeSingleBoardPin(key.c_str(), ""); }
+        catch (const std::exception &e) { CMD_FAIL_RETURN("del-config: %s", e.what()); }
+    } else if (!conf.remove(key.c_str()))
         CMD_FAIL_RETURN("del-config: cannot write %s, '%s' kept", fn.c_str(), key.c_str());
     confEdited(fn, key);
     ESP_LOGI("main", "Deleted conf '%s:%s'", fn.c_str(), key.c_str());

@@ -20,6 +20,8 @@ service keys. For details, see [Service architecture](../services.md#per-service
 
 `mode`, `tx_pin`, `rx_pin` and `pid` are read when the service starts (`svc rs extport`). A failed start shows `Failed` in `svc list`, with the reason in the log.
 
+The TX and RX pins must be separate from the gate-driver and backflow enable pins. The service checks the board wiring on each start.
+
 ## Examples
 
 To send VE.Direct output, set the mode and both pins. `<tx>` and `<rx>` stand for the GPIO numbers of

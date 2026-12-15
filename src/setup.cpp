@@ -495,6 +495,9 @@ __attribute__((cold)) void setup() {
     bool enablePinsValid = false;
     try {
         checkEnablePinRoles(boardConf);
+#if CONFIG_FUGU_WITH_EXTPORT
+        if (boardConf) extPortService.setEnableGpios(EnableGpios::fromBoard(boardConf));
+#endif
         enablePinsValid = true;
         setupI2C(boardConf, noI2C);
     } catch (const std::exception &e) {
