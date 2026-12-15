@@ -161,6 +161,10 @@ bank) and inspect their joints and leads; repeat at dusk. That tests the bulk ca
 locate every in-system bias; a synchronized higher-rate capture of Vin and Iout during a probe would test the
 measurement chain.
 
+**[Second dawn run (2026-12-15)](cin-probe-dawn-2026-12-15.md).** At similar low power, flat again gave
+about half its nominal bank (0.423–0.449 mF fixed tau), while fry gave 1.366–1.377 mF. An open capacitor
+remains one possible explanation for flat.
+
 ## Simulation check (2026-12-13)
 
 mppt-sim at origin/main 8a2baf10 (`test/host-stub/mppt-sim.sh` build), scenario `wx-sun-<board>` with
