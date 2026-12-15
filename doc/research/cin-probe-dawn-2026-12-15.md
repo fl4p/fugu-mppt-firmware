@@ -3,8 +3,8 @@
 # Second cin-probe dawn run, 2026-12-15 UTC
 
 **Flat again reads about half its nominal input bank.** At 5–6 W before the probes, the fixed-lag fits
-give 0.423–0.449 mF on flat and 1.366–1.377 mF on fry. Two dawns establish repeatability under these
-conditions. A persistent measurement bias remains possible. An isolated, unpowered LCR measurement of
+give 0.423–0.449 mF on flat and 1.366–1.377 mF on fry. Both dawns show the shortfall. One run per
+setting each morning leaves repeatability poorly quantified. A persistent measurement bias remains possible. An isolated, unpowered LCR measurement of
 flat's C11 and C12 and inspection of their joints would test the open-capacitor hypothesis.
 
 ## Runs and recovery
@@ -44,20 +44,30 @@ This flag does not establish accuracy or constrain tau well, particularly for fr
 | fry 1 s | 1.366 ± 0.009 | 1.367 ± 0.009 | 4.20 ± 2.98 | 35.3/35.3 | [fixed](cin-probe/fry-20261215T080253Z.png) / [free](cin-probe/fry-20261215T080253Z-tau.png) |
 | fry 2 s | 1.377 ± 0.017 | 1.399 ± 0.104 | −11.68 ± 55.07 | 16.7/17.0 | [fixed](cin-probe/fry-20261215T080340Z.png) / [free](cin-probe/fry-20261215T080340Z-tau.png) |
 
+**Fry 2 s has an unstable joint fit.** With 4, 6, 8 and 12 bins the free-lag C estimates are
+0.827, 1.098, 1.399 and 1.361 mF respectively, all flagged reliable. Tau moves from +298 ms
+at four bins to −12 ms at eight. Leaving out one pass at a time from the eight-bin regression
+gives 1.14–1.58 mF (jackknife SE 0.355 mF). The data separate C and lag poorly. Fixed-tau C
+stays within 1.375–1.378 mF across these bin choices, conditional on the zero-lag assumption.
+
 ## Comparison with December 12
 
 The [first study](cin-probe-first-hw-2026-12-12.md#comparison-with-the-as-built-input-capacitance)
 supplies the nominal banks including ceramics and the conditional BMS factors. At similar low power,
 December 12 fixed-tau fits for 1 and 2 s were 0.431 and 0.489 mF on flat and 1.368 and 1.373 mF on fry.
-Today's shifts are −0.008 and −0.040 mF on flat and −0.002 and +0.004 mF on fry. The operating voltages
+Shifts from unrounded fits are −0.008 and −0.041 mF on flat and −0.003 and +0.004 mF on fry. The operating voltages
 and actual pass durations differ. We repeated the two slopes only, without a higher-power run.
 
 Refitting all six old records here preserved the signal verdicts in both modes. Only flat at ~18 W
 was unreliable. The two higher-power fixed-tau refits here gave 0.415 and 1.403 mF (flat and fry),
-slightly different from the first study's guard-update note (0.412 and 1.401). The reason is unresolved.
+slightly different from the first study's guard-update note (0.412 and 1.401). Replaying identical telemetry on havan
+reproduces the former pair with NumPy 2.4.6 and the latter with 1.24.2. At one turn in each run,
+successive five-point duty sums are equal. Floating-point smoothing yields a difference of order
+1e−13 in one environment and zero in the other. The sign test shifts a pass boundary by one sample.
+Neither verdict changes. All four new fixed-tau fits agree across these environments to the precision shown.
 
 Flat gives 44–47% of 0.963 mF and fry 90% of 1.523 mF at fixed tau. Applying the earlier BMS ratios
-conditionally gives flat 0.461–0.489 mF (×1.09) and fry 1.475–1.487 mF (×1.08). These factors came
+conditionally gives flat 0.461–0.489 mF (×1.09) and fry 1.475–1.488 mF (×1.08). These factors came
 from larger current steps and remain unverified here. Flat is compatible with the earlier single-bulk
 estimate of 0.493 mF. The earlier full-bank simulation with modeled conversion timing and filters
 recovered flat within 3.1%, but did not cover dawn dynamics, ESR or all hardware timing effects.
