@@ -383,6 +383,8 @@ of its 10. Sweeps interrupted the other three scans before their verdicts.
 |---|---|---|---:|---:|---:|---:|---:|
 | 2026-12-14 | fry | WRONG-PEAK | 39 | 9 | ×0.856 | 0 | 2.70 Wh |
 | 2026-12-14 | flat | NO-TEST | 40 | 10 | ×1.140 | 0 | 0.55 Wh |
+| 2026-12-15 | fry | WRONG-PEAK | 30 | 4 | ×0.629 | 0 | 3.78 Wh |
+| 2026-12-15 | flat | NO-TEST | 36 | 12 | ×0.699 | 0 | 0.03 Wh |
 
 **Fry, low hump at 08:38–08:43.** At 08:38:07 the mask was `ffF++o`: m = 3's nominal
 probe was 0.97 × 3 × 10.74 = 31.25 V and the limiter floor was 31.3 V. The fix admitted the candidate.
@@ -427,3 +429,22 @@ before the sweep, if the power met its reference condition. There is no curve at
 that it would have caught the growing hump. The larger later fry interval started around 217 W,
 above F1's 50 W threshold on fry, and the candidate that eventually won at 54.2 V was already being
 probed. Continue the morning checks for a low hump recovered by a floor probe or a repeatable timing miss.
+
+**2026-12-15, fry.** The 08:21 and 08:27 floor probes at 31.0 V gave ×0.629 and ×0.617.
+Sweeps interrupted the other two `ffF++o` scans (08:16 and 08:32). At 08:42:52 a power-doubled
+sweep interrupted `ff+++o` in probe. Its curve still favored 71.0 V / 29.5 W, with about 22 W
+at 33.2 V. The next scan at 08:48:29 used the same mask and moved from 72.1 V to the ordinary
+m = 3 probe at 33.2 V (×1.205), 2.2 V above the floor. Telemetry at 08:48:35 showed 33.4 V /
+40.8 W. The 08:53 sweep landed at 33.4 V / 45.7 W against a curve MPP of 33.9 V / 45.6 W
+without a formal verification line. Estimated loss before the move was 0.33 Wh. F1 could have
+advanced the scan by roughly half a minute if its reference condition held. The crossover time
+is unknown, so an earlier win is unproven.
+
+The two largest estimates (1.23 Wh each) came from changes between scans above fry’s 50 W
+F1 threshold. The 09:00 sweep verified 46.5 V / 92 W (+1%). At 09:05 `ff+o++` moved from
+44.8 V to 68.0 V (×1.267). At 09:14 `ffii+o` excluded m = 3 and 4 on current but tested
+m = 5 at 55.5 V (×0.847). At 09:19 `ff+++o` moved from 71.8 V to 56.0 V (×1.121).
+The 09:30 sweep verified 55.3 V / 288 W (rounded 0% deviation). The remaining estimates
+were 0.16 Wh at dawn without a scan and 0.35 and 0.49 Wh for moves to 45.2 V at 08:58
+and 68.1 V at 09:35. Totals use unrounded intervals. Scan endpoints do not establish how
+long a second peak led. Keep the floor fix and hold F1. No floor probe won on either device.
