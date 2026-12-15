@@ -85,7 +85,7 @@ static HeapLow s_lows[N_LOWS];
 static uint32_t s_lowN, s_lowDma = UINT32_MAX, s_lowInt = UINT32_MAX;
 
 IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
-    if (!spi_flash_cache_enabled()) return;
+    if (!spi_flash_cache_enabled() || xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) return;
     const uint32_t d = heap_caps_get_free_size(MALLOC_CAP_DMA), in = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     if (d >= s_lowDma && in >= s_lowInt) return;
     HeapLow l{};

@@ -3,6 +3,7 @@
   . ./idf-export.sh
   python3 test/fw_boot_qemu.py                       # dry_mock must set up ok, bad variant must fail
   python3 test/fw_boot_qemu.py --config DIR --expect ok|fail[:TEXT] [--no-build] [--run 30]
+  python3 test/fw_boot_qemu.py -B build/qemu-heaplow --defaults sdkconfig.d/heaplow   # extra overlays
 
 One build (sdkconfig.d/qemu layered, build dir build/qemu-fw); each config gets its own littlefs image,
 so changing configs needs no rebuild. After `setup() done.` the device runs --run seconds, then the
@@ -29,10 +30,11 @@ SETUP_RE = re.compile(r'setup: (ok|FAILED: .*)$')
 UPTIME_RE = re.compile(r'^uptime: (\d+) s, app ')
 
 
-def build(bdir):
+def build(bdir, extra=()):
     env = dict(os.environ, IDF_TARGET='esp32s3')
+    defaults = ';'.join(['sdkconfig.defaults', 'sdkconfig.d/qemu', *extra])
     subprocess.check_call(['idf.py', '-B', bdir, f'-DSDKCONFIG={bdir}/sdkconfig',
-                           '-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.d/qemu', 'build'], cwd=ROOT, env=env)
+                           f'-DSDKCONFIG_DEFAULTS={defaults}', 'build'], cwd=ROOT, env=env)
 
 
 def sdkconfig_val(bdir, key):
@@ -172,6 +174,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('-B', '--build-dir', default='build/qemu-fw')
     ap.add_argument('--no-build', action='store_true')
+    ap.add_argument('--defaults', action='append', default=[],
+                    help='extra sdkconfig overlay after sdkconfig.d/qemu (repeatable; use its own -B, an existing sdkconfig wins)')
     ap.add_argument('--config', help='littlefs source dir (default: the dry_mock suite)')
     ap.add_argument('--expect', default='ok', help='ok | fail[:TEXT] (with --config)')
     ap.add_argument('--run', type=float, default=30, help='seconds to run after setup() before bootinfo')
@@ -181,7 +185,7 @@ def main():
     if 'IDF_PATH' not in os.environ:
         sys.exit('IDF_PATH not set: source ./idf-export.sh first')
     if not a.no_build:
-        build(bdir)
+        build(bdir, a.defaults)
     with tempfile.TemporaryDirectory() as tmp:
         dry = os.path.join(ROOT, 'config', 'lab', 'dry_mock')
         cases = [(os.path.abspath(a.config), a.expect)] if a.config else \
