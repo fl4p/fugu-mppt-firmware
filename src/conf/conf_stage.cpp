@@ -8,6 +8,7 @@
 #include "console/cli.h"
 #include "console/logging.h"
 #include "usb/conf_drive.h"
+#include "conf/small_buf.h"
 
 bool confRequired(const std::string &name) {
     for (auto *r: CONF_REQUIRED) if (name == r) return true;
@@ -19,7 +20,7 @@ struct FileCloser {
 };
 
 bool confReadFile(const std::string &path, std::string &out, size_t budget) {
-    std::unique_ptr<FILE, FileCloser> f(fopen(path.c_str(), "rb"));
+    std::unique_ptr<FILE, FileCloser> f(smallBuf(fopen(path.c_str(), "rb")));
     if (!f) return false;
     char buf[256];
     size_t n;

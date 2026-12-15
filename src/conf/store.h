@@ -64,6 +64,7 @@
 #include <esp32-hal.h>
 #include "esp_littlefs.h"
 #include "LittleFS.h"
+#include "conf/small_buf.h"
 
 #define TAG "store" // see undef below
 
@@ -145,7 +146,7 @@ public:
                 return false;
             }
         }
-        FILE *f = fopen(fn, "r");
+        FILE *f = smallBuf(fopen(fn, "r"));
         if (!f)
             return false;
         size_t r = fread(&value, sizeof(T), 1, f);
@@ -161,10 +162,10 @@ public:
 
         // a power-loss safe way of updating a file
         // can't use fopen(..."a"), see https://stackoverflow.com/questions/5532371/does-fseek-move-the-file-pointer-to-the-beginning-of-the-file-if-it-was-opened/5532426#5532426
-        FILE *f = fopen(fn, "r+");
+        FILE *f = smallBuf(fopen(fn, "r+"));
 
         if (f == nullptr) {
-            f = fopen(fn, "w");
+            f = smallBuf(fopen(fn, "w"));
             if (f == nullptr)
                 return false;
         }

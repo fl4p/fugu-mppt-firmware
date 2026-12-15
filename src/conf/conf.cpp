@@ -1,9 +1,10 @@
 #include "conf/conf.h"
+#include "conf/small_buf.h"
 
 #define TAG "conf"
 
 ConfFile::ConfFile(const char *path, bool no_warn_if_not_open) : path(path) {
-    FILE *f = fopen(path, "r");
+    FILE *f = smallBuf(fopen(path, "r"));
     if (!f) {
         if (!no_warn_if_not_open) {
             ESP_LOGW(TAG, "cannot read ConfFile %s", path);
@@ -44,7 +45,7 @@ bool ConfFile::update(std::initializer_list<std::pair<const char *, const char *
 
 bool ConfFile::readLines_(std::vector<std::string> &lines) const {
     errno = 0;
-    FILE *f = fopen(path, "r");
+    FILE *f = smallBuf(fopen(path, "r"));
     if (!f) return errno == ENOENT;
     std::string all;
     char buf[256];
@@ -68,7 +69,7 @@ bool ConfFile::readLines_(std::vector<std::string> &lines) const {
 
 bool ConfFile::writeLines_(const std::vector<std::string> &lines) const {
     const std::string tmp = std::string(path) + CONF_FILE_STAGE_SUFFIX;
-    FILE *f = fopen(tmp.c_str(), "w");
+    FILE *f = smallBuf(fopen(tmp.c_str(), "w"));
     bool ok = f != nullptr;
     for (size_t i = 0; ok && i < lines.size(); ++i)
         ok = fputs(lines[i].c_str(), f) >= 0 && fputc('\n', f) != EOF;
@@ -156,9 +157,9 @@ bool ConfFile::rewrite_(const KV *vb, const KV *ve, bool overwrite, const char *
 }
 
 bool ConfFile::addFast(KVList values, bool overwrite) {
-    FILE *f = fopen(path, "a");
+    FILE *f = smallBuf(fopen(path, "a"));
     if (f == nullptr) {
-        f = fopen(path, "w");
+        f = smallBuf(fopen(path, "w"));
         if (f == nullptr) {
             ESP_LOGE("store", "Cannot write %s", path);
             return false;

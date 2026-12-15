@@ -6,6 +6,8 @@
 #include <dirent.h>
 #include <vector>
 
+#include "small_buf.h"
+
 #ifdef ESP_PLATFORM
 #include <esp_log.h>
 #include "lib/sha256.h"
@@ -105,7 +107,7 @@ int confHash(const char *dir, uint8_t sha[32], std::string &err,
     Sha256 all;
     for (const auto &name: names) {
         const std::string path = std::string(dir) + "/" + name;
-        FILE *f = fopen(path.c_str(), "rb");
+        FILE *f = smallBuf(fopen(path.c_str(), "rb"));
         if (!f) {
             err = "cannot read " + path;
             return -1;

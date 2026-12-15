@@ -17,6 +17,7 @@
 #include "HAMqttDevice.h"
 #include "console/logging.h"
 #include "tele/telemetry.h"
+#include "conf/small_buf.h"
 
 #define TAG "mqtt"
 
@@ -450,7 +451,7 @@ bool MqttService::init(const ConfFile &conf) {
 #if CONFIG_FUGU_WITH_HTTPS
     if (auto ca = conf.getString("ca_file", ""); !ca.empty() && brokerUri.starts_with("mqtts:")) {
         if (ca[0] != '/') ca = "/littlefs/conf/" + ca;
-        FILE *f = fopen(ca.c_str(), "r");
+        FILE *f = smallBuf(fopen(ca.c_str(), "r"));
         if (f) {
             char b[256];
             for (size_t n; (n = fread(b, 1, sizeof(b), f)) > 0 && _ca.size() < 8192;) _ca.append(b, n);
