@@ -861,3 +861,37 @@ Havan daylight watch (07:35–17:25 UTC). Influx `sweep` point 0 (MPP and landin
 Zero accepted scan moves to below 42 V followed by a return on either unit. Temporary probes that returned without an accepted move were excluded. No ADC stall, ina22x timeout, loop-latency warning or panic observed. MPPT telemetry peak lag was 2.211 ms (fry) and 0.916 ms (flat). Daylight software reboots accompanied OTA or bootloader work.
 
 The watch failed its pre-sweep move criterion. Flat stayed on the higher plateau until the reboot and subsequent sweep. There was no late scan to test whether the lowered floor would have reached the peak. Keep watching.
+
+## Scan floor shade case (2026-12-15)
+
+Fry reached the low peak before the next sweep twice. The afternoon move passes the watch criterion.
+Havan, 07:35–17:25 UTC, Influx sweep point 0 (23 fry, 18 flat), 15 s MPPT medians and console logs.
+Both moves had tracking mode 4 and no sampled limiter. No additional between-sweep drop met the 15 V
+test against the final tracking voltage.
+
+- **Fry, afternoon, build 1794.** In partial hold (`chg=3`) power fell from 113.9 W at 16:05:15
+  to 73.3 W at 16:07:30 and 43.1 W at 16:09 on the high plateau. At 16:17:32 the 32.1 V probe
+  gave only 0.692× reference power. At 16:27:15 the scan moved from 71.5 V / ~50 W to its 32.5 V
+  probe (1.140×). Tracking resumed at 33.1 V / 62.7 W by 16:27:19. That was ~22 min from the
+  start of the decline, 6 min 30 s before the 16:33:45 sweep confirmed 33.4 V / 57.5 W
+  (57.8 W landed). The decline predates evidence of a better low peak. The 16:32 scan stayed low.
+  The 26 bins before the sweep yielded ~7.24 Wh. A plateau falling linearly from 50.1 W to the
+  sweep's best higher probe (58.5 V / 44.3 W) gives 5.11 Wh, or **~2.1 Wh gained**.
+  Holding 50.1 W constant gives ~1.8 Wh gained. Changing light makes both estimates approximate.
+- **Fry, morning, charging.** Power rose from 28 to 33 W with no drop to time. At 08:48:34 the scan
+  moved from 72.1 V to 33.2 V (1.205×), 4 min 51 s before the 08:53:25 sweep found 33.9 V / 45.6 W
+  (33.4 V / 45.7 W landed). At ~7 W advantage for 144 s until the 08:50:58 backflow self-test,
+  the estimated gain was **~0.28 Wh**. Manual PWM and the subsequent sweep are excluded.
+- **Flat** had no qualifying sweep. The 16:35:48 startup sweep found 51.4 V / 103.8 W.
+  The return probes tied at 103.3 W and it landed at 39.3 V. No wasted low excursions on either
+  device. Both accepted moves below 42 V persisted to the next tracking interruption or sweep.
+
+The afternoon scan logged a 31.1 V floor and an unclamped third candidate (`ff+++o`). The 32.5 V
+probe was close to the estimated old floor (~32.7 V using the Dec 7 ratio at 26.55 V output).
+The field result confirms timely recovery with 7657c00b installed. An old-floor probe might also
+have succeeded. Retire the watch under the agreed pre-sweep move criterion.
+
+No ADC stall, INA22x timeout, loop latency warning or panic found. Peak lag was 33.278 ms on fry
+(first seen in the 13:30:30 bin after OTA) and 0.903 ms on flat. Both logged SW resets with OTA
+(fry 10:34, 13:30, 14:03, 16:39 and flat 10:23, 13:26, 13:59, 16:35). Repeated reset-reason
+reports include status reads. Fry reported 8589 s uptime at 16:26:25 and tracked through the move.
