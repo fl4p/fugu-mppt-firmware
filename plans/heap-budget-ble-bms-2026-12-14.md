@@ -83,7 +83,7 @@ Expected total from 1-4 alone: ~10 KB, with mDNS the largest single item.
 
 ## Open decisions for Fab
 
-- mDNS on fry/flat: keep, or switch off for ~5 KB?
+- mDNS on fry/flat: **decided 2026-12-15 (Fab): `wifi.conf mdns=0` is acceptable**; set it with the image that has the switch (619a58b1 on).
 - Which BLE BMS path is the target, BMS_ADV (needs ~5 KB) or BLE_BMS (needs ~10 KB)? This decides whether
   levers 5-6 are needed at all.
 
