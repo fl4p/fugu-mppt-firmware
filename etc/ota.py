@@ -72,7 +72,8 @@ RE_DL_TOOK = re.compile(r'Download took (\d+) ms \((\d+) KB/s\)')
 RE_RO_BANNER = re.compile(r'^\s*Read-only console\b')  # telnet banner, telnet.conf trusted=0
 RE_RO_REFUSED = re.compile(r'refused: read-only console.*')
 RE_REFUSAL = re.compile(RE_RO_REFUSED.pattern + r'|Command not found.*|' + re.escape(REJECT) + '.*')
-RE_OTA_STARTED = re.compile(r'ota: running|Download|HTTP_|Firmware upgrade failed|Ota timeout')
+RE_OTA_STARTED = re.compile(r'ota: running|Download|HTTP_|Firmware upgrade failed|Ota timeout|ota: update failed')
+RE_UPDATE_FAILED = re.compile(r'ota: update failed: (.*?)(?:, old image kept)?\s*$')  # src/sys/ota.cpp doOta
 # fault lines of a new boot (src/: main.cpp ADC/latency watchdogs, ina22x, mppt.h shutdownDcdc); the
 # sweep-no-mpp backoff, the term-restored and stale-full stops (a kept termination, BMS cells stale near full;
 # charge_watch flags the stale BMS itself), `START blocked: backoff` and
@@ -107,6 +108,18 @@ def route_src(host):
 
 def same_24(a, b):
     return bool(a and b) and a.split('.')[:3] == b.split('.')[:3]
+
+
+def lan_unreachable(host, port=23, timeout=2.0):
+    """Why a TCP connect to host:port fails without an answer from the host (timeout, no route), else None. A
+    refused connect is an answer. Same /24 proves nothing: macOS Local Network privacy blocks some processes."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return None
+    except ConnectionRefusedError:
+        return None
+    except OSError as e:
+        return f'TCP probe to :{port} failed: {e.strerror or type(e).__name__}'
 
 
 class LocalServer:
@@ -1089,6 +1102,10 @@ def attempt(args, con, tap, url, image, before):
                     if 'read-only' in why else ''
                 return 'refused', f'the console refused `ota` ({why}), not retried{fix}', info, t_send
             verdict, text = judge(before, info, image['version'], time.monotonic() - t_send)
+            if verdict != 'ok' and (f := next((f for l in lines if (f := RE_UPDATE_FAILED.search(l))), None)):
+                text = f'download failed on the device ({f[1]})' + (
+                    '; it rebooted into the running image (a failure after the radio release reboots)'
+                    if verdict != 'no-reboot' else '')
             return ('ok' if verdict == 'ok' else 'failed'), text, info, t_send
         time.sleep(3)
     return 'lost', f'no bootinfo reply within {budget:.0f} s after `ota` ({outcome})', None, t_send
@@ -1165,8 +1182,14 @@ class Servers:
                 src = None
             return src, bool(src) and not src.startswith('127.')  # 127.x: an ssh tunnel
         m = re.search(r'Local IP Address: (\d+\.\d+\.\d+\.\d+)', ' '.join(con.command('ip', timeout=6)))
-        src = route_src(m[1]) if m and m[1] != '0.0.0.0' else None
-        return src, same_24(src, m and m[1])
+        dev = m[1] if m and m[1] != '0.0.0.0' else None
+        src = route_src(dev) if dev else None
+        if not same_24(src, dev):
+            return src, False
+        if getattr(args, 'relay', 'auto') == 'auto' and (err := lan_unreachable(dev)):
+            print(f'image server: this host ({src}) cannot reach {dev} ({err}) despite the same /24, using the relay')
+            return src, False
+        return src, True
 
     def pick(self, args, con):
         src, reach = self.route(args, con)

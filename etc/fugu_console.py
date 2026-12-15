@@ -875,7 +875,7 @@ def _timeout_for(cmd: str, default: float = 4.0) -> float:
 
 
 _OTA_PROGRESS_RE = re.compile(r"Download Progress:\s*(\d+)\s*%")
-_OTA_FAIL = ("Firmware upgrade failed", "main: ota:", "Ota timeout", "HTTP_UPDATE_FAILED")
+_OTA_FAIL = ("Firmware upgrade failed", "main: ota:", "Ota timeout", "HTTP_UPDATE_FAILED", "ota: update failed:")
 
 
 def is_app_ota(cmd: str) -> bool:

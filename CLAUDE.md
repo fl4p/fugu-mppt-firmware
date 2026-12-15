@@ -60,7 +60,7 @@ Targets: `--name a,b` (exact hostnames) or `-m REGEX` (mqtt: hostnames the broke
 `--ip`/serial and no `--name` the hostname it reads is the target. A real run without `--name`, `-m`, `--ip` or
 `--via serial` is refused. The image is served from this host when the device can reach it (mqtt: this host on the
 broker's /24; ip: a URL built from *this* host's IP as the device sees it, an ssh-tunnelled connection uses the relay;
-serial: the device's `ip` reply), else staged on the relay. Every check, lock and record below runs for every `--via`;
+serial: the device's `ip` reply on this host's /24 and, with `--relay auto`, a TCP connect to its port 23 answered), else staged on the relay. Every check, lock and record below runs for every `--via`;
 only the broker tunnel, the relink after a lost broker link and the relay-log boot watch are MQTT-only (over
 telnet/serial the reboot ends the link and the tool reconnects, checking the hostname; a log gap of 60 s from `OTA Succeed` on is UNVERIFIED). `./ota.sh` builds, then
 runs `etc/ota.py` with its args, and refuses to run without `-n`, `-m`, `--name`, `--ip` or `--via serial`. Old `ota.py` flags keep
@@ -103,7 +103,7 @@ overrides, `--yes` does not; `no record`, `off`, no line or an unknown config pr
 `ota-<device>` and `ota-relay` (refuses when held, `--lock-wait S` queues), stages the image on the relay with
 `etc/ota-via-relay.sh` when this host cannot serve it (own staging dir, `<name>-<sha8>.bin`, first free port
 9000-9099; `status|stop <token>`), sends `ota <url>` and checks `bootinfo` for the image's version on the other slot
-with a reset uptime. Failed downloads are retried (`--retries 2`, backoff 30/90 s; a console refusal of `ota` (read-only or unknown command, before any download line) is not; a broker link lost after `ota` was sent is not retried: it reconnects for up to `--relink-timeout` 900 s and judges `bootinfo`, and the boot-log watch then reads the relay host's `--relay-log` from the `ota` command on (unreadable, or not reaching the end of the watch: UNVERIFIED); no reply: `lost`) with throughput, relay status and
+with a reset uptime. Failed downloads are retried (`--retries 2`, backoff 30/90 s; a console refusal of `ota` (read-only or unknown command, before any download line) is not; the device's `ota: update failed:` line ends the wait at once; a broker link lost after `ota` was sent is not retried: it reconnects for up to `--relink-timeout` 900 s and judges `bootinfo`, and the boot-log watch then reads the relay host's `--relay-log` from the `ota` command on (unreadable, or not reaching the end of the watch: UNVERIFIED); no reply: `lost`) with throughput, relay status and
 whether the device rebooted (the firmware's 300 s OTA watchdog restarts it). `--verify` (default; `--no-verify`) then
 waits for `rollback=VALID` (`--valid-timeout 90`), watches the new boot's log (from the first line after the reboot; the relay log when the received one has a 60 s gap or this host slept; a gap there too: UNVERIFIED) for ADC stall, INA timeout,
 loop latency, protection backoff (not the boot's `sweep-no-mpp`, a restored termination's `term-restored` or a stale-BMS-near-full `stale-full`), panic, non-SW reset and reboot lines (`--watch 120`) and prints power before/after. Each OTA is recorded in `elf-archive/ota-owners.jsonl` (who, version,

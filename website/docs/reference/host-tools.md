@@ -128,7 +128,7 @@ picks the console:
 |------------------|---------------------------------------------|----------------------------------------------------------|-------------------------------------------|
 | `mqtt` (default) | MQTT console (`cmd_input=1`, see [MQTT topics](mqtt.md)) | `--name`, or `-m` over the hostnames the broker has seen | this host is on the broker's /24           |
 | `ip`             | Telnet (port 23, the `telnet` service must run) | `--ip HOST[:PORT]`, or `--name`/`-m` over [discovered devices](#ip-discovery) | the connection is direct (the URL uses this host's address as the device sees it) |
-| `serial`         | Serial port `-p` (default `$ESPPORT` or the first USB port), `--baud` | The device on that port                     | the device's `ip` reply is on this host's /24 |
+| `serial`         | Serial port `-p` (default `$ESPPORT` or the first USB port), `--baud` | The device on that port                     | the device's `ip` reply is on this host's /24 and, with `--relay auto`, a TCP connect to its port 23 gets an answer |
 
 Otherwise the image is staged on the relay host (`etc/ota-via-relay.sh`); a telnet connection through an ssh
 tunnel always uses the relay. The MQTT broker and its credentials come from `$MQTT_HOST`, `$MQTT_PORT`,
@@ -164,7 +164,8 @@ For each device it:
    image is refused for the live converters named in the script unless `--allow-dirty`, or unless the tree it was
    built in has no uncommitted firmware inputs.
 3. Serves the image over HTTP (see the table above), sends `ota <url>` and follows the download (retrying a
-   failed one with backoff) and the reboot into the new image. An `ERR` to `ota` before any download line is
+   failed one with backoff) and the reboot into the new image. The device's `ota: update failed:` line ends the wait and gives the reason (a reboot
+   after it, once BLE was released, is expected). An `ERR` to `ota` before any download line is
    reported and not retried when the device logged why between its echo of the command and the `ERR` (read-only
    console, command not found) or the telnet banner said read-only. Over telnet and serial, the reboot ends the link
    and the tool reconnects.

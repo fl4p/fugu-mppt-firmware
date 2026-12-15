@@ -392,6 +392,9 @@ class OtaLines(unittest.TestCase):
         self.assertEqual(c('I (123) ota: OTA Succeed, Rebooting...'), 'succeeded')
         self.assertEqual(c('E (123) ota: Firmware upgrade failed'), 'failed')
         self.assertEqual(c('W (123) main: ota: update failed'), 'failed')
+        # src/sys/ota.cpp doOta (bench139c 2026-12-15: missed, the run waited the full 330 s)
+        self.assertEqual(c('E (71964) ota: update failed: ESP_ERR_HTTP_CONNECT at 0 % (0/0 B) after 10.0 s, '
+                           'old image kept'), 'failed')
         self.assertEqual(c('W (1) main: ota: RT shutdown transition timed out'), 'failed')
         self.assertEqual(c('E (9) ota: Ota timeout after 300.0 seconds'), 'failed')
         self.assertEqual(c('ERR: ' + self.cmd), 'failed')

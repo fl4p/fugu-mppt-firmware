@@ -176,6 +176,31 @@ class AttemptReopen(unittest.TestCase):
         self.assertEqual(order[:3], ['close', 'open', ('ota', True)])
 
 
+class AttemptUpdateFailed(unittest.TestCase):
+    def test_device_failure_line_is_the_reason_not_a_rollback(self):
+        # bench139c 2026-12-15: ESP_ERR_HTTP_CONNECT, then the radio-release reboot; reported as "(rollback?)"
+        fail = 'E (71964) ota: update failed: ESP_ERR_HTTP_CONNECT at 0 % (0/0 B) after 10.0 s, old image kept'
+        before = M.parse_bootinfo([l.format(sha='00') for l in OLD])
+        after = Reply([l.format(sha='00').replace('9000 s', '20 s') for l in OLD], ok=True)
+        dev = FakeDev(boots=[after])
+        with patch.object(M, 'run_ota', lambda con, cmd, **k: ('failed', [fail], 0)), \
+                patch.object(M.time, 'sleep'), quiet():
+            res, text, info, _ = M.attempt(NS(via='serial', cur='fry', silence=1, reboot_timeout=5, img=__file__),
+                                           dev, M.Tap(), 'http://h/x.bin', dict(IMAGE, version=before['version']),
+                                           before)
+        self.assertEqual(res, 'failed')
+        self.assertIn('download failed on the device (ESP_ERR_HTTP_CONNECT at 0 %', text)
+        self.assertIn('rebooted into the running image', text)
+        self.assertNotIn('rollback', text)
+        dev = FakeDev(boots=[Reply([l.format(sha='00') for l in OLD], ok=True)])  # no BLE release: no reboot
+        with patch.object(M, 'run_ota', lambda con, cmd, **k: ('failed', [fail], 0)), \
+                patch.object(M.time, 'sleep'), quiet():
+            res, text, _, _ = M.attempt(NS(via='serial', cur='fry', silence=1, reboot_timeout=5, img=__file__),
+                                        dev, M.Tap(), 'http://h/x.bin', IMAGE, before)
+        self.assertEqual((res, text), ('failed', 'download failed on the device (ESP_ERR_HTTP_CONNECT at 0 % '
+                                                 '(0/0 B) after 10.0 s)'))
+
+
 class VerifyIp(unittest.TestCase):
     def test_reconnect_window_counts_as_a_gap(self):
         # telnet: no lines from `OTA Succeed` until the link came back 90 s later
@@ -289,10 +314,42 @@ class ServerRoute(unittest.TestCase):
         con = NS(con=NS(transport=NS(sock=NS(getsockname=lambda: ('127.0.0.1', 5000)))))
         self.assertEqual(s.route(NS(via='ip'), con), ('127.0.0.1', False))  # ssh tunnel: relay
         dev = NS(command=lambda c, timeout=None: Reply(['Local IP Address: 192.168.1.101'], ok=True))
-        with patch.object(M, 'route_src', return_value='192.168.1.9'):
+        with patch.object(M, 'route_src', return_value='192.168.1.9'), \
+                patch.object(M, 'lan_unreachable', return_value=None):
             self.assertEqual(s.route(NS(via='serial'), dev), ('192.168.1.9', True))
         dev = NS(command=lambda c, timeout=None: Reply(['Local IP Address: 0.0.0.0'], ok=True))
         self.assertFalse(s.route(NS(via='serial'), dev)[1])
+
+    def test_serial_same_24_unreachable_uses_relay(self):
+        # bench139c 2026-12-15: same /24, but macOS Local Network privacy blocked this host; the device got
+        # ESP_ERR_HTTP_CONNECT from the local server
+        s = M.Servers('/x.bin', {})
+        dev = NS(command=lambda c, timeout=None: Reply(['Local IP Address: 192.168.1.125'], ok=True))
+        probes = []
+
+        def probe(host):
+            probes.append(host)
+            return 'TCP probe to :23 failed: No route to host'
+        with patch.object(M, 'route_src', return_value='192.168.1.81'), patch.object(M, 'lan_unreachable', probe):
+            with quiet() as out:
+                self.assertEqual(s.route(NS(via='serial', relay='auto'), dev), ('192.168.1.81', False))
+            self.assertIn('No route to host', out.getvalue())
+            self.assertEqual(probes, ['192.168.1.125'])
+            self.assertTrue(s.route(NS(via='serial', relay='never'), dev)[1])  # never: no probe, served here
+            self.assertEqual(probes, ['192.168.1.125'])
+
+    def test_lan_unreachable(self):
+        import errno
+        for exc, want in ((None, None), (ConnectionRefusedError(errno.ECONNREFUSED, 'refused'), None),
+                          (OSError(errno.EHOSTUNREACH, 'No route to host'), 'No route to host'),
+                          (TimeoutError(), 'TimeoutError')):
+            def conn(addr, timeout=None, _e=exc):
+                if _e:
+                    raise _e
+                return contextlib.nullcontext()
+            with self.subTest(exc=exc), patch.object(M.socket, 'create_connection', conn):
+                got = M.lan_unreachable('192.168.1.125')
+                self.assertTrue(got is None if want is None else want in got, got)
 
     def test_pick_caches_per_route(self):
         s = M.Servers('/x.bin', {})
