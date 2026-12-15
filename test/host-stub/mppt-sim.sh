@@ -14,6 +14,7 @@
 #                Refresh it on vup (CI's x86 + clang) when scenarios are added or get slower:
 #                offload hold --tag sim-times -n 14 --host vup.fabi.me -- offload rsh -- \
 #                  'cd <synced tree> && test/host-stub/mppt-sim.sh -j $OFFLOAD_SLOTS --write-times'
+# parallel-guard: var=J opt=-j default=1 idle=--list,--affected
 set -e
 # exact event order tied to the boot sweep's clock (dim boot, no-MPP backoff): not shift-invariant by design
 SHIFT_FIXED="wx-sweep-learn wx-sweep-learn-off"
