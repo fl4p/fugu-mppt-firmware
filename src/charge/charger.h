@@ -1663,8 +1663,8 @@ public:
             // voltage cap then holds: the bus the halved current lowers is no reference
             if (cellLateCap()) {
                 float bus = fminf(batSt.vout_avg.get(), voutNow) + 0.1f; // the bus itself overcharges at the knee
-                if (lateI && prev < vpack_pin) bus = prev; // a released pin (sweep, mode change) recaps from the bus
-                else if (ioutNow > 0.f) _lateIlim.store(fmaxf(0.5f * fminf(ioutNow, Iout_max()), IOUT_LIM_FLOOR), RLX);
+                if (lateI && prev < vpack_pin) bus = prev; // a released pin (stuck watchdog, PSU off) recaps from the bus, keeping the current cap
+                else if (!lateI && ioutNow > 0.f) _lateIlim.store(fmaxf(0.5f * fminf(ioutNow, Iout_max()), IOUT_LIM_FLOOR), RLX);
                 if (bus > 0.1f) {
                     if (!(prev < vpack_pin))
                         ESP_LOGW("charger", "cell frame late (%u s): holding %.2fV, %.1fA",

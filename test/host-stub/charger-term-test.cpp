@@ -2634,7 +2634,30 @@ static void test_stale_full_live_gap() {
     CHECK(c.staleFull(), "held off again 26 s after the last ibat frame");
 }
 
+// a late cell frame halves the output current once; a pin release inside the late window keeps that cap
+static void test_late_cap_release_keeps_ilim() {
+    BatteryCharger c; c.params = params(); setWallClockUs(1'000'000ULL);
+    c.beginBms(true, false);
+    c.termCond.reset();
+    for (int i = 0; i < 40; ++i) {
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        c.batSt.setVcellHigh(3.38f);
+        c.batSt.updateBatCurrent(20.f);
+        c.update(27.3f, 20.f, true);
+    }
+    float cap = NAN;
+    for (int t = 1; t <= 100; ++t) {
+        setWallClockUs(loopWallClockUs_ + 1'000'000ULL);
+        if (t == 60 || t == 80) c.releaseVoutPinning("test");
+        c.update(27.3f, std::min(20.f, c.Iout_max()), true);
+        if (t == 50) cap = c.Iout_max();
+    }
+    CHECK(std::fabs(cap - 10.f) < 0.01f, "late frame: half the current, got %.2f A", cap);
+    CHECK(std::fabs(c.Iout_max() - cap) < 0.01f, "after two releases: cap %.2f A kept, got %.2f A", cap, c.Iout_max());
+}
+
 int main() {
+    test_late_cap_release_keeps_ilim();
     test_stale_full_live_gap();
     test_stale_full_restore_mid_publish();
     test_auto_windows();
