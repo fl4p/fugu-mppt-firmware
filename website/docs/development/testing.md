@@ -73,13 +73,15 @@ changes `etc/`, `test/host_py/`, `config/`, `src/`, `website/docs/reference/conf
 - all closed-loop scenarios, when the `Host tests` workflow would run, on a second host (`PREPUSH_SIM_HOST`) of CI's
   architecture and compiler, because simulation results differ between platforms;
 - the weather scenarios at shifted event times (`mppt-sim.sh --shift`, shifts `PREPUSH_SHIFTS`), when control code or the
-  simulator changed.
+  simulator changed;
+- the fleet build with CI's fleet checks (RT path guard `etc/rt_callgraph.py check` against
+  `main/rt_reach.baseline`, no TLS client, image layout), when the `Firmware build` workflow would run, on the second host with ESP-IDF 6.0.3 (`PREPUSH_IDF`, default `~/esp/idf6.0.3`).
 
 A test that fails or cannot run refuses the push; logs stay in `/tmp/prepush-<sha8>`. `SKIP_PREPUSH_TESTS=1` skips
 the hook once. A run can take longer than the remote keeps the push connection open, so run
 `etc/pre-push-tests.sh --check [REV]` first: it runs the same tests for `REV` (default `HEAD`) against `origin/main`. A
 pass is recorded for the tree of the tested paths, so the push after it, or after a rebase over commits outside those
-paths, skips the run. The firmware build runs only in CI.
+paths, skips the run. The other firmware builds and the QEMU tests run only in CI.
 
 ## On-target unit tests
 

@@ -4,8 +4,10 @@
 #  - the Python tests (test/host_py, etc/test_*.py) when CI would run them,
 #  - the wx sim scenarios at shifted event times (mppt-sim.sh --shift) when control code or the sim changed,
 # and on vup.fabi.me (PREPUSH_SIM_HOST; x86 + clang like CI, whose results it matches where pgx93/Mac differ)
-#  - all mppt-sim scenarios when CI's host tests would run.
-# Not run: firmware build, docs. The host keeps a bare mirror (~/.cache/prepush-mirror.git) and
+#  - all mppt-sim scenarios when CI's host tests would run,
+#  - the fleet build and its RT path guard (etc/rt_callgraph.py check, as CI) when CI's firmware build would run;
+#    ESP-IDF 6.0.3 at ~/esp/idf6.0.3 there (PREPUSH_IDF), the build tree persists in ~/.cache/prepush-fw.
+# Not run: other firmware builds, QEMU tests, docs. The host keeps a bare mirror (~/.cache/prepush-mirror.git) and
 # a venv (~/.cache/prepush-venv), both created on first use (pip from get-pip.py where python3 lacks ensurepip).
 #   etc/pre-push-tests.sh --install    hook into this clone (all its worktrees)
 #   etc/pre-push-tests.sh --check [REV] run the hook's tests for REV (HEAD) against origin/main and record a pass, so
@@ -45,7 +47,7 @@ CUR=
 cleanup() {
   [ -n "$CUR" ] || return
   $SSH "$H" "git -C $M worktree remove --force '$CUR/wt'; rm -rf '$CUR'; git -C $M branch -qD ${CUR#/tmp/}" > /dev/null 2>&1
-  [ -z "$simpid" ] || { kill $simpid; wait $simpid; } 2>/dev/null
+  for p in $simpid $fwpid; do { kill $p; wait $p; } 2>/dev/null; done
   $SSH "$SH" "rm -rf '$CUR'" > /dev/null 2>&1
   git worktree remove --force "$CUR/wt" 2>/dev/null
   CUR=
@@ -55,10 +57,11 @@ trap 'cleanup; exit 130' INT TERM HUP
 PASSD=$HOME/.cache/prepush-pass
 VER=$(cksum < "$0" | cut -d" " -f1)
 check() { # $1 pushed sha, $2 remote sha
-  local sha=$1 base=$2 T rc=0 files host py sel sim shift src simpid=
+  local sha=$1 base=$2 T rc=0 files host py sel sim shift fw src simpid= fwpid= stage
   local key
-  key=$(git ls-tree "$sha" src test config etc components main/idf_component.yml website/docs/reference |
-    git hash-object --stdin).$VER || return 1
+  key=$({ git ls-tree "$sha" src test config etc components main sdkconfig.defaults sdkconfig.defaults.esp32s3 sdkconfig.d \
+    CMakeLists.txt idf_ext.py .github/workflows/firmware-build.yml website/docs/reference &&
+    git ls-tree "$sha" | grep -E '	partitions[^/]*\.csv$'; } | git hash-object --stdin).$VER || return 1
   [ -e "$PASSD/$key" ] && { echo "pre-push: ${sha:0:8}: its tested paths passed before" >&2; return 0; }
   if [ "$base" = $Z ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
     base=$(git merge-base "$sha" origin/main 2>/dev/null) || base=$(git rev-list --max-parents=0 "$sha" | tail -1)
@@ -70,12 +73,16 @@ check() { # $1 pushed sha, $2 remote sha
   sim=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|config/)')
   shift=$(printf '%s\n' "$files" | grep -E '^(src/(control|charge|converter|adc|math|sim)/|test/host-stub/(mppt-sim|esp/sim_))')
   grep -q -- '--shift' <(git show "$sha:test/host-stub/mppt-sim.sh" 2>/dev/null) || shift=
-  [ -z "$host$py$sim" ] && return 0
+  # CI's firmware-build paths that reach the fleet image
+  fw=$(printf '%s\n' "$files" | grep -E '^(src/|main/|components/|config/|sdkconfig|partitions[^/]*\.csv$|CMakeLists\.txt$|idf_ext\.py$|etc/rt_callgraph\.py$)')
+  [ -n "$(git ls-tree "$sha" etc/rt_callgraph.py)" ] || fw=
+  [ -z "$host$py$sim$fw" ] && return 0
   # the same change passed on an older main: rebased over commits that touch none of its files, keep that pass
   # exact diff hash (patch-id ignores whitespace); untouched files keep their pre-images, so a rebase keeps it
   local pid= ob since d
   d=$(mktemp) && git diff --no-renames --full-index "$base" "$sha" -- src test config etc components \
-    main/idf_component.yml website/docs/reference > "$d" && pid=$(git hash-object "$d"); rm -f "$d"
+    main sdkconfig.defaults sdkconfig.defaults.esp32s3 sdkconfig.d CMakeLists.txt idf_ext.py ':(glob)partitions*.csv' \
+    .github/workflows/firmware-build.yml website/docs/reference > "$d" && pid=$(git hash-object "$d"); rm -f "$d"
   if [ -n "$pid" ] && ob=$(cat "$PASSD/p-$pid.$VER" 2>/dev/null) && git merge-base --is-ancestor "$ob" "$base" 2>/dev/null &&
     since=$(git -c core.quotePath=false diff --no-renames --name-only "$ob" "$base") &&
     ! printf '%s\n' "$since" | grep -qFx -f <(printf '%s\n' "$files"); then
@@ -86,10 +93,11 @@ check() { # $1 pushed sha, $2 remote sha
   eval "$REAP"; git worktree prune
   T=$(mktemp -d "/tmp/prepush-${sha:0:8}-XXXX") || return 1
   CUR=$T
-  echo "pre-push: tests for ${sha:0:8} on $H${host:+ (host)}${py:+ (python)}${shift:+ (sim shifts)}${sim:+, $SH (sim)}" >&2
+  echo "pre-push: tests for ${sha:0:8} on $H${host:+ (host)}${py:+ (python)}${shift:+ (sim shifts)}${sim:+, $SH (sim)}${fw:+, $SH (fleet build)}" >&2
   # the submodules' pinned trees come from a local worktree, the commit with its history through the mirror
   git worktree add -q --detach "$T/wt" "$sha" &&
-    { [ -z "$py" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init etc/fugu etc/idf-devtools; } ||
+    { [ -z "$py" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init etc/fugu etc/idf-devtools; } &&
+    { [ -z "$fw" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init --recursive components etc/idf-devtools; } ||
     { echo "pre-push: local checkout of ${sha:0:8} failed" >&2; rc=1; }
   if [ $rc = 0 ]; then
     # older commits have no --affected: all tests
@@ -162,13 +170,48 @@ EOF
       { [ -n "$py" ] && ! rsync -a --exclude .git "$T/wt/etc/fugu" "$T/wt/etc/idf-devtools" "$H:$T/wt/etc/"; }; then
       echo "pre-push: cannot set up the tree on $H" >&2; rc=1
     else
-      if [ -n "$sim" ]; then
-        # the sim reads only these trees (offload build-sim mirrors the same)
-        { $SSH "$SH" "mkdir -p '$T/wt'" && { rsync -a "$T/wt/src" "$T/wt/test" "$T/wt/config" "$SH:$T/wt/" ||
-            { sleep 5; rsync -a "$T/wt/src" "$T/wt/test" "$T/wt/config" "$SH:$T/wt/"; }; } &&
-          "$OFFLOAD" hold --tag "prepush-${sha:0:8}-sim" -n 14 --host "$SH" -- "$OFFLOAD" rsh -- \
-            "cd '$T/wt' && test/host-stub/mppt-sim.sh -j \$OFFLOAD_SLOTS > ../sim.log 2>&1"; } > "$T/sim-remote.log" 2>&1 &
-        simpid=$!
+      if [ -n "$sim$fw" ]; then
+        # one copy on $SH for both: the sim reads src, test and config (as offload build-sim), the build all but docs
+        if [ -n "$fw" ]; then stage=(--exclude=.git --exclude=/website --exclude=/doc "$T/wt/")
+          cat > "$T/fw.sh" <<EOF
+mkdir -p ~/.cache/prepush-fw && exec 9> ~/.cache/prepush-fw.lock && flock 9 && cd ~/.cache/prepush-fw || exit 2
+# by checksum, without times: unchanged files keep their mtime and the build stays incremental
+rsync -rlc --delete --exclude=/build/ --exclude=/managed_components/ '$T/wt/' tree/ && cd tree || exit 2
+# export.sh looks for an env of the default python3 and returns 0 without one: take the installed env
+for e in ~/.espressif/python_env/idf6.0_py*_env; do [ -x "\$e/bin/python" ] && export IDF_PYTHON_ENV_PATH=\$e; done
+. ${PREPUSH_IDF:-~/esp/idf6.0.3}/export.sh > /dev/null 2>&1
+idf.py --version 2>/dev/null | grep -q 'v6\.0\.3' || { echo "no usable ESP-IDF 6.0.3 at ${PREPUSH_IDF:-~/esp/idf6.0.3} on $SH"; exit 2; }
+# an existing sdkconfig wins over changed defaults; an ELF of another project name must not be checked
+rm -f build/ci/sdkconfig build/ci/*.elf
+IDF_TARGET=esp32s3 idf.py -B build/ci -DSDKCONFIG=build/ci/sdkconfig "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.d/fleet" \\
+  reconfigure build > '$T/fw.log' 2>&1 || { grep -m20 -iE 'error|failed' '$T/fw.log'; echo "fleet build failed"; exit 1; }
+# CI's fleet checks
+rc=0
+python etc/rt_callgraph.py check build/ci/fugu-firmware.elf --baseline main/rt_reach.baseline || { echo "FAIL RT path guard"; rc=1; }
+xtensa-esp32s3-elf-nm build/ci/fugu-firmware.elf > build/ci/nm.txt || rc=1
+! grep -wE 'esp_create_mbedtls_handle|mbedtls_ssl_setup' build/ci/nm.txt || { echo "FAIL fleet image links the mbedTLS client"; rc=1; }
+l=0; python etc/idf-devtools/image_layout.py build/ci --min-slack 4096 || l=\$?
+[ \$l -le 1 ] || { echo "FAIL layout"; rc=1; }
+python etc/idf-devtools/image_layout.py build/ci --expect-irom 0x50018 --min-free 32768 || { echo "FAIL fleet layout"; rc=1; }
+exit \$rc
+EOF
+        else stage=("$T/wt/src" "$T/wt/test" "$T/wt/config"); fi
+        if $SSH "$SH" "mkdir -p '$T/wt'" > "$T/stage.log" 2>&1 &&
+          { rsync -a "${stage[@]}" "$SH:$T/wt/" || { sleep 5; rsync -a "${stage[@]}" "$SH:$T/wt/"; }; } >> "$T/stage.log" 2>&1 &&
+          { [ -z "$fw" ] || rsync -a "$T/fw.sh" "$SH:$T/"; } >> "$T/stage.log" 2>&1; then
+          if [ -n "$sim" ]; then
+            "$OFFLOAD" hold --tag "prepush-${sha:0:8}-sim" -n $([ -n "$fw" ] && echo 10 || echo 14) --host "$SH" -- "$OFFLOAD" rsh -- \
+              "cd '$T/wt' && test/host-stub/mppt-sim.sh -j \$OFFLOAD_SLOTS > ../sim.log 2>&1" > "$T/sim-remote.log" 2>&1 &
+            simpid=$!
+          fi
+          if [ -n "$fw" ]; then
+            "$OFFLOAD" hold --tag "prepush-${sha:0:8}-fw" -n $([ -n "$sim" ] && echo 4 || echo 14) --host "$SH" -- "$OFFLOAD" rsh -- \
+              "bash '$T/fw.sh'" > "$T/fw-remote.log" 2>&1 &
+            fwpid=$!
+          fi
+        else
+          tail -5 "$T/stage.log" >&2; echo "pre-push: cannot copy the tree to $SH" >&2; rc=1
+        fi
       fi
       if [ -n "$host$py$shift" ]; then
         "$OFFLOAD" hold --tag "prepush-${sha:0:8}" -n $([ -n "$shift" ] && echo 16 || echo 8) --host "$H" -- \
@@ -182,6 +225,15 @@ EOF
         else
           rsync -a "$SH:$T/sim.log" "$T/" 2>/dev/null
           { grep -E '^######## .* exit' "$T/sim.log" 2>/dev/null || tail -5 "$T/sim-remote.log"; echo "FAIL mppt-sim on $SH"; } >&2
+          rc=1
+        fi
+      fi
+      if [ -n "$fwpid" ]; then
+        wait $fwpid; src=$?; fwpid=
+        if [ $src = 0 ]; then echo "PASS fleet build + RT path guard on $SH" >&2
+        else
+          rsync -a "$SH:$T/fw.log" "$T/" 2>/dev/null
+          { cat "$T/fw-remote.log"; echo "FAIL fleet build checks on $SH"; } >&2
           rc=1
         fi
       fi
