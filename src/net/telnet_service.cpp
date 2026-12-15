@@ -3,6 +3,7 @@
 #include <Arduino.h> // String, Serial
 #include <WiFi.h>
 #include <ESPmDNS.h>
+#include <mdns.h>
 #include <lwip/sockets.h>
 
 #include "console/logging.h"   // set_logging_telnet
@@ -42,6 +43,7 @@ void TelnetService::onStop() {
     set_logging_telnet(nullptr);
     closeConnection();
     telnet.stop(true);
+    mdns_service_remove("_telnet", "_tcp"); // else a restart hits "Service already exists" on re-add
 }
 
 void TelnetService::onTick() { telnet.loop(); }
