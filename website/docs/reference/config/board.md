@@ -10,8 +10,8 @@ once at boot, so reboot after `set-config` (see
 [When changes take effect](index.md#when-changes-take-effect)). The keys are grouped by function
 below.
 
-The INA226 measurement settings (`ina226_resistor`, `ina226_conv_time_us`, `ina226_ov`) are in
-[sensor.conf](sensor.md#ina226); see [Moving the INA226 keys](sensor.md#moving-the-ina226-keys).
+Configure the INA226 shunt resistance, conversion time, and overvoltage threshold in
+[sensor.conf](sensor.md#ina226).
 
 ## MCU
 
