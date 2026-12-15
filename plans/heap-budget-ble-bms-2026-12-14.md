@@ -185,3 +185,6 @@ high-water after the run (bench restored to A2 straight away), Wi-Fi loss. fry/f
 `mdns=0` without BLE_BMS (1794 from 15:00 CET, 1805 from 20:05; `mppt.heap_min` flat 27.1 / fry 27.6 KB at 20:15 CET;
 that field is `MALLOC_CAP_DEFAULT`, the soak's figures are INTERNAL, so it does not track this gate directly).
 BLE_BMS on the fleet: not yet (Fab, 2026-12-15); their ANT BMS accepts one central, which batmon on havan holds today.
+**Parked 2026-12-16 (Fab):** BLE_BMS stays off the fleet image. Reopen with a spare BMS next to bench139c for a
+connected-and-streaming run; the fleet pack's BMS is not used for it (one central, held by batmon).
+fry/flat 1805 with `mdns=0`: INTERNAL min-ever flat 26.7 / fry 26.8 KB at 4.2 h uptime (00:20 CET), was 13.8 / 15.7.
