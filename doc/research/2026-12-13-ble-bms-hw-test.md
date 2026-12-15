@@ -125,19 +125,20 @@ built from 80e9ed35 plus the fix, with and without `CONFIG_FUGU_WITH_BLE_BMS`; b
   it is static; the rest is allocated at runtime (not traced).
 - The connection cost is not isolated: the feeding row comes from another boot with another `bms_source`. Its
   INTERNAL free heap is within 0.5 KB of the service-off rows; its minimum is 532 B higher.
-- fry/flat ran at 12.0 / 12.2 KB INTERNAL min-ever after 12.5 h with `tele` on (12-14, heap-budget plan); fry's DMA
+- fry/flat ran at 12.2 / 12.0 KB INTERNAL min-ever after 12.5 h with `tele` on (12-14, heap-budget plan); fry's DMA
   min-ever was 8.0 KB that day. Subtracting this bench loss (8.8–9.4 KB) projects 2.6–3.4 KB INTERNAL and nothing
   left of DMA, assuming the loss transfers to the fleet workload, which is not measured. The fleet gate in that plan
   (min-ever ≥ 10 KB over ≥ 6 h with the feature on) is not met with that image.
-- Update 2026-12-15: with BLE 5.0 off, `wifi.conf mdns=0` and stack trim 2 the gate is met. A 6 h soak of
+- Update 2026-12-15: with BLE 5.0 off, `wifi.conf mdns=0` and stack trim 2 the gate is met for a scanning client, over 5.94 h (205 s short of 6 h). A soak of
   fry-brk1-1776-g0c0a9304 under the fleet workload (tele binary, FTP, telnet, scope, BMS client scanning for an
   absent ANT, a BLE console session every 30 min) held INTERNAL min-ever at 16548 B and DMA at 12384 B, no reboot
-  (heap-budget plan, "6 h soak"). A BMS that connects and streams was not part of that soak.
+  (heap-budget plan, "6 h soak"). A BMS that connects and streams, BLE OTA and Wi-Fi loss were not part of that soak.
 
 ## Open
 
 - Pairing window vs BMS link: fixed (above), except an unpaired console client that stays connected. Dropping
   unaudited console links after a timeout would close it but changes how lazily-pairing clients behave.
 - Passkey pairing with the fix, and the early-request refusal, not yet tested with a phone.
-- Heap: closed by BLE 5.0 off and `mdns=0` (above). Still open: a soak with a connected, streaming BMS.
+- Heap: the idle and scanning budget is recovered by BLE 5.0 off and `mdns=0` (above). Still open: a soak with a
+  connected, streaming BMS, and `tasks` stack high-water after it.
 - Not tested: JBD, JK, Daly boards; OTA with the client connected; `bms_source` switching at runtime.
