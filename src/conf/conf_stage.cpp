@@ -33,7 +33,7 @@ bool confReadFile(const std::string &path, std::string &out, size_t budget) {
 }
 
 bool confWriteFile(const std::string &path, const std::string &data) {
-    FILE *f = fopen(path.c_str(), "wb");
+    FILE *f = smallBuf(fopen(path.c_str(), "wb"));
     if (!f) return false;
     bool ok = fwrite(data.data(), 1, data.size(), f) == data.size() && fflush(f) == 0 && fsync(fileno(f)) == 0;
     ok = fclose(f) == 0 && ok;

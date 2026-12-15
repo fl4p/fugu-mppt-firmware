@@ -30,6 +30,7 @@
 #include <esp_chip_info.h>
 #include "sys/boot_diag.h"
 #include "sys/heap_diag.h"
+#include "conf/small_buf.h"
 #include "sys/flash_probe.h"
 #if CONFIG_FUGU_WITH_RTPROF
 #include "rt/rtprof.h"
@@ -772,7 +773,7 @@ static void cmdCat(cmd *c) {
     if (arg.length() == 0)
         CMD_FAIL_RETURN("cat: expected <file>");
     auto path = lfsPath(arg);
-    FILE *f = fopen(path.c_str(), "r");
+    FILE *f = smallBuf(fopen(path.c_str(), "r"));
     if (!f)
         CMD_FAIL_RETURN("cat: cannot open %s", path.c_str());
     char line[200];
@@ -3016,10 +3017,10 @@ static void cmdRun(cmd *c) {
     if (s_scriptDepth >= 3)
         CMD_FAIL_RETURN("run: script nesting too deep (max 3)");
     auto path = scriptPath(name);
-    FILE *f = fopen(path.c_str(), "r");
+    FILE *f = smallBuf(fopen(path.c_str(), "r"));
     if (!f) {
         path += ".txt";
-        f = fopen(path.c_str(), "r");
+        f = smallBuf(fopen(path.c_str(), "r"));
     }
     if (!f)
         CMD_FAIL_RETURN("run: script not found: %s", name.c_str());
@@ -3093,7 +3094,7 @@ static void cmdScriptSet(cmd *c) {
     auto path = scriptPath(name) + ".txt";
     struct stat probe;
     bool exists = stat(path.c_str(), &probe) == 0;
-    FILE *f = fopen(path.c_str(), "w");
+    FILE *f = smallBuf(fopen(path.c_str(), "w"));
     if (!f)
         CMD_FAIL_RETURN("script-set: cannot write %s", path.c_str());
     int lines = 0;
