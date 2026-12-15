@@ -180,3 +180,23 @@ fry on 1755, up 16.3 h, before: INTERNAL min-ever 9016, DMA 7520 B. `pmini 1` + 
 DMA -0, 236 batches. Reverted by the watcher. pmini's counter covers only the pack; the 2.4 KB DMA drop in those
 2 min is unattributed (tele restart, the watcher's own reads, or something allocating on top of pmini's persistent
 state). Watcher timer disabled.
+
+## Heap-low attribution on bench139c 2026-12-15
+
+Bench image = A2 flags (vconv_s3 + HA_BMS + EXTPORT) + `CONFIG_FUGU_HEAP_LOWS` (branch `heaplow-diag`): the heap
+alloc hook records each allocation after which DMA or INTERNAL free is below every earlier value since
+`heap lows reset`, with task and 4 caller PCs. tele binary=1, ftp, scope on as on fry. Two runs of the same 9 steps
+(idle, the watcher's reads, set-config alone, tele restart, pmini on + 10 min, pmini off).
+
+- Every recorded new low is Wi-Fi traffic (`esf_buf_alloc_dynamic` via `wifi_malloc`, 1700 B, in bursts of 1-3,
+  with lwIP pbufs) or a conf write: `set-config` makes picolibc allocate a 4096 B stdio buffer (`fwrite`,
+  loopTask) while the file is written, two for a write that reads first.
+- pmini never appears: its scratch goes to RTC RAM, not DMA. Steps with pmini on look like steps with it off.
+- fry trial 3's 2.4 KB DMA drop in 2 min fits `set-config tele.conf pmini 1` (4 KB buffer) plus a Wi-Fi burst,
+  both present without pmini.
+- The bench's DMA min-ever reached 804 B (INTERNAL 1376 B) within minutes of boot with pmini off, but no hook
+  record went below 4724 B and none was skipped with the cache off, so that low comes from a transient the
+  post-allocation free does not show (e.g. a realloc that moves inside one heap call). A variant that records
+  min-ever drops instead (on the branch, QEMU-booted) has not run on the bench yet.
+
+Not verified: fry/flat (no hook there), the 804 B transient's source.
