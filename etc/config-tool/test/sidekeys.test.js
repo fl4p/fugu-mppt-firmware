@@ -170,3 +170,22 @@ test('removing an empty-valued old key still deletes it on the device', async ()
   window.revertField('conf/charger.conf', 'ibat_max');
   assert.equal(window.changedFields(f).length, 0);
 });
+
+test('alias cleanup removes only the deprecated entry and can be undone', async () => {
+  for (const [file, current, old, value] of [
+    ['charger.conf', 'iout_max', 'ibat_max', '10'],
+    ['mqtt.conf', 'iout_lim_topic', 'ibat_lim_topic', ''],
+  ]){
+    const {window} = await loadEditor();
+    const path = 'conf/'+file;
+    window.load(mkFiles({[path]: current+'=20\n'+old+'='+value+'\n'}), 'demo');
+    const remove = formErr(window).querySelector('button');
+    assert.equal(remove.textContent, 'Remove '+old);
+    remove.click();
+    assert.deepEqual(Array.from(window.pendingCommands(), c=>c.str), ['del-config '+file+' '+old]);
+    assert.equal(window.serializeFile(window._state.files[path]), current+'=20\n');
+    window.revertField(path, old);
+    assert.equal(window.pendingCommands().length, 0);
+    assert.match(window.serializeFile(window._state.files[path]), new RegExp('^'+old+'='+value+'$', 'm'));
+  }
+});
