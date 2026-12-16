@@ -128,3 +128,45 @@ test('only side keys are offered: placeholders and add-key suggestions', async (
   assert.ok(opts.includes('hv_v_rh') && opts.includes('lv_i_factor'));
   assert.ok(!opts.some(k => /^(vin|vout|iin|iout)_/.test(k)));
 });
+
+test('a deprecated old key name is flagged with a Remove button that deletes it as an edit', async () => {
+  const { window } = await loadEditor();
+  const btn = () => formErr(window).querySelector('button.alias-rm');
+  window.load(mkFiles({ 'conf/charger.conf': 'ibat_max=40\n' }), 'old');
+  window._state.active = 'conf/charger.conf'; window.renderApp();
+  assert.match(formErr(window).textContent, /^ibat_max is deprecated\. Set iout_max before removing it/);
+  assert.equal(btn().textContent, 'Remove ibat_max');
+  btn().click();
+  const f = window._state.files['conf/charger.conf'];
+  assert.ok(!window.fileKeys(f).includes('ibat_max'));
+  assert.equal(JSON.stringify(window.changedFields(f).map(c => [c.key, c.cur, c.orig])), '[["ibat_max","","40"]]');
+  assert.equal(formErr(window).style.display, 'none');
+
+  window.load(mkFiles({ 'conf/mqtt.conf': 'iout_lim_topic=a\nibat_lim_topic=b\n' }), 'both');
+  window._state.active = 'conf/mqtt.conf'; window.renderApp();
+  assert.match(formErr(window).textContent, /^mqtt\.conf uses iout_lim_topic\. ibat_lim_topic is deprecated\./);
+  assert.equal(btn().textContent, 'Remove ibat_lim_topic');
+
+  // charger.conf with both set keeps the firmware's setup error as the message
+  window.load(mkFiles({ 'conf/charger.conf': 'iout_max=30\nibat_max=40\n' }), 'both');
+  window._state.active = 'conf/charger.conf'; window.renderApp();
+  assert.match(formErr(window).textContent, /^charger\.conf: iout_max and its old name ibat_max are both set/);
+  assert.ok(btn());
+
+  window.load(mkFiles({ 'conf/charger.conf': 'iout_max=30\n' }), 'new');
+  window._state.active = 'conf/charger.conf'; window.renderApp();
+  assert.equal(btn(), null);
+  assert.equal(formErr(window).style.display, 'none');
+});
+
+test('removing an empty-valued old key still deletes it on the device', async () => {
+  const { window } = await loadEditor();
+  window.load(mkFiles({ 'conf/charger.conf': 'iout_max=30\nibat_max=\n' }), 'empty');
+  window._state.active = 'conf/charger.conf'; window.renderApp();
+  formErr(window).querySelector('button.alias-rm').click();
+  const f = window._state.files['conf/charger.conf'];
+  assert.equal(JSON.stringify(window.changedFields(f).map(c => [c.key, c.cur, c.orig])), '[["ibat_max","",""]]');
+  assert.ok(window.pendingCommands().some(c => c.str === 'del-config charger.conf ibat_max'));
+  window.revertField('conf/charger.conf', 'ibat_max');
+  assert.equal(window.changedFields(f).length, 0);
+});

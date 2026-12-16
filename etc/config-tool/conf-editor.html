@@ -1948,7 +1948,19 @@ function renderPane(){
   // a removed role key (conv_side.h) fails setup at boot: say so above the rows
   const formErr=document.createElement("div"); formErr.className="err keyform";
   function refreshKeyForm(){
-    formErr.textContent = roleKeyError(path, fileKeys(f), topoFor(path));
+    const keys = fileKeys(f);
+    formErr.textContent = roleKeyError(path, keys, topoFor(path));
+    const alias = ALIAS_KEYS.find(([file,,old])=>file===base && keys.includes(old));
+    if (alias){
+      const [,current,old] = alias;
+      if (!formErr.textContent) formErr.textContent = keys.includes(current)
+        ? `${base} uses ${current}. ${old} is deprecated.`
+        : `${old} is deprecated. Set ${current} before removing it to keep a custom value.`;
+      const remove = document.createElement("button");
+      remove.type="button"; remove.className="alias-rm"; remove.textContent="Remove "+old;
+      remove.onclick=()=>{ removeConfKey(model,old); delete f.extras[old]; markDirty(path); renderPane(); refreshDirtyMarks(); };
+      formErr.append(" ", remove);
+    }
     formErr.style.display = formErr.textContent ? "" : "none";
   }
   refreshKeyForm();
@@ -2309,7 +2321,8 @@ function changedFields(f){
     const orig = f.original[key];
     const l = lineOf(f.model, key);
     const cur = l ? l.value : (f.extras[key]||"");
-    if (orig===undefined ? cur.trim()!=="" : cur!==orig) out.push({key, cur, orig});
+    // an empty line removed with no extra left (alias Remove button) is a deletion too
+    if (orig===undefined ? cur.trim()!=="" : cur!==orig || (orig==="" && !l && f.extras[key]===undefined)) out.push({key, cur, orig});
   }
   return out;
 }

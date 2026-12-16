@@ -1087,6 +1087,11 @@ role keys.
   to it (buck when absent), e.g.
   `limits.conf: vin_max is no longer read; with topo=boost use lv_max. Migrate the file with etc/migrate_side_keys.py.`
   It updates as extras are filled; it does not block download or push.
+* A renamed key's old name (`charger.conf` `ibat_max`, `mqtt.conf`
+  `ibat_lim_topic`; `ALIAS_KEYS`) is flagged above the rows as deprecated, with
+  a **Remove <old>** button. With only the old name set the note says to set
+  the new key first to keep a custom value. The removal is an ordinary edit:
+  the file is marked changed and review lists the deletion.
 
 **When adding, renaming, or removing a key in firmware** the editor's tables
 (`META`, `FILE_META`, `FILE_KEYS`, `TYPE_KEYS`, `DEFAULTS`) and
