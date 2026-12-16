@@ -32,6 +32,10 @@ void connect_wifi_async();
 void disconnect_wifi(bool off);
 
 bool mdnsOn(); // the mDNS responder runs (wifi.conf mdns, started on each Wi-Fi connect)
+// Registers _<svc>._tcp once per responder start (each Wi-Fi connect drops all); call again on every tick.
+// `gen` holds the start it is registered under, 0 = not registered.
+void mdnsKeepService(uint8_t &gen, const char *svc, uint16_t port);
+void mdnsDropService(uint8_t &gen, const char *svc);
 
 bool wait_for_wifi();
 

@@ -385,9 +385,23 @@ static bool timeSyncAsync(const char *ntpServer1, const char *ntpServer2 = nullp
 }
 
 
+static uint8_t s_mdnsGen; // MDNS.begin count, skips 0
+
 bool mdnsOn() {
     char hn[MDNS_NAME_BUF_LEN];
     return mdns_hostname_get(hn) != ESP_ERR_INVALID_STATE;
+}
+
+void mdnsKeepService(uint8_t &gen, const char *svc, uint16_t port) {
+    if (gen == s_mdnsGen || !mdnsOn()) return;
+    gen = s_mdnsGen;
+    if (mdns_service_add(nullptr, svc, "_tcp", port, nullptr, 0) != ESP_OK)
+        ESP_LOGW("tele", "mDNS %s add failed", svc);
+}
+
+void mdnsDropService(uint8_t &gen, const char *svc) {
+    if (gen && gen == s_mdnsGen) mdns_service_remove(svc, "_tcp");
+    gen = 0;
 }
 
 static void _wifiConnected() {
@@ -406,6 +420,7 @@ static void _wifiConnected() {
         ESP_LOGE("tele", "Error setting up MDNS responder!");
     } else {
         ESP_LOGI("tele", "Set hostname %s", hostname.c_str());
+        if (++s_mdnsGen == 0) s_mdnsGen = 1;
     }
 
     MDNS.setInstanceName(hostname);

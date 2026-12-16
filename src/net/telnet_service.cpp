@@ -2,8 +2,6 @@
 
 #include <Arduino.h> // String, Serial
 #include <WiFi.h>
-#include <ESPmDNS.h>
-#include <mdns.h>
 #include <lwip/sockets.h>
 
 #include "console/logging.h"   // set_logging_telnet
@@ -14,6 +12,7 @@
 
 extern time_us lastTimeOutUs;
 
+static uint8_t s_mdns;
 static bool s_trusted; // telnet.conf trusted=1: all commands, else read-only
 
 void TelnetService::closeConnection() {
@@ -43,10 +42,13 @@ void TelnetService::onStop() {
     set_logging_telnet(nullptr);
     closeConnection();
     telnet.stop(true);
-    mdns_service_remove("_telnet", "_tcp"); // else a restart hits "Service already exists" on re-add
+    mdnsDropService(s_mdns, "_telnet");
 }
 
-void TelnetService::onTick() { telnet.loop(); }
+void TelnetService::onTick() {
+    telnet.loop();
+    mdnsKeepService(s_mdns, "_telnet", 23);
+}
 
 bool TelnetService::setupTelnet() {
     telnet.onConnect(onConnect);
@@ -69,7 +71,7 @@ bool TelnetService::setupTelnet() {
     Serial.print("- Telnet: ");
     telnet.stop();
     if (telnet.begin(23)) {
-        if (mdnsOn()) MDNS.addService("telnet", "tcp", 23);
+        mdnsKeepService(s_mdns, "_telnet", 23);
         ESP_LOGI("telnet", "Telnet server running.");
         return true;
     }
