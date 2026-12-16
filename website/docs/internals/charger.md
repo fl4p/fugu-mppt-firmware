@@ -148,7 +148,8 @@ With `cv_hold_max_s` > 0 (default 0, off), a crossing of the termination line wi
 enters a CV hold instead of terminating. The charger regulates the pack current from the BMS data so that the
 highest cell stays at `cv_eoc` while the current tapers. It terminates on the tail current, the hold timeout, the
 ceiling or after 600 s of stale data; it returns to charging without terminating when the sun goes.
-[CV hold](cv-hold.md) covers the loops, the approach, load steps, the exits and stale data.
+[CV hold](cv-hold.md) covers the loops, the approach, the exits and stale data, and the
+[load-step cap](load-step-cap.md) the output-current cut when a load switches off near the top.
 
 ## Top balancing
 
