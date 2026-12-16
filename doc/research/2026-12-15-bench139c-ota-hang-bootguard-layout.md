@@ -87,3 +87,127 @@ Corrections:
    cannot park the converter; it loses diagnostics.
 
 Cause of the TASK_WDT and PANIC resets: still unknown.
+
+## PANIC and TASK_WDT resets (analysis 2026-12-16)
+
+Times are UTC (havan `pv/fugu_console.log.1`, havan clock WET = UTC; elf-archive rows are +01:00). Sources: that log,
+the OTA tool logs in `/tmp/heaplow/` (`ota.log`, `ota-restore.log`), the archived ELFs (`elf-archive/blobs/`), the
+coredump pulled at 11:02Z (`/tmp/heaplow/cd/coredump.bin`), the esptool calls and outputs of session fbe88825
+(claude-pmini) in its transcript, and QEMU runs listed below. bench139c was not touched for this analysis (lock
+held by another session; no command sent).
+
+### PANIC, 10:55:30Z
+
+- **Image that crashed:** `fry-brk1-1776-g4558e3bd` (ELF sha ec38d028, image sha256 7aaff07a; `ota.log`: "image:
+  fry-brk1-1776-g4558e3bd ... sha256 7aaff07ac40d4651"). It never logged a line on bench139c.
+- **Sequence:** 1776-g333dde3c (ota_0, VALID) ran `ota .../fugu-firmware-7aaff07a.bin`, `OTA Succeed,
+  Rebooting...` at 10:55:29.632 and `Rebooting` at 10:55:29.647. The next boot started at about 10:55:31.1 (log 10:55:39.41 minus uptime 8.3 s) on **ota_0
+  1776-g333dde3c**, `reset reason: PANIC`, `prev fault: none since power-on`. ota_mqtt: "attempt 1/3: failed:
+  rebooted into fry-brk1-1776-g333dde3c, not fry-brk1-1776-g4558e3bd".
+- **Why 4558e3bd is the image that panicked:** the PANIC hint is written by the panic path and cleared by the
+  next app's reset-reason constructor (IDF `reset_reason.c`). With rollback on, a boot back on ota_0 means ota_1
+  was selected (PENDING_VERIFY) and did not confirm. The hint and rollback state alone do not prove it: a panic in
+  333dde3c's restart path, followed by a failed load of ota_1 (the bootloader marks PENDING_VERIFY before it
+  verifies, then falls back), would also end on ota_0 with PANIC. That needs two independent failures and does not
+  fit the crash counts; the QEMU repro below shows 4558e3bd itself panics at startup. 4558e3bd lived at most
+  about 1.4 s, bootloader and image load included.
+- **No backtrace on the device.** The havan logger misses the first second after a USB re-enumeration (no ROM
+  `rst:` banner appears in the log all day). The coredump on the board at 11:02Z is not from this panic:
+  `elf_archive decode` cannot match it, its app sha is c0a441a2 = `fry-brk1-1629-gb933940d` (Dec 11 build), and
+  `crashed=1797047941` is 2026-12-12 03:59Z. `prev fault: none` because `bootDiagBegin()` installs the panic
+  recorder in `setup()`.
+- **Cause (confirmed in QEMU, high confidence):** 4558e3bd's heap-lows hook (`src/sys/heap_diag.cpp`, called from
+  `esp_heap_trace_alloc_hook` in `src/rt/rt.cpp`) calls `pcTaskGetName(nullptr)` on the first allocation that sets
+  a new low. The very first `malloc` (`esp_libc_init`, `do_core_init`) runs before any task exists, so
+  `pcTaskGetName` hits `configASSERT(pxTCB)` and aborts. Reproduction: the 4558e3bd tree built for QEMU
+  (a scratch worktree at 4558e3bd, since removed: heaplow sdkconfig with DIO flash mode and `CONFIG_FREERTOS_FPU_IN_ISR=y` from `sdkconfig.d/qemu`, `test/fw_boot_qemu.py --no-build --config config/lab/dry_mock`) with the
+  `spi_flash_cache_enabled()` gate disabled, symbolized against that build's ELF:
+
+  ```
+  assert failed: 0x403879a9
+  pcTaskGetName              freertos/FreeRTOS-Kernel/tasks.c:2780
+  heapLowsHook               src/sys/heap_diag.cpp:94
+  esp_heap_trace_alloc_hook  src/rt/rt.cpp:250
+  heap_caps_malloc ... malloc
+  esp_libc_init              esp_libc/src/picolibc/picolibc_init.c:119
+  do_core_init               esp_system/startup.c:142
+  E esp_core_dump_flash: Core dump flash config is corrupted!  ->  Core dump write failed
+  ```
+
+  The gate had to be disabled because QEMU's cache model makes `spi_flash_cache_enabled()` false: the unmodified
+  QEMU build boots and `heap lows` reports 0 records after 25 s. The Codex review confirmed this with a debugger
+  on the archived 4558e3bd code (DIO-patched image, `.iram0.text`/`.flash.text` byte-identical to the archived
+  ELF): at the first `malloc` both current-task pointers are NULL, both lows are `UINT32_MAX`, the D-cache enable
+  register reads 0 under QEMU, and stepping past the cache branch reaches the `__assert_func` call at 0x4038879d.
+  On silicon the caches (D-cache included) are enabled before libc init. On silicon the gate is true (1781 recorded 445 lows
+  at 11:14Z). The archived ELF has the same code path: `pcTaskGetName` at 0x40388774 branches to `__assert_func`
+  on a NULL TCB, and `heapLowsHook` calls it unconditionally. The panic before core-dump init explains why no dump
+  was written and the old 1629 dump survived.
+- **Corroboration:** 4558e3bd → 0abe2396 (1781) changes one firmware line, `|| xTaskGetSchedulerState() ==
+  taskSCHEDULER_NOT_STARTED` in that hook, and 1781 booted on bench139c at 11:11Z. 333dde3c did not crash because
+  its heap-lows hook was never linked: it defined `esp_heap_trace_alloc_hook` in both `rt.cpp` and
+  `heap_diag.cpp`, both weak through the IDF header, and the linker kept `rt.cpp`'s (in ELF 9fa03bac the hook at
+  0x403781c0 calls `rtAllocMine`). That is also why it printed `heap lows: 0 since reset` at 10:49Z.
+- **Follow-on:** the retry at 10:56:15Z pushed the same image. Its `Rebooting` (10:56:32Z) was the 3rd counted
+  reset (333dde3c's SW restart at 10:55, 4558e3bd's panic, this SW restart), so the guard parked the chip (the
+  4.4 min gap above). QEMU prints `Core dump has been saved to flash.` even after the failed write; IDF prints it
+  unconditionally, so that line is not evidence of a dump. The USB reset at 11:00:50Z booted ota_0 again. Each step fits the counting in the claimed
+  mechanism above.
+- **Fleet:** not affected. `CONFIG_FUGU_HEAP_LOWS` is bench-only (`sdkconfig.d/heaplow`, default n, not in
+  `sdkconfig.d/fleet`). origin/main's `heapLowsHook` returns before the scheduler starts. The fleet's
+  `CONFIG_FUGU_RT_ALLOC_COUNT` hook is safe before the scheduler: `rtAllocMine()` short-circuits on
+  `s_rtAllocTask == nullptr`. No fix needed. Lesson for bench images: an alloc hook or anything else that runs from
+  the first `malloc` must not touch task state, and a QEMU pass does not cover code behind
+  `spi_flash_cache_enabled()`.
+
+### TASK_WDT, boot at 12:14:17Z
+
+- **Image that reported it:** `fry-brk1-1782-g23489d86` on ota_0 (VALID), uptime 7 s at 12:14:25Z. No 1782 code
+  was running when the reset happened (below).
+- **Sequence:** 1782 ran `ota .../fugu-firmware-444748ff.bin` (the A2 restore), `Rebooting` at 12:11:47.9Z, then
+  silence. That restart was the 3rd counted reset since the 11:00:50 USB reset (333dde3c→1781 OTA reboot at
+  11:11:36, 1781→1782 at 11:16:49, this one), so the guard tripped and parked the chip (ACTION_DOWNLOAD). pmini's
+  esptool probe at 12:14:03Z (`--before no-reset --after no-reset chip-id`) connected and answered `Staying in
+  bootloader.`: the chip was in ROM download mode. In esptool 5.4 `--after no-reset` returns the stub to the ROM
+  loader (`cmds.py`, `soft_reset(True)`); only `no-reset-stub` leaves it running, so the next call found the ROM
+  and uploaded a fresh stub. At 12:14:15.5Z (Mac clock) pmini ran
+  `--before no-reset --after hard-reset chip-id` ("Hard resetting via RTS pin..."). The next boot started at about
+  12:14:17.2Z and reported `reset reason: TASK_WDT`. ota_1 (A2, PENDING_VERIFY at the trip) was abandoned, and the
+  same OTA succeeded at 12:15:15Z.
+- **What TASK_WDT can mean here:** this build has `CONFIG_ESP_TASK_WDT_PANIC` off (the 1782 ELF inits the TWDT
+  with 5000 ms, `trigger_panic=false`), and `esp_task_wdt_isr_user_handler` (`src/main.cpp`) restarts through
+  `systemRestart()` with no hint. So the firmware's task watchdog never sets a TASK_WDT hint. The only remaining source is the ROM reset reason
+  `RESET_REASON_CORE_MWDT0` (TIMG0 watchdog system reset), which IDF maps to `ESP_RST_TASK_WDT`. The bootguard
+  count agrees: A2 at 12:15:26Z read `crashes=2/3 trips=3`. That is this reset plus 1782's OTA reboot at 12:15:15.
+  A USB/RTS reset (`rst:0x15`) clears the count and would have given 1, and after a DOWNLOAD trip `loading` is 0,
+  so a plain SW reset would not have counted. MWDT0 counts unconditionally.
+- **Likely cause (medium confidence):** a TIMG0 watchdog reset during esptool's recovery from ROM download mode
+  (`--before no-reset`, then the RTS hard reset), not a firmware hang. Evidence: download mode was confirmed at
+  12:14:03, and the boot follows the second esptool call by about 1-2 s. That does not prove the chip stayed in
+  download mode until 12:14:17, but an ordinary 1782 TWDT timeout is implausible in that window: with the stage-0
+  interrupt blocked, stage 1 resets the system about 15 s after the last feed (5 s stage 0 plus 10 s stage 1).
+  The two earlier recoveries (10:29Z, and 11:00:50Z with `--before default-reset`) reported `USB`.
+- **Candidate path (not measured):** MWDT0 flash-boot protection. Hardware enables it on reset, and the
+  second-stage bootloader disables it in `bootloader_init` (IDF `bootloader_init.c`, `bootloader_esp32s3.c`),
+  before `bootguard_check()` runs. An RTS reset (`rst:0x15`) followed by an MWDT0 timeout in the ROM or early
+  bootloader would give exactly what was seen: bootguard never processes the USB reset, counts the MWDT0 one, and
+  the app reports TASK_WDT. Whether that or a reset straight out of download mode happened is not determined. The
+  ROM banner was not captured, and 1782 has no bootguard line with `rom=`.
+- **Bench test that would settle it** (under the bench lock): reproduce the guard's forced-download entry
+  (`RTC_CNTL_FORCE_DOWNLOAD_BOOT` plus a system reset; see `~/dev/kb/esp32/boot-and-ota.md`, "Bootloader
+  force-download flag and watchdog") separately from a plain esptool `--before default-reset --after no-reset`
+  entry. From each state run `--before no-reset --after hard-reset chip-id`, several times, with a console that
+  captures the ROM `rst:` banner, and read `bootinfo` (on A2 also the bootguard `rom=`). An `--after
+  watchdog-reset` control should print `OTHER_WDT` (RTC WDT, `ESP_RST_WDT`).
+- **Fleet:** not affected. fry/flat run ACTION_COUNT bootloaders, which never park in download mode, and nobody
+  recovers them with esptool. For log readers: on this firmware a `TASK_WDT` reset reason never comes from a
+  TWDT panic hint. It is a hardware TIMG0 reset: an esptool/ROM/flash-boot path like this one, or the TWDT's
+  stage-1 system reset (about 15 s after the last feed) when its stage-0 interrupt cannot run.
+
+Codex review (2026-12-16) confirmed the PANIC mechanism (independent debugger run), the weak-duplicate
+explanation, the coredump provenance, the crash-count table and the fleet statements. It corrected the
+stub-reuse claim, added the flash-boot MWDT0 path, qualified the hint/rollback argument, the TWDT timing and two
+timestamps; all folded in above.
+
+No firmware bug for the fleet was found. The bench-only hook bug is fixed on origin/main. The open item is the
+esptool-reset mechanism, which is a tooling question and does not affect fry/flat.
