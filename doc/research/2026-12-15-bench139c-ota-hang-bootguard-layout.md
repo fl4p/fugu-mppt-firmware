@@ -168,9 +168,9 @@ held by another session; no command sent).
   silence. That restart was the 3rd counted reset since the 11:00:50 USB reset (333dde3c→1781 OTA reboot at
   11:11:36, 1781→1782 at 11:16:49, this one), so the guard tripped and parked the chip (ACTION_DOWNLOAD). pmini's
   esptool probe at 12:14:03Z (`--before no-reset --after no-reset chip-id`) connected and answered `Staying in
-  bootloader.`: the chip was in ROM download mode. In esptool 5.4 `--after no-reset` returns the stub to the ROM
-  loader (`cmds.py`, `soft_reset(True)`); only `no-reset-stub` leaves it running, so the next call found the ROM
-  and uploaded a fresh stub. At 12:14:15.5Z (Mac clock) pmini ran
+  bootloader.`: the chip was in ROM download mode. Whether the next call found the ROM or a still-running stub is
+  not known: esptool calls `soft_reset(True)`, but the default flasher stub does not implement that reboot, and on
+  2026-12-16 a second connect reused the running stub (section below). At 12:14:15.5Z (Mac clock) pmini ran
   `--before no-reset --after hard-reset chip-id` ("Hard resetting via RTS pin..."). The next boot started at about
   12:14:17.2Z and reported `reset reason: TASK_WDT`. ota_1 (A2, PENDING_VERIFY at the trip) was abandoned, and the
   same OTA succeeded at 12:15:15Z.
@@ -180,7 +180,8 @@ held by another session; no command sent).
   `RESET_REASON_CORE_MWDT0` (TIMG0 watchdog system reset), which IDF maps to `ESP_RST_TASK_WDT`. The bootguard
   count agrees: A2 at 12:15:26Z read `crashes=2/3 trips=3`. That is this reset plus 1782's OTA reboot at 12:15:15.
   A USB/RTS reset (`rst:0x15`) clears the count and would have given 1, and after a DOWNLOAD trip `loading` is 0,
-  so a plain SW reset would not have counted. MWDT0 counts unconditionally.
+  so a plain SW reset would not have counted. With hint 0, or a crash hint, MWDT0 counts regardless of `loading`
+  (`bootguard_boot.c` checks the hint first).
 - **Likely cause (medium confidence):** a TIMG0 watchdog reset during esptool's recovery from ROM download mode
   (`--before no-reset`, then the RTS hard reset), not a firmware hang. Evidence: download mode was confirmed at
   12:14:03, and the boot follows the second esptool call by about 1-2 s. That does not prove the chip stayed in
@@ -216,31 +217,36 @@ esptool-reset mechanism, which is a tooling question and does not affect fry/fla
 
 Setup: bench139c on havan USB (USB-Serial-JTAG, `/dev/ttyACM1`), A2 `fry-brk1-1676-g4a5ce59c-dirty` on ota_1
 (VALID), Dec 11 bootloader 7ef8da83 (8-byte, ACTION_DOWNLOAD, limit 3), esptool 5.7.0 on havan. Bootguard was
-tripped on purpose with three `crash abort` panics before the 20 s healthy mark, each sent from one process that
+tripped on purpose with three `crash abort` panics, each landing (at about 22 s uptime) before the healthy callback cleared the count
+(eligible from 20 s, checked on the ~3 s LF cadence; one run lost that race and did not trip), each sent from one process that
 kept the port open (`counted, 1/2/3 of 3`, `entering ROM download mode`, `rst:0x3 (RTC_SW_SYS_RST),boot:0x0
 (DOWNLOAD(USB/UART0))`). State after each step was read over the MQTT console, which does not touch the serial
 lines.
 
 | Start state | Host action | Result | n |
 |---|---|---|---|
-| bootguard-parked | pmini's sequence: `--before no-reset --after no-reset chip-id`, 12 s, `--before no-reset --after hard-reset chip-id` | app boots, `reset reason: TASK_WDT`, `bootguard: … rom=0x07` | 3/3 |
+| bootguard-parked | pmini's sequence: `--before no-reset --after no-reset chip-id`, 12 s, `--before no-reset --after hard-reset chip-id` | app boots, `reset reason: TASK_WDT`, `bootguard: … rom=0x07` | 2/2 |
+| bootguard-parked | two `--after no-reset` connects, then `--after hard-reset` (continuing the next row) | app boots, TASK_WDT, `rom=0x07` | 1/1 |
 | bootguard-parked | two `chip-id` connects, both `--after no-reset` | stays in download mode | 1/1 |
 | bootguard-parked | `write-mem 0x6000812C 0 1` (clear `RTC_CNTL_FORCE_DOWNLOAD_BOOT`), `--after no-reset` | app boots, TASK_WDT, `rom=0x07` | 1/1 |
 | plain esptool entry (`--before default-reset --after no-reset`) | same hard-reset call | stays in download mode | 1 clean run |
-| either download state | RTS pulse with DTR held low (own script) | `rst:0x15 (USB_UART_CHIP_RESET)`, bootguard `count cleared` | 2/2 |
+| either download state | RTS pulse with DTR held low (own script) | `rst:0x15 (USB_UART_CHIP_RESET)`, bootguard `count cleared` | 2/2 (one capture kept) |
 
 Result:
 - The 12-15 TASK_WDT boot is the recovery itself. esptool's ESP32-S3 `hard_reset` first clears
-  `RTC_CNTL_FORCE_DOWNLOAD_BOOT` (`targets/esp32s3.py`), and clearing it in a chip that bootguard parked resets
-  the chip through the TIMG0 watchdog (ROM reason 0x07, `RESET_REASON_CORE_MWDT0`), which IDF reports as
-  `ESP_RST_TASK_WDT`. The RTS pulse that follows does not reset this USB-Serial-JTAG chip while DTR is high.
-- Bootguard counts that reset as a crash (MWDT0 counts unconditionally), which is the extra count seen at
+  `RTC_CNTL_FORCE_DOWNLOAD_BOOT` (`targets/esp32s3.py`). On a chip that bootguard parked, an esptool command that
+  clears it (hard-reset, or a bare `write-mem`) is followed within seconds by a TIMG0 watchdog reset (ROM reason
+  0x07, `RESET_REASON_CORE_MWDT0`), which IDF reports as `ESP_RST_TASK_WDT`; two connects that leave it set are
+  not. Not isolated: the write versus the esptool close that follows it (no run held the port open across the
+  write). The RTS pulse alone does not reset this USB-Serial-JTAG chip while DTR is high (esptool and pyserial
+  defaults; the line states on havan were not captured).
+- Bootguard counts that reset as a crash (MWDT0 with hint 0 or a crash hint), which is the extra count seen at
   12:15:26Z (`crashes=2/3`).
 - Why clearing the flag starts a TIMG0 reset was not determined; the ROM download path after a bootguard
   `RTC_SW_SYS_RST` is the only state where it happened.
-- Side finding: opening `/dev/ttyACM1` with default pyserial settings and closing it with HUPCL on toggles
-  DTR/RTS and can reset the chip, once into download mode. Bench probes that must not disturb the chip should
-  read over MQTT or telnet.
+- Side finding: my own serial helper's open/close reset the chip at least once (a fresh boot right after an open
+  with DTR/RTS set low); which line transition did it was not isolated. Bench probes that must not disturb the
+  chip should read over MQTT or telnet.
 
 Consequence for bench work: recover a parked bench board with a USB-Serial-JTAG chip reset with DTR low
 (`rst:0x15`, clears the count) or a power cycle. esptool's `--after hard-reset` also recovers it, but leaves one
@@ -249,3 +255,10 @@ counted crash and a TASK_WDT reset reason. fry/flat are unaffected (ACTION_COUNT
 Bench left on A2 ota_1 VALID, Dec 11 bootloader, conf untouched. The test overwrote the stored coredump; the
 previous one (1629-gb933940d, 2026-12-12 03:59Z) was saved first to `elf-archive/coredumps/` (gitignored) and the
 test dump erased. Bootguard `trips` went from 3 to 7 (4 deliberate trips).
+
+Codex review (2026-12-16) confirmed the reset decoding (0x07 = `RESET_REASON_CORE_MWDT0`, IDF 6.0 maps it to
+`ESP_RST_TASK_WDT`), `last_rom` belonging to the current boot, the 12-15 count, the DTR-high reading of esptool's
+reset and the final bench state. It corrected the run counts, the healthy-mark timing, the MWDT0 counting rule,
+the stub-return claim and the port-open attribution, and downgraded "the write is the trigger" to not isolated;
+all folded in above. The deciding run (write with the port held open, read over MQTT before close, plus a
+matched write keeping bit 0) was not done.
