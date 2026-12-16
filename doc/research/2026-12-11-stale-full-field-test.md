@@ -51,5 +51,8 @@ Retest sequence (2026-12-13 correction: a restart *while stale* exercises the RT
 
 Scheduled 2026-12-13: havan Paseo a34500d0 runs this sequence unattended every 30 min 10:00-14:30 UTC on 12-15..12-24
 once both units report float with fresh cells (gate lock `testb-gate`, done file `~/.cache/testb-restored-latch.done`
-on havan), and records the result here. Both units terminated on 12-13 (CV hold ~15:10, float ~15:40 UTC), so the next full charge is
-due ~12-20 (`full_charge_interval` 7 d).
+on havan), and records the result here. Both units terminated on 12-13 (CV hold ~15:10, float ~15:40 UTC) and again on 12-14 (~13:40 UTC, from the 12-15
+`last full 23.2h ago` line), so the next full charge is due ~12-21 13:40 UTC (`full_charge_interval` 7 d).
+The schedule is havan Paseo `5f932822`. A partial hold (chg 3) does not qualify: the restored latch needs a unit
+terminated at the reset (`_termRestore`), and partial hold is not terminated. 12-15: CV hold 12:29-13:09 UTC, then
+partial hold at the 60 % ceiling, no termination; all ten slots deferred.
