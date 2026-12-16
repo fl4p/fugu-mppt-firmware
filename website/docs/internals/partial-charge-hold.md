@@ -112,7 +112,7 @@ applies a ceiling automatically:
 - With `holiday_charge=0.6` and the default `holiday_band` of 0.1, the pack
   cycles between about 50 and 60 % SoC. That lies on the same calendar-aging
   plateau as lower storage levels and below the step near 70 % (see
-  [LFP longevity](lfp-longevity.md)), and it keeps several
+  [LFP calendar aging](lfp-calendar-aging.md#soc-steps)), and it keeps several
   days of base-load reserve. The hold refills towards the ceiling with a target
   of up to 1 A (0.2 A deadband), so a base load that discharges more overnight
   than that refills during the day slides the pack down to the release point,

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Figures for website/docs/internals/lfp-longevity.md.
+"""Figures for website/docs/internals/lfp-longevity.md, lfp-calendar-aging.md and lfp-cycle-aging.md.
 
 Run from anywhere: .venv/bin/python3 website/scripts/plots/lfp_longevity.py [--check]
 Writes SVGs to website/docs/internals/img/lfp-longevity/; --check renders to a temp dir and fails if they differ.
-Every value below is taken from the page (section named per constant); nothing is digitised.
+Every value below is taken from those pages (page and section named per constant; [n] = lfp-longevity.md numbering); nothing is digitised.
 """
 import os
 import re
@@ -17,10 +17,10 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../docs/internals/img/lfp-longevity")
 
-# §4.1 Average SoC, table [2]: rank order best -> worst, (lo %, hi %, average SoC %)
+# lfp-cycle-aging.md, Average SoC table (Zsoldos et al.): rank order best -> worst, (lo %, hi %, average SoC %)
 WINDOWS = [(0, 25, 12.5), (0, 60, 30), (0, 80, 40), (0, 100, 50), (75, 100, 87.5)]
 
-# §3.1, Keil et al. [1] Fig. 2c: A123 APR18650M1A, relative capacity after about 9 months of storage,
+# lfp-calendar-aging.md, SoC steps, Keil et al. Fig. 2c: A123 APR18650M1A, relative capacity after about 9 months of storage,
 # (storage SoC %, relative capacity) per temperature °C. Source Keil 2016 Fig. 2c, digitized from the PDF vector
 # paths with dsdig, overlay approved 2026-11-23. 50 °C has no 0 % or 45 % point in the figure.
 KEIL_2C = {
@@ -34,15 +34,15 @@ KEIL_2C = {
          (60, 0.8839), (65, 0.8801), (70, 0.8843), (80, 0.8654), (90, 0.8598), (95, 0.8565), (100, 0.8520)],
 }
 
-# §3.1 / §8 partial_charge row: calendar step above about 70 % SoC in the LFP cell of [1], cell-dependent
+# lfp-calendar-aging.md SoC steps / lfp-longevity.md §8 partial_charge row: calendar step above about 70 % SoC in the LFP cell of [1], cell-dependent
 STEP_SOC = 70
-# §3.3 / §8: manufacturer's recommended operating range [8]
+# lfp-calendar-aging.md Manufacturer data / lfp-longevity.md §8: manufacturer's recommended operating range [8]
 MFR_RANGE = (10, 90)
-# §3.1: storage fade hardly differed between 37.5 and 62.5 % SoC at 40 °C [3]
+# lfp-calendar-aging.md SoC steps: storage fade hardly differed between 37.5 and 62.5 % SoC at 40 °C [3]
 FLAT_RANGE, FLAT_TEMP = (37.5, 62.5), 40
-# §8 holiday_charge row: holiday_charge 0.6 (example, default off), holiday_band 0.1 -> about 50-60 % SoC
+# lfp-longevity.md §8 holiday_charge row: holiday_charge 0.6 (example, default off), holiday_band 0.1 -> about 50-60 % SoC
 HOLIDAY_CHARGE, HOLIDAY_BAND = 0.6, 0.1
-# §8 settings table: recharge_dod default 0.20; partial_charge defaults to off, 0.8 is an example value
+# lfp-longevity.md §8 settings table: recharge_dod default 0.20; partial_charge defaults to off, 0.8 is an example value
 PARTIAL_EXAMPLE, RECHARGE_DOD = 0.8, 0.20
 
 # BLUE, AQUA, ORANGE: dataviz validate_palette.js (--pairs all) passes all checks on #ffffff and #1b1b1d.
@@ -115,7 +115,7 @@ def soc_axis(ax):
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# 1. Zsoldos et al. [2]: five cycling windows in rank order, average SoC marked; equal-depth extremes emphasised
+# 1. Zsoldos et al.: five cycling windows in rank order, average SoC marked; equal-depth extremes emphasised
 
 def fig_windows(out):
     n = len(WINDOWS)
@@ -180,7 +180,7 @@ def fig_strip(out):
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# 3. Keil et al. [1] Fig. 2c: capacity fade vs storage SoC for the LFP cell
+# 3. Keil et al. Fig. 2c: capacity fade vs storage SoC for the LFP cell
 
 def fig_keil(out):
     fig, ax = plt.subplots(figsize=(W, 3.6))
