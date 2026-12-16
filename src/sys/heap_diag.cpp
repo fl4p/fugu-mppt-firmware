@@ -86,6 +86,25 @@ static constexpr unsigned N_LOWS = 24;
 static HeapLow s_lows[N_LOWS];
 static uint32_t s_lowN, s_lowDma = UINT32_MAX, s_lowInt = UINT32_MAX, s_lowSkip;
 
+// Allocations of at least BIG_MIN bytes, all of them (not only those that set a new minimum).
+static constexpr unsigned N_BIG = 8, BIG_MIN = 2048;
+static HeapLow s_big[N_BIG];
+static uint32_t s_bigN;
+
+static IRAM_ATTR __attribute__((noinline)) void heapLowFill(HeapLow &l, size_t size, uint32_t caps) {
+    l.ms = (xPortInIsrContext() ? xTaskGetTickCountFromISR() : xTaskGetTickCount()) * portTICK_PERIOD_MS;
+    l.size = size, l.caps = caps;
+    l.dma = heap_caps_get_free_size(MALLOC_CAP_DMA), l.intl = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    const char *t = xPortInIsrContext() ? "ISR" : pcTaskGetName(nullptr);
+    for (size_t i = 0; t && t[i] && i + 1 < sizeof(l.task); ++i) l.task[i] = t[i];
+#ifdef __XTENSA__
+    esp_backtrace_frame_t fr;
+    esp_backtrace_get_start(&fr.pc, &fr.sp, &fr.next_pc);
+    for (int k = 0, j = 0; j < 4 && esp_backtrace_get_next_frame(&fr); ++k)
+        if (k >= 3) l.pc[j++] = esp_cpu_process_stack_pc(fr.pc); // skip the hook frames
+#endif
+}
+
 IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
     if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) return;
     if (!spi_flash_cache_enabled()) { // free sizes are flash code
@@ -94,20 +113,13 @@ IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
     }
     const uint32_t d = heap_caps_get_minimum_free_size(MALLOC_CAP_DMA),
                    in = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
-    if (d >= s_lowDma && in >= s_lowInt) return;
+    const bool big = size >= BIG_MIN, low = d < s_lowDma || in < s_lowInt;
+    if (!big && !low) return;
     HeapLow l{};
-    l.ms = (xPortInIsrContext() ? xTaskGetTickCountFromISR() : xTaskGetTickCount()) * portTICK_PERIOD_MS;
-    l.minDma = d, l.minInt = in, l.size = size, l.caps = caps;
-    l.dma = heap_caps_get_free_size(MALLOC_CAP_DMA), l.intl = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-    const char *t = pcTaskGetName(nullptr);
-    for (size_t i = 0; t && t[i] && i + 1 < sizeof(l.task); ++i) l.task[i] = t[i];
-#ifdef __XTENSA__
-    esp_backtrace_frame_t fr;
-    esp_backtrace_get_start(&fr.pc, &fr.sp, &fr.next_pc);
-    for (int k = 0, j = 0; j < 4 && esp_backtrace_get_next_frame(&fr); ++k)
-        if (k >= 2) l.pc[j++] = esp_cpu_process_stack_pc(fr.pc);
-#endif
+    l.minDma = d, l.minInt = in;
+    heapLowFill(l, size, caps);
     portENTER_CRITICAL_SAFE(&s_mux);
+    if (big) s_big[s_bigN++ % N_BIG] = l;
     if (d < s_lowDma || in < s_lowInt) {
         if (d < s_lowDma) s_lowDma = d;
         if (in < s_lowInt) s_lowInt = in;
@@ -116,30 +128,35 @@ IRAM_ATTR void heapLowsHook(size_t size, uint32_t caps) {
     portEXIT_CRITICAL_SAFE(&s_mux);
 }
 
+static void heapLowLine(const HeapLow &l) {
+    UART_LOG("  %lu %lu %lu (%lu %lu) %lu 0x%lx %s 0x%08lx 0x%08lx 0x%08lx 0x%08lx", (unsigned long) l.ms,
+             (unsigned long) l.minDma, (unsigned long) l.minInt, (unsigned long) l.dma, (unsigned long) l.intl,
+             (unsigned long) l.size, (unsigned long) l.caps, l.task, (unsigned long) l.pc[0], (unsigned long) l.pc[1],
+             (unsigned long) l.pc[2], (unsigned long) l.pc[3]);
+}
+
 void heapLowsPrint(bool reset) {
-    if (reset) heap_caps_monitor_local_minimum_free_size_start(); // allocates once, asserts on failure
-    static HeapLow c[N_LOWS]; // console task only; keeps 1.4 KB off its stack
-    uint32_t n, skip;
+    static HeapLow c[N_LOWS], b[N_BIG]; // console task only; keeps them off its stack
+    uint32_t n, skip, nb, rDma = 0, rInt = 0;
     portENTER_CRITICAL(&s_mux);
-    n = s_lowN, skip = s_lowSkip;
+    n = s_lowN, skip = s_lowSkip, nb = s_bigN;
     memcpy(c, s_lows, sizeof c);
-    if (reset) {
-        s_lowN = s_lowSkip = 0;
-        s_lowDma = heap_caps_get_minimum_free_size(MALLOC_CAP_DMA);
-        s_lowInt = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
-    }
+    memcpy(b, s_big, sizeof b);
+    if (reset) s_lowN = s_lowSkip = s_bigN = 0;
     portEXIT_CRITICAL(&s_mux);
+    if (reset) { // snapshot before printing, so the reply's own traffic lands in the next interval
+        heap_caps_monitor_local_minimum_free_size_start(); // allocates once, asserts on failure
+        rDma = heap_caps_get_minimum_free_size(MALLOC_CAP_DMA), rInt = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+        portENTER_CRITICAL(&s_mux);
+        s_lowDma = rDma, s_lowInt = rInt;
+        portEXIT_CRITICAL(&s_mux);
+    }
     UART_LOG("heap lows: %lu since reset (last %u), %lu allocs unchecked (cache off): ms min-dma min-int (free dma int) size caps task bt",
              (unsigned long) n, N_LOWS, (unsigned long) skip);
-    for (uint32_t i = n > N_LOWS ? n - N_LOWS : 0; i < n; ++i) {
-        const HeapLow &l = c[i % N_LOWS];
-        UART_LOG("  %lu %lu %lu (%lu %lu) %lu 0x%lx %s 0x%08lx 0x%08lx 0x%08lx 0x%08lx", (unsigned long) l.ms,
-                 (unsigned long) l.minDma, (unsigned long) l.minInt, (unsigned long) l.dma, (unsigned long) l.intl,
-                 (unsigned long) l.size, (unsigned long) l.caps,
-                 l.task, (unsigned long) l.pc[0], (unsigned long) l.pc[1], (unsigned long) l.pc[2],
-                 (unsigned long) l.pc[3]);
-    }
-    if (reset) UART_LOG("heap lows: reset at dma %lu int %lu", (unsigned long) s_lowDma, (unsigned long) s_lowInt);
+    for (uint32_t i = n > N_LOWS ? n - N_LOWS : 0; i < n; ++i) heapLowLine(c[i % N_LOWS]);
+    UART_LOG("heap bigs: %lu allocs >= %u B since reset (last %u)", (unsigned long) nb, BIG_MIN, N_BIG);
+    for (uint32_t i = nb > N_BIG ? nb - N_BIG : 0; i < nb; ++i) heapLowLine(b[i % N_BIG]);
+    if (reset) UART_LOG("heap lows: reset at dma %lu int %lu", (unsigned long) rDma, (unsigned long) rInt);
 }
 #endif
 
