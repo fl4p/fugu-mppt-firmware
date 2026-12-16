@@ -211,3 +211,41 @@ timestamps; all folded in above.
 
 No firmware bug for the fleet was found. The bench-only hook bug is fixed on origin/main. The open item is the
 esptool-reset mechanism, which is a tooling question and does not affect fry/flat.
+
+## Bench test (2026-12-16): TASK_WDT after esptool recovery reproduced
+
+Setup: bench139c on havan USB (USB-Serial-JTAG, `/dev/ttyACM1`), A2 `fry-brk1-1676-g4a5ce59c-dirty` on ota_1
+(VALID), Dec 11 bootloader 7ef8da83 (8-byte, ACTION_DOWNLOAD, limit 3), esptool 5.7.0 on havan. Bootguard was
+tripped on purpose with three `crash abort` panics before the 20 s healthy mark, each sent from one process that
+kept the port open (`counted, 1/2/3 of 3`, `entering ROM download mode`, `rst:0x3 (RTC_SW_SYS_RST),boot:0x0
+(DOWNLOAD(USB/UART0))`). State after each step was read over the MQTT console, which does not touch the serial
+lines.
+
+| Start state | Host action | Result | n |
+|---|---|---|---|
+| bootguard-parked | pmini's sequence: `--before no-reset --after no-reset chip-id`, 12 s, `--before no-reset --after hard-reset chip-id` | app boots, `reset reason: TASK_WDT`, `bootguard: … rom=0x07` | 3/3 |
+| bootguard-parked | two `chip-id` connects, both `--after no-reset` | stays in download mode | 1/1 |
+| bootguard-parked | `write-mem 0x6000812C 0 1` (clear `RTC_CNTL_FORCE_DOWNLOAD_BOOT`), `--after no-reset` | app boots, TASK_WDT, `rom=0x07` | 1/1 |
+| plain esptool entry (`--before default-reset --after no-reset`) | same hard-reset call | stays in download mode | 1 clean run |
+| either download state | RTS pulse with DTR held low (own script) | `rst:0x15 (USB_UART_CHIP_RESET)`, bootguard `count cleared` | 2/2 |
+
+Result:
+- The 12-15 TASK_WDT boot is the recovery itself. esptool's ESP32-S3 `hard_reset` first clears
+  `RTC_CNTL_FORCE_DOWNLOAD_BOOT` (`targets/esp32s3.py`), and clearing it in a chip that bootguard parked resets
+  the chip through the TIMG0 watchdog (ROM reason 0x07, `RESET_REASON_CORE_MWDT0`), which IDF reports as
+  `ESP_RST_TASK_WDT`. The RTS pulse that follows does not reset this USB-Serial-JTAG chip while DTR is high.
+- Bootguard counts that reset as a crash (MWDT0 counts unconditionally), which is the extra count seen at
+  12:15:26Z (`crashes=2/3`).
+- Why clearing the flag starts a TIMG0 reset was not determined; the ROM download path after a bootguard
+  `RTC_SW_SYS_RST` is the only state where it happened.
+- Side finding: opening `/dev/ttyACM1` with default pyserial settings and closing it with HUPCL on toggles
+  DTR/RTS and can reset the chip, once into download mode. Bench probes that must not disturb the chip should
+  read over MQTT or telnet.
+
+Consequence for bench work: recover a parked bench board with a USB-Serial-JTAG chip reset with DTR low
+(`rst:0x15`, clears the count) or a power cycle. esptool's `--after hard-reset` also recovers it, but leaves one
+counted crash and a TASK_WDT reset reason. fry/flat are unaffected (ACTION_COUNT never parks).
+
+Bench left on A2 ota_1 VALID, Dec 11 bootloader, conf untouched. The test overwrote the stored coredump; the
+previous one (1629-gb933940d, 2026-12-12 03:59Z) was saved first to `elf-archive/coredumps/` (gitignored) and the
+test dump erased. Bootguard `trips` went from 3 to 7 (4 deliberate trips).
