@@ -32,23 +32,32 @@ keeps the pack in the 80–100 % window.
   converter drives the bus without a tighter limit, a small discharge or a
   negative `ibat` drift in the measured deficit refills instead of walking down
   to the release point over the week.
-- The hold starts from the live measured bus voltage and steps across the full
-  range while the converter drives the bus. When the converter is off at night
-  (or in manual PWM or PSU mode), the pin freezes so overnight load does not
-  wind it up to `Vbat_max`. When a converter is enabled (or held in a
-  Vout-capped no-MPP sweep backoff) without bus authority because a sibling
-  charger holds the bus higher, the pin never steps down; if `ibat` falls more
-  than the 0.2 A deadband below the target, an output-current follower arms and
-  the pin ramps by up to 20 mV per frame (4 mV/A) from
-  `max(vpack_pin, Vout - 0.25 V)` up to `Vout + 0.25 V` (leaving an
-  already-higher pin unchanged; a saved sweep cap at or below `Vout + 0.05 V`
-  clears the backoff early, while a higher cap waits out its normal timer) so
-  the floored sibling wakes onto the bus without hunting on a load-dependent
-  Vout offset.
+- The hold seeds from the live measured bus voltage and regulates across three
+  bus-authority states:
+  - **Driving the bus:** upward wind-up is bounded to
+    `max(floor, bus + max(0.20 V, 0.01 * bus) + 0.05 Ω * max(target - ibat_raw, 0))`
+    (at most `Vbat_max`), where `bus = max(Vout, min(vout_avg, Vout + 0.15 V))`.
+    Upward steps are suppressed whenever `ibat_raw` is already more than 0.2 A
+    above the target. Outside a sweep, return pass, fade or peak scan, excess
+    pin headroom above that cap drops at once when `ibat_raw` is more than 0.2 A
+    above the target and trims at most `min(20 mV, 0.1 % of bus)` per frame
+    otherwise, so `VoutController`'s derivative term does not enter CV while PV-limited.
+  - **Off at night (or in manual PWM or PSU mode):** the pin freezes so
+    overnight load does not move it.
+  - **Enabled without bus authority** (or held in a Vout-capped no-MPP sweep
+    backoff because a sibling charger holds the bus higher): the pin never steps
+    down; if `ibat` falls more than the 0.2 A deadband below the target, an
+    output-current follower arms and the pin ramps by up to 20 mV per frame
+    (4 mV/A) from `max(vpack_pin, Vout - 0.25 V)` up to `Vout + 0.25 V`
+    (leaving an already-higher pin unchanged; a saved sweep cap at or below
+    `Vout + 0.05 V` clears the backoff early, while a higher cap waits out its
+    normal timer) so the floored sibling wakes onto the bus without hunting on a
+    load-dependent Vout offset.
 - The pin may fall to
-  `n_cells * (cv_float - recharge_vfloor_band) - vout_offset_max` and rise to
-  `Vbat_max`. If the load exceeds the PV, the pin sits at `Vbat_max` and the
-  pack discharges normally.
+  `n_cells * (cv_float - recharge_vfloor_band) - vout_offset_max` and rise up to
+  the authoritative headroom cap (or `Vout + 0.25 V` while waking without
+  authority), never above `Vbat_max`. If the load exceeds the PV, the converter
+  runs uncurtailed in MPPT and the pack covers the remaining load.
 - The hold releases when the deficit exceeds the ceiling by `recharge_dod`
   (the pack cycles between `partial_charge - recharge_dod` and
   `partial_charge`).

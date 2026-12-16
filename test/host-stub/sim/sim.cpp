@@ -341,7 +341,7 @@ static void loopLF() {
     const bool holdCanWake = !g_app.manualPwm() && !g_app.psuMode()
                              && (!mppt.converter.disabled() || mppt.noMppVoutCap() > 0.f);
     const float holdWakeV = holdCanWake && std::isfinite(vout) && vout > 0.f ? vout : NAN;
-    mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping(), holdWakeV);
+    mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping(), holdWakeV, mppt.isProbing());
     mppt.charger.updateWire(vout, iout, !mppt.converter.disabled());
     if (g_verbose >= 2)
         UART_LOG("V=%.2f/%.2f I=%.3f/%.3fA %.2fW D=%u|%u bf=%d st=%s", sensors.Vin->ewm.avg.get(), vout,

@@ -183,8 +183,10 @@ A scan due during a flash operation starts once the operation has finished, beca
 A flagged sweep can start a scan as soon as the reference is taken, without a trigger (see
 [Sweep verdict](global-sweep.md#sweep-verdict)).
 
-A limiter that becomes active during a scan ends it, and the duty fades back to the start point; there P&O carries
-on as after a completed scan (as after the 30 s timeout). A limiter that only touches the duty through its D term
+A limiter that becomes active during a scan ends it. When the output-voltage limiter stops a candidate probe or move
+whose power already exceeds the start reference by the 3 % margin, the scan stays at that basin and resets the tracker
+direction; otherwise the duty fades back to the start point, where P&O carries on as after a completed scan (as after
+the 30 s timeout). A limiter that only touches the duty through its D term
 (released within 250 ms, not past its limit) pauses the scan instead: the current probe travels and settles again. A change of
 operating mode (manual, PSU, PV emulator, MPPT) drops a running scan and its reference; PSU and PV emulator mode keep
 their own regulation.

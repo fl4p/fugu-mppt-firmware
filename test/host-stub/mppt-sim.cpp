@@ -294,7 +294,7 @@
 //     SIM_TR  SIM_PACK_RP=x (scales the pack's polarization, lfp_pack.h topOfCharge())
 //     SIM_CLOUD=t,len,light,ramp_s  (cv-hold-* but -day: one cloud on both units, light 0..1, linear edges)
 //     SIM_IBAT_NOISE=A (alternating +-A on the BMS ibat frames)  SIM_CELL_DT=s[,s..][@t] (cell frame intervals from t)
-//   cv-hold-partial-shade, -sun, -steps, -pair, -pair-dyn, -pair-buried: the charger's partial hold ("== PARTIAL")
+//   cv-hold-partial-shade, -shade-cap, -sun, -steps, -windup, -pair, -pair-dyn, -pair-buried: the charger's partial hold ("== PARTIAL")
 //
 #include <algorithm>
 #include <cmath>
@@ -812,14 +812,23 @@ static void lfStuckWatchdog() {
     systemRestart();
 }
 
-// main.cpp's charger.update() call; older charger.h revisions lack holdWakeV or sweep (sensitivity runs)
+// main.cpp's charger.update() call; older charger.h revisions lack probing, holdWakeV or sweep (sensitivity runs)
 template<class C>
-static void chargerUpdate(C &c, float vout, float iout, bool authority, bool psu, bool sweep, float holdWakeV = NAN) {
-    if constexpr (requires { c.update(vout, iout, authority, psu, sweep, holdWakeV); })
+static void chargerUpdate(C &c, float vout, float iout, bool authority, bool psu, bool sweep, float holdWakeV = NAN,
+                          bool probing = false) {
+    if constexpr (requires { c.update(vout, iout, authority, psu, sweep, holdWakeV, probing); })
+        c.update(vout, iout, authority, psu, sweep, holdWakeV, probing);
+    else if constexpr (requires { c.update(vout, iout, authority, psu, sweep, holdWakeV); })
         c.update(vout, iout, authority, psu, sweep, holdWakeV);
     else if constexpr (requires { c.update(vout, iout, authority, psu, sweep); })
         c.update(vout, iout, authority, psu, sweep);
     else c.update(vout, iout, authority, psu);
+}
+
+template<class M>
+static bool mpptProbing(const M &m) {
+    if constexpr (requires { m.isProbing(); }) return m.isProbing();
+    else return m.isSweeping();
 }
 
 template<class M>
@@ -857,7 +866,8 @@ static void lfControl() {
                                  && (!mppt.converter.disabled() || noMppVoutCap(mppt) > 0.f);
         const float holdWakeV = holdCanWake && std::isfinite(vout) && vout > 0.f ? vout : NAN;
         if (batDetect(mppt)) return;
-        chargerUpdate(mppt.charger, vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping(), holdWakeV);
+        chargerUpdate(mppt.charger, vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping(), holdWakeV,
+                      mpptProbing(mppt));
     }
 }
 
@@ -4884,14 +4894,22 @@ static const char *topState(const BatteryCharger *c) {
 //     0.6 A base load + 220 W from 450..600 s: settles after the load step without hunting, 1500 s
 //   cv-hold-partial-pair-buried  same load-dependent Vout offset at steady 9.5 A load (unit 1 must supply ~1.2 A inside
 //     its negative-slope [0, 2] A region after waking from a buried pin at 300 s): _wakeIlim holds CC without hunting, 1500 s
+//   cv-hold-partial-windup  pack above ceiling (90 Ah since full vs 98 Ah, 0 A target), 4 A load, 600 W clear PV dimmed to
+//     45 W at 300..900 s (converter keeps authority while ibat ~ -2.3 A) then back to 600 W: Vout_max stays bounded below
+//     26.85 V (instead of winding to 29.00 V) and sun return charges <= 0.15 Ah, 1500 s
+//   cv-hold-partial-shade-cap  PV_plateau < P_load < PV_gmpp (750 W string, 5 A load, 3 substrings -> 0.15 at 450..510 s:
+//     ~122 W plateau leaves ibat ~ -0.4 A while ~360 W 3-substring GMPP hits Vout_max mid-probe): PeakScan takes the
+//     Vout-capped basin without waiting for the 1800 s sweep and returns ibat to 0 A, 1500 s
 //   "== PARTIAL" lines: sweeps and scans started in the hold, harvest of the reachable GMPP per window, wrong-peak
 //   time, pack current and Vout pin in the hold. SIM_BASE_A SIM_PV_W SIM_T SIM_LOAD SIM_HOLD_END
 static int runPartialHold(const std::string &name, const std::string &sc) {
-    const bool shade = sc == "cv-hold-partial-shade", sun = sc == "cv-hold-partial-sun",
-               steps = sc == "cv-hold-partial-steps", pair = sc == "cv-hold-partial-pair",
+    const bool shade = sc == "cv-hold-partial-shade", shadeCap = sc == "cv-hold-partial-shade-cap",
+               sun = sc == "cv-hold-partial-sun",
+               steps = sc == "cv-hold-partial-steps", windup = sc == "cv-hold-partial-windup",
+               pair = sc == "cv-hold-partial-pair",
                pairDyn = sc == "cv-hold-partial-pair-dyn", pairBuried = sc == "cv-hold-partial-pair-buried",
                twoUnits = pair || pairDyn || pairBuried;
-    if (!shade && !sun && !steps && !twoUnits) {
+    if (!shade && !shadeCap && !sun && !steps && !windup && !twoUnits) {
         printf("unknown scenario %s\n", sc.c_str());
         return 1;
     }
@@ -4901,11 +4919,11 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
     topOfCharge(T.pack, -180.f);
     T.bal = false, T.boot2 = twoUnits ? 0 : 1e9, T.seed1 = true;
     T.bms.phaseI = 1.3f, T.bms.phaseC = 5.1f, T.bms.qV = 0.001f;
-    T.q0 = 240.f - 97.6f; // 97.6 Ah since full, ceiling 98 Ah
-    double tEnd = shade ? 2400 : steps ? 3000 : pair ? 1800 : (pairDyn || pairBuried) ? 1500 : 2400, holdEnd = shade ? 2315 : -1;
+    T.q0 = 240.f - ((windup || shadeCap) ? 90.0f : 97.6f); // 90 Ah since full: above 98 Ah ceiling -> 0 A target
+    double tEnd = shade ? 2400 : steps ? 3000 : pair ? 1800 : (windup || shadeCap || pairDyn || pairBuried) ? 1500 : 2400, holdEnd = shade ? 2315 : -1;
     const double shadeAt = 1200, shadeLen = 360;
-    T.base = shade ? 10.f : (sun || pair) ? 4.f : pairDyn ? 0.6f : pairBuried ? 9.5f : 2.f;
-    T.pv = (shade || twoUnits) ? 220.f : sun ? 600.f : 400.f;
+    T.base = shade ? 10.f : shadeCap ? 5.f : (sun || windup || pair) ? 4.f : pairDyn ? 0.6f : pairBuried ? 9.5f : 2.f;
+    T.pv = (shade || twoUnits) ? 220.f : shadeCap ? 750.f : (sun || windup) ? 600.f : 400.f;
     if (steps) T.load[0] = 400, T.load[1] = 120, T.load[2] = 120, T.load[3] = 300;
     if (pair) T.err[1] = {-0.25f, -0.25f, -0.25f}, T.load[0] = 200, T.load[1] = 300, T.load[2] = 300, T.load[3] = 600;
     if (pairDyn)
@@ -4924,6 +4942,12 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
     if (shade)
         for (int i = 3; i < 6; ++i)
             wx.sub[i] = {{0, 0.78f}, {(float) shadeAt, 0.78f}, {(float) (shadeAt + shadeLen), 0.13f}};
+    if (windup)
+        for (int i = 0; i < 6; ++i)
+            wx.sub[i] = {{0, 1.0f}, {295, 1.0f}, {300, 0.075f}, {900, 0.075f}, {905, 1.0f}};
+    if (shadeCap)
+        for (int i = 3; i < 6; ++i)
+            wx.sub[i] = {{0, 1.0f}, {450, 1.0f}, {510, 0.15f}};
     g_vconv.setPvExact(true);
     wx.init();
     wx.apply(0);
@@ -4950,12 +4974,12 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
     const int nWin = shade ? 3 : 1;
     double holdAt = -1, nextG = 0, ibS = 0, ibN = 0, ahIn = 0, pinPath = 0, tIb1 = 0;
     double pairFloorS = 0, pairFloorN = 0, pairWake1S = 0, pairWake1N = 0, pairWake2S = 0, pairWake2N = 0;
-    double dynSettleN = 0;
+    double dynSettleN = 0, dynSettleS = 0;
     float dynIbMin = 99, dynIbMax = -99;
     int dynAuthFlips = 0;
     bool dynWasAuth = false, dynInit = false;
     // Last load-transition time so the settling window is always after all load pulses
-    double lastLoadEdge = pairBuried ? 450. : 0.;
+    double lastLoadEdge = windup ? 905. : shadeCap ? 940. : pairBuried ? 450. : 0.;
     if (T.load[0] > 0 && T.load[1] > 0 && T.load[1] + T.load[2] > 0 && tEnd > T.load[3]) {
         const double period = T.load[1] + T.load[2];
         const double k = std::floor((tEnd - 1e-6 - T.load[3]) / period);
@@ -5013,6 +5037,11 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
                 if (tb >= 660 && tb < 890) pairWake1S += i1 * dt, pairWake1N += dt;
                 if (tb >= 1260 && tb < 1490) pairWake2S += i1 * dt, pairWake2N += dt;
             }
+            if ((windup || shadeCap) && tb >= settleT0) {
+                dynSettleN += dt, dynSettleS += T.ibat * dt;
+                dynIbMin = std::min(dynIbMin, T.ibat), dynIbMax = std::max(dynIbMax, T.ibat);
+                dynInit = true;
+            }
             if (pairDyn || pairBuried) {
                 const float i1 = g_vconv.getIoutAvg();
                 if (pairDyn && tb >= 480 && tb < 590) pairWake1S += i1 * dt, pairWake1N += dt;
@@ -5065,6 +5094,16 @@ static int runPartialHold(const std::string &name, const std::string &sc) {
     if (steps) need(!scanT.empty() && scanT.size() - std::min(nScanV, scanT.size()) <= std::max<size_t>(1, scanT.size() / 4),
                     "no scan, or most scans aborted (gate flapping)");
     if (steps) need(ahIn <= 1.25, "more than 1.25 Ah charged in the hold");
+    if (windup || shadeCap) {
+        const double sMean = dynSettleN > 0 ? dynSettleS / dynSettleN : 99.;
+        printf("== PARTIAL %s: settle %.0f..%.0f s (%.0f s): ibat mean %.2f A (%.2f..%.2f A)\n",
+               name.c_str(), settleT0, tEnd, dynSettleN, sMean, dynIbMin, dynIbMax);
+        need(pinMax <= 26.85f, "authoritative partial-hold pin wound up past 26.85 V");
+        if (windup) need(ahIn <= 0.15 && tIb1 <= 75., "excessive sun-return overcharge after 600 s weak-PV discharge");
+        if (shadeCap) need(nMoved >= 1 && ahIn <= 0.10, "PeakScan did not take the Vout-capped lower-Vin basin");
+        need(dynInit && dynSettleN >= 60. && std::fabs(sMean) <= 0.30 && dynIbMin >= -0.60f && dynIbMax <= 0.35f,
+             "did not settle back into the 0 A hold band");
+    }
     if (pair) {
         const double iFloor = pairFloorN > 0 ? pairFloorS / pairFloorN : 99.;
         const double iW1 = pairWake1N > 0 ? pairWake1S / pairWake1N : 0.;
@@ -6021,6 +6060,7 @@ static int simMain(int argc, char **argv) {
         setenv("SIM_CONF", c.c_str(), 1);
     }
     if (sc == "wx-cloud-cv-ripple") ov = {{"noise_vout", "0.03"}, {"vbat_ac_amp", "0.26"}, {"vbat_ac_freq", "100"}};
+    if (sc == "cv-hold-partial-shade-cap") ov = {{"noise_vout", "0.01"}};
     const bool rcal = sc.rfind("rcal", 0) == 0;
     if (rcal) ov = {{"noise_iout", "0.01"}, {"noise_vout", "0.005"}, {"noise_vin", "0.05"}};
     if (sc == "rcal-flat") ov.insert(ov.end(), {{"pv_isc", "7.5"}, {"pv_voc", "66"}, {"v_bat", "26.7"}});

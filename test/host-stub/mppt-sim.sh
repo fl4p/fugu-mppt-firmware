@@ -39,7 +39,7 @@ DEFAULT="sanity a b c d-cloud d-cloud-ramp d-bus04 d-bus08 d-bus12 d-noise e e-b
     hs-short hs-short-clamp hs-short-unidir hs-short-bfclosed hs-night hs-night-dsp hs-night-abort hs-night-ov hs-night-ovpend hs-night-ovhold hs-night-race hs-night-race0 hs-cal hs-dawn hs-dawn-nozero hs-volt hs-volt-clamp hs-run hs-run-lsdead hs-run-nodecl hs-unplug hs-glitch 
     bf-rec bf-ok bf-ok-dcm bf-open bf-closed bf-nodecl bf-uni-ok bf-uni-closed bf-uni-open bf-uni-abort bf-uni-offdrop bf-uni-cloud bf-uni-dcm bf-uni-slow bf-uni-soft-ok bf-uni-soft-closed bf-uni-stale bf-uni-soft-vstep bf-nobat-ok bf-nobat-closed bf-nobat-reconnect bf-nobat-packsense bf-nobat-bms bf-nobat-sawbat bf-daily bf-daily-uni bf-daily-flat bf-daily-fail bf-daily-then-closed bf-abort bf-abort-cmd bf-flat-ccm bf-flat-ccm-open bf-flat-ccm-grow bf-flat-ccm-vinfall mc-flat mc-flat-lowf mc-flat-ramp mc-flat-ton mc-flat-f20 mc-flat-iofs-p mc-flat-iofs-n mc-flat-trip-pub mc-flat-trip-ramp mc-flat-trip-stray mc-flat-off mc-flat-revtick mc-flat-ls mc-flat-ls-trip-pub mc-flat-virt mc-flat-ls-revtick mc-flat-trip0 mc-flat-trip-close mc-flat-trip-late mc-flat-ring mc-flat-sync mc-flat-trip-pub-p0 mc-flat-trip-ramp-p0 mc-flat-trip-stray-p0 mc-flat-ls-trip-pub-p0 mc-flat-ls-repin mc-flat-latch-race mc-flat-ls-wrap mc-flat-ls-stale mc-flat-ls-wrap32 
     dcd-stop-flat dcd-stop-fry dcd-slow-flat dcd-slow-fry dcd-ccm-flat dcd-ccm-fry dcd-hv-step-flat dcd-hv-step-fry dcd-hv-train-flat dcd-hv-train-fry sync-off-race 
-    cv-hold-pair cv-hold-ripple cv-hold-ripple-solo cv-hold-pair-lag cv-hold-pair-phase0 cv-hold-offset cv-hold-gap cv-hold-gap-plain cv-hold-load cv-hold-reboot cv-hold-reboot-late cv-hold-restore-late cv-hold-restore-race cv-hold-reboot-full cv-hold-mask cv-hold-day cv-hold-regap cv-hold-recloud cv-hold-recloud-early cv-hold-dawn-full cv-hold-dawn-full-idle cv-hold-dawn-full-offset cv-hold-stale-full cv-hold-stale-full-offset cv-hold-stale-bulk cv-hold-stale-drain cv-hold-stale-knee cv-hold-stale-knee-cverr cv-hold-stale-reboot cv-hold-stale-restore cv-hold-stale-dod cv-hold-stale-sag cv-hold-partial-shade cv-hold-partial-sun cv-hold-partial-steps cv-hold-partial-pair cv-hold-partial-pair-dyn cv-hold-partial-pair-buried psu-boost-dark psu-boost-cold psu-boost-cold-ho psu-boost-cold-ho-short pvemu-buck mc-boost-dark mc-boost-dark-lowf mc-boost-dark-ton mc-boost-dark-f20 mc-boost-open mc-boost-bfopen mc-boost-virt mc-boost-weakpump mc-boost-weakpump-old mc-boost-slowpump fan-hot-ntc"
+    cv-hold-pair cv-hold-ripple cv-hold-ripple-solo cv-hold-pair-lag cv-hold-pair-phase0 cv-hold-offset cv-hold-gap cv-hold-gap-plain cv-hold-load cv-hold-reboot cv-hold-reboot-late cv-hold-restore-late cv-hold-restore-race cv-hold-reboot-full cv-hold-mask cv-hold-day cv-hold-regap cv-hold-recloud cv-hold-recloud-early cv-hold-dawn-full cv-hold-dawn-full-idle cv-hold-dawn-full-offset cv-hold-stale-full cv-hold-stale-full-offset cv-hold-stale-bulk cv-hold-stale-drain cv-hold-stale-knee cv-hold-stale-knee-cverr cv-hold-stale-reboot cv-hold-stale-restore cv-hold-stale-dod cv-hold-stale-sag cv-hold-partial-shade cv-hold-partial-shade-cap cv-hold-partial-sun cv-hold-partial-steps cv-hold-partial-windup cv-hold-partial-pair cv-hold-partial-pair-dyn cv-hold-partial-pair-buried psu-boost-dark psu-boost-cold psu-boost-cold-ho psu-boost-cold-ho-short pvemu-buck mc-boost-dark mc-boost-dark-lowf mc-boost-dark-ton mc-boost-dark-f20 mc-boost-open mc-boost-bfopen mc-boost-virt mc-boost-weakpump mc-boost-weakpump-old mc-boost-slowpump fan-hot-ntc"
 CXX=${SIM_CXX:-clang++}
 CXXF=(-std=gnu++20 -O2 -fexceptions -Wno-format -Wno-deprecated-volatile
     -include "$ROOT/test/host-stub/esp/sim_prelude.h" -I "$ROOT/test/host-stub/esp" -I "$ROOT/src" -DSIM_REPO_ROOT="\"$ROOT\"")
@@ -61,7 +61,7 @@ if [ -n "$AFF" ]; then
     # family patterns are not file globs
     set -f
     # long scenarios a changed file needs, by family (the short ones always run): src/charge reaches the CV/float holds,
-    # the BMS, Vout-cap and overload weather cases; pwm backflow and the self-tests only the quick bf/hs/dcd/mc/rcal ones;
+    # the BMS, partial-hold, Vout-cap and overload weather cases; pwm backflow and the self-tests only the quick bf/hs/dcd/mc/rcal ones;
     # everything else the sim compiles or reads (converter, control, adc, math, conf, the sim itself, its data) needs all
     full= fams= hit= deps=
     for f; do
@@ -81,7 +81,7 @@ if [ -n "$AFF" ]; then
         printf "%s\n" "$deps" | grep -qxF "$f" || continue
         hit=1
         case $f in
-            src/charge/*) fams="$fams cv-hold-* wx-bms-* wx-cloud-cv* wx-ovl-*" ;;
+            src/charge/*) fams="$fams cv-hold-* wx-bms-* wx-cloud-cv* wx-hold-* wx-ovl-*" ;;
             src/pwm/backflow.h|src/selftest/*) ;;
             *) full=$f; break ;;
         esac

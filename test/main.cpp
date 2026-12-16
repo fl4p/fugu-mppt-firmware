@@ -182,6 +182,7 @@ void test_holiday_zero_load_quiet();
 void test_holiday_restored_ref_sanity();
 void test_holiday_window_phase();
 void test_partial_hold_shared_bus_wake();
+void test_partial_hold_authoritative_antiwindup();
 void test_mqtt_bat_temp_topics();
 void test_termination_reset_clears_latch();
 void test_termination_cv_hold_tail();
@@ -523,6 +524,7 @@ void setup() {
     RUN_TEST(test_holiday_restored_ref_sanity);
     RUN_TEST(test_holiday_window_phase);
     RUN_TEST(test_partial_hold_shared_bus_wake);
+    RUN_TEST(test_partial_hold_authoritative_antiwindup);
     // charge/coulomb_counter.h
     RUN_TEST(test_coulomb_counter_starts_at_zero);
     RUN_TEST(test_coulomb_counter_discharge_accumulates);

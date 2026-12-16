@@ -438,9 +438,14 @@ void MpptController::update() {
             scan.ended = 0;
         }
     } else if (scan.active() && !_sweeping && _svPhase != 3) {
-        // a limiter's touch (D term, released within 250 ms) pauses the scan; anything else ends it
+        // a limiter's touch (D term, released within 250 ms) pauses the scan; a Vout cap hit on a candidate already
+        // above p0 * (1 + margin) stays there; anything else ends it and fades back to d0
         if (ctrlState._limiting && keepTracker) scan.pause(nowMs);
-        else {
+        else if (ctrlState._limiting && ctrlState.limIdx == 1 &&
+                 scan.takeAtLimit(power, sensors.Vin->ewm.avg.get())) {
+            scan.ended = 0;
+            tracker.resetDirection(false, sensors.Vin->ewm.avg.get()), tracker.maxPowerPoint.power = 0;
+        } else {
             scan.abort();
             if (!targetDutyCycle && !g_app.psuMode()) targetDutyCycle = scan.d0, _svPhase = 4;
         }

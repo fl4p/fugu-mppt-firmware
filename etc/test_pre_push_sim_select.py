@@ -4,6 +4,7 @@ Unit part: mppt-sim.sh --affected on this tree (clang++ -MM). Hook part: pre-pus
 repo holding this tree's sim sources; ssh, rsync and offload are fakes, offload logs each hold.
 """
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -38,12 +39,28 @@ def test_net_change_runs_nothing():
 def test_charge_change_runs_quick_plus_cv_hold_long():
     label, names = affected("src/charge/charger.h", "src/net/telnet_service.cpp")
     quick, long_ = lst("--quick"), lst("--long")
-    assert label.startswith("# quick ") and "cv-hold-*" in label
+    assert label.startswith("# quick ") and "cv-hold-*" in label and "wx-hold-*" in label
     assert set(quick) <= set(names)
     assert "cv-hold-day" in names and "cv-hold-stale-sag" in names and "wx-bms-late" in names
-    assert "wx-cloud-cv" in names and "wx-ovl-shade-hold" in names
+    assert "wx-cloud-cv" in names and "wx-hold-shade" in names and "wx-hold-shade-low" in names and "wx-ovl-shade-hold" in names
     assert "wx-steady-20" not in names
-    assert set(names) - set(quick) == {s for s in long_ if s.startswith(("cv-hold-", "wx-bms-", "wx-cloud-cv", "wx-ovl-"))}
+    assert set(names) - set(quick) == {
+        s for s in long_ if s.startswith(("cv-hold-", "wx-bms-", "wx-cloud-cv", "wx-hold-", "wx-ovl-"))
+    }
+
+
+@need_clang
+def test_charge_change_without_wx_hold_misses_partial_hold_shade(tmp_path):
+    """Known-bad calibration: dropping wx-hold-* from src/charge/* omits the long partial-hold shade weather runs."""
+    bad = tmp_path / "mppt-sim.sh"
+    src = SIM.read_text()
+    assert "wx-hold-*" in src
+    stripped = re.sub(r"\bwx-hold-\*\s*", "", src).replace('ROOT="$(cd "$(dirname "$0")/../.." && pwd)"', f'ROOT="{REPO}"')
+    assert "wx-hold-*" not in stripped
+    bad.write_text(stripped)
+    bad.chmod(0o755)
+    out = subprocess.run([str(bad), "--affected", "src/charge/charger.h"], capture_output=True, text=True, check=True).stdout.split()
+    assert "wx-hold-shade" not in out and "wx-hold-shade-low" not in out
 
 
 @need_clang
@@ -200,10 +217,10 @@ def test_hook_charge_change_runs_cv_hold_long(rig):
     holds = rig.sim_holds()
     assert len(holds) == 1, out
     names = scenarios(holds[0])
-    assert "cv-hold-day" in names and "sanity" in names and "wx-steady-20" not in names, out
-    assert "PASS mppt-sim on" in out and "quick " in out and "cv-hold-*" in out
+    assert "cv-hold-day" in names and "wx-hold-shade" in names and "sanity" in names and "wx-steady-20" not in names, out
+    assert "PASS mppt-sim on" in out and "quick " in out and "cv-hold-*" in out and "wx-hold-*" in out
     shift = [l for l in rig.run_sh().splitlines() if "--shift" in l][0]
-    assert "wx-bms-late" in shift and "wx-steady-20" not in shift and "cv-hold" not in shift
+    assert "wx-bms-late" in shift and "wx-hold-shade" in shift and "wx-steady-20" not in shift and "cv-hold" not in shift
 
 
 @need_clang

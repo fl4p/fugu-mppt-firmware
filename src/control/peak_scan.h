@@ -211,6 +211,14 @@ struct PeakScan {
         phase = Idle, ret = false;
     }
 
+    // In Probe or Go after Ref measured p0: a Vout cap hit above p0 * (1 + margin) already beat the start peak
+    __attribute__((always_inline)) bool takeAtLimit(float pw, float vin) {
+        if (ret || (phase != Probe && phase != Go) || !(p0 > 0) || !(pw > p0 * (1 + margin))) return false;
+        ESP_LOGI("mppt", "scan: P %.1f->%.1f W at %.1fV, Vout cap at %.1fV, moving", p0, pw, v0, vin);
+        phase = Idle, pRef = pw, vRef = vin, ended = 2, pLo = std::max(pLo, pw), rb = 0;
+        return true;
+    }
+
     // a limiter touched the duty: travel and measure the current point again
     void pause(uint32_t now) { settled = false, tPhase = now, acc.clear(); }
 

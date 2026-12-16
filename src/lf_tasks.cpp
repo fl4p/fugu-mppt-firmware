@@ -257,7 +257,8 @@ static void lfControl() {
         const float holdWakeV = holdCanWake && std::isfinite(vout) && vout > 0.f ? vout : NAN;
         mppt.batDetectLf();
         if (!mppt.charger.params.awaitingDetect())
-            mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping(), holdWakeV);
+            mppt.charger.update(vout, iout, voutAuthority, g_app.psuMode(), mppt.isSweeping(), holdWakeV,
+                                mppt.isProbing());
         static time_ms cbatTryMs = 0;
         if (const float c = mppt.charger.capacityToSave();
             !std::isnan(c) && flashWriteSafe() && (!cbatTryMs || wallClockMs() - cbatTryMs >= 600000)) {

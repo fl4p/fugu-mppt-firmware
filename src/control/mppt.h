@@ -471,6 +471,7 @@ public:
     }
     [[nodiscard]] bool active() const { return _sweeping or sampler.isCalibrating() or !converter.disabled(); }
     [[nodiscard]] bool isSweeping() const { return _sweeping; }
+    [[nodiscard]] bool isProbing() const { return _sweeping || _svPhase != 0 || targetDutyCycle != 0 || scan.active(); }
     [[nodiscard]] const Plot &sweepCurve() const { return sweepPlot; }
     [[nodiscard]] const auto &sweepMpp() const { return maxPowerPoint; }
     [[nodiscard]] uint8_t sweepFlag() const { return _svFlag; }

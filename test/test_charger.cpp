@@ -1302,3 +1302,70 @@ void test_partial_hold_shared_bus_wake() {
     }
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 13.01f, cold.Vout_max());
 }
+
+void test_partial_hold_authoritative_antiwindup() {
+    ChargerRtc r{};
+    BatteryCharger c;
+    c.params = makeLfpParams(); // 4S, Vbat_max 14.6 V, Cbat 280 Ah
+    c.params.partial_charge = 0.8f; // ceiling 56 Ah
+    loopWallClockUs_ = 10'000'000ULL;
+    r.magic = ChargerRtc::MAGIC;
+    r.fullAgeS = 3600;
+    r.bmsRef = 280.f;
+    r.sum = r.checksum();
+    r.bmsOff = 0.f;
+    r.offSum = r.offChecksum();
+    c.attachRtc(&r);
+    c.beginBms(true, false);
+    c.termCond.reset();
+
+    for (int k = 0; k < 10; ++k) {
+        loopWallClockUs_ += 4'000'000ULL;
+        c.batSt.coulombCounter.setBmsCharge(240.f, wallClockTicks()); // 40 Ah < 56 Ah ceiling -> target 0 A
+        c.batSt.setVcellHigh(3.32f);
+        c.batSt.updateBatCurrent(0.f);
+        c.update(13.20f, 1.f, true);
+    }
+    TEST_ASSERT_TRUE(c.partialHold());
+
+    // Prolonged -2.5 A discharge with authority caps at 13.20 + 0.20 + 0.05 * 2.5 = 13.525 V (never 14.60 V)
+    for (int k = 0; k < 200; ++k) {
+        loopWallClockUs_ += 4'000'000ULL;
+        c.batSt.coulombCounter.setBmsCharge(240.f, wallClockTicks());
+        c.batSt.setVcellHigh(3.31f);
+        c.batSt.updateBatCurrent(-2.5f);
+        c.update(13.20f, 1.f, true);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(0.005f, 13.525f, c.Vout_max());
+
+    // Heavy -12 A load scales cap up to 13.20 + 0.20 + 0.60 = 14.00 V; sweep=true holds across Vout dip; !sweep load-off drops excess
+    for (int k = 0; k < 60; ++k) {
+        loopWallClockUs_ += 4'000'000ULL;
+        c.batSt.coulombCounter.setBmsCharge(240.f, wallClockTicks());
+        c.batSt.setVcellHigh(3.30f);
+        c.batSt.updateBatCurrent(-12.f);
+        c.update(13.20f, 1.f, true);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(0.005f, 14.00f, c.Vout_max());
+
+    loopWallClockUs_ += 4'000'000ULL;
+    c.batSt.updateBatCurrent(-1.f);
+    c.update(12.90f, 0.f, true, false, /*sweep=*/true);
+    TEST_ASSERT_FLOAT_WITHIN(0.005f, 14.00f, c.Vout_max());
+
+    loopWallClockUs_ += 4'000'000ULL;
+    c.batSt.updateBatCurrent(-1.f);
+    c.update(12.90f, 0.f, true, false, false, NAN, /*probing=*/true);
+    TEST_ASSERT_FLOAT_WITHIN(0.005f, 14.00f, c.Vout_max());
+
+    // PV-limited load easing (-12 A -> -1 A): trims by 0.1 % * 13.20 V = 13.2 mV (< 16.5 mV D-kick threshold on 4S)
+    loopWallClockUs_ += 4'000'000ULL;
+    c.batSt.updateBatCurrent(-1.f);
+    c.update(13.20f, 1.f, true, false, false);
+    TEST_ASSERT_FLOAT_WITHIN(0.002f, 14.00f - 0.0132f, c.Vout_max());
+
+    loopWallClockUs_ += 4'000'000ULL;
+    c.batSt.updateBatCurrent(6.f); // load off: ibat_raw > +0.2 A while EWMA<8> is still negative
+    c.update(13.20f, 6.f, true, false, false);
+    TEST_ASSERT_FLOAT_WITHIN(0.005f, 13.40f, c.Vout_max());
+}

@@ -39,6 +39,8 @@
 39.9 wx-steady-60
 39.5 wx-edge-ramp
 37.3 cv-hold-partial-pair-dyn
+37.0 cv-hold-partial-shade-cap
+37.0 cv-hold-partial-windup
 36.7 cv-hold-regap
 36.5 cv-hold-partial-pair-buried
 33.5 wx-mid

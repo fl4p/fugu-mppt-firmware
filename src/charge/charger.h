@@ -1222,12 +1222,19 @@ public:
     // held in a Vout-capped no-MPP backoff (wakeV = Vout > 0) while ibat is below target - deadband,
     // arm a current follower (_wakeIlim) and ramp vpack_pin from max(vpack_pin, wakeV - WAKE_CAP_V)
     // up to wakeV + WAKE_CAP_V so a floored sibling wakes smoothly even across a negative-slope
-    // load-dependent Vout offset. When cold-blocked with authority, discharging steps stay within
-    // Vout + COLD_CAP_V (and follow Vout down as the pack discharges).
+    // load-dependent Vout offset. With authority: cold-blocked discharging steps stay within
+    // Vout + COLD_CAP_V (following Vout down); partial-hold wind-up is bounded to bus plus
+    // controller/sweep headroom (max(PARTIAL_HEADROOM_V, PARTIAL_HEADROOM_REL * bus)) and ohmic
+    // rise to the target (PARTIAL_R_OHM * shortfall). Outside sweeps/scans/fades (probe), excess
+    // above the cap drops at once when ibat_raw is over target + deadband (active overcharge) and
+    // trims at <= min(STEP_MAX_V, 0.1 % of bus) per frame otherwise so VoutController's D term is
+    // never kicked into CV while PV-limited.
     void _loadFollowStep(float ibat, float ibatTarget, bool authority, float wakeV = NAN, float voutNow = NAN,
-                         float ioutNow = NAN, bool psu = false, bool sweep = false) {
+                         float ioutNow = NAN, bool psu = false, bool sweep = false, bool probing = false) {
         constexpr float DEADBAND_A = 0.2f, GAIN_V_PER_A = 0.004f, STEP_MAX_V = 0.02f;
         constexpr float WAKE_CAP_V = 0.25f, COLD_CAP_V = 0.01f;
+        constexpr float PARTIAL_HEADROOM_V = 0.20f, PARTIAL_HEADROOM_REL = 0.01f, PARTIAL_R_OHM = 0.05f;
+        const bool probe = sweep || probing;
         if (psu || _coldBlocked) _wakeIlim.store(NAN, RLX);
         if (psu) return;
         const float floor = _holdFloor();
@@ -1264,7 +1271,7 @@ public:
             return;
         }
         _lastIbatFrameUs = frame;
-        if (const float wl = _wakeIlim.load(RLX); std::isfinite(wl) && !sweep) {
+        if (const float wl = _wakeIlim.load(RLX); std::isfinite(wl) && !probe) {
             constexpr float G = 0.25f, STEP_LIM_A = 2.f;
             if (step > 0.f && wl >= io + 0.75f * HEADROOM_A) {
                 _wakeIlim.store(NAN, RLX); // PV-limited, not current-limited: free for sweeps
@@ -1278,6 +1285,33 @@ public:
             if (!(voutNow > 0.f) || !std::isfinite(voutNow)) return;
             const float coldCap = fminf(fmaxf(voutNow + COLD_CAP_V, floor), params.Vbat_max);
             vpack_pin = fminf(fmaxf(fminf(vpack_pin, coldCap) + step, floor), coldCap);
+            return;
+        }
+        if (_partialHold) {
+            if (!(voutNow > 0.f) || !std::isfinite(voutNow)) {
+                if (step < 0.f) vpack_pin = fminf(fmaxf(vpack_pin + step, floor), params.Vbat_max);
+                return;
+            }
+            const float avg = batSt.vout_avg.get();
+            const float bus = std::isfinite(avg) && avg > voutNow ? fminf(avg, voutNow + 0.15f) : voutNow;
+            const float ibatRaw = std::isfinite(batSt.ibat_raw) ? batSt.ibat_raw : ibat;
+            const float shortfall = fmaxf(ibatTarget - ibatRaw, 0.f);
+            const float headroom = fmaxf(PARTIAL_HEADROOM_V, PARTIAL_HEADROOM_REL * bus) + PARTIAL_R_OHM * shortfall;
+            const float cap = fminf(fmaxf(bus + headroom, floor), params.Vbat_max);
+            const bool overRaw = ibatRaw > ibatTarget + DEADBAND_A;
+            const float effStep = step > 0.f && overRaw ? 0.f : step;
+            float next = vpack_pin;
+            if (effStep < 0.f) {
+                const float base = !probe && overRaw && vpack_pin > cap ? cap : vpack_pin;
+                next = base + effStep;
+                if (!probe && vpack_pin > cap)
+                    next = fminf(next, fmaxf(vpack_pin - fminf(STEP_MAX_V, 0.001f * bus), cap));
+            } else if (vpack_pin < cap) {
+                next = fminf(vpack_pin + effStep, cap);
+            } else if (!probe && vpack_pin > cap) {
+                next = overRaw ? cap : fmaxf(vpack_pin - fminf(STEP_MAX_V, 0.001f * bus), cap);
+            }
+            vpack_pin = fminf(fmaxf(next, floor), params.Vbat_max);
             return;
         }
         vpack_pin = fminf(fmaxf(vpack_pin + step, floor), params.Vbat_max);
@@ -1424,7 +1458,8 @@ public:
     }
 
     void _updatePackVoltagePinning(bool voutAuthority = true, float vbat = INFINITY, float voutNow = NAN,
-                                   bool psu = false, float ioutNow = NAN, bool sweep = false, float holdWakeV = NAN) {
+                                   bool psu = false, float ioutNow = NAN, bool sweep = false, float holdWakeV = NAN,
+                                   bool probing = false) {
         // Pack-voltage-pinning regimes (first match wins):
         //   1) EOC feedback — cells above v_eoc: closed loop on vcell_high → v_eoc.
         //      Doubles as the over-target corrector during terminated float; pulls
@@ -1607,7 +1642,7 @@ public:
             _wasTerminated = false;
             seedHoldPin();
             if (std::isnan(vpack_pin)) vpack_pin = _holdSeeded ? params.Vbat_max : _holdFloor();
-            _loadFollowStep(ibat, _holdIbatTarget(), voutAuthority, holdWakeV, voutNow, ioutNow, psu, sweep);
+            _loadFollowStep(ibat, _holdIbatTarget(), voutAuthority, holdWakeV, voutNow, ioutNow, psu, sweep, probing);
             return;
         }
 
@@ -1948,7 +1983,7 @@ public:
     void capacitySaved(float ah) { _cbatSaved = ah; }
 
     void update(float vout, float iout, bool voutAuthority = true, bool psu = false, bool sweep = false,
-                float holdWakeV = NAN) {
+                float holdWakeV = NAN, bool probing = false) {
         if (params.cbatAuto())
             if (const float ah = _cbatIn.exchange(NAN); !std::isnan(ah)) setCapacity(ah);
         if (psu) batSt.vout_avg.y = NAN;
@@ -1961,7 +1996,7 @@ public:
         _updateBalance();
         _updatePartialHold();
         _packCapStep(iout, psu || sweep);
-        _updatePackVoltagePinning(voutAuthority, INFINITY, vout, psu, iout, sweep, holdWakeV);
+        _updatePackVoltagePinning(voutAuthority, INFINITY, vout, psu, iout, sweep, holdWakeV, probing);
         _saveRtc();
     }
 

@@ -12,6 +12,7 @@ using std::min;
 using std::max;
 #include "mock.h"
 #include "charge/charger.h"
+#include "control/pd_control.h"
 #include "lfp_pack.h"
 
 time_us loopWallClockUs_ = 0;
@@ -3129,6 +3130,177 @@ static void test_partial_hold_shared_bus_wake() {
     }
 }
 
+static void test_partial_hold_authoritative_antiwindup() {
+    auto makeUnit = [](ChargerRtc &r, int nCells = 8, float ahSinceFull = 80.f) {
+        auto u = std::make_unique<BatteryCharger>();
+        u->params = holdParams(1800);
+        u->params.n_cells = nCells;
+        u->params.Vbat_max = 3.625f * nCells;
+        u->params.Vbat_fallback = 3.35f * nCells;
+        u->params.recharge_dod = 0.15f;
+        u->params.holiday_charge = 0.6f; // ceiling 112 Ah on 280 Ah
+        u->params.holiday_ibat = 7.f;
+        r = {};
+        r.magic = ChargerRtc::MAGIC;
+        r.fullAgeS = 24 * 3600;
+        r.bmsRef = 280.f;
+        r.override_ = 1;
+        r.sum = r.checksum();
+        r.bmsOff = 0.f;
+        r.offSum = r.offChecksum();
+        u->attachRtc(&r);
+        u->beginBms(true, false);
+        u->termCond.reset();
+        const float v0 = 3.30f * nCells;
+        const float entryAh = std::min(ahSinceFull, 112.f);
+        for (int k = 0; k < 10; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            u->bmsCharge(280.f - entryAh);
+            u->bmsVcellHigh(3.30f);
+            u->bmsIbat(0.f);
+            u->update(v0, 1.f, true);
+        }
+        return u;
+    };
+
+    // 1. 1 h of weak-PV discharge (-2.5 A) with authority on 4s / 8s / 16s, both above ceiling (80 Ah -> target 0 A) and
+    //    discharging >2 Ah below the 112 Ah ceiling (111.9 -> 114.4 Ah -> target +1.0 A): bounds wind-up to bus + max(0.20, 0.01*bus) + 0.05*shortfall
+    setWallClockUs(10'000'000ULL);
+    for (float startAh : {80.f, 111.9f}) {
+        const float tgt = startAh > 100.f ? 1.0f : 0.0f;
+        for (int nCells : {4, 8, 16}) {
+            ChargerRtc r{};
+            auto u = makeUnit(r, nCells, startAh);
+            const float vout = 3.30f * nCells;
+            float curAh = startAh;
+            for (int k = 0; k < 900; ++k) {
+                setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+                curAh += 2.5f * 4.f / 3600.f;
+                if ((k & 7) == 0) { u->bmsCharge(280.f - curAh); u->bmsVcellHigh(3.30f); }
+                u->bmsIbat(-2.5f);
+                u->update(vout, 1.0f, true);
+            }
+            const float want = vout + std::max(0.20f, 0.01f * vout) + 0.05f * (tgt - (-2.5f));
+            CHECK(std::fabs(u->Vout_max() - want) < 0.005f && u->Vout_max() < u->params.Vbat_max - 0.4f,
+                  "%ds startAh=%.0f (tgt %.1f A) -2.5 A authoritative partial hold caps at %.3f V (got %.3f V)",
+                  nCells, startAh, tgt, want, u->Vout_max());
+        }
+    }
+
+    // 2. Heavy -20 A load gets ohmic headroom, holds across both sweep=true and probing=true Vout dips, trims PV-limited
+    //    excess (-20 A -> -2 A) at <= min(20 mV, 0.1 %*bus) without kicking VoutController{1500, 12000, true} into CV,
+    //    and drops excess at once when active overcharge arrives (ibat_raw > target + 0.2 A).
+    for (int nCells : {4, 8}) {
+        ChargerRtc r{};
+        auto u = makeUnit(r, nCells, 80.f);
+        const float vout = 3.30f * nCells;
+        const float baseHead = std::max(0.20f, 0.01f * vout);
+        for (int k = 0; k < 120; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            if ((k & 7) == 0) { u->bmsCharge(200.f); u->bmsVcellHigh(3.30f); }
+            u->bmsIbat(-20.f);
+            u->update(vout, 2.f, true);
+        }
+        const float hiCap = std::min(vout + baseHead + 0.05f * 20.f, u->params.Vbat_max);
+        CHECK(std::fabs(u->Vout_max() - hiCap) < 0.005f, "%ds -20 A load scales cap to %.3f V (got %.3f V)", nCells, hiCap, u->Vout_max());
+
+        // Both sweep=true and probing=true (scan / return pass / fade) preserve vpack_pin across Vout dips
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        u->bmsIbat(-2.f);
+        u->update(vout - 0.30f, 0.f, true, false, /*sweep=*/true, NAN, false);
+        CHECK(std::fabs(u->Vout_max() - hiCap) < 0.005f, "%ds sweep=true preserves %.3f V pin", nCells, hiCap);
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        u->bmsIbat(-2.f);
+        u->update(vout - 0.30f, 0.f, true, false, false, NAN, /*probing=*/true);
+        CHECK(std::fabs(u->Vout_max() - hiCap) < 0.005f, "%ds probing=true preserves %.3f V pin", nCells, hiCap);
+
+        // PV-limited load easing (-20 A -> -2 A, still discharging): VoutController{1500, 12000, true} stays strictly > 0 every tick
+        PD_Control vctrl{1500.f, 12000.f, true};
+        (void) vctrl.update(vout, u->Vout_max(), 0.002f);
+        float minCv = 999.f;
+        for (int k = 0; k < 25; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            if ((k & 7) == 0) { u->bmsCharge(200.f); u->bmsVcellHigh(3.30f); }
+            u->bmsIbat(-2.f);
+            u->update(vout, 2.f, true);
+            minCv = std::min(minCv, vctrl.update(vout, u->Vout_max(), 0.002f));
+        }
+        CHECK(minCv > 0.f, "%ds PV-limited headroom trim never kicks VoutController into CV (min cv=%.2f)", nCells, minCv);
+
+        // Active overcharge (ibat_raw=+8 A while EWMA<8> may still lag negative): drops remaining excess to zero-shortfall cap at once
+        for (int k = 0; k < 40; ++k) {
+            setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+            if ((k & 7) == 0) { u->bmsCharge(200.f); u->bmsVcellHigh(3.30f); }
+            u->bmsIbat(-15.f);
+            u->update(vout, 2.f, true);
+        }
+        setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+        u->bmsIbat(8.f);
+        u->update(vout, 10.f, true, false, false);
+        const float zeroShortfallCap = vout + baseHead;
+        CHECK(std::fabs(u->Vout_max() - zeroShortfallCap) < 0.005f,
+              "%ds load-off ibat_raw=+8 A drops excess wind-up to %.3f V despite negative EWMA lag (got %.3f V)",
+              nCells, zeroShortfallCap, u->Vout_max());
+
+        if (nCells == 8) {
+            // Unevaluable Vout (NAN / 0): upward step refused, downward step still allowed
+            const float beforeBad = u->Vout_max();
+            for (int k = 0; k < 15; ++k) {
+                setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+                u->bmsCharge(200.f);
+                u->bmsVcellHigh(3.30f);
+                u->bmsIbat(-10.f);
+                u->update(k & 1 ? 0.f : NAN, 1.f, true);
+            }
+            CHECK(std::fabs(u->Vout_max() - beforeBad) < 1e-4f, "invalid Vout refuses upward wind-up (%.3f -> %.3f V)", beforeBad, u->Vout_max());
+            for (int k = 0; k < 15; ++k) {
+                setWallClockUs(loopWallClockUs_ + 4'000'000ULL);
+                u->bmsCharge(200.f);
+                u->bmsVcellHigh(3.30f);
+                u->bmsIbat(10.f);
+                u->update(NAN, 10.f, true);
+            }
+            CHECK(u->Vout_max() < beforeBad - 0.10f, "invalid Vout still allows downward overcharge step (%.3f -> %.3f V)", beforeBad, u->Vout_max());
+        }
+    }
+
+    // 3. Closed-loop dusk (600 s at 1 A PV vs 4 A load, authority=true) -> night (600 s at 0 A PV, !authority) -> dawn 20 A PV:
+    //    morning recovery over 240 s charges < 0.12 Ah and holds ibat inside [-0.25, +0.25] A across the final 60 s.
+    {
+        ChargerRtc r{};
+        auto u = makeUnit(r, 8, 80.f);
+        Plant pl;
+        pl.pack.set(3.31f, 0.005f);
+        pl.iload = 4.f;
+        BatteryCharger *units[1] = {u.get()};
+        auto stepPlant = [&](float ipv, bool en, int sec, double &ahCharged, float *ibLo = nullptr, float *ibHi = nullptr) {
+            pl.ipv[0] = en ? ipv : 0.f;
+            for (int s = 0; s < sec; ++s) {
+                ++pl.t;
+                setWallClockUs(loopWallClockUs_ + 1'000'000ULL);
+                pl.solve(units, 1);
+                pl.pack.step(pl.ibat, 1.f);
+                if (pl.ibat > 0.f) ahCharged += pl.ibat / 3600.0;
+                if (ibLo && s >= sec - 60) *ibLo = std::min(*ibLo, pl.ibat), *ibHi = std::max(*ibHi, pl.ibat);
+                pl.bms.poll(pl.t, pl.ibat, pl.vcell());
+                if (pl.bms.dueI) u->bmsCharge(200.f);
+                pl.bms.deliver(*u);
+                const bool auth = en && pl.iout[0] > 0.02f;
+                u->update(pl.vbus, pl.iout[0], auth, false, false, en ? pl.vbus : NAN);
+            }
+        };
+        double dummyAh = 0, dawnAh = 0;
+        float ibLo = 99.f, ibHi = -99.f;
+        stepPlant(1.0f, true, 600, dummyAh);  // dusk: authority=true, PV < load
+        CHECK(u->Vout_max() < 27.0f, "dusk authoritative wind-up bounded < 27.0 V (got %.3f V)", u->Vout_max());
+        stepPlant(0.0f, false, 600, dummyAh); // night: disabled
+        stepPlant(20.0f, true, 240, dawnAh, &ibLo, &ibHi); // dawn sun
+        CHECK(dawnAh < 0.12 && ibLo >= -0.25f && ibHi <= 0.25f,
+              "dawn 20 A PV after dusk settles within 240 s with %.4f Ah charged, final 60 s ibat %.2f..%.2f A",
+              dawnAh, ibLo, ibHi);
+    }
+}
+
 int main() {
     test_late_cap_release_keeps_ilim();
     test_stale_full_live_gap();
@@ -3233,6 +3405,7 @@ int main() {
     test_reboot_unevaluable_releases();
     test_partial_hold_no_above_ceiling_drain();
     test_partial_hold_shared_bus_wake();
+    test_partial_hold_authoritative_antiwindup();
     printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }
