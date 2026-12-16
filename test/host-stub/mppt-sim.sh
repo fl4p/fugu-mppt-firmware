@@ -61,8 +61,8 @@ if [ -n "$AFF" ]; then
     # family patterns are not file globs
     set -f
     # long scenarios a changed file needs, by family (the short ones always run): src/charge reaches the CV/float holds,
-    # the BMS, Vout-cap and overload weather cases; converter, pwm backflow and the self-tests only the quick bf/hs/dcd/mc/rcal ones;
-    # everything else the sim compiles or reads (control, adc, math, conf, the sim itself, its data) needs all
+    # the BMS, Vout-cap and overload weather cases; pwm backflow and the self-tests only the quick bf/hs/dcd/mc/rcal ones;
+    # everything else the sim compiles or reads (converter, control, adc, math, conf, the sim itself, its data) needs all
     full= fams= hit= deps=
     for f; do
         case $f in
@@ -82,7 +82,7 @@ if [ -n "$AFF" ]; then
         hit=1
         case $f in
             src/charge/*) fams="$fams cv-hold-* wx-bms-* wx-cloud-cv* wx-ovl-*" ;;
-            src/converter/*|src/pwm/backflow.h|src/selftest/*) ;;
+            src/pwm/backflow.h|src/selftest/*) ;;
             *) full=$f; break ;;
         esac
     done

@@ -54,8 +54,15 @@ def test_family_patterns_are_not_globbed_against_cwd(tmp_path):
 
 
 @need_clang
-def test_converter_change_runs_quick_only():
+def test_converter_change_runs_all():
+    # buck.h feeds every scenario (quick only before 2026-12-16)
     label, names = affected("src/converter/buck.h")
+    assert label.startswith("# full ") and names == lst()
+
+
+@need_clang
+def test_selftest_change_runs_quick_only():
+    label, names = affected("src/selftest/bflow_test.cpp")
     assert label == f"# quick {len(lst('--quick'))}" and names == lst("--quick")
 
 

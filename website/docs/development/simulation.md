@@ -213,8 +213,8 @@ Output stays in list order.
 |---|---|
 | none the simulator compiles or reads | nothing |
 | `src/charge/` | quick, plus the long `cv-hold-*`, `wx-bms-*`, `wx-cloud-cv*` and `wx-ovl-*` scenarios |
-| `src/converter/`, `src/pwm/backflow.h`, `src/selftest/` | quick (all `bf-`, `hs-`, `dcd-`, `mc-` and `rcal` scenarios are quick) |
-| any other file it compiles (control, ADC, math, conf, the plant headers) | all |
+| `src/pwm/backflow.h`, `src/selftest/` | quick (all `bf-`, `hs-`, `dcd-`, `mc-` and `rcal` scenarios are quick) |
+| any other file it compiles (converter, control, ADC, math, conf, the plant headers) | all |
 | `mppt-sim.sh`, `mppt-sim.cpp`, `mppt-sim-times.txt`, `esp/sim_*`, `noise/`, `config/lab/vconv_mock/` | all |
 | dependencies cannot be listed (compiler fails) | all |
 
