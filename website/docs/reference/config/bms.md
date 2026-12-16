@@ -12,8 +12,8 @@ and `bms` shows its values, but the charger ignores them.
 
 The client runs on the Bluetooth stack that the `ble` service brings up at its first start, so [`ble.conf`](ble.md)
 needs `enabled=1`. The stack stays up when the `ble` service stops later, and so does the client. Most BMS
-boards accept one connection at a time: while the converter holds the link, a phone app or batmon-ha cannot connect
-to the same BMS.
+boards accept one connection at a time: while the converter holds the link, a phone app, batmon-ha or another
+charger cannot connect to the same BMS.
 
 The service reads the keys when it starts (`svc rs bms`). A missing or bad `type` or `address`, or no Bluetooth
 stack, fails the start; `svc list` then shows `Failed`, with the reason in the log.

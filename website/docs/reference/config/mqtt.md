@@ -92,8 +92,8 @@ bat_temp_topic=bms/temperatures/1,bms/temperatures/2
 |---------------------------|------|--------|---------|---------------------------------------------------------|
 | `iout_lim_topic`          |      | string | `""`    | Topic for this converter's output-current limit in A; each message replaces `charger.conf::iout_max` until the next reboot |
 
-With several chargers subscribed to the same topic, each one applies the full value, so the publisher must divide
-the total limit by the number of chargers.
+The topic is subscribed with every `charger.conf::bms_source`. With several chargers subscribed to the same topic,
+each one applies the full value, so the publisher must divide the total limit by the number of chargers.
 
 ```ini title="mqtt.conf"
 iout_lim_topic=pv/current_limit

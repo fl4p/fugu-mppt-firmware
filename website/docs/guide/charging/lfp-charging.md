@@ -6,8 +6,6 @@ sidebar_position: 1
 
 # LFP charging
 
-*Configuration: [`charger.conf`](../../reference/config/charger.md). Mechanism: [Charger](../../internals/charger.md).*
-
 The charger charges a lithium iron phosphate (LFP) pack from the highest cell voltage and the pack current that the
 [BMS](bms-integration.md) reports. It keeps every cell below the BMS over-voltage cut-off, ends the charge when the
 pack is full, and waits for a set discharge before it charges again. Other lithium chemistries work with a different
@@ -15,8 +13,7 @@ pack is full, and waits for a set discharge before it charges again. Other lithi
 
 ## Quick start
 
-1. Connect the BMS feed: `mqtt.conf` `cell_voltages_max_topic` (highest cell) and `ibat_topic` (pack current), or
-   Home Assistant entities ([BMS integration](bms-integration.md)).
+1. Connect the BMS feed of the highest cell voltage and the pack current ([BMS integration](bms-integration.md)).
 2. Set the pack in `charger.conf`. An 8s 280 Ah pack with the firmware defaults for the rest:
 
    ```
@@ -27,9 +24,9 @@ pack is full, and waits for a set discharge before it charges again. Other lithi
 3. Apply with `set-config charger.conf <key> <value>`, then `restart`. The charger reads the file at boot only.
 4. Check with `status`: it shows the charger state, the output limit, the highest cell and the age of the BMS data.
 
-`vset <V>` and `iset <A>` change the voltage and current limits at once, until the next reboot; a message on
-`mqtt.conf::iout_lim_topic` replaces an `iset` value. `iout_max` limits the converter output (charge plus loads), not
-the battery current, and a limit of 0 still allows 0.25 A.
+`vset <V>` and `iset <A>` change the voltage and current limits at once, until the next reboot or, for `iset`, the
+next `iout_lim_topic` message. `iout_max` limits the converter output, charge plus loads, and a
+limit of 0 still allows 0.25 A.
 
 ## Charge cycle
 
@@ -40,12 +37,11 @@ the battery current, and a limit of 0 still allows 0.25 A.
 3. Termination: the highest cell crosses the termination line on two consecutive BMS frames. The output drops to
    the float voltage `vout_max_fallback` (default cell count × `cv_float`). With the [CV hold](#cv-hold) on, the
    crossing starts the hold instead.
-4. Recharge wait: termination holds until the pack has discharged by `recharge_dod` of its capacity, or the highest
-   cell sags below float ([Recharge](#recharge-hysteresis-dod-based-release)).
+4. Recharge wait: termination holds until a set discharge or a sagging cell releases it
+   ([Recharge](#recharge-hysteresis-dod-based-release)).
 
 The termination line runs from `cv_float` (default 3.325 V) at zero current to `cv_eoc` at the tail current
-`tail_c_rate × bat_c`. The current that places the line is the recent peak charge current, decaying over about
-2 minutes, so a passing cloud does not end the charge. A highest cell to the right of the line means the pack is full:
+`tail_c_rate × bat_c`. A highest cell to the right of the line means the pack is full:
 
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 410" font-family="sans-serif" font-size="12">
   <text x="300" y="20" text-anchor="middle" font-size="14" font-weight="bold">LFP cell termination line</text>
@@ -76,8 +72,8 @@ The termination line runs from `cv_float` (default 3.325 V) at zero current to `
 </svg>
 
 `cv_ceiling` (default `cv_eoc` + 0.05 V) latches termination at any current after two frames, as a backstop for an imbalanced pack.
-[Termination line](../../internals/charger.md#termination-line) gives the formula and why the defaults sit below the
-Nordkyn reference line.
+[Termination line](../../internals/charger.md#termination-line) gives the formula, the peak current that places it, and
+why the defaults sit below the Nordkyn line.
 
 ## Tail current {#the-tail_c_rate-parameter}
 
@@ -94,17 +90,14 @@ charges closer to full. For unknown cells keep `0.05`.
 
 ## Recharge {#recharge-hysteresis-dod-based-release}
 
-LFP voltage is nearly flat near full, so the charger releases termination on discharged charge, not on voltage. It
+LFP voltage is nearly flat near full, so the charger releases termination on discharged charge, with a sustained voltage drop as the backstop. It
 charges again when either condition holds:
 
 - The pack has discharged `recharge_dod × bat_c` since the last full charge (default 0.20, about 56 Ah on 280 Ah).
 - The highest cell stays below `cv_float − recharge_vfloor_band` (default 0.05 V) for 4 BMS frames.
 
-A higher `recharge_dod` means deeper cycles and less time at full; 0.10–0.30 is common off-grid. With several chargers
-on one pack, set `mqtt.conf::bat_charge_topic` (with Home Assistant, `ha.conf::bat_charge_entity`) so they all count
-from the BMS and release together. A software reset (restart, crash, OTA) keeps the termination while the BMS remaining
-charge reports and the last full charge is younger
-than `full_charge_interval`; a power loss starts the charger not terminated
+A higher `recharge_dod` means deeper cycles and less time at full; 0.10–0.30 is common off-grid. A software reset can
+keep the termination, a power loss cannot
 ([Termination after a reboot](../../internals/recharge-release.md#termination-after-a-reboot)).
 
 ## Missing data
@@ -114,10 +107,8 @@ Without `bat_c` the termination line and the cell feedback are disabled; only th
 open-loop on the Vout reading, and the highest cell is not individually limited.
 :::
 
-Cell data older than 180 s counts as stale. The output limit then drops to `vout_max_fallback − vout_offset_max`
-(over 600 s when the last highest cell was below `cv_float` + 50 mV), and
-a pack that is terminated, in a CV hold or near `cv_eoc` gets no charge until the data returns: the converter switches
-off. [Stale cell data](../../internals/bms-feeds.md#stale-cell-data) gives the rules.
+With cell data older than 180 s the output limit drops to `vout_max_fallback − vout_offset_max`, and a terminated or nearly
+full pack gets no charge; [Missing BMS data](bms-integration.md#stale-data-and-fallback) links every case.
 
 ## Optional features
 
@@ -126,21 +117,19 @@ All are off by default.
 ### CV hold {#cv-hold}
 
 At high current the cell's internal resistance crosses the line before the pack is full. With `cv_hold_max_s` > 0
-the charger holds the highest cell at `cv_eoc` and lets the current taper; it terminates once the current stays below
-the tail current for `tail_hold_s` (180 s), or after `cv_hold_max_s`. `status` shows `CV HOLD (<s>s, ilim <A>A)`.
-See [CV hold](../../internals/cv-hold.md).
+the charger holds the highest cell at `cv_eoc` and lets the current taper; it terminates on the tail current, or
+after `cv_hold_max_s`. `status` shows `CV HOLD (<s>s, ilim <A>A)`. See [CV hold](../../internals/cv-hold.md#hold-exits).
 
 ### Top balancing {#top-balancing}
 
 A balancer only equalizes cells at the top of the curve. With `balance_interval` (days) set, the charger holds the
 pack in a CV hold for `balance_hold_s` (7200 s), or until the cell spread is at or below `balance_delta` when
-`mqtt.conf::cell_voltages_delta_topic` is set. Holiday mode, stale BMS data, a recent stop on `cv_ceiling` and,
-with `bat_temp_topic`, a pack above 35 °C defer the run. `balance` shows the state,
-`balance now` and `balance skip` override it. See [Top balancing](../../internals/charger.md#top-balancing).
+`mqtt.conf::cell_voltages_delta_topic` is set. `balance` shows the state or the deferral reason, `balance now` and
+`balance skip` override it. [Top balancing](../../internals/charger.md#top-balancing) lists what defers a run.
 
 ### Partial-charge ceiling {#partial-charge-ceiling-partial_charge}
 
-A lower average state of charge is the best-evidenced lever for LFP life ([LFP longevity](../../internals/lfp-longevity.md)).
+A lower average state of charge is the best-evidenced lever for LFP life.
 With `partial_charge` (for example `0.8`) the charger stops a recharge at that fraction of full and holds the pack
 there, covering the loads. It charges to full every `full_charge_interval` days for balancing. `status` shows
 `PARTIAL HOLD (load-following)`. See [Partial-charge hold](../../internals/partial-charge-hold.md).
@@ -160,9 +149,8 @@ from `bat_temp_derate` (45 °C) to zero at `bat_temp_max` (55 °C). See
 
 ### Parallel chargers {#parallel-chargers}
 
-Several chargers can feed one pack from the same BMS data. Set `ibat_pack_max` to limit their sum. See
-[Several chargers on one battery](bms-integration.md#several-chargers-on-one-battery) and
-[Parallel chargers on one pack](../../internals/charger.md#parallel-chargers-on-one-pack).
+Several chargers can feed one pack from the same BMS data; [Several chargers on one
+battery](bms-integration.md#several-chargers-on-one-battery) sets them up.
 
 ## Further reading
 

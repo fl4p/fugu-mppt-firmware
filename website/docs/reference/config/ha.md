@@ -67,6 +67,8 @@ one entity is required. The following keys name the entities:
 | `cell_voltages_delta_entity` |      | string | —       | Cell-voltage spread (max − min), V or mV |
 | `bat_temp_entity`            |      | string | —       | Up to 4 comma-separated pack temperature entities, °C, °F or K |
 
+The service converts mV, mA, mAh, °F and K to V, A, Ah and °C before the values reach the charger.
+
 An entity id has the form `sensor.bat_cell_voltages_max`: lowercase letters, digits and `_`, one dot, at most 96
 characters.
 
