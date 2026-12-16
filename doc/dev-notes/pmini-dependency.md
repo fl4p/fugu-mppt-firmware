@@ -235,3 +235,36 @@ each ends with `heap lows reset`. Log `/tmp/heaplow/run3.log` (not kept). Review
 Landed on main 83e33593 (smallBuf + `CONFIG_FUGU_HEAP_LOWS`, off by default). fry/flat get the 128 B buffer with
 their next OTA; not measured there. Open: a real conf change and an FTP transfer with 4096 B requests counted
 directly (not via the minimum), and reset snapshots taken before the reply.
+
+## Allocations >= 2 KB and TCP window A/B, bench139c run 4 2026-12-16
+
+The recorder now also lists every allocation of 2048 B or more (count + last 8), and the reset snapshot is taken
+before the reply is printed. Image A = main 1916d563 with A2 flags + `CONFIG_FUGU_HEAP_LOWS`; image B = A with
+`LWIP_TCP_WND_DEFAULT` 5760 -> 2880 and `ESP_WIFI_RX_BA_WIN` 4 -> 2. Same fry-like services on both. Steps: boot,
+5 min idle, two real conf writes (`tele.conf log_level` warn, then info), FTP 3x (24 KB STOR + RETR from havan),
+10 min idle. Logs `/tmp/heaplow/run4A.log`, `run4B.log` (not kept).
+
+- Allocations >= 2048 B after boot: 0 on both images, through both conf writes, six FTP transfers and the idle
+  steps. The boot interval's 28 are init (NimBLE, Wi-Fi, task stacks); its one 4096 B after boot is the teleflush
+  task stack (`TelemetryService::onStart`), not a stdio buffer. The 30 min stats read takes a 655 B littlefs fd
+  and the 128 B buffer.
+- An FTP upload is the deepest DMA low: Wi-Fi RX buffers (1700 B each) pile up faster than loopTask drains the
+  socket, 9.9 KB -> 640 B DMA in ~0.2 s (A). Candidate for the earlier sub-1 KB lows; not shown for those runs.
+
+DMA min-ever per interval [B]:
+
+| Step | A (5760 / BA 4) | B (2880 / BA 2) |
+|---|---:|---:|
+| boot (includes one FTP probe on A) | 308 | 4824 |
+| idle 5 min | 3100 | 5776 |
+| set-config warn | 2484 | 7524 |
+| set-config info | 2660 | 5420 |
+| FTP | 640 | 888 |
+| idle 10 min | 2276 | 5504 |
+
+FTP throughput (3 rounds, KB/s): upload A 47/42/41, B 31/36/27; download A 104/101/103, B 97/103/76. OTA
+download (device-reported, one each): A2 77, A 72, B 67 KB/s.
+
+- B lifts the background lows by 2-3 KB but not the FTP-upload low, and costs ~28 % FTP upload. Not adopted.
+- One run each, on the bench build (2.9 KB of recorder arrays, vconv, HA BMS, EXTPORT); fry/flat on 1837 read
+  20.5 / 21.4 KB DMA min-ever after 8.8 h, without an FTP upload in that time.
