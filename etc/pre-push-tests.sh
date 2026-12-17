@@ -113,6 +113,7 @@ check() { # $1 pushed sha, $2 remote sha
   CUR=$T
   # the submodules' pinned trees come from a local worktree, the commit with its history through the mirror
   git worktree add -q --detach "$T/wt" "$sha" &&
+    { [ ! -x "$T/wt/etc/fetch-submodule-pins.sh" ] || (cd "$T/wt" && etc/fetch-submodule-pins.sh "$sha" etc/fugu etc/idf-devtools components) || :; } &&
     { [ -z "$py" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init etc/fugu etc/idf-devtools; } &&
     { [ -z "$fw" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init --recursive components etc/idf-devtools; } ||
     { echo "pre-push: local checkout of ${sha:0:8} failed" >&2; rc=1; }

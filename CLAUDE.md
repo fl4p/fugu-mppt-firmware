@@ -303,7 +303,8 @@ dry_mock ok plus a no-current-channel variant that must fail (`fw-boot-qemu` job
 TSENS, BT) are skipped at runtime via `runningInQemu()` (`src/sys/qemu.h`).
 
 **Pre-push hook:** `etc/pre-push-tests.sh --install` (once per clone; worktrees share it). A push to main then runs,
-against the pushed commit on pgx93 (`PREPUSH_HOST`) through `offload`, the host tests whose sources include a changed
+against the pushed commit on pgx93 (`PREPUSH_HOST`) through `offload` (its checkout first fetches submodule pins the main
+checkout's module store lacks, `etc/fetch-submodule-pins.sh`), the host tests whose sources include a changed
 file (`host-tests.sh --affected`; built in an Ubuntu 24.04 + clang container, CI's compiler and libstdc++, `PREPUSH_HOST_IMAGE`; 2026-12-15 a missing `<memory>` built on pgx93 and failed CI for 1.5 days) and, when CI's Python workflow would run, the Python suite (with node for the JS checks, as CI); a failure refuses the push
 (logs in `/tmp/prepush-<sha8>`, `SKIP_PREPUSH_TESTS=1` skips once). When CI's host tests would run, it also runs on vup (`PREPUSH_SIM_HOST`;
 x86 + clang, matches CI where pgx93 and the Mac differ) the mppt-sim scenarios `mppt-sim.sh --affected` selects: none
