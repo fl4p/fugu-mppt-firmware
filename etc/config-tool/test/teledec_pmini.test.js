@@ -58,3 +58,20 @@ test('PMA2 rejects CRC-valid oversized rows before block decode', () => {
   envelope.writeUInt32LE(crc32(envelope, envelope.length - 4), envelope.length - 4);
   assert.throws(() => T.pma2Decode(envelope), /row\/event/);
 });
+
+// 40 fields (PMA2 version 2, two presence words), emitted by the firmware adapter and native pmini.
+const packetV2 = Buffer.from('UE1BMgIFBQEBAgMAKAQEBQQGBAcECAQJBAoECwQMBA0EDgQPBBAEEQQSBBMEFAQVBBYEFwQYBBkEGgQbBBwEHQQeBB8EIAQhBCIEIwQkBCUEJgQnBCgEKQQqBCsEAIAC/gECAW1wcHQAAAJkZXZpY2UAAANmcnkAAARmMAAEBWYxAAQGZjIABAdmMwAECGY0AAQJZjUABApmNgAEC2Y3AAQMZjgABA1mOQAEDmYxMAAED2YxMQAEEGYxMgAEEWYxMwAEEmYxNAAEE2YxNQAEFGYxNgAEFWYxNwAEFmYxOAAEF2YxOQAEGGYyMAAEGWYyMQAEGmYyMgAEG2YyMwAEHGYyNAAEHWYyNQAEHmYyNgAEH2YyNwAEIGYyOAAEIWYyOQAEImYzMAAEI2YzMQAEJGYzMgAEJWYzMwAEJmYzNAAEJ2YzNQAEKGYzNgAEKWYzNwAEKmYzOAAEK2YzOQAEAAEBAQFNVFAyBCwi1AYg8P///1/vA0jisP4HFFQrgCoHUO0AKnEAlTmASh1A5Q6gIiyAivAAKsYCqBgPoKIsgIryACrOAqg4D6AiTQAV6QKoSBtARfoAKtYEULEugIq1AVSsD6CiTQAV7QKoaBtARfsAKt4EUPEugIq3AVS8D6BCMAKoEJwAKgRJAVQI2gKoEEQGUCG4AVQIdgAVgh9AhSEAACQ0N7e18aMoouvSIc2qL50I9A8ClwAVACwAu1k0Z7be9PY=', 'base64');
+const rawV2 = Buffer.from('/gECAW1wcHQAAAJkZXZpY2UAAANmcnkAAARmMAAEBWYxAAQGZjIABAdmMwAECGY0AAQJZjUABApmNgAEC2Y3AAQMZjgABA1mOQAEDmYxMAAED2YxMQAEEGYxMgAEEWYxMwAEEmYxNAAEE2YxNQAEFGYxNgAEFWYxNwAEFmYxOAAEF2YxOQAEGGYyMAAEGWYyMQAEGmYyMgAEG2YyMwAEHGYyNAAEHWYyNQAEHmYyNgAEH2YyNwAEIGYyOAAEIWYyOQAEImYzMAAEI2YzMQAEJGYzMgAEJWYzMwAEJmYzNAAEJ2YzNQAEKGYzNgAEKWYzNwAEKmYzOAAEK2YzOQAEAH8BAQIDAAQBAAUCAAYDAAcEAAgFAAkGAAoHAAsIAAwJAA0KAA4LAA8MABANABEOABIPABMQABQRABUSABYTABcUABgVABkWABoXABsYABwZAB0aAB4bAB8cACAdACEeACIfACMgACQhACUiACYjACckACglACkmAConACsoAAAKCgEBAgMABAEAAAsKAQECAwArKAAADBABAQIDACUiACYjACckAAAN', 'base64');
+
+test('PMA2 version 2 wide union reconstructs exact original frames', () => {
+  assert.deepEqual(Buffer.from(T.pma2Decode(packetV2)), rawV2);
+  const lines = T.decodePayload(2, packetV2, new Map()).map(T.pointToLine);
+  assert.equal(lines[1], 'mppt,device=fry f0=1i 11');
+  assert.equal(lines[3], 'mppt,device=fry f33=34i,f34=35i,f35=36i 13');
+});
+
+test('PMA2 version must match the union size', () => {
+  const withVersion = (pk, v) => { const b = Buffer.from(pk); b[4] = v; b.writeUInt32LE(crc32(b, b.length - 4), b.length - 4); return new Uint8Array(b); };
+  assert.throws(() => T.pma2Decode(withVersion(packetV2, 1)), /union/);
+  assert.throws(() => T.pma2Decode(withVersion(packet, 2)), /union/);
+});

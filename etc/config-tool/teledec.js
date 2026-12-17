@@ -15,7 +15,7 @@
     const MAX_RECORD = 4096;
     const MAX_SYMBOLS = 4096;          // per table; a larger table is reset
     const MAX_TAMP_OUT = 65536;
-    const PMA2_MAX_EVENTS = 512, PMA2_MAX_PREFIX = 4096, PMA2_MAX_UNION = 32, PMA2_MAX_ROWS = 128, PMA2_MAX_PACKET = 8192;
+    const PMA2_MAX_EVENTS = 512, PMA2_MAX_PREFIX = 4096, PMA2_MAX_UNION = 60, PMA2_MAX_ROWS = 128, PMA2_MAX_PACKET = 8192;
     // WireDT -> byte width (0 = Str, never a field value)
     const DT_WIDTH = [0, 1, 1, 1, 2, 2, 4, 4, 2, 4, 8];
     const DT = {STR: 0, BOOL: 1, I8: 2, U8: 3, I16: 4, U16: 5, I32: 6, U32: 7, F16: 8, F32: 9, F64: 10};
@@ -79,7 +79,7 @@
         const dv = new DataView(b.buffer, b.byteOffset + b.length - 4, 4);
         if (crc32(b, b.length - 4) !== dv.getUint32(0, true)) throw new Error('PMA2 CRC-32 mismatch');
         const end = b.length - 4; let p = 4;
-        if (b[p++] !== 1) throw new Error('PMA2 unsupported version');
+        const version = b[p++]; if (version !== 1 && version !== 2) throw new Error('PMA2 unsupported version');
         let q = pminiVarint(b, p, end); const events = q.value; p = q.pos;
         if (events < 1 || events > PMA2_MAX_EVENTS) throw new Error('PMA2 invalid event count');
         q = pminiVarint(b, p, end); const prefixLen = q.value; p = q.pos;
@@ -91,7 +91,8 @@
             q = pminiVarint(prefix, j, prefix.length); j = q.pos; if (!q.value) throw new Error('PMA2 zero tag SID'); }
         if (j !== prefix.length) throw new Error('PMA2 prefix trailing bytes');
         q = pminiVarint(b, p, end); const unionCount = q.value; p = q.pos;
-        if (unionCount < 1 || unionCount > PMA2_MAX_UNION) throw new Error('PMA2 invalid union count');
+        if (version === 1 ? unionCount < 1 || unionCount > 32 : unionCount <= 32 || unionCount > PMA2_MAX_UNION) throw new Error('PMA2 invalid union count');
+        const lead = 2 + Math.ceil(unionCount / 32);  // timestamp lo/hi + 32-bit presence words
         const union = [], seen = new Set();
         for (let k = 0; k < unionCount; k++) { q = pminiVarint(b, p, end); const sid = q.value; p = q.pos;
             if (!sid || sid > MAX_SYMBOLS || seen.has(sid) || p >= end) throw new Error('PMA2 invalid union SID');
@@ -107,22 +108,25 @@
             if (q.pos + q.value !== lit.length || q.value < 1 || lit[q.pos] !== 2) throw new Error('PMA2 invalid table literal');
             desc.push(lit); }
         const shape = pminiInspect(b.subarray(p, end)), dataCount = desc.filter(x => x === null).length;
-        if (shape.rows !== dataCount || shape.cols !== 3 + union.length || shape.rows > PMA2_MAX_ROWS)
+        if (shape.rows !== dataCount || shape.cols !== lead + union.length || shape.rows > PMA2_MAX_ROWS)
             throw new Error('PMA2 row/event or column count mismatch');
-        const rows = pminiDecodeWords(b.subarray(p, end), 3 + union.length);
+        const rows = pminiDecodeWords(b.subarray(p, end), lead + union.length);
         if (!dataCount || dataCount > PMA2_MAX_ROWS || rows.length !== dataCount) throw new Error('PMA2 row/event count mismatch');
         const raw = [], add = (x) => { for (const y of x) raw.push(y); };
         let ri = 0;
         for (const item of desc) {
             if (item !== null) { add(item); continue; }
-            const row = rows[ri++], lo = row[0], hi = row[1], mask = row[2];
-            const validMask = union.length === 32 ? 0xFFFFFFFF : 2 ** union.length - 1;
-            if ((mask >>> 0) & (~validMask >>> 0)) throw new Error('PMA2 presence mask has unknown bits');
-            for (let bit = 0; bit < union.length; bit++) if (!(mask & (2 ** bit)) && row[3 + bit] !== 0)
+            const row = rows[ri++], lo = row[0], hi = row[1];
+            const has = (bit) => (row[2 + (bit >> 5)] >>> (bit & 31)) & 1;
+            for (let w = 0; w < lead - 2; w++) {
+                const n = Math.min(32, union.length - 32 * w), valid = n === 32 ? 0xFFFFFFFF : 2 ** n - 1;
+                if ((row[2 + w] >>> 0) & (~valid >>> 0)) throw new Error('PMA2 presence mask has unknown bits');
+            }
+            for (let bit = 0; bit < union.length; bit++) if (!has(bit) && row[lead + bit] !== 0)
                 throw new Error('PMA2 absent field word is nonzero');
             const frame = Array.from(prefix);
-            for (let bit = 0; bit < union.length; bit++) if (mask & (2 ** bit)) {
-                const [sid, dt] = union[bit], width = DT_WIDTH[dt], word = row[3 + bit] >>> 0;
+            for (let bit = 0; bit < union.length; bit++) if (has(bit)) {
+                const [sid, dt] = union[bit], width = DT_WIDTH[dt], word = row[lead + bit] >>> 0;
                 if (width < 4 && Math.floor(word / 2 ** (8 * width))) throw new Error('PMA2 field word overflow');
                 frame.push(...pma2Varint(BigInt(sid))); for (let z = 0; z < width; z++) frame.push((word / 2 ** (8 * z)) & 0xFF);
             }

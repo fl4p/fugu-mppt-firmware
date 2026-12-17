@@ -133,5 +133,36 @@ int main() {
     const std::string badBatch = tbl + trunc;
     assert(!polluted.packet(reinterpret_cast<const std::uint8_t *>(badBatch.data()), badBatch.size(), unchanged));
     assert(!polluted.packet(reinterpret_cast<const std::uint8_t *>(d1.data()), d1.size(), unchanged));
+
+    // More than 32 fields: version 2 with ceil(n/32) presence words; 32 stays version 1; 61 is refused.
+    auto manyFields = [](unsigned n, std::string &out) {
+        std::string t(1, char(2));
+        auto entry = [&](unsigned sid, const std::string &name, unsigned dt) {
+            uv(t, sid); t += name; t.push_back(0); t.push_back(char(dt));
+        };
+        entry(1, "mppt", 0); entry(2, "device", 0); entry(3, "fry", 0);
+        for (unsigned k = 0; k < n; ++k) entry(4 + k, "f" + std::to_string(k), 4);
+        t.push_back(0);
+        auto row = [&](unsigned from, unsigned to, std::uint64_t ts) {
+            std::string f(1, char(1)); uv(f, 1); uv(f, 2); uv(f, 3); f.push_back(0);
+            for (unsigned k = from; k < to; ++k) { uv(f, 4 + k); f.push_back(char(k + 1)); f.push_back(0); }
+            f.push_back(0); uv(f, ts); return wire(f);
+        };
+        const std::string in = wire(t) + row(0, n, 10) + row(0, 1, 11) + row(n - 1, n, 12);
+        PminiPacket q;
+        return q.packet(reinterpret_cast<const std::uint8_t *>(in.data()), in.size(), out);
+    };
+    std::string v;
+    assert(manyFields(40, v) && v[4] == 2 && encodedRows == 3 && encodedCols == 2 + 2 + 40);
+    assert(encodedWords[2] == 0xffffffffu && encodedWords[3] == 0xffu && encodedWords[4] == 1 && encodedWords[43] == 40);
+    const std::size_t r1 = encodedCols, r2 = 2 * encodedCols;
+    assert(encodedWords[r1 + 2] == 1 && encodedWords[r1 + 3] == 0 && encodedWords[r1 + 5] == 0);
+    assert(encodedWords[r2 + 2] == 0 && encodedWords[r2 + 3] == 0x80u && encodedWords[r2 + 43] == 40 && encodedWords[r2 + 4] == 0);
+    v.clear();
+    assert(manyFields(32, v) && v[4] == 1 && encodedCols == 3 + 32 && encodedWords[2] == 0xffffffffu);
+    v.clear();
+    assert(manyFields(60, v) && v[4] == 2 && encodedCols == 64);
+    v = "keep";
+    assert(!manyFields(61, v) && v == "keep");
     return 0;
 }

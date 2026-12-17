@@ -87,3 +87,47 @@ def test_pmini_oversized_rows_rejected_before_block_decode():
         assert "row/event" in str(exc)
     else:
         raise AssertionError("CRC-valid 129-row PMA2 packet was accepted")
+
+
+# 40 fields (PMA2 version 2, two presence words), emitted by the firmware adapter and native pmini.
+PACKET_V2 = base64.b64decode(
+    "UE1BMgIFBQEBAgMAKAQEBQQGBAcECAQJBAoECwQMBA0EDgQPBBAEEQQSBBMEFAQVBBYEFwQYBBkEGgQbBBwEHQQeBB8EIAQh"
+    "BCIEIwQkBCUEJgQnBCgEKQQqBCsEAIAC/gECAW1wcHQAAAJkZXZpY2UAAANmcnkAAARmMAAEBWYxAAQGZjIABAdmMwAECGY0"
+    "AAQJZjUABApmNgAEC2Y3AAQMZjgABA1mOQAEDmYxMAAED2YxMQAEEGYxMgAEEWYxMwAEEmYxNAAEE2YxNQAEFGYxNgAEFWYx"
+    "NwAEFmYxOAAEF2YxOQAEGGYyMAAEGWYyMQAEGmYyMgAEG2YyMwAEHGYyNAAEHWYyNQAEHmYyNgAEH2YyNwAEIGYyOAAEIWYy"
+    "OQAEImYzMAAEI2YzMQAEJGYzMgAEJWYzMwAEJmYzNAAEJ2YzNQAEKGYzNgAEKWYzNwAEKmYzOAAEK2YzOQAEAAEBAQFNVFAy"
+    "BCwi1AYg8P///1/vA0jisP4HFFQrgCoHUO0AKnEAlTmASh1A5Q6gIiyAivAAKsYCqBgPoKIsgIryACrOAqg4D6AiTQAV6QKo"
+    "SBtARfoAKtYEULEugIq1AVSsD6CiTQAV7QKoaBtARfsAKt4EUPEugIq3AVS8D6BCMAKoEJwAKgRJAVQI2gKoEEQGUCG4AVQI"
+    "dgAVgh9AhSEAACQ0N7e18aMoouvSIc2qL50I9A8ClwAVACwAu1k0Z7be9PY="
+)
+RAW_V2 = base64.b64decode(
+    "/gECAW1wcHQAAAJkZXZpY2UAAANmcnkAAARmMAAEBWYxAAQGZjIABAdmMwAECGY0AAQJZjUABApmNgAEC2Y3AAQMZjgABA1m"
+    "OQAEDmYxMAAED2YxMQAEEGYxMgAEEWYxMwAEEmYxNAAEE2YxNQAEFGYxNgAEFWYxNwAEFmYxOAAEF2YxOQAEGGYyMAAEGWYy"
+    "MQAEGmYyMgAEG2YyMwAEHGYyNAAEHWYyNQAEHmYyNgAEH2YyNwAEIGYyOAAEIWYyOQAEImYzMAAEI2YzMQAEJGYzMgAEJWYz"
+    "MwAEJmYzNAAEJ2YzNQAEKGYzNgAEKWYzNwAEKmYzOAAEK2YzOQAEAH8BAQIDAAQBAAUCAAYDAAcEAAgFAAkGAAoHAAsIAAwJ"
+    "AA0KAA4LAA8MABANABEOABIPABMQABQRABUSABYTABcUABgVABkWABoXABsYABwZAB0aAB4bAB8cACAdACEeACIfACMgACQh"
+    "ACUiACYjACckACglACkmAConACsoAAAKCgEBAgMABAEAAAsKAQECAwArKAAADBABAQIDACUiACYjACckAAAN"
+)
+
+
+def _with_version(packet, version):
+    b = bytearray(packet); b[4] = version
+    struct.pack_into("<I", b, len(b) - 4, crc32(b[:-4]) & 0xFFFFFFFF)
+    return bytes(b)
+
+
+def test_pmini_v2_wide_union_reconstructs_exact_wire_bytes():
+    assert teledec.decode_packet(PACKET_V2) == RAW_V2
+    lines = list(teledec.decode_payload(2, PACKET_V2, {}))
+    assert lines[1] == "mppt,device=fry f0=1i 11"
+    assert lines[3] == "mppt,device=fry f33=34i,f34=35i,f35=36i 13"
+
+
+def test_pmini_version_must_match_union_size():
+    for packet in (_with_version(PACKET_V2, 1), _with_version(PACKET, 2)):
+        try:
+            teledec.decode_packet(packet)
+        except ValueError as exc:
+            assert "union" in str(exc)
+        else:
+            raise AssertionError("PMA2 version/union mismatch accepted")

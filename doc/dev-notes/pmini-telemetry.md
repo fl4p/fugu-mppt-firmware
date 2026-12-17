@@ -59,9 +59,10 @@ there is no unbounded retry queue.
 
 ## Format and recovery
 
-Codec 2 contains PMA2 version 1, an envelope around an MTP2 pmini shard:
+Codec 2 contains PMA2, an envelope around an MTP2 pmini shard:
 
-1. `PMA2`, byte version `1`, canonical varint event count.
+1. `PMA2`, byte version (`1` for up to 32 union fields, `2` for 33 to 60),
+   canonical varint event count.
 2. Common Data prefix length and bytes, including the Data frame type,
    measurement SID, tag SIDs, and tag-list terminator.
 3. Union field count, followed by field SID and WireDT pairs.
@@ -70,11 +71,15 @@ Codec 2 contains PMA2 version 1, an envelope around an MTP2 pmini shard:
 5. MTP2 shard (no additional length prefix), then little-endian CRC-32 of all
    preceding envelope bytes. The MTP2 shard also carries its own CRC.
 
-Rows contain timestamp low/high u32 words, a presence mask, and one raw word
-per union field. Absent values have zero words and cleared presence bits;
+Rows contain timestamp low/high u32 words, the presence mask as ceil(n/32) u32
+words (one in version 1, bit k of word k/32 for union field k), and one raw word
+per union field. A version 1 packet is unchanged by version 2; decoders reject
+a version whose field count does not match. Absent values have zero words and cleared presence bits;
 widths and float bit patterns are preserved. Per-row field order constraints
 build a stable union order; contradictory constraints use legacy fallback.
-The adapter bounds rows to 128, union fields to 32 and SIDs to 4,096.
+The adapter bounds rows to 128, union fields to 60 (pmini's 64 columns) and
+SIDs to 4,096. Decoders older than version 2 reject batches above 32 fields
+(fry's every-40th point carries 42), so update the receivers first.
 
 Each compressed shard has independent entropy state. Tables remain at their
 original positions after reconstruction. Symbol names retain the existing

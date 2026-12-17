@@ -11,11 +11,11 @@
 namespace {
 constexpr std::size_t kMaxInput = 8192;
 constexpr std::size_t kMaxRows = 128;
-constexpr std::size_t kMaxFields = 32;
+constexpr std::size_t kMaxFields = 60; // + 2 timestamp + 2 presence = pmini's 64 columns
 constexpr std::size_t kMaxSids = 4096;
 constexpr std::size_t kMaxEvents = 512;
 constexpr std::size_t kMaxPrefix = 4096;
-constexpr std::uint8_t kEnvelopeVersion = 1;
+constexpr std::uint8_t kEnvelopeVersion = 1; // 2: ceil(fields/32) presence columns
 constexpr std::uint8_t kTableEvent = 0;
 constexpr std::uint8_t kDataEvent = 1;
 constexpr char kMagic[] = "PMA2";
@@ -23,7 +23,6 @@ constexpr char kMagic[] = "PMA2";
 struct SchemaField { std::uint16_t sid; std::uint8_t dt; };
 struct Row {
     std::uint64_t timestamp = 0;
-    std::uint32_t presence = 0;
     std::uint16_t fieldAt = 0;
     std::uint8_t fieldCount = 0;
 };
@@ -138,16 +137,18 @@ struct Columns {
     std::size_t nrows;
     const SchemaField *schema;
     const std::uint8_t *pos; // SID -> schema index
+    std::size_t lead;        // timestamp + presence columns
 };
 
 void fillColumn(void *ctx, std::size_t c, std::uint32_t *dst) {
     const auto &k = *static_cast<const Columns *>(ctx);
     for (std::size_t r = 0; r < k.nrows; ++r) {
         const Row &row = k.rows[r];
-        if (c < 3) {
-            dst[r] = c == 0 ? std::uint32_t(row.timestamp) : c == 1 ? std::uint32_t(row.timestamp >> 32) : row.presence;
+        if (c < 2) {
+            dst[r] = std::uint32_t(row.timestamp >> (32 * c));
             continue;
         }
+        const bool mask = c < k.lead;
         std::uint32_t value = 0;
         const std::uint8_t *p = k.in + row.fieldAt;
         for (unsigned i = 0; i < row.fieldCount; ++i) {
@@ -156,7 +157,9 @@ void fillColumn(void *ctx, std::size_t c, std::uint32_t *dst) {
             p += su;
             const std::size_t at = k.pos[sid];
             const std::size_t width = dtSize(WireDT(k.schema[at].dt));
-            if (at == c - 3) {
+            if (mask) {
+                if (at / 32 == c - 2) value |= std::uint32_t(1u) << (at % 32);
+            } else if (at == c - k.lead) {
                 for (std::size_t b = 0; b < width; ++b) value |= std::uint32_t(p[b]) << (8 * b);
                 break;
             }
@@ -190,7 +193,7 @@ bool PminiPacket::packet(const std::uint8_t *in, std::size_t n, std::string &out
     rows.reserve(dataFrames);
     SchemaField schema[kMaxFields];
     std::size_t fieldCount = 0;
-    std::uint32_t edges[kMaxFields] = {};
+    std::uint64_t edges[kMaxFields] = {};
     std::size_t prefixAt = 0, prefixLen = 0;
     std::size_t at = 0;
 
@@ -237,6 +240,7 @@ bool PminiPacket::packet(const std::uint8_t *in, std::size_t n, std::string &out
         // adjacent field pair: sparse telemetry may introduce a field late,
         // before one seen in the first row.
         Row row;
+        std::uint64_t presence = 0;
         row.fieldAt = static_cast<std::uint16_t>(p - in);
         std::size_t prev = kMaxFields;
         while (p < end && *p != 0) {
@@ -256,9 +260,9 @@ bool PminiPacket::packet(const std::uint8_t *in, std::size_t n, std::string &out
             } else if (schema[pos].dt != dt) {
                 return false;
             }
-            const std::uint32_t bit = std::uint32_t(1u) << pos;
-            if ((row.presence & bit) || row.fieldCount == 0xffu) return false; // duplicate field
-            row.presence |= bit;
+            const std::uint64_t bit = std::uint64_t(1) << pos;
+            if ((presence & bit) || row.fieldCount == 0xffu) return false; // duplicate field
+            presence |= bit;
             if (prev != kMaxFields) edges[prev] |= bit;
             prev = pos;
             ++row.fieldCount;
@@ -279,18 +283,18 @@ bool PminiPacket::packet(const std::uint8_t *in, std::size_t n, std::string &out
     if (!fieldCount) return false;
 
     std::uint8_t order[kMaxFields];
-    std::uint32_t placed = 0;
+    std::uint64_t placed = 0;
     for (std::size_t k = 0; k < fieldCount; ++k) {
         bool chose = false;
         for (std::size_t i = 0; i < fieldCount; ++i) {
-            if (placed & (std::uint32_t(1u) << i)) continue;
+            if (placed & (std::uint64_t(1) << i)) continue;
             bool hasIncoming = false;
             for (std::size_t a = 0; a < fieldCount; ++a)
-                if (!(placed & (std::uint32_t(1u) << a)) && (edges[a] & (std::uint32_t(1u) << i)))
+                if (!(placed & (std::uint64_t(1) << a)) && (edges[a] & (std::uint64_t(1) << i)))
                     { hasIncoming = true; break; }
             if (!hasIncoming) {
                 order[k] = std::uint8_t(i);
-                placed |= std::uint32_t(1u) << i;
+                placed |= std::uint64_t(1) << i;
                 chose = true;
                 break;
             }
@@ -302,12 +306,6 @@ bool PminiPacket::packet(const std::uint8_t *in, std::size_t n, std::string &out
     for (std::size_t k = 0; k < fieldCount; ++k) {
         ordered[k] = schema[order[k]];
         pos[ordered[k].sid] = std::uint8_t(k);
-    }
-    for (Row &row : rows) {
-        std::uint32_t presence = 0;
-        for (std::size_t k = 0; k < fieldCount; ++k)
-            if (row.presence & (std::uint32_t(1u) << order[k])) presence |= std::uint32_t(1u) << k;
-        row.presence = presence;
     }
 
     // Append the envelope and shard directly; rollback includes the codec
@@ -324,7 +322,8 @@ bool PminiPacket::packet(const std::uint8_t *in, std::size_t n, std::string &out
     }
     out.reserve(start + envelope + 16);
     out.append(kMagic, sizeof(kMagic) - 1);
-    out.push_back(char(kEnvelopeVersion));
+    const std::size_t presenceCols = (fieldCount + 31) / 32;
+    out.push_back(char(kEnvelopeVersion + (presenceCols > 1)));
     putPVarint(out, events);
     putPVarint(out, prefixLen);
     out.append(reinterpret_cast<const char *>(in + prefixAt), prefixLen);
@@ -345,8 +344,8 @@ bool PminiPacket::packet(const std::uint8_t *in, std::size_t n, std::string &out
         e += len;
     }
     const auto shardAt = out.size();
-    Columns cols{in, in + n, rows.data(), rows.size(), ordered, pos.data()};
-    if (!pminiEncodeColumns(fillColumn, &cols, rows.size(), 3 + fieldCount, out) || out.size() - shardAt < 4) {
+    Columns cols{in, in + n, rows.data(), rows.size(), ordered, pos.data(), 2 + presenceCols};
+    if (!pminiEncodeColumns(fillColumn, &cols, rows.size(), cols.lead + fieldCount, out) || out.size() - shardAt < 4) {
         out.resize(start); return false;
     }
     putU32LE(out, crc32(reinterpret_cast<const std::uint8_t *>(out.data() + start), out.size() - start));
