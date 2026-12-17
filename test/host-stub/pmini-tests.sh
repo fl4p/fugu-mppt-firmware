@@ -2,7 +2,7 @@
 # Native codec, adapter, batching, and MQTT integration. No device access.
 set -eu
 cd "$(dirname "$0")/../.."
-out=$(mktemp -d /tmp/fugu-pmini-tests.XXXXXX)
+out=$(mktemp -d "${TMPDIR:-/tmp}/fugu-pmini-tests.XXXXXX")
 trap 'rm -rf "$out"' EXIT HUP INT TERM
 cxx=${CXX:-clang++}
 cc=${CC:-clang}
