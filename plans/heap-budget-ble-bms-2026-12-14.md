@@ -188,3 +188,7 @@ BLE_BMS on the fleet: not yet (Fab, 2026-12-15); their ANT BMS accepts one centr
 **Parked 2026-12-16 (Fab):** BLE_BMS stays off the fleet image. Reopen with a spare BMS next to bench139c for a
 connected-and-streaming run; the fleet pack's BMS is not used for it (one central, held by batmon).
 fry/flat 1805 with `mdns=0`: INTERNAL min-ever flat 26.7 / fry 26.8 KB at 4.2 h uptime (00:20 CET), was 13.8 / 15.7.
+
+**Closed 2026-12-17.** fry/flat over 1805 → 1837 → 1851 (2026-12-15 20:15 to 2026-12-17 11:40 CET, two nights and a
+morning start, ~55 k telemetry points each): lowest `mppt.heap_min` flat 25.1 KB, fry 24.6 KB (before the levers:
+min-ever 13-15 KB). BLE_BMS parked (above); BMS_ADV stays off.
