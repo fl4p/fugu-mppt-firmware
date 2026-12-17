@@ -315,7 +315,7 @@ control code or the sim it runs the wx scenarios of that selection at shifted ev
 passes only at some shifts depends on where its events fall on the controller's clock; fix it, or add it to
 `SHIFT_FIXED` in `mppt-sim.sh` with the reason. When CI's firmware build would run, it also builds the fleet image on vup
 (ESP-IDF 6.0.3 at `~/esp/idf6.0.3`, incremental tree `~/.cache/prepush-fw`) and runs CI's fleet checks
-(RT path guard `etc/rt_callgraph.py check`, no TLS client, image layout; their limits are copied from the workflow). A run can take minutes (up to ~10 with the full sim), which can outlast GitHub's push connection:
+(RT path guard `etc/rt_callgraph.py check`, no TLS client, image layout; the build defaults and limits read from the pushed commit's workflow). A run can take minutes (up to ~10 with the full sim), which can outlast GitHub's push connection:
 run `etc/pre-push-tests.sh --check` first (tests HEAD against origin/main), then push. A pass is recorded per tree of the tested paths, so that push, and one after a rebase over commits outside them, does not rerun it. The other firmware builds and the QEMU tests stay with CI.
 
 ## Architecture

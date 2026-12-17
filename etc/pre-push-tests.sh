@@ -60,19 +60,31 @@ trap 'cleanup; exit 130' INT TERM HUP
 
 PASSD=$HOME/.cache/prepush-pass
 VER=$(cksum < "$0" | cut -d" " -f1)${PREPUSH_FULL_SIM:+-fullsim}
+# a pass covers the whole tree but agent memory: the docs drift check checks every repo path a page names
+# CI's fleet entry and checks, read from the pushed commit's workflow: FDEF defaults, FLAY layout args (may be
+# empty), FSLK slack args, FTLS TLS symbol regex
+fleet_ci() {
+  local wf
+  wf=$(git show "${1}:.github/workflows/firmware-build.yml") || return 1
+  FDEF=$(printf '%s\n' "$wf" | awk '/- name: fleet$/{f=1;next} f&&/- name:/{exit} f&&/^ *defaults:/{sub(/^ *defaults: */,"");print;exit}')
+  FLAY=$(printf '%s\n' "$wf" | awk '/- name: fleet$/{f=1;next} f&&/- name:/{exit} f&&/^ *layout:/{sub(/^ *layout: */,"");print;exit}')
+  FSLK=$(printf '%s\n' "$wf" | sed -n 's/.*image_layout\.py build\/ci \(--min-slack [0-9][0-9]*\).*/\1/p' | head -1)
+  FTLS=$(printf '%s\n' "$wf" | sed -n "s/.*grep -wE '\([^']*\)' build\/ci\/nm\.txt.*/\1/p" | head -1)
+  local d='^[A-Za-z0-9_./;-]+$' a='^[A-Za-z0-9_ .-]+$' t='^[A-Za-z0-9_|]+$'
+  [[ $FDEF =~ $d ]] && [[ $FSLK =~ $a ]] && [[ $FTLS =~ $t ]] && { [ -z "$FLAY" ] || [[ $FLAY =~ $a ]]; } ||
+    { FDEF= FLAY= FSLK= FTLS=; return 1; }
+}
 check() { # $1 pushed sha, $2 remote sha
   local sha=$1 base=$2 T rc=0 files host py sel sim shift fw src simpid= fwpid= stage simlbl= simsel= shsel= o
   local key
-  key=$({ git ls-tree "$sha" src test config etc components main sdkconfig.defaults sdkconfig.defaults.esp32s3 sdkconfig.d \
-    CMakeLists.txt idf_ext.py .github/workflows/firmware-build.yml website/docs/reference &&
-    git ls-tree "$sha" | grep -E '	partitions[^/]*\.csv$'; } | git hash-object --stdin).$VER || return 1
+  key=$(git ls-tree "$sha" | grep -v '	\.claude$' | git hash-object --stdin).$VER || return 1
   [ -e "$PASSD/$key" ] && { echo "pre-push: ${sha:0:8}: its tested paths passed before" >&2; return 0; }
   if [ "$base" = $Z ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
     base=$(git merge-base "$sha" origin/main 2>/dev/null) || base=$(git rev-list --max-parents=0 "$sha" | tail -1)
   fi
   files=$(git -c core.quotePath=false diff --no-renames --name-only "$base" "$sha") || return 1
   host=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|components/virtual-fat12/)')
-  py=$(printf '%s\n' "$files" | grep -E '^(etc/|test/host_py/|config/|src/|test/host-stub/mppt-sim)')
+  py=$(printf '%s\n' "$files" | grep -E '^(etc/|test/host_py/|config/|src/|test/host-stub/mppt-sim|website/docs/|main/Kconfig\.projbuild$|sdkconfig\.defaults$|\.github/workflows/python-tests\.yml$)')
   # CI's host-tests paths, narrowed below to the scenarios the change reaches (mppt-sim.sh --affected); the shift
   # sweep: code the wx scenarios exercise, and the sim itself
   sim=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|config/)')
@@ -80,15 +92,13 @@ check() { # $1 pushed sha, $2 remote sha
   shift=$(printf '%s\n' "$files" | grep -E '^(src/(control|charge|converter|adc|math|sim)/|test/host-stub/(mppt-sim|esp/sim_))')
   grep -q -- '--shift' <(git show "$sha:test/host-stub/mppt-sim.sh" 2>/dev/null) || shift=
   # CI's firmware-build paths that reach the fleet image
-  fw=$(printf '%s\n' "$files" | grep -E '^(src/|main/|components/|config/|sdkconfig|partitions[^/]*\.csv$|CMakeLists\.txt$|idf_ext\.py$|etc/rt_callgraph\.py$)')
+  fw=$(printf '%s\n' "$files" | grep -E '^(src/|main/|components/|config/|sdkconfig|partitions[^/]*\.csv$|CMakeLists\.txt$|idf_ext\.py$|etc/rt_callgraph\.py$|\.github/workflows/firmware-build\.yml$)')
   [ -n "$(git ls-tree "$sha" etc/rt_callgraph.py)" ] || fw=
   [ -z "$host$py$sim$fw" ] && return 0
   # the same change passed on an older main: rebased over commits that touch none of its files, keep that pass
   # exact diff hash (patch-id ignores whitespace); untouched files keep their pre-images, so a rebase keeps it
   local pid= ob since d
-  d=$(mktemp) && git diff --no-renames --full-index "$base" "$sha" -- src test config etc components \
-    main sdkconfig.defaults sdkconfig.defaults.esp32s3 sdkconfig.d CMakeLists.txt idf_ext.py ':(glob)partitions*.csv' \
-    .github/workflows/firmware-build.yml website/docs/reference > "$d" && pid=$(git hash-object "$d"); rm -f "$d"
+  d=$(mktemp) && git diff --no-renames --full-index "$base" "$sha" -- . ':(exclude).claude' > "$d" && pid=$(git hash-object "$d"); rm -f "$d"
   if [ -n "$pid" ] && ob=$(cat "$PASSD/p-$pid.$VER" 2>/dev/null) && git merge-base --is-ancestor "$ob" "$base" 2>/dev/null &&
     since=$(git -c core.quotePath=false diff --no-renames --name-only "$ob" "$base") &&
     ! printf '%s\n' "$since" | grep -qFx -f <(printf '%s\n' "$files"); then
@@ -196,7 +206,9 @@ EOF
       if [ -n "$sim$fw" ]; then
         # one copy on $SH for both: the sim reads src, test and config (as offload build-sim), the build all but docs
         if [ -n "$fw" ]; then stage=(--exclude=.git --exclude=/website --exclude=/doc "$T/wt/")
+          fleet_ci "$sha"
           cat > "$T/fw.sh" <<EOF
+[ -n '$FDEF' ] || { echo "cannot read CI's fleet build and checks from .github/workflows/firmware-build.yml"; exit 2; }
 mkdir -p ~/.cache/prepush-fw && exec 9> ~/.cache/prepush-fw.lock && flock 9 && cd ~/.cache/prepush-fw || exit 2
 # by checksum, without times: unchanged files keep their mtime and the build stays incremental
 rsync -rlc --delete --exclude=/build/ --exclude=/managed_components/ '$T/wt/' tree/ && cd tree || exit 2
@@ -206,16 +218,16 @@ for e in ~/.espressif/python_env/idf6.0_py*_env; do [ -x "\$e/bin/python" ] && e
 idf.py --version 2>/dev/null | grep -q 'v6\.0\.3' || { echo "no usable ESP-IDF 6.0.3 at ${PREPUSH_IDF:-~/esp/idf6.0.3} on $SH"; exit 2; }
 # an existing sdkconfig wins over changed defaults; an ELF of another project name must not be checked
 rm -f build/ci/sdkconfig build/ci/*.elf
-IDF_TARGET=esp32s3 idf.py -B build/ci -DSDKCONFIG=build/ci/sdkconfig "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.d/fleet" \\
+IDF_TARGET=esp32s3 idf.py -B build/ci -DSDKCONFIG=build/ci/sdkconfig "-DSDKCONFIG_DEFAULTS=$FDEF" \\
   reconfigure build > '$T/fw.log' 2>&1 || { grep -m20 -iE 'error|failed' '$T/fw.log'; echo "fleet build failed"; exit 1; }
 # CI's fleet checks
 rc=0
 python etc/rt_callgraph.py check build/ci/fugu-firmware.elf --baseline main/rt_reach.baseline || { echo "FAIL RT path guard"; rc=1; }
 xtensa-esp32s3-elf-nm build/ci/fugu-firmware.elf > build/ci/nm.txt || rc=1
-! grep -wE 'esp_create_mbedtls_handle|mbedtls_ssl_setup' build/ci/nm.txt || { echo "FAIL fleet image links the mbedTLS client"; rc=1; }
-l=0; python etc/idf-devtools/image_layout.py build/ci --min-slack 4096 || l=\$?
+! grep -wE '$FTLS' build/ci/nm.txt || { echo "FAIL fleet image links the mbedTLS client"; rc=1; }
+l=0; python etc/idf-devtools/image_layout.py build/ci $FSLK || l=\$?
 [ \$l -le 1 ] || { echo "FAIL layout"; rc=1; }
-python etc/idf-devtools/image_layout.py build/ci --expect-irom 0x50018 --min-free 32768 || { echo "FAIL fleet layout"; rc=1; }
+[ -z '$FLAY' ] || python etc/idf-devtools/image_layout.py build/ci $FLAY || { echo "FAIL fleet layout"; rc=1; }
 exit \$rc
 EOF
         else stage=("$T/wt/src" "$T/wt/test" "$T/wt/config"); fi

@@ -60,8 +60,9 @@ under `.venv/bin/python3 -m pytest <file>`, which the files without a `__main__`
 OTA tools. Besides pytest they need `rich`, `pyserial` and `numpy`, the `etc/fugu` and `etc/idf-devtools` submodules,
 and the esp-ota-ble host modules at the version pinned in `main/idf_component.yml`.
 The `Python tests` GitHub workflow runs both directories on Linux for every push to `main` and every pull request that
-changes `etc/`, `test/host_py/`, `config/`, `src/`, `website/docs/reference/config/` or
-`website/docs/reference/console.md` (the key and command tables are checked against the firmware).
+changes `etc/`, `test/host_py/`, `test/host-stub/mppt-sim*`, `config/`, `src/`, `website/docs/`,
+`main/Kconfig.projbuild`, `sdkconfig.defaults` or the workflow itself (the key and command tables and the docs are
+checked against the firmware).
 
 ## Pre-push hook
 
@@ -76,7 +77,7 @@ changes `etc/`, `test/host_py/`, `config/`, `src/`, `website/docs/reference/conf
 - the weather scenarios of that selection at shifted event times (`mppt-sim.sh --shift`, shifts `PREPUSH_SHIFTS`), when
   control code or the simulator changed;
 - the fleet build with CI's fleet checks (RT path guard `etc/rt_callgraph.py check` against
-  `main/rt_reach.baseline`, no TLS client, image layout), when the `Firmware build` workflow would run, on the second host with ESP-IDF 6.0.3 (`PREPUSH_IDF`, default `~/esp/idf6.0.3`).
+  `main/rt_reach.baseline`, no TLS client, image layout; the build defaults and limits come from the pushed commit's workflow), when the `Firmware build` workflow would run, on the second host with ESP-IDF 6.0.3 (`PREPUSH_IDF`, default `~/esp/idf6.0.3`).
 
 A test that fails or cannot run refuses the push; logs stay in `/tmp/prepush-<sha8>`. `SKIP_PREPUSH_TESTS=1` skips
 the hook once. A run can take longer than the remote keeps the push connection open, so run
