@@ -39,6 +39,8 @@ OFFLOAD=${OFFLOAD:-$HOME/bin/offload}
 H=${PREPUSH_HOST:-pgx93}
 SH=${PREPUSH_SIM_HOST:-vup.fabi.me}
 SHIFTS=${PREPUSH_SHIFTS:-30 60 90}
+# image for the host unit tests on $H (CI's ubuntu-latest compiler); empty: the host's own clang
+HIMG=${PREPUSH_HOST_IMAGE-prepush-ci:ubuntu24.04-clang}
 M=.cache/prepush-mirror.git V=.cache/prepush-venv N=.cache/prepush-node
 Z=0000000000000000000000000000000000000000
 # a dead link must fail the push, not hang it
@@ -160,13 +162,24 @@ if [ -n '${host:+1}' ]; then
     command -v "\$c" > /dev/null || { echo "host $H has no \$c: host tests cannot run here (not a test failure)"; rc=1; }
   done
 fi
+# CI's compiler and C++ library (a header a newer libstdc++ includes indirectly builds here and fails there)
+run=
+if [ -n '${host:+1}' ] && [ \$rc = 0 ] && [ -n '$HIMG' ]; then
+  exec 8> ~/.cache/prepush-img.lock; flock 8
+  docker image inspect '$HIMG' > /dev/null 2>&1 ||
+    printf 'FROM ubuntu:24.04\\nRUN apt-get update -qq && apt-get install -y -qq clang && rm -rf /var/lib/apt/lists/*\\n' |
+      docker build -q -t '$HIMG' - > ../image.log 2>&1 ||
+    { echo "no image $HIMG on $H (docker: \$(tail -1 ../image.log)): host tests cannot run here (not a test failure)"; rc=1; }
+  flock -u 8
+  run="docker run --rm -u \$(id -u):\$(id -g) -v $T:$T -w $T/wt -e OUT=../host $HIMG"
+fi
 if [ -n '${host:+1}' ] && [ \$rc = 0 ]; then
   s=$sel || { echo "test selection failed"; exit 2; }
   echo "selected:" \$s
   j=\$((OFFLOAD_SLOTS > 1 ? OFFLOAD_SLOTS - 1 : 1))
-  [ -z "\$s" ] || OUT=../host test/host-stub/host-tests.sh -j \$j \$s || rc=1
+  [ -z "\$s" ] || OUT=../host \$run test/host-stub/host-tests.sh -j \$j \$s || rc=1
   if [ -x test/host-stub/pmini-tests.sh ]; then
-    test/host-stub/pmini-tests.sh > ../pmini.log 2>&1 && echo "PASS pmini-tests" || { echo "FAIL pmini-tests"; rc=1; }
+    \$run test/host-stub/pmini-tests.sh > ../pmini.log 2>&1 && echo "PASS pmini-tests" || { echo "FAIL pmini-tests"; rc=1; }
   fi
 fi
 if [ -n '${shift:+1}' ]; then

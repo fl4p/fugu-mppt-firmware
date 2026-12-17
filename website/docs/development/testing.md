@@ -69,7 +69,9 @@ checked against the firmware).
 `etc/pre-push-tests.sh --install` installs a git pre-push hook for the clone and all its worktrees. Before a push to
 `main`, the hook runs these tests against the pushed commit on a remote host (`PREPUSH_HOST`, through `offload`):
 
-- the host unit tests that `host-tests.sh --affected` selects for the changed files;
+- the host unit tests that `host-tests.sh --affected` selects for the changed files, built and run in an Ubuntu 24.04
+  container with its clang, the compiler and C++ library of CI's `ubuntu-latest` (`PREPUSH_HOST_IMAGE`, built on
+  first use; empty runs them with the host's own clang);
 - the Python suite, when the `Python tests` workflow would run;
 - the closed-loop scenarios that `mppt-sim.sh --affected` selects for the changed files (see
   [Scenario selection](simulation.md#scenario-selection)), on a second host (`PREPUSH_SIM_HOST`) of CI's architecture and
