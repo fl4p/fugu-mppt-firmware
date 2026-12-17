@@ -7,7 +7,7 @@
 bool HttpConfService::onStart() {
     if (!WiFi.isConnected()) return false;
     std::string user, pass;
-    confCreds(user, pass);
+    if (!confCreds(user, pass)) return false;
     _auth = HttpConfServer::basicToken(user, pass);
     ConfFile c{_confPath, true};
     auto port = (uint16_t) c.getLong("port", 80);

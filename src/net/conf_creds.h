@@ -1,7 +1,7 @@
 #pragma once
 
-// Credentials for the config-partition file servers: NVS ftp_user/ftp_pass, else ftp.conf, else
-// user / chip ID.
+// Credentials for the config-partition file servers: NVS ftp_user/ftp_pass, else ftp.conf. False when
+// either is unset (no default: a chip-ID password is derivable from the hostname).
 
 #include <string>
 
@@ -9,11 +9,10 @@
 
 #include "conf/conf.h"
 #include "conf/key-value.h"
-#include "tele/telemetry.h"
 
 extern KeyValueStorage nvs;
 
-inline void confCreds(std::string &user, std::string &pass) {
+inline bool confCreds(std::string &user, std::string &pass) {
     nvs.open();
     user = nvs.readString("ftp_user", "");
     pass = nvs.readString("ftp_pass", "");
@@ -23,9 +22,7 @@ inline void confCreds(std::string &user, std::string &pass) {
         if (user.empty()) user = c.getString("ftp_user", user);
         if (pass.empty()) pass = c.getString("ftp_pass", pass);
     }
-    if (user.empty() || pass.empty()) {
-        user = "user";
-        pass = getChipId();
-        ESP_LOGW("creds", "no ftp credentials set, using user=%s, password = chip ID", user.c_str());
-    }
+    if (!user.empty() && !pass.empty()) return true;
+    ESP_LOGE("creds", "no login set: set-config ftp.conf ftp_user <user>, then ftp_pass <password>");
+    return false;
 }

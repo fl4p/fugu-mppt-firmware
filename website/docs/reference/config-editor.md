@@ -645,7 +645,7 @@ etc/config-tool/conf-tool.py --hosts '<hostname-regex>' --local-conf config/fmet
 | `--local-conf`   |               | Local config folder to diff against; omit to only download and view |
 | `--dl-dir`       | `etc/config-tool/dl` | Where downloaded configs are stored                       |
 | `--remote-conf`  | `conf`        | Remote subdirectory                                       |
-| `--user`, `--password` | `user`, `password` | FTP login. The defaults do not match a device without FTP credentials, which uses the chip ID as password; see [`ftp.conf`](config/ftp.md) |
+| `--user`, `--password` | `user`, `password` | FTP login, as set in [`ftp.conf`](config/ftp.md); a device without one runs no FTP server |
 | `--timeout`      | `4.0`         | FTP timeout, s                                            |
 | `--view`         |               | Also print the downloaded files                           |
 | `--no-upload`    |               | Diff and merge, never upload                              |

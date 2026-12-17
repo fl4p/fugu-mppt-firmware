@@ -130,7 +130,7 @@ connections (Site Manager, Transfer Settings).
 The control port is 21. Passive mode (`PASV`, `EPSV`) uses data port 50009 for the first session and 50010 for the
 second (`ftp.conf` `pasv_port` moves the pair); allow ports 21 and 50009-50010 through any firewall or NAT. Active mode (`PORT`, `EPRT`) also works, but
 only towards the client's own address. Credentials come from NVS, or from `ftp_user`/`ftp_pass` in
-[`ftp.conf`](../reference/config/ftp.md).
+[`ftp.conf`](../reference/config/ftp.md); with neither set, the server does not start (`creds` error in the log).
 
 An upload goes to a temporary file that replaces the target only when the transfer completes, so an interrupted
 upload leaves the old file intact. Sessions close after 10 s without login or 5 min without activity.

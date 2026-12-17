@@ -958,8 +958,8 @@ const META = {
   idle_interval_ms:{unit:"ms",desc:"Min telemetry point interval while the idle power profile is on (else 20 ms), default 900000 (15 min), max 3600000; at >= 1 s every point carries all fields and is sent unbatched; 0 = unchanged",type:"int"},
 
   // ftp.conf (nvs takes precedence; conf is the fallback)
-  ftp_user:{unit:"",desc:"FTP username; NVS ftp_user wins over this. If either credential is unset in both: user, with the chip ID as password",type:"string"},
-  ftp_pass:{unit:"",desc:"FTP password; NVS ftp_pass wins over this. If either credential is unset in both: the chip ID, with user as username",type:"string"},
+  ftp_user:{unit:"",desc:"FTP username; NVS ftp_user wins over this. Required: without both credentials FTP and HTTP do not start",type:"string"},
+  ftp_pass:{unit:"",desc:"FTP password; NVS ftp_pass wins over this. Required: without both credentials FTP and HTTP do not start",type:"string"},
 
   // tlscon.conf (CONFIG_FUGU_WITH_TLS_CONSOLE)
   psk_id:{unit:"",desc:"TLS-PSK console identity; the service does not start without psk_id and psk",type:"string"},

@@ -58,7 +58,7 @@ Besides provisioning, you can change the configuration in these ways:
 | `set-config <file>.conf <key> <value>` on the [console](../../reference/console.md) | Changing single values on a running device; most files are read at boot, so `restart` afterwards ([when changes take effect](../../reference/config/index.md#when-changes-take-effect)) |
 | [Setup wizard](setup-wizard.md) | Setting up LFP battery charging, the BMS link and the temperature source on a buck converter, step by step |
 | [Config editor](pathname:///tools/conf-editor.html) ([docs](../../reference/config-editor.md)) | Editing all files in a browser over USB serial, BLE or MQTT |
-| FTP (Wi-Fi up; 2 sessions, passive or active mode) | Copying whole files |
+| FTP (Wi-Fi up, a login set in [`ftp.conf`](../../reference/config/ftp.md); 2 sessions, passive or active mode) | Copying whole files |
 | [USB config drive](../usb-drive.md) (`CONFIG_FUGU_WITH_USB_MSC` builds, ESP32-S3) | Editing the files from a computer over USB |
 | HTTP (`CONFIG_FUGU_WITH_HTTP_CONF` builds, see [`http.conf`](../../reference/config/http.md)) | Reading or replacing single files over Wi-Fi |
 | `idf.py flash` | Flashing firmware and config together, using the board set in `CMakeLists.txt` |

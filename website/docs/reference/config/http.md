@@ -19,8 +19,8 @@ The following table lists the keys in `http.conf`.
 | `log_level` | `error`, `warn`, `info` | enum | info    | Verbosity |
 | `port`      |      | int  | 80      | TCP port, read when the service starts (`svc rs http`) |
 
-The server uses the same credentials as the FTP service (NVS `ftp_user` and `ftp_pass`, then [`ftp.conf`](ftp.md), then
-user `user` with the chip ID as password), sent as HTTP Basic auth. They are read when the service starts, so
+The server uses the same credentials as the FTP service (NVS `ftp_user` and `ftp_pass`, then [`ftp.conf`](ftp.md), no default:
+the service does not start while either is unset), sent as HTTP Basic auth. They are read when the service starts, so
 `svc rs http` applies a change.
 
 :::warning
