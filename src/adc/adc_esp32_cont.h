@@ -50,6 +50,9 @@ private:
     uint32_t sr = 0; // sampling rate of driver
     uint16_t avgNum = 0;
     uint8_t ntcCh = 255;
+    uint8_t vddCh = 255;
+
+    [[nodiscard]] bool isSlowCh(int ch) const { return ch == ntcCh || ch == vddCh; }
 
     struct ChAvgBuf {
         uint32_t agg: 22; // 22bit can store 1024 accumulated 12-bit values
@@ -94,34 +97,30 @@ public:
     }
 
     float getSamplingRate(uint8_t ch) override {
-        int chNum = 0;
-        bool hasNtc = false;
-        for (auto ch = 0; ch <= adc_channel_t::ADC_CHANNEL_9; ++ch) {
-            if (attenByCh[ch] != ADC_ATTEN_NA) ++chNum;
-            if (ch == ntcCh) hasNtc = true;
+        int chNum = 0, slowNum = 0;
+        for (int c = 0; c <= adc_channel_t::ADC_CHANNEL_9; ++c) {
+            if (attenByCh[c] != ADC_ATTEN_NA) {
+                ++chNum;
+                if (isSlowCh(c)) ++slowNum;
+            }
         }
         assert_throw(chNum > 0, "");
 
-        // pattern length:
-        chNum = 2 * chNum;
-        if (hasNtc) chNum -= 1;
-
-        if (ntcCh == ch) {
-            return (float) sr / (float) (avgNum * chNum);
-        } else {
-            // all other channels are sampled 2 times per patterns
-            return (float) sr / (float) (avgNum * chNum) * 2.0f;
-        }
+#ifdef SOC_ADC_PATT_LEN_MAX
+        constexpr int maxPatt = SOC_ADC_PATT_LEN_MAX;
+#else
+        constexpr int maxPatt = 16;
+#endif
+        const bool dup = slowNum > 0 && (chNum + (chNum - slowNum)) <= maxPatt;
+        const int patLen = dup ? (2 * chNum - slowNum) : chNum;
+        const float mult = (dup && !isSlowCh(ch)) ? 2.0f : 1.0f;
+        return (float) sr / (float) (avgNum * patLen) * mult;
     }
 
-    void deinit() override {
-        if (!handle) return;
-        adc_continuous_stop(handle);
-        adc_continuous_deinit(handle);
-        handle = nullptr;
-    }
+    void deinit() override;
 
     void setNtcCh(uint8_t ch) { ntcCh = ch; }
+    void setVddCh(uint8_t ch) { vddCh = ch; }
 
     void start() override;
 

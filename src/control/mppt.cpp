@@ -876,6 +876,7 @@ void MpptController::telemetry() {
     if (all || (_teleNumPoints % 40) == 0) {
         point.addField("mcu_temp", ucTemp.lastFresh(), 1); // TODO to frequent
         point.addField("ntc_temp", ntc.lastFresh(), 1); // TODO to frequent
+        if (vddPin && std::isfinite(*vddPin)) point.addField("vdd", *vddPin, 3);
         point.addField("lag", (int) g_app.maxLoopLag); // peak RT-loop lag (µs), resets on reset-lag
         point.addField("rect_off", rectCal.offset()); // counts
         point.addField("heap", (int) heap_caps_get_free_size(MALLOC_CAP_DEFAULT));

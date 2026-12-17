@@ -388,6 +388,7 @@ public:
     SolarEnergyMeter meter{};
     OutputImpedance outZ{};
     TempSensorGPIO_NTC ntc;
+    const float *vddPin = nullptr;
     Esp32TempSensor ucTemp;
     Fan fan{};
 

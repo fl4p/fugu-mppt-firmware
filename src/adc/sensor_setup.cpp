@@ -56,6 +56,7 @@ static AsyncADC<float> *createAdcInstance(const std::string &adcName, const Conf
         // assert_throw(ntc_ch== 255, "adc1 conflicts ntc impl TODO fix");
         adc = new ADC_ESP32_Cont(sensConf);
         ((ADC_ESP32_Cont *) adc)->setNtcCh(sensConf.getByte("ntc_ch", 255));
+        ((ADC_ESP32_Cont *) adc)->setVddCh(sensConf.getByte("vdd_ch", 255));
     } else if (adcName == "fake") {
         adc = new ADC_Fake();
 #if CONFIG_FUGU_WITH_PWR_KNOBS
@@ -358,6 +359,25 @@ void setupSensors(const ConfFile &boardConf, const Limits &lim) {
             ntc.params.unit = 'C';
             auto sense = adcSampler.addSensor(ntc.adc, ntc.params, 2.8f, 50);
             mppt.ntc.setValueRef(sense->ewm.avg.get());
+        }
+    }
+
+    {
+        const uint8_t vddCh = sensConf.getByte("vdd_ch", 255);
+        if (vddCh != 255) {
+            assert_throw(vddCh <= ADC_CHANNEL_9, "sensor.conf: vdd_ch out of range (0..9)");
+            if (adcs.find("esp32adc1") == adcs.end())
+                adcs["esp32adc1"] = createAdcInstance("esp32adc1", boardConf, sensConf, "vdd");
+            SensorParams sp{
+                .adcCh = vddCh,
+                .transform = {1.f, 0.f},
+                .calibrationConstraints = {2.8f, 0.5f, false},
+                .teleName = "vdd",
+                .unit = 'V',
+                .rawTelemetry = false,
+            };
+            auto sense = adcSampler.addSensor(adcs["esp32adc1"], sp, 2.8f, 50);
+            mppt.vddPin = &sense->ewm.avg.get();
         }
     }
 

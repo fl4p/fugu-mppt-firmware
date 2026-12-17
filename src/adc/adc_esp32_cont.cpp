@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <driver/gpio.h>
 
 #include "tele/scope.h"
 
@@ -46,8 +47,7 @@ void ADC_ESP32_Cont::start() {
 
     adc_digi_pattern_config_t adc_pattern[SOC_ADC_PATT_LEN_MAX] = {};
 
-    uint32_t patLen = 0, chNum = 0;
-    bool hasNtc = false;
+    uint32_t patLen = 0, chNum = 0, slowNum = 0;
     // Normalize all channels to maxAtten (IDF requires uniform attenuation per ADC unit)
     if (maxAtten > ADC_ATTEN_DB_0 && calByAtten[maxAtten] == nullptr) {
 #if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
@@ -73,15 +73,16 @@ void ADC_ESP32_Cont::start() {
             ESP_LOGI("adc_esp32", "pattern[%lu] = {.atten=%d, .channel=%d}", patLen, attenByCh[ch], ch);
             ++patLen;
             //if(scope)scope->addChannel(ch, 'u', 12, "");
-            if (ch == ntcCh) hasNtc = true;
+            if (isSlowCh(ch)) ++slowNum;
             ++chNum;
         }
 
-    // duplicate pattern for HF channels (without NTC ch) for increased BW
-    if (hasNtc && (patLen - 1) * 2 <= SOC_ADC_PATT_LEN_MAX) {
-        ESP_LOGI("adc_esp32", "Duplicate pattern without ntc channel");
+    // duplicate pattern for HF channels (without slow channels) for increased BW
+    const bool dup = slowNum > 0 && (patLen + (chNum - slowNum)) <= SOC_ADC_PATT_LEN_MAX;
+    if (dup) {
+        ESP_LOGI("adc_esp32", "Duplicate pattern without slow channels");
         for (auto ch = 0; ch <= adc_channel_t::ADC_CHANNEL_9; ++ch)
-            if (attenByCh[ch] != (adc_atten_t) -1 && ch != ntcCh) {
+            if (attenByCh[ch] != (adc_atten_t) -1 && !isSlowCh(ch)) {
                 assert(patLen < SOC_ADC_PATT_LEN_MAX);
                 adc_pattern[patLen].atten = maxAtten;
                 adc_pattern[patLen].channel = ch;
@@ -90,8 +91,8 @@ void ADC_ESP32_Cont::start() {
                 ESP_LOGI("adc_esp32", "pattern[%lu] = {.atten=%d, .channel=%d}", patLen, maxAtten, ch);
                 ++patLen;
             }
-    } else if (hasNtc) {
-        ESP_LOGI("adc_esp32", "NTC channel but pattern table to small to duplicate");
+    } else if (slowNum > 0) {
+        ESP_LOGI("adc_esp32", "Slow channel present but pattern table too small to duplicate");
     }
 
     assert_throw(patLen > 0, "");
@@ -104,7 +105,7 @@ void ADC_ESP32_Cont::start() {
     ESP_LOGI("adc_esp32", "INL correction %s", inlCorr_ ? "on" : "off");
 
     ESP_LOGI("adc_esp32", "ADC1 SR=%lu Hz, nCh=%lu, avg=%u, pattern=%lu => %.0f sps/ch", sr, chNum, avgNum, patLen,
-             sr / chNum * ((float) (patLen == chNum ? patLen : (patLen + hasNtc)) / patLen) / avgNum);
+             (float) sr / (float) (avgNum * patLen) * (dup ? 2.0f : 1.0f));
 
     // Note about sample freq:
     // this is the frequency the adc reads samples of any channel
@@ -118,6 +119,13 @@ void ADC_ESP32_Cont::start() {
     };
     ESP_ERROR_CHECK_THROW(adc_continuous_config(handle, &dig_cfg));
 
+    if (vddCh != 255) {
+        int io = -1;
+        ESP_ERROR_CHECK_THROW(adc_continuous_channel_to_io(ADC_UNIT_1, (adc_channel_t) vddCh, &io));
+        ESP_ERROR_CHECK_THROW(gpio_set_pull_mode((gpio_num_t) io, GPIO_PULLUP_PULLDOWN));
+        ESP_LOGI("adc_esp32", "vdd_ch=%u (GPIO%d) internal pull-up+pull-down enabled", vddCh, io);
+    }
+
     notification.subscribe();
 
     adc_continuous_evt_cbs_t cbs = {
@@ -126,6 +134,18 @@ void ADC_ESP32_Cont::start() {
     };
     ESP_ERROR_CHECK_THROW(adc_continuous_register_event_callbacks(handle, &cbs, this));
     ESP_ERROR_CHECK_THROW(adc_continuous_start(handle));
+}
+
+void ADC_ESP32_Cont::deinit() {
+    if (!handle) return;
+    adc_continuous_stop(handle);
+    adc_continuous_deinit(handle);
+    handle = nullptr;
+    if (vddCh != 255) {
+        int io = -1;
+        if (adc_continuous_channel_to_io(ADC_UNIT_1, (adc_channel_t) vddCh, &io) == ESP_OK)
+            gpio_set_pull_mode((gpio_num_t) io, GPIO_FLOATING);
+    }
 }
 
 void ADC_ESP32_Cont::buildMvTable() {

@@ -135,6 +135,7 @@ The following keys select the default backend and set the internal ADC1:
 | `esp32adc1_sr`                   | Hz   | int    | —       | Internal ADC1 continuous-mode raw sample rate (required with `esp32adc1`) |
 | `esp32adc1_avg`                  |      | int    | —       | Software average of N raw conversions per delivered sample, 1–1023 (required with `esp32adc1`) |
 | `esp32adc1_inl`                  |      | bool   | 0       | Apply the built-in ESP32-S3 ADC1 INL correction (12 dB attenuation only, about −8 to +5 mV at the pin between 0.57 and 2.66 V, roughly ±0.2 V at the input of a 28:1 divider, tapering to zero outside) to every ADC1 channel, including NTC and current. It has no gain or offset of its own, so calibrate `_gain` and `_offset` with it on. See [Internal ADC](../../guide/hardware/internal-adc.md) |
+| `vdd_ch`                         |      | byte   | 255     | Unconnected internal ADC1 channel (0–9, 255 = off) configured with both internal pull-up and pull-down (`GPIO_PULLUP_PULLDOWN`) to monitor the 3.3 V MCU rail. Reads ~1.49 V at nominal 3.3 V and logs the `vdd` telemetry field (V) |
 
 ## INA226
 
