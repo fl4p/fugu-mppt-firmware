@@ -9,7 +9,8 @@ The `ftp` service gives access to the littlefs partition, including the config f
 
 NVS credentials take precedence, and the conf values are the fallback. No console command writes the NVS keys;
 they come from a provisioned NVS image. There is no default login: while either credential is unset, the service
-does not start and logs an error with tag `creds` (`svc list` shows it failed).
+does not start; `svc list` shows it failed, and the log says `'ftp' failed: no login, set ftp.conf ftp_user and
+ftp_pass` (once, not on every retry).
 
 `ftp_user`, `ftp_pass` and `pasv_port` are read when the service
 starts, so `svc rs ftp` applies them (`svc rs http` for the [HTTP endpoint](http.md), which uses the same

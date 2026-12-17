@@ -10,6 +10,7 @@
 
 #include <vector>
 #include <string>
+#include <cstdint>
 #include <cstring>
 #include <exception>
 
@@ -169,15 +170,21 @@ public:
 
 protected:
 
+    // Logs once per distinct reason while the service stays Failed (the 30 s retry repeats it).
     void fail(const char *why) {
+        uint32_t h = 2166136261u;
+        for (const char *c = why ? why : "?"; *c; ++c) h = (h ^ (uint8_t) *c) * 16777619u;
+        if (_state != ServiceState::Failed || h != _failHash)
+            ESP_LOGE("service", "'%s' failed: %s", _name, why ? why : "?");
         _state = ServiceState::Failed;
-        ESP_LOGE("service", "'%s' failed: %s", _name, why ? why : "?");
+        _failHash = h;
     }
 
     const char *_name;
     const char *_confPath;
     bool _requiresNetwork;
     ServiceState _state = ServiceState::Stopped;
+    uint32_t _failHash = 0;
     esp_log_level_t _logLevel = ESP_LOG_INFO;
     bool _enabled;
 };

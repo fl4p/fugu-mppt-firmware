@@ -8,7 +8,7 @@
 bool FtpService::onStart() {
     if (!WiFi.isConnected()) return false;
     std::string user, pass;
-    if (!confCreds(user, pass)) return false;
+    confCreds(user, pass);
     ConfFile c{"/littlefs/conf/ftp.conf", true};
     long pasv = c.getLong("pasv_port", 50009);
     if (pasv < 1024 || pasv > 65534) pasv = 50009;

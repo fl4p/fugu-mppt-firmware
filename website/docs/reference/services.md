@@ -31,7 +31,8 @@ enum class ServiceState { Stopped, Running, Failed };
 - `Stopped`: not running; the initial state and the state after `stop()`.
 - `Running`: `onStart()` succeeded.
 - `Failed`: `onStart()` returned false or threw, or `onTick()` threw. `stop()` clears a `Failed`
-  service back to `Stopped`.
+  service back to `Stopped`. The error line (`'<name>' failed: <reason>`) is logged when the service enters
+  `Failed` and again only when a retry fails for another reason.
 
 ## `Service` base class
 

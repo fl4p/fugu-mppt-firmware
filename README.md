@@ -179,13 +179,13 @@ idf.py monitor
 > restart
 ```
 
-If Wi-Fi connection is successful you will be able to connect with telnet and FTP.
+If Wi-Fi connection is successful you will be able to connect with telnet, and with FTP once a login is set (below).
 You can send the same commands over telnet as over the [Serial console](https://fl4p.github.io/fugu-mppt-firmware/docs/reference/console/).
 
 Use FTP or the [config editor](https://fl4p.github.io/fugu-mppt-firmware/tools/conf-editor.html) to change the
 configuration files (IO pins, ADC, converter topology). The FTP server accepts up to two sessions; passive
 mode uses [`ftp.conf`](https://fl4p.github.io/fugu-mppt-firmware/docs/reference/config/ftp/)`::pasv_port` (default 50009) and the port after it.
-Set `ftp_user` and `ftp_pass` in `ftp.conf`, because the fallback password is the chip ID.
+FTP only starts with a login: `set-config ftp.conf ftp_user <user>`, `set-config ftp.conf ftp_pass <password>`, then `svc rs ftp`.
 
 # Control Loop
 

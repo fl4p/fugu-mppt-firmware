@@ -15,6 +15,8 @@
 #include <cassert>
 #include <cstdio>
 #include <stdexcept>
+#include <string>
+#include <unistd.h>
 
 #include "../../src/service.h"
 
@@ -25,13 +27,14 @@ public:
     int startCount = 0, stopCount = 0, tickCount = 0;
     bool startResult = true;
     bool throwOnStart = false;
+    std::string reason = "fake throw";
 
     FakeService(const char *name, bool reqNet, bool enabledDefault = true)
         : Service(name, "/tmp/_fugu_test_nonexistent.conf", reqNet, enabledDefault) {}
 
     bool onStart() override {
         ++startCount;
-        if (throwOnStart) throw std::runtime_error("fake throw");
+        if (throwOnStart) throw std::runtime_error(reason);
         return startResult;
     }
     void onStop() override { ++stopCount; }
@@ -233,6 +236,43 @@ void test_retry_starts_stopped_enabled() {
     assert(off.startCount == 0 && loc.startCount == 1);
 }
 
+// counts "failed:" lines on stderr while fn runs
+template<class F> int failLines(F fn) {
+    std::fflush(stderr);
+    FILE *t = std::tmpfile();
+    int saved = dup(fileno(stderr));
+    dup2(fileno(t), fileno(stderr));
+    fn();
+    std::fflush(stderr);
+    dup2(saved, fileno(stderr));
+    close(saved);
+    std::rewind(t);
+    int n = 0;
+    char line[256];
+    while (std::fgets(line, sizeof line, t)) n += std::strstr(line, "failed:") != nullptr;
+    std::fclose(t);
+    return n;
+}
+
+// a permanent failure is logged once, a new reason again, and again after the service ran
+void test_repeated_failure_logged_once() {
+    ServiceManager mgr;
+    FakeService net{"net", true};
+    net.throwOnStart = true;
+    mgr.registerService(&net);
+    assert(failLines([&] { for (int i = 0; i < 3; ++i) mgr.startEnabledNetworkServices(); }) == 1);
+    net.reason = "other";
+    assert(failLines([&] { mgr.startEnabledNetworkServices(); mgr.startEnabledNetworkServices(); }) == 1);
+    net.throwOnStart = false;
+    mgr.startEnabledNetworkServices();
+    assert(net.state() == ServiceState::Running);
+    net.stop();
+    net.throwOnStart = true;
+    assert(failLines([&] { mgr.startEnabledNetworkServices(); }) == 1);
+    net.startResult = false, net.throwOnStart = false;
+    assert(failLines([&] { mgr.startEnabledNetworkServices(); mgr.startEnabledNetworkServices(); }) == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -249,6 +289,7 @@ int main() {
     test_retry_after_failed_start();
     test_throw_then_restart();
     test_retry_starts_stopped_enabled();
+    test_repeated_failure_logged_once();
 
     std::printf("OK: all service tests passed\n");
     return 0;

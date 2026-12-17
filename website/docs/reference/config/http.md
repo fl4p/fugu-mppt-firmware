@@ -25,7 +25,7 @@ the service does not start while either is unset), sent as HTTP Basic auth. They
 
 :::warning
 The endpoint gives read-write access to `/littlefs/conf` (calibration, limits, Wi-Fi and MQTT secrets) over plain
-HTTP. Basic auth sends the password unencrypted; use it only on a trusted network and set `ftp_user` and `ftp_pass`.
+HTTP. Basic auth sends the password unencrypted; use it only on a trusted network. It does not start without `ftp_user` and `ftp_pass`.
 :::
 
 ## Endpoints
