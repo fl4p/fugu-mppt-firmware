@@ -5,6 +5,22 @@ import re
 from etc.fugu.discover import discover_scope_servers
 
 
+def _ftp_creds(host):
+    """(user, password) for host: env FUGU_FTP_USER_<HOST>/FUGU_FTP_PASS_<HOST>, else the macOS Keychain item
+    fugu-ftp-<host> (account = user); user defaults to usr."""
+    key = host.upper().replace('-', '_')
+    user, pw = os.environ.get('FUGU_FTP_USER_' + key), os.environ.get('FUGU_FTP_PASS_' + key)
+    if pw:
+        return user or 'usr', pw
+    import subprocess
+    r = subprocess.run(['security', 'find-generic-password', '-s', 'fugu-ftp-' + host, '-g'], capture_output=True, text=True)
+    if r.returncode:
+        return user or 'usr', ''
+    acct = re.search(r'"acct"<blob>="([^"]*)"', r.stdout)
+    pw = re.search(r'^password: "(.*)"$', r.stderr, re.M)
+    return user or (acct.group(1) if acct else 'usr'), pw.group(1) if pw else ''
+
+
 def _download_ftp_file(ftp_handle:ftplib.FTP, name, dest, overwrite):
     """ downloads a single file from an ftp server """
     d = os.path.dirname(dest)
@@ -95,11 +111,9 @@ if __name__ == "__main__":
 
     for addr,_,name in hosts:
         print(addr, name)
-        username = "usr" # get-config ftp.conf ftp_user
-        pw = {'flat.local.': '0ffgrid'} # get-config ftp.conf ftp_pass
-        password = pw.get(name, '')
+        username, password = _ftp_creds(name.split('.')[0])
         if not password:
-            print('no pw for', name)
+            print('no pw for', name, '(env FUGU_FTP_PASS_<NAME> or Keychain item fugu-ftp-<name>)')
             continue
         remote_dir = ""
         local_dir = "dl/"+name+addr
