@@ -299,7 +299,7 @@ The same suite runs in QEMU without a board (`python3 test/unity_qemu.py`, needs
 CI's firmware workflow runs it (`unity-qemu` job).
 `python3 test/fw_boot_qemu.py [--config DIR --expect ok|fail[:TEXT]]` boots the full firmware in QEMU (build dir
 `build/qemu-fw`, `sdkconfig.d/qemu`) and checks `bootinfo`'s `setup:` line and no panic/reboot 30 s after setup; default:
-dry_mock ok plus a no-current-channel variant that must fail (`fw-boot-qemu` job). Peripherals QEMU lacks (RMT LED,
+dry_mock ok plus two variants that must fail without a crash, no current channel and a sensor setup that fails part way (`fw-boot-qemu` job). Peripherals QEMU lacks (RMT LED,
 TSENS, BT) are skipped at runtime via `runningInQemu()` (`src/sys/qemu.h`).
 
 **Pre-push hook:** `etc/pre-push-tests.sh --install` (once per clone; worktrees share it). A push to main then runs,

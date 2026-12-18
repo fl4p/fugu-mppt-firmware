@@ -127,7 +127,9 @@ detect QEMU by its blank factory MAC and report as Ignored.
 `build/qemu-fw` with `sdkconfig.d/qemu` layered and writes a littlefs image per board config, so a new config needs no
 rebuild. Each boot runs 30 s past `setup() done.` (device time), then the script sends `bootinfo` and checks its
 `setup:` line. A panic, abort, reset or missing reply fails the case. By default `config/lab/dry_mock` must report
-`setup: ok`, and a copy without a current channel must report `setup: FAILED: sensor.conf: no current channel`.
+`setup: ok`, a copy without a current channel must report `setup: FAILED: sensor.conf: no current channel`, and a
+copy with `vdd_ch` but no `esp32adc1_*` keys must fail on `esp32adc1_avg` after the first sensors exist, without
+crashing.
 `--config DIR --expect ok|fail[:TEXT]` checks another config.
 
 The QEMU build, the script and the firmware work around these differences from the chip:

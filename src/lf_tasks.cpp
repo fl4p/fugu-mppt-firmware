@@ -293,10 +293,10 @@ static void lfControl() {
 // One-line UART/MQTT/telnet status line. CONFIG_FUGU_WITH_MEASURE_COIL skips it during the coil sweep so the
 // measurement output isn't intermixed with the status print.
 __attribute__((cold)) static void lfStatusLine(uint32_t nSamples, uint32_t sps, uint32_t dt, uint32_t windowBytes) {
+    // a sensor setup that failed part way leaves the later sensors null
+    if (!sensors.Vin || !sensors.Vout || !sensors.Iin || !sensors.Iout) return;
 #ifdef CONFIG_FUGU_WITH_MEASURE_COIL
-    if (!sensors.Vin || isMeasuring()) return;
-#else
-    if (!sensors.Vin) return;
+    if (isMeasuring()) return;
 #endif
     // A frozen temperature must not read like a measured one: print "--" once the refresh path has
     // stopped stepping the filter (issue #65).

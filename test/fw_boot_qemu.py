@@ -1,7 +1,7 @@
 """Boot the full firmware (src/main.cpp) in QEMU (esp32s3) with a board config and check setup().
 
   . ./idf-export.sh
-  python3 test/fw_boot_qemu.py                       # dry_mock must set up ok, bad variant must fail
+  python3 test/fw_boot_qemu.py                       # dry_mock must set up ok, the bad variants must fail
   python3 test/fw_boot_qemu.py --config DIR --expect ok|fail[:TEXT] [--no-build] [--run 30]
   python3 test/fw_boot_qemu.py -B build/qemu-heaplow --defaults sdkconfig.d/heaplow   # extra overlays
 
@@ -159,6 +159,15 @@ def bad_variant(src, tmp):
     return dst
 
 
+def partial_variant(src, tmp):
+    """dry_mock with vdd_ch but no esp32adc1 keys: sensor setup fails after vin, which must not crash."""
+    dst = os.path.join(tmp, 'vdd_no_adc_keys')
+    shutil.copytree(src, dst)
+    with open(os.path.join(dst, 'conf', 'sensor.conf'), 'a') as f:
+        f.write('\nvdd_ch=9\n')
+    return dst
+
+
 def check(expect, setup, fail):
     if fail:
         return f'FAIL ({fail})'
@@ -189,7 +198,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         dry = os.path.join(ROOT, 'config', 'lab', 'dry_mock')
         cases = [(os.path.abspath(a.config), a.expect)] if a.config else \
-            [(dry, 'ok'), (bad_variant(dry, tmp), 'fail:no current channel')]
+            [(dry, 'ok'), (bad_variant(dry, tmp), 'fail:no current channel'),
+             (partial_variant(dry, tmp), 'fail:esp32adc1_avg')]
         results = []
         for i, (conf, expect) in enumerate(cases):
             tag = f'{i}-{os.path.basename(conf.rstrip("/"))}'
