@@ -29,6 +29,9 @@
 
 #define ADC_ATTEN_NA ((adc_atten_t)-1)
 
+// "vdd prev boot"/"vdd now" lines of the vdd_ch RTC record (bootinfo); nothing without vdd_ch.
+void vddRtcPrint();
+
 class ADC_ESP32_Cont : public AsyncADC<float> {
 private:
     adc_cali_handle_t calByAtten[4]{nullptr, nullptr, nullptr, nullptr};

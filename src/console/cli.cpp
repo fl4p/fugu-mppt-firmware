@@ -69,6 +69,7 @@ extern volatile uint8_t g_rtLogTest;
 #include "selftest/bflow_test.h"
 #include "sys/version.h"
 #include "adc/sampling.h"
+#include "adc/adc_esp32_cont.h"
 #include "adc/noise_fp.h"
 #include "service.h"
 #include "viz/led.h"
@@ -820,6 +821,7 @@ static void cmdBootinfo(cmd *) {
     UART_LOG("reset reason: %s", rs);
     UART_LOG("setup: %s%s", g_app.setupErr ? "FAILED: " : "ok", g_app.setupErrMsg);
     bootDiagPrint();
+    vddRtcPrint();
     const esp_partition_t *run = esp_ota_get_running_partition();
     if (run) {
         const char *ss = "n/a";

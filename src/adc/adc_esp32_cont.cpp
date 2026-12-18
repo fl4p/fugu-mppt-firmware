@@ -5,6 +5,77 @@
 #include <driver/gpio.h>
 
 #include "tele/scope.h"
+#include "console/logging.h"
+
+// vdd_ch history in RTC memory, read back after a reset that keeps RTC RAM (BROWNOUT, SW, WDT).
+// Values are pin mV: the lowest conversion of each averaging block, and of each second.
+#define VDD_MAGIC (0x7DD0A500u ^ sizeof(VddRtc))
+struct VddRtc {
+    uint32_t magic, upMs, minUpMs;
+    uint16_t raw, avgMv, minMv, secMin; // raw: lowest code of the running block
+    uint16_t blk[32], sec[16];
+    uint8_t bPos, sPos, pad[2];
+};
+static VddRtc s_vdd __attribute__((section(".rtc_vdd"))); // pinned slot, main/rtc_pin.ld
+static VddRtc s_vddPrev;
+static bool s_vddOn;
+
+static void vddBegin() {
+    if (s_vddOn) return;
+    s_vddOn = true;
+    if (s_vdd.magic == VDD_MAGIC) s_vddPrev = s_vdd;
+    memset(&s_vdd, 0xff, sizeof(s_vdd));
+    s_vdd.bPos = s_vdd.sPos = 0;
+    s_vdd.upMs = s_vdd.minUpMs = 0;
+    s_vdd.magic = VDD_MAGIC;
+}
+
+static IRAM_ATTR void vddRec(uint32_t upMs, uint16_t avgMv, uint16_t minMv) {
+    auto &r = s_vdd;
+    r.bPos = (r.bPos + 1) & 31;
+    r.blk[r.bPos] = minMv;
+    r.avgMv = avgMv;
+    if (minMv < r.minMv) r.minMv = minMv, r.minUpMs = upMs;
+    if (upMs / 1000 != r.upMs / 1000 && r.secMin != 0xffff) {
+        r.sPos = (r.sPos + 1) & 15;
+        r.sec[r.sPos] = r.secMin;
+        r.secMin = 0xffff;
+    }
+    if (minMv < r.secMin) r.secMin = minMv;
+    r.upMs = upMs;
+}
+
+static void vddPrintRec(const char *what, const VddRtc &r, bool rings) {
+    if (r.avgMv == 0xffff) {
+        UART_LOG("vdd %s: no samples", what);
+        return;
+    }
+    UART_LOG("vdd %s: avg %u mV at %lu.%03lu s, min %u mV at %lu.%03lu s", what, r.avgMv,
+             (unsigned long) (r.upMs / 1000), (unsigned long) (r.upMs % 1000), r.minMv,
+             (unsigned long) (r.minUpMs / 1000), (unsigned long) (r.minUpMs % 1000));
+    if (!rings) return;
+    char b[200];
+    for (int k = 0; k < 2; ++k) {
+        const int n = k ? 16 : 32, pos = k ? r.sPos : r.bPos;
+        const uint16_t *v = k ? r.sec : r.blk;
+        int o = snprintf(b, sizeof(b), "vdd %s %s mins:", what, k ? "second" : "block");
+        for (int i = 1; i <= n && o < (int) sizeof(b); ++i) {
+            const uint16_t x = v[(pos + i) % n];
+            if (x != 0xffff) o += snprintf(b + o, sizeof(b) - o, " %u", x);
+        }
+        UART_LOG("%s", b);
+    }
+}
+
+void vddRtcPrint() {
+    if (!s_vddOn) { // ADC never started (setup failed): the record is still the previous boot's
+        if (s_vdd.magic == VDD_MAGIC) vddPrintRec("prev boot", s_vdd, true);
+        return;
+    }
+    if (s_vddPrev.magic == VDD_MAGIC) vddPrintRec("prev boot", s_vddPrev, true);
+    else UART_LOG("vdd prev boot: no record (power-on, or vdd_ch off or setup failed then)");
+    vddPrintRec("now", s_vdd, false);
+}
 
 
 #if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S2
@@ -124,6 +195,7 @@ void ADC_ESP32_Cont::start() {
         ESP_ERROR_CHECK_THROW(adc_continuous_channel_to_io(ADC_UNIT_1, (adc_channel_t) vddCh, &io));
         ESP_ERROR_CHECK_THROW(gpio_set_pull_mode((gpio_num_t) io, GPIO_PULLUP_PULLDOWN));
         ESP_LOGI("adc_esp32", "vdd_ch=%u (GPIO%d) internal pull-up+pull-down enabled", vddCh, io);
+        vddBegin();
     }
 
     notification.subscribe();
@@ -217,12 +289,19 @@ uint32_t ADC_ESP32_Cont::read(SampleCallback &&newSampleCallback) {
 
                 avgBuf[chan_num].num++;
                 avgBuf[chan_num].agg += data;
+                if (chan_num == vddCh && data < s_vdd.raw) s_vdd.raw = data;
 
                 if (avgBuf[chan_num].num == avgNum) {
                     const float raw = (float) avgBuf[chan_num].agg / (float) avgBuf[chan_num].num;
                     if (scope)scope->addSample12(this, chan_num, avgBuf[chan_num].agg / avgBuf[chan_num].num);
                     float mv = rawToMv(raw);
                     if (inlCorr_) mv += inlDelta(mv);
+                    if (chan_num == vddCh) {
+                        float m = rawToMv((float) s_vdd.raw);
+                        if (inlCorr_) m += inlDelta(m);
+                        vddRec((uint32_t) (lastDataUs_ / 1000), (uint16_t) mv, (uint16_t) m);
+                        s_vdd.raw = 0xffff;
+                    }
                     newSampleCallback(chan_num, mv * 1e-3f);
                     avgBuf[chan_num].num = 0;
                     avgBuf[chan_num].agg = 0;
