@@ -39,7 +39,7 @@ VERSION = re.compile(r"app fugu-firmware v\S+ (\S+)")
 INDUCED = re.compile(r"^crash: inducing '(\w+)' panic NOW$|^I \(\d+\) main: received serial command: 'crash (\w+)'$")
 CRASH_DONE = re.compile(r"^(OK|ERR): crash\b|^W \(\d+\) main: (crash[ :]|refused: )")  # it returned, no panic
 UPTIME = re.compile(r"uptime: (\d+) s")
-VDD = re.compile(r"(vdd (?:prev boot|now)\b.*)$", re.M)
+VDD = re.compile(r"^(vdd (?:prev boot|now)\b[\w :.,()-]{0,200})\r?$", re.M)  # whole line, plain text only
 BENIGN_RESET = {"SW"}
 SIGS = [  # (signature, level, regex)
     ("coredump", "error", re.compile(r"coredump: new dump")),
