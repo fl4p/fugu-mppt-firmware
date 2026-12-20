@@ -5,10 +5,13 @@ Runs on the host that writes the log (mqtt_console.py). A reboot shows as the es
 watcher then asks `bootinfo` (read-only) for the reset reason, since the firmware prints it only there. On a new core
 dump it pulls it (`coredump get`) so a later crash cannot overwrite it. Events also go to a JSONL file.
 A panic the `crash <type>` console command induced (its command or `crash: inducing` line, no OK/ERR reply) is recorded at level info in the JSONL only, never sent to GlitchTip.
+A reset other than SW (and not induced) is also posted to the agents' channel (FCW_CHANNEL, a command reading the
+message on stdin; empty = off) with the `vdd` lines of that bootinfo and, for FCW_SEGLOG=<device>:<path>, the newest
+line of a scope capture's segment log.
 Env: FCW_LOG, FCW_DEVICES, FCW_DSN, FCW_DIR, FCW_SILENCE_S, FCW_CONSOLE (fugu_console.py path), FCW_PULL_TRIES,
-FCW_PULL_RETRY_S.
+FCW_PULL_RETRY_S, FCW_CHANNEL, FCW_SEGLOG.
 """
-import collections, datetime, json, os, random, re, subprocess, sys, threading, time, urllib.request, uuid
+import collections, datetime, json, os, random, re, shlex, subprocess, sys, threading, time, urllib.request, uuid
 
 LOG = os.environ.get("FCW_LOG", os.path.expanduser("~/pv/fugu_console.log"))
 DEVICES = os.environ.get("FCW_DEVICES", "fry,flat").split(",")
@@ -16,6 +19,9 @@ DSN = os.environ.get("FCW_DSN", "")
 DIR = os.environ.get("FCW_DIR", os.path.expanduser("~/pv/crash-watch"))
 SILENCE_S = float(os.environ.get("FCW_SILENCE_S", "300"))
 CONSOLE = os.environ.get("FCW_CONSOLE", os.path.join(DIR, "etc", "fugu_console.py"))
+CHANNEL = os.environ.get("FCW_CHANNEL", shlex.quote(sys.executable) + " " + os.path.expanduser("~/dev/vibe/skills/channel/scripts/channel.py")
+                         + " send fugu crash-watch --stdin")
+SEG_DEV, _, SEGLOG = os.environ.get("FCW_SEGLOG", "").partition(":")
 DEDUP_S = 600
 BOOT_DELAY_S = float(os.environ.get("FCW_BOOT_DELAY_S", "30"))
 PULL_TRIES = max(1, int(os.environ.get("FCW_PULL_TRIES", "3")))
@@ -33,6 +39,7 @@ VERSION = re.compile(r"app fugu-firmware v\S+ (\S+)")
 INDUCED = re.compile(r"^crash: inducing '(\w+)' panic NOW$|^I \(\d+\) main: received serial command: 'crash (\w+)'$")
 CRASH_DONE = re.compile(r"^(OK|ERR): crash\b|^W \(\d+\) main: (crash[ :]|refused: )")  # it returned, no panic
 UPTIME = re.compile(r"uptime: (\d+) s")
+VDD = re.compile(r"(vdd (?:prev boot|now)\b.*)$", re.M)
 BENIGN_RESET = {"SW"}
 SIGS = [  # (signature, level, regex)
     ("coredump", "error", re.compile(r"coredump: new dump")),
@@ -166,10 +173,29 @@ class Watch:
             induced = None  # bootinfo describes a later boot
         if reason is None:
             self.emit(dev, "reset-unknown", "error", f"{up}, bootinfo failed: {out[-300:]}", dedup=False)
+            self.post(dev, f"{up}, bootinfo failed", out)
         elif reason not in BENIGN_RESET:
             lvl = "warning" if reason in ("POWERON", "EXT") else "error"
-            self.emit(dev, f"reset-{reason}", lvl, f"{up}, reset reason: {reason}", dedup=False,
-                      induced=induced if reason == "PANIC" else None)
+            ind = induced if reason == "PANIC" else None
+            self.emit(dev, f"reset-{reason}", lvl, f"{up}, reset reason: {reason}", dedup=False, induced=ind)
+            if not ind:
+                self.post(dev, f"{up}, reset reason: {reason}", out)
+
+    def post(self, dev, msg, out):
+        """Unexpected reset to the channel, with the bootinfo vdd lines and the newest scope segment line."""
+        if not CHANNEL:
+            return
+        lines = [f"{dev}: {msg} ({self.version.get(dev, '?')})", *(m.strip() for m in VDD.findall(out))]
+        if dev == SEG_DEV:
+            try:
+                with open(SEGLOG) as f:
+                    lines.append("scope segment: " + f.readlines()[-1].strip())
+            except (OSError, IndexError):
+                pass
+        try:
+            subprocess.run(shlex.split(CHANNEL), input="\n".join(lines), text=True, capture_output=True, timeout=30)
+        except Exception as e:  # noqa: BLE001
+            print(f"channel post failed: {e!r}", flush=True)
 
     def pull(self, dev, induced=None, gen=None):
         time.sleep(60)

@@ -5,12 +5,20 @@ import importlib, json, os, sys, tempfile, threading, time
 os.environ["FCW_DIR"] = tempfile.mkdtemp()
 os.environ["FCW_DEVICES"] = "flat"
 os.environ["FCW_DSN"] = "https://k@example.invalid/1"
+os.environ["FCW_CHANNEL"] = "channel-stub send fugu crash-watch --stdin"
+SEGLOG = os.path.join(os.environ["FCW_DIR"], "segments.log")
+with open(SEGLOG, "w") as f:
+    f.write("old segment\n2026-12-20T05:40:00Z rc=0 dur=12s /cap/x capture: connection closed by device\n")
+os.environ["FCW_SEGLOG"] = "flat:" + SEGLOG
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 fcw = importlib.import_module("fugu_crash_watch")
 
 fcw.time.sleep = lambda s: None
 sent = []
 fcw.glitchtip = lambda ev, ctx: sent.append(ev)
+posts = []
+_run = fcw.subprocess.run
+fcw.subprocess.run = lambda cmd, **kw: posts.append((cmd, kw.get("input"))) if cmd[0] == "channel-stub" else _run(cmd, **kw)
 EVENTS = os.path.join(os.environ["FCW_DIR"], "events.jsonl")
 
 
@@ -201,6 +209,29 @@ class Newer(W):
 
 _, ev, _ = run(UP + BOOT, w=Newer())
 check("older pull superseded by a newer dump", "superseded" in pull_msgs()[0] and "(1 attempt)" in pull_msgs()[0])
+
+# unexpected resets go to the channel with the bootinfo vdd lines and the newest scope segment
+class Vdd(W):
+    def console(self, dev, args, cwd=None, timeout=120):
+        return super().console(dev, args, cwd, timeout) + ("\nvdd prev boot: avg 1457 mV at 99.000 s, min 1201 mV at 98.990 s"
+                                                           "\nvdd prev boot block mins: 1450 1201\nvdd now: avg 1458 mV")
+
+
+posts.clear()
+run([L("I (167000) main: x"), L("I (9268) main: setup() done.")], reason="BROWNOUT", w=Vdd())
+check("BROWNOUT posted once", len(posts) == 1 and posts[0][0][:3] == ["channel-stub", "send", "fugu"])
+msg = posts[0][1] if posts else ""
+check("post has reason, vdd lines, segment", "reset reason: BROWNOUT" in msg and "min 1201 mV" in msg
+      and "block mins: 1450 1201" in msg and "connection closed by device" in msg and "old segment" not in msg)
+posts.clear()
+run([L("I (167000) main: x"), L("I (9268) main: setup() done.")], reason="SW", w=Vdd())
+check("SW reset not posted", posts == [])
+posts.clear()
+run(UP + CRASH + BOOT)
+check("induced panic not posted", posts == [])
+posts.clear()
+run(UP + BOOT)
+check("real panic posted", len(posts) == 1 and "reset reason: PANIC" in posts[0][1])
 
 # a mark on flat leaves fry alerting
 os.environ["FCW_DEVICES"] = "flat,fry"
