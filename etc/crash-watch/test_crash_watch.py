@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Replay console-log lines through fugu_crash_watch.Watch: induced vs real panics. Run: python3 test_crash_watch.py"""
-import importlib, json, os, sys, tempfile, threading, time
+import datetime, importlib, json, os, sys, tempfile, threading, time
 
 os.environ["FCW_DIR"] = tempfile.mkdtemp()
 os.environ["FCW_DEVICES"] = "flat"
@@ -234,6 +234,39 @@ check("induced panic not posted", posts == [])
 posts.clear()
 run(UP + BOOT)
 check("real panic posted", len(posts) == 1 and "reset reason: PANIC" in posts[0][1])
+
+# segment log stall: one post, a resume post, failing short segments still stall, none after `capture end`
+def seg(ago, dur, extra=""):
+    t = datetime.datetime.fromtimestamp(time.time() - ago, datetime.timezone.utc)
+    with open(SEGLOG, "a") as f:
+        f.write(f"{t:%Y-%m-%dT%H:%M:%SZ} rc=0 dur={dur}s /cap/{ago} {extra}\n")
+w = W()
+posts.clear()
+seg(60, 600)
+w.check_seg()
+check("fresh segment not posted", posts == [])
+open(SEGLOG, "w").close(); seg(1300, 600); seg(1250, 5, "capture: connection refused")
+w.check_seg(); w.check_seg()
+check("stall posted once", len(posts) == 1 and "scope capture stalled" in posts[0][1] and "connection refused" in posts[0][1])
+for ago in range(1200, 0, -25):  # unreachable device: a short failed segment every 25 s, log keeps growing
+    seg(ago, 3, "capture: connection refused")
+w.check_seg()
+check("failing short segments keep the stall", len(posts) == 1)
+seg(5, 600)
+w.check_seg()
+check("resume posted", len(posts) == 2 and "resumed" in posts[1][1])
+open(SEGLOG, "w").close()
+for ago in range(1500, 0, -25):
+    seg(ago, 3, "capture: connection refused")
+w2 = W()
+w2.check_seg()
+check("only failed segments in the log stall", len(posts) == 3 and "stalled" in posts[2][1])
+posts.clear()
+with open(SEGLOG, "a") as f:
+    f.write("2026-12-28T12:00:00Z capture end\n")
+w3 = W()
+w3.check_seg()
+check("capture end not posted", posts == [])
 
 # a mark on flat leaves fry alerting
 os.environ["FCW_DEVICES"] = "flat,fry"

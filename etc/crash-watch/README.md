@@ -28,6 +28,9 @@ A reset other than SW (not an induced panic), and `reset-unknown`, are also post
 `FCW_CHANNEL` is the command that reads the message on stdin (default the watcher's own Python running `~/dev/vibe/skills/channel/scripts/channel.py
 send fugu crash-watch --stdin`, empty = off). The post carries the `vdd prev boot`/`vdd now` lines of that `bootinfo`
 and, with `FCW_SEGLOG=<device>:<path>`, the last line of a scope capture's segment log for that device.
+With `FCW_SEGLOG` set it also posts when that log has no segment line of >= 60 s (`<UTC> rc=N dur=Ns ...`, judged by the
+line's own time, so a loop of failed short segments still counts) for `FCW_SEGLOG_STALL_S` (1200 s), once, and when a
+good segment comes back; a last line containing `capture end` (written by the capture at its planned end) silences it.
 Decode a pulled dump on a machine with the ELF archive: `python3 etc/idf-devtools/elf_archive.py decode <coredump.bin>`.
 
 Install (user unit, needs linger): copy `fugu_crash_watch.py`, `fugu_console.py`, `fugu/`, `protected-devices`,

@@ -7,9 +7,10 @@ dump it pulls it (`coredump get`) so a later crash cannot overwrite it. Events a
 A panic the `crash <type>` console command induced (its command or `crash: inducing` line, no OK/ERR reply) is recorded at level info in the JSONL only, never sent to GlitchTip.
 A reset other than SW (and not induced) is also posted to the agents' channel (FCW_CHANNEL, a command reading the
 message on stdin; empty = off) with the `vdd` lines of that bootinfo and, for FCW_SEGLOG=<device>:<path>, the newest
-line of a scope capture's segment log.
+line of a scope capture's segment log. No segment of >= 60 s in that log for FCW_SEGLOG_STALL_S is posted too (once,
+and when one comes back), unless its last line says `capture end`.
 Env: FCW_LOG, FCW_DEVICES, FCW_DSN, FCW_DIR, FCW_SILENCE_S, FCW_CONSOLE (fugu_console.py path), FCW_PULL_TRIES,
-FCW_PULL_RETRY_S, FCW_CHANNEL, FCW_SEGLOG.
+FCW_PULL_RETRY_S, FCW_CHANNEL, FCW_SEGLOG, FCW_SEGLOG_STALL_S.
 """
 import collections, datetime, json, os, random, re, shlex, subprocess, sys, threading, time, urllib.request, uuid
 
@@ -22,6 +23,8 @@ CONSOLE = os.environ.get("FCW_CONSOLE", os.path.join(DIR, "etc", "fugu_console.p
 CHANNEL = os.environ.get("FCW_CHANNEL", shlex.quote(sys.executable) + " " + os.path.expanduser("~/dev/vibe/skills/channel/scripts/channel.py")
                          + " send fugu crash-watch --stdin")
 SEG_DEV, _, SEGLOG = os.environ.get("FCW_SEGLOG", "").partition(":")
+SEG_STALL_S = float(os.environ.get("FCW_SEGLOG_STALL_S", "1200"))
+SEG_LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) rc=\S* dur=(\d+)s")
 DEDUP_S = 600
 BOOT_DELAY_S = float(os.environ.get("FCW_BOOT_DELAY_S", "30"))
 PULL_TRIES = max(1, int(os.environ.get("FCW_PULL_TRIES", "3")))
@@ -61,6 +64,7 @@ class Watch:
         self.version = {d: "?" for d in DEVICES}
         self.last_line = {d: time.time() for d in DEVICES}
         self.silent = {d: False for d in DEVICES}
+        self.seg_stalled = False
         self.tick = {d: None for d in DEVICES}
         self.induced = {d: None for d in DEVICES}  # (wall time, type, confirmed) of the last `crash` line
         self.deliberate = {d: None for d in DEVICES}  # (wall time, type) of the reboot after an induced panic
@@ -181,17 +185,15 @@ class Watch:
             if not ind:
                 self.post(dev, f"{up}, reset reason: {reason}", out)
 
-    def post(self, dev, msg, out):
+    def post(self, dev, msg, out="", seg=True):
         """Unexpected reset to the channel, with the bootinfo vdd lines and the newest scope segment line."""
         if not CHANNEL:
             return
         lines = [f"{dev}: {msg} ({self.version.get(dev, '?')})", *(m.strip() for m in VDD.findall(out))]
-        if dev == SEG_DEV:
-            try:
-                with open(SEGLOG) as f:
-                    lines.append("scope segment: " + f.readlines()[-1].strip())
-            except (OSError, IndexError):
-                pass
+        if seg and dev == SEG_DEV:
+            last = seg_last()
+            if last:
+                lines.append("scope segment: " + last)
         try:
             subprocess.run(shlex.split(CHANNEL), input="\n".join(lines), text=True, capture_output=True, timeout=30)
         except Exception as e:  # noqa: BLE001
@@ -228,9 +230,31 @@ class Watch:
                   f"{'coredump saved' if ok else why} ({k} attempt{'' if k == 1 else 's'}): {out}",
                   {"pull_log": tail[-600:]}, dedup=False, induced=induced)
 
+    def check_seg(self):
+        """Post once when the segment log has no good segment (dur >= 60 s) for SEG_STALL_S, and when one comes back."""
+        if not SEGLOG:
+            return
+        lines = seg_tail()
+        last = lines[-1].strip()[:300] if lines else ""
+        good = [m for m in map(SEG_LINE.match, lines) if m and int(m.group(2)) >= 60]
+        try:
+            age = time.time() - datetime.datetime.strptime(good[-1].group(1), "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=datetime.timezone.utc).timestamp()
+        except (IndexError, ValueError):
+            age = float("inf")
+        stalled = age > SEG_STALL_S and "capture end" not in last
+        if stalled != self.seg_stalled:
+            self.seg_stalled = stalled
+            self.post(SEG_DEV, f"scope capture stalled: no segment >= 60 s in {SEGLOG} for {age:.0f} s (last: {last or 'none'})"
+                      if stalled else f"scope capture resumed (last: {last})", seg=False)
+
     def silence_loop(self):
         while True:
             time.sleep(30)
+            try:
+                self.check_seg()
+            except Exception as e:  # noqa: BLE001
+                print(f"segment check failed: {e!r}", flush=True)
             for d in DEVICES:
                 age = time.time() - self.last_line[d]
                 if age > SILENCE_S and not self.silent[d]:
@@ -239,6 +263,20 @@ class Watch:
                         self.emit(d, "silent", "warning", f"no log line for {age:.0f} s (BLE backup link?)", dedup=False)
                     except Exception as e:  # noqa: BLE001
                         print(f"silence emit failed: {e!r}", flush=True)
+
+
+def seg_tail(n=16384):
+    try:
+        with open(SEGLOG, "rb") as f:
+            f.seek(max(0, os.path.getsize(SEGLOG) - n))
+            return f.read().decode("utf-8", "replace").strip().splitlines()
+    except OSError:
+        return []
+
+
+def seg_last():
+    t = seg_tail(1024)
+    return t[-1].strip()[:300] if t else ""
 
 
 def glitchtip(ev, ctx):
