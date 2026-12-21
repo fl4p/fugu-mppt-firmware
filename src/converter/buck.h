@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <algorithm>
 #include <atomic>
+#include <stdexcept>
 
 
 // Gate-driver back-ends: exactly one is compiled in (Kconfig choice FUGU_GATE_DRIVER). MCPWM,
@@ -243,10 +244,10 @@ class SynchronousConverter {
             // The common key is validated ONCE here, so a bad per-edge key can fall back to a value
             // already known to be sane rather than to zero.
             const float dtCommonRaw = boardConf.getFloat("pwm_deadtime_ns", 0.f);
-            const bool commonOk = (dtCommonRaw >= 0.f && dtCommonRaw <= 1e6f); // also rejects NaN
+            const bool commonOk = std::isfinite(dtCommonRaw) && dtCommonRaw >= 0.f && dtCommonRaw <= 1e6f;
             if (!commonOk)
-                ESP_LOGE("converter", "pwm_deadtime_ns=%.1f is out of range, using 0", dtCommonRaw);
-            const float dtCommonNs = commonOk ? dtCommonRaw : 0.f;
+                throw std::runtime_error("board.conf: pwm_deadtime_ns out of range");
+            const float dtCommonNs = dtCommonRaw;
             // Same ceiling the runtime `dt` command enforces; a dead-band worth more than a
             // thirty-second of the period is a misconfiguration, not a tuning choice. A wired-sync
             // follower runs a period shortened by wsyncLeadTicks, and the runtime guard measures
@@ -1374,17 +1375,34 @@ public:
         // hardware dead-time delays the LS turn-on by the HS->LS value — so that is reserved on
         // top of the refresh, not taken out of it. Without that the realized pulse is hl ticks short
         // (286 counts at 200 ns on fbuck — under the 300-count floor above).
-        auto bootRefreshNs = boardConf.getFloat("boot_refresh_ns", 2000.f);
-        rectRefreshTicks = isBoost ? 0 : (uint16_t) std::ceil(bootRefreshNs * 1e-9f * getPwmTickRate());
+        const float bootRefreshNs = boardConf.getFloat("boot_refresh_ns", 2000.f);
+        if (!(std::isfinite(bootRefreshNs) && bootRefreshNs >= 0.f && bootRefreshNs <= 1e6f))
+            throw std::runtime_error("board.conf: boot_refresh_ns out of range");
+        const float bootRefreshTicks = std::ceil(bootRefreshNs * 1e-9f * getPwmTickRate());
+        if (!(std::isfinite(bootRefreshTicks) && bootRefreshTicks >= 0.f && bootRefreshTicks <= 65535.f))
+            throw std::runtime_error("board.conf: boot_refresh_ns out of range");
+        rectRefreshTicks = isBoost ? 0 : (uint16_t) bootRefreshTicks;
         lateDrainTicks = (uint16_t) std::ceil(LateDrainMinNs * 1e-9f * getPwmTickRate());
-        pwmRectMin = isBoost ? 0 : (uint16_t) (rectRefreshTicks + drvDtHlTicks());
-        bfPumpTicks = isBoost ? (uint16_t) (std::clamp(boardConf.getFloat("bf_pump", 0.2f), 0.f, .3f) * driverPwmMax) : 0;
+        const uint32_t rectMinCalc = isBoost ? 0u : (uint32_t) rectRefreshTicks + drvDtHlTicks();
+        if (rectMinCalc > 65535u) throw std::runtime_error("board.conf: boot_refresh_ns/dead-time out of range");
+        pwmRectMin = (uint16_t) rectMinCalc;
+        const float bfPump = boardConf.getFloat("bf_pump", 0.2f);
+        if (!std::isfinite(bfPump)) throw std::runtime_error("board.conf: bf_pump must be finite");
+        bfPumpTicks = isBoost ? (uint16_t) (std::clamp(bfPump, 0.f, .3f) * driverPwmMax) : 0;
         // Boost: cap max duty at 90% so the LS FET always turns off to release inductor energy
         // -1: cmpLS must stay under the period, so the widest LS span at max duty is
         // driverPwmMax - pwmCtrlMax - 1 and that must still reach pwmRectMin
-        pwmCtrlMax = isBoost ? (uint16_t)(driverPwmMax * 0.9f)
-                             : (uint16_t)(driverPwmMax - pwmRectMin - 1);
         pwmCtrlMin = 1; //isBoost ? 0 : 0;
+        if (isBoost) {
+            if (driverPwmMax < 3u) throw std::runtime_error("board.conf: PWM period too small");
+            pwmCtrlMax = (uint16_t)(driverPwmMax * 0.9f);
+        } else {
+            if ((uint32_t) driverPwmMax <= rectMinCalc + 1u)
+                throw std::runtime_error("board.conf: boot_refresh_ns/dead-time leave no PWM duty range");
+            pwmCtrlMax = (uint16_t)(driverPwmMax - pwmRectMin - 1);
+        }
+        if (pwmCtrlMax <= pwmCtrlMin)
+            throw std::runtime_error("board.conf: PWM duty range is empty");
         // note that mosfets have different Vg(th) and switching times worst case is Vi/o=80/12
         // ^ set pwmMinHS a bit lower than pwmMinLS (might cause no-load output over-voltage otherwise)
 
@@ -1798,11 +1816,12 @@ public:
             // it is both harmless and wanted - a bench converter parked at the ratio is steerable
             // only in forced PWM, since diode emulation cannot pull the output down. So a settled
             // duty engages from dZero-err: converged onto the ratio from below, not ramping at it.
-            fpwmEngageDuty.store(dZero + err + fpwmGateMargin, std::memory_order_relaxed);
-            fpwmConvergeDuty.store(dZero - err, std::memory_order_relaxed);
+            const float converge = std::max(0.f, dZero - err);
+            fpwmEngageDuty.store(std::max(0.f, dZero + err + fpwmGateMargin), std::memory_order_relaxed);
+            fpwmConvergeDuty.store(converge, std::memory_order_relaxed);
             // Disengage a margin below the converge floor, so steering by single counts does not
             // chatter the gate while a ramp away from the operating point still drops it promptly.
-            fpwmDropDuty.store(dZero - err - fpwmGateMargin, std::memory_order_relaxed);
+            fpwmDropDuty.store(std::max(0.f, converge - fpwmGateMargin), std::memory_order_relaxed);
         } else {
             fpwmEngageDuty.store(NAN, std::memory_order_relaxed);
             fpwmConvergeDuty.store(NAN, std::memory_order_relaxed);

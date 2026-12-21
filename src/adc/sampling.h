@@ -271,7 +271,7 @@ public:
 private:
     struct AdcState {
         AsyncADC<float> *adc{nullptr};
-        std::array<Sensor *, 8> sensorByCh{};
+        std::array<Sensor *, 10> sensorByCh{};
         std::vector<Sensor *> cycleSensors{}; // distinct sensors, only if readMode==MuxedRoundRobin
         std::vector<uint8_t> cycleOrder{};    // poll order into cycleSensors (Vout interleaved)
         uint8_t cycleSensorsPos = 0;          // position in cycleOrder
@@ -464,9 +464,9 @@ public:
         assert(adc != nullptr);
         auto maxX = params.transform.apply_inverse(params.transform.factor < 0 ? -maxY : maxY);
         ESP_LOGI("sampler", "%s ADC ch %u maxY=%.4f, maxX=%.4f", params.teleName, params.adcCh, maxY, maxX);
-        adc->setMaxExpectedVoltage(params.adcCh, maxX);
-
         auto &sensorByCh(getAdcState(adc).sensorByCh);
+        assert_throw(params.adcCh < sensorByCh.size(), "adc channel out of range");
+        adc->setMaxExpectedVoltage(params.adcCh, maxX);
 
         if (adc->readMode() == AdcReadMode::StreamedCallback)
             assert_throw(sensorByCh[params.adcCh] == nullptr, "duplicate sensor adc channel");

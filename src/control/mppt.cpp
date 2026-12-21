@@ -600,10 +600,10 @@ void MpptController::updateManual() {
                       (converter.disabled() && tempStartBlock());
     if (hold && !converter.disabled()) converter.disable();
     const float mcZ = mcBfZero.load(std::memory_order_acquire);
-    if (mcZ == mcZ && !converter.boost()) { // boost: the task closes BF (battery feeds the coil)
+    if (!converter.boost()) { // boost: the task closes BF (battery feeds the coil)
         if (converter.disabled()) {
             if (bflow.state()) bflow.enable(false);
-        } else if (!bflow.state()) {
+        } else if (!bflow.state() && mcZ == mcZ) {
             // lower bound of protect()'s reverse-current filter: fails whenever that opened BF (and when cancelled)
             const auto &s = *sensorPhysicalI;
             if (fminf(s.ewm.avg.get(), std::min(s.last, s.previous)) - mcZ > 0.1f) {
@@ -626,7 +626,7 @@ void MpptController::updateManual() {
         if (!converter.disabled()) {
             if (converter.getCtrlOnPwmCnt() <= converter.pwmCtrlMin) {
                 converter.disable();
-                if (mcZ == mcZ && !converter.boost()) bflow.enable(false);
+                if (!converter.boost()) bflow.enable(false);
             } else
                 converter.pwmPerturb(-rampStep);
         }
@@ -1474,6 +1474,7 @@ void MpptController::rectCalLf() {
 }
 
 void MpptController::shutdownDcdc(const char *who, uint32_t backoffSec) {
+    if (!strstr(who, "Vout-OV")) ovPersistSinceMs = 0;
     _limitPert = 0;
     lvPgood.release();
     for (float z = mcBfZero.load(std::memory_order_relaxed);
@@ -1709,19 +1710,25 @@ bool MpptController::protect(bool ignoreUV) {
         );
 
 
-        if (!g_app.psuMode() && nowMs - lastTimeProtectPassed > 20000) {
-            // Persistent OV: auto-detect Vout_max by clearing the setpoint so protectLf()
-            // re-detects it. But an explicitly commanded `vset` setpoint must not be silently
-            // discarded — that widens the protection threshold (to the board ceiling) with no
-            // feedback to the host (issue #59).
-            if (charger.params.vbatMaxExplicit) {
-                ESP_LOGE("mppt", "Vout OV persists %.1fs, but Vbat_max=%.2fV was set via vset — NOT resetting",
-                         (float) (nowMs - lastTimeProtectPassed) / 1000.f, charger.params.Vbat_max);
-            } else {
-                ESP_LOGW("mppt", "Vout OV persists, clearing Vbat_max for auto-detect");
-                charger.params.Vbat_max = NAN;
-                sampler.startCalibration();
+        if (!g_app.psuMode()) {
+            if (!ovPersistSinceMs) ovPersistSinceMs = nowMs ? nowMs : 1;
+            if (nowMs - ovPersistSinceMs > 20000) {
+                // Persistent OV: auto-detect Vout_max by clearing the setpoint so protectLf()
+                // re-detects it. But an explicitly commanded `vset` setpoint must not be silently
+                // discarded — that widens the protection threshold (to the board ceiling) with no
+                // feedback to the host (issue #59).
+                if (charger.params.vbatMaxExplicit) {
+                    ESP_LOGE("mppt", "Vout OV persists %.1fs, but Vbat_max=%.2fV was set via vset — NOT resetting",
+                             (float) (nowMs - ovPersistSinceMs) / 1000.f, charger.params.Vbat_max);
+                } else {
+                    ESP_LOGW("mppt", "Vout OV persists, clearing Vbat_max for auto-detect");
+                    charger.params.Vbat_max = NAN;
+                    sampler.startCalibration();
+                }
+                ovPersistSinceMs = nowMs ? nowMs : 1;
             }
+        } else {
+            ovPersistSinceMs = 0;
         }
 
         rt_defer([](void *l, float v, float th) {
@@ -1979,6 +1986,7 @@ bool MpptController::protect(bool ignoreUV) {
         }
     } else boostOpenSinceMs = 0;
 
+    ovPersistSinceMs = 0;
     lastTimeProtectPassed = nowMs;
 
     return true;

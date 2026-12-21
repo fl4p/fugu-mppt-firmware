@@ -6,6 +6,7 @@
 
 
 #include <atomic>
+#include <cmath>
 
 #include "freertos/FreeRTOS.h"
 
@@ -78,12 +79,20 @@ struct Limits {
         auto chk = [](bool ok, const char *m) {
             if (!ok) throw std::runtime_error(std::string("limits.conf: ") + m);
         };
-        chk(Vin_max > Vin_min, boost ? "lv_max (Vin max) must exceed vin_min" : "hv_max (Vin max) must exceed vin_min");
+        chk(std::isfinite(Vin_max) && std::isfinite(Vin_min) && Vin_max > Vin_min,
+            boost ? "lv_max (Vin max) must exceed vin_min" : "hv_max (Vin max) must exceed vin_min");
+        chk(std::isfinite(Vout_max) && Vout_max > 0.f, "vout_max must be positive finite");
+        chk(std::isfinite(Iin_max) && Iin_max > 0.f, "iin_max must be positive finite");
+        chk(std::isfinite(Iout_max) && Iout_max > 0.f, "iout_max must be positive finite");
+        chk(std::isfinite(Ishort) && Ishort > 0.f, "iout_short must be positive finite");
+        chk(std::isfinite(P_max) && P_max > 0.f, "p_max must be positive finite");
         chk(Vin_max * Iin_max > P_max && Vin_max * Iin_max < P_max * 4,
             boost ? "lv_max * lv_i_max (Vin max * Iin max) must lie between p_max and 4 * p_max"
                   : "hv_max * hv_i_max (Vin max * Iin max) must lie between p_max and 4 * p_max");
-        chk(Temp_derate < Temp_max, "temp_derate must be below temp_max");
-        chk(20 < Temp_max && Temp_max < 120, "temp_max must lie between 20 and 120");
+        chk(std::isfinite(Temp_derate) && std::isfinite(Temp_max) && Temp_derate < Temp_max,
+            "temp_derate must be below temp_max");
+        chk(std::isfinite(Temp_max) && 20 < Temp_max && Temp_max < 120,
+            "temp_max must lie between 20 and 120");
     }
 
     explicit Limits(const ConfFile &limits) : Limits(limits, readTopoIsBoost("limits.conf")) {}
@@ -285,6 +294,7 @@ private:
     Plot sweepPlot{};
 
     time_ms lastTimeProtectPassed = 0;
+    time_ms ovPersistSinceMs = 0;
     time_ms boostOpenSinceMs = 0; // boost switching with Vout below Vin: since when (|1), 0 = not now
     time_us _lastPointWrite = 0;
     time_us _backoffUntilUs = 0;

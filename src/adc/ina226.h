@@ -25,7 +25,7 @@ class ADC_INA226 : public AsyncADC<float> {
     bool overflow = false;
     TaskNotification taskNotification{};
     uint8_t readChannel = 0;
-    uint8_t alertPin;
+    uint8_t alertPin = 255;
 
     INA226_CONV_TIME convSetting_ = CONV_TIME_1100;
     uint16_t convUs_ = 1100;
@@ -82,6 +82,8 @@ public:
         ESP_LOGI("ina22x", "conv time %u us (req %ld), ~%.0f SPS, alert timeout %lu ms",
                  convUs_, convReqUs, ina226SampleRate(convUs_), alertTimeoutMs_);
     }
+
+    ~ADC_INA226() override { deinit(); }
 
     bool init(const ConfFile &boardConf) override {
         if (ina226_instance) {
@@ -347,8 +349,18 @@ public:
 #endif
 
     void deinit() override {
-        if (alertPin != 255)
+        if (pollTimer_) {
+            esp_timer_stop(pollTimer_);
+            esp_timer_delete(pollTimer_);
+            pollTimer_ = nullptr;
+        }
+        if (alertPin != 255) {
             detachInterrupt(digitalPinToInterrupt(alertPin));
+            alertPin = 255;
+        }
+        new_data = false;
+        ovArmed_ = false;
+        if (ina226_instance == this) ina226_instance = nullptr;
     }
 
     /*void update() {
@@ -559,6 +571,8 @@ public:
         uint16_t me = readReg(INA226_WE::INA226_MASK_EN_REG, rok);
         ++ovPolls_;
         if (!rok) {
+            g_hwOvTrip = true;
+            ovArmed_ = false;
             lastAlertUs_ = now;
             return false;
         }

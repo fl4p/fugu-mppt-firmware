@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 #include "conf/conf.h"
 #ifdef ESP_PLATFORM
 #include <driver/gpio.h>
@@ -88,29 +90,30 @@ struct EnablePin {
 inline void checkEnablePinRoles(const ConfFile &board) {
     (void)EnablePin::hili(board);
     (void)EnablePin::backflow(board);
-    for (auto key : {"pwm_enable_pin", "bflow_enable_pin"}) {
-        if (!board.has(key)) continue;
+    struct AssignedPin {
+        long pin;
+        const char *key;
+    };
+    std::vector<AssignedPin> pins;
+    auto add = [&](const char *key) {
+        if (!board.has(key)) return;
         const long pin = board.getLong(key);
-        auto distinct = [&](const char *other) {
-            if (!board.has(other)) return;
-            const long assigned = board.getLong(other);
-            if (assigned < 0 || assigned > 255)
-                throw std::runtime_error(std::string(other) + ": invalid GPIO");
-            if (pin == assigned)
-                throw std::runtime_error(std::string(key) + " shares GPIO with " + other);
-        };
-        for (auto other : {"i2c_sda", "i2c_scl", "ina226_alert", "ads_alert", "fan_pwm", "led_WS2812",
-                           "led_simple", "lv_pgood", "pwm_fault_pin", "pwm_sync_pin"}) distinct(other);
-        if (board.getString("pwm_driver_logic", "") == "InEn") {
-            distinct("pwm_in"); distinct("pwm_en");
-        } else {
-            distinct("pwm_hi"); distinct("pwm_li"); distinct("pwm_sd");
-        }
-        if (std::string_view(key) == "pwm_enable_pin") {
-            distinct("bflow_enable_pin");
-            if (pin != 0) { distinct("bflow_en"); distinct("bflow_sd"); }
-        }
-    }
+        if (pin < 0 || pin > 255)
+            throw std::runtime_error(std::string(key) + ": invalid GPIO");
+        if (pin == 255) return;
+        if ((!strcmp(key, "bflow_en") || !strcmp(key, "bflow_sd"))
+            && !board.has("bflow_enable_pin") && !board.has("bflow_enable_level") && pin == 0)
+            return;
+        for (const auto &prior : pins)
+            if (prior.pin == pin)
+                throw std::runtime_error(std::string(key) + " shares GPIO with " + prior.key);
+        pins.push_back({pin, key});
+    };
+    for (auto key : {"pwm_hi", "pwm_li", "pwm_in", "pwm_en", "pwm_sd", "pwm_enable_pin",
+                     "bflow_en", "bflow_sd", "bflow_enable_pin",
+                     "i2c_sda", "i2c_scl", "ina226_alert", "ads_alert", "fan_pwm", "led_WS2812",
+                     "led_simple", "lv_pgood", "pwm_fault_pin", "pwm_sync_pin"})
+        add(key);
 }
 
 // Snapshot the physical enable assignments at boot. Editing board.conf does not
@@ -136,7 +139,16 @@ struct EnableGpios {
     static void checkConfiguredUart(const ConfFile &board, const ConfFile &ext) {
         if (ext.getByte("enabled", 0) && ext.getString("mode", "off") == "vedirect") {
             if (!board) throw std::runtime_error("extport: board GPIO assignments unavailable");
-            fromBoard(board).checkUart(ext.getLong("tx_pin", -1), ext.getLong("rx_pin", -1));
+            const long tx = ext.getLong("tx_pin", -1), rx = ext.getLong("rx_pin", -1);
+            fromBoard(board).checkUart(tx, rx);
+            for (auto key : {"pwm_hi", "pwm_li", "pwm_in", "pwm_en", "pwm_sd", "pwm_enable_pin",
+                             "pwm_fault_pin", "pwm_sync_pin", "lv_pgood"}) {
+                if (!board.has(key)) continue;
+                const long pin = board.getLong(key, 255);
+                if (pin == tx || pin == rx)
+                    throw std::runtime_error(std::string("extport: ") + (pin == tx ? "tx_pin" : "rx_pin") +
+                                             " shares GPIO " + std::to_string(pin) + " with " + key);
+            }
         }
     }
 };

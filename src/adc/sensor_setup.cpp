@@ -72,7 +72,12 @@ static AsyncADC<float> *createAdcInstance(const std::string &adcName, const Conf
 
     // the ADC's DMA/alert interrupts must live on the RT core: core 0 stalls on cache misses during a flash erase
     bool ok = false;
-    runOnCore(RT_CORE, [&] { ok = adc->init(boardConf); });
+    try {
+        runOnCore(RT_CORE, [&] { ok = adc->init(boardConf); });
+    } catch (...) {
+        delete adc;
+        throw;
+    }
     if (!ok) {
         delete adc;
         throw std::runtime_error("failed to initialize ADC " + adcName);

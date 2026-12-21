@@ -504,9 +504,13 @@ __attribute__((cold)) void setup() {
         g_app.setupFail("board.conf: %s", e.what());
     }
     bootMark("i2c");
-    idleProfileSetup(boardConf.getLong("idle_cpu_mhz", 80),
-                     loadConfSafe("/littlefs/conf/ble.conf", false, true).getLong("idle_adv_ms", 1000),
-                     loadConfSafe("/littlefs/conf/tele.conf", false, true).getLong("idle_interval_ms", 900000));
+    try {
+        idleProfileSetup(boardConf.getLong("idle_cpu_mhz", 80),
+                         loadConfSafe("/littlefs/conf/ble.conf", false, true).getLong("idle_adv_ms", 1000),
+                         loadConfSafe("/littlefs/conf/tele.conf", false, true).getLong("idle_interval_ms", 900000));
+    } catch (const std::exception &e) {
+        g_app.setupFail("idle profile: %s", e.what());
+    }
 
 #if CONFIG_ESP_TLS_CUSTOM_STACK
     noTlsRegister();

@@ -125,8 +125,10 @@ struct BatChargerParams {
         // (downstream guards isfinite(Cbat)); warn instead of refusing to start.
         if (cbatAuto())
             ESP_LOGW("charger", "bat_c=auto: termination + EOC feedback disabled until the BMS reports the capacity");
-        else if (!(std::isfinite(Cbat) && Cbat > 0.f))
+        else if (!(std::isfinite(Cbat) && Cbat > 0.f)) {
             ESP_LOGW("charger", "bat_c missing/invalid -> termination + EOC feedback disabled (Cbat=NAN)");
+            Cbat = NAN;
+        }
         tail_c_rate = chargerConf.getFloat("tail_c_rate", 0.05f);
         assert_throw(tail_c_rate > 0.f, "tail_c_rate must be > 0");
         recharge_dod = chargerConf.getFloat("recharge_dod", 0.20f);

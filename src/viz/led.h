@@ -11,6 +11,9 @@
 #include "sys/pinconfig.h"
 #include "conf/store.h"
 #include "sys/qemu.h"
+#ifdef ESP_PLATFORM
+#include <driver/gpio.h>
+#endif
 
 /**
  * topping mode: blue 0,9,48
@@ -32,6 +35,12 @@ public:
         auto pin = pinConfig.getByte(k, 255);
         //if (pin == 255) pin = pinConfig.getLong(k + "B", 0);
         if (pin == 255 || runningInQemu()) return false; // QEMU has no RMT: refresh waits forever
+#ifdef ESP_PLATFORM
+        if (!GPIO_IS_VALID_OUTPUT_GPIO(pin)) {
+            ESP_LOGW("led", "led_WS2812=%u is not a valid output GPIO", (unsigned) pin);
+            return false;
+        }
+#endif
 
         //ESP_LOGI("led", "pin = %d", pin);
         //for (auto &s: pinConfig.keys())
@@ -56,7 +65,10 @@ public:
         };
 
         /// Create the LED strip object
-        ESP_ERROR_CHECK(led_strip_new_rmt_device(&strip_config, &rmt_config, &led_strip));
+        if (esp_err_t err = led_strip_new_rmt_device(&strip_config, &rmt_config, &led_strip); err != ESP_OK) {
+            ESP_LOGW("led", "led_WS2812=%u RMT init failed: %s", (unsigned) pin, esp_err_to_name(err));
+            return false;
+        }
 
 #if USE_FASTLED
         assert(pin == 1);
