@@ -91,6 +91,8 @@
 //                       no substring count), no learning from a flagged sweep (-off: sweep_verify=0 learns from it),
 //                       scan on a flag, the return pass picking the better of two maxima after a cloud edge (-low:
 //                       the global peak near the Vin floor, three weaker maxima above it)
+//     wx-scan-dark      fry 12-21: 3 of 6 substrings at 2 %, upward probes in the near-zero-current region must still
+//                       settle and finish (they all timed out before the per-point cap)
 //     wx-scan-low       -low's shade arriving after the boot sweep (pv_substrings=6): a scan reaches the peak within
 //                       1.05 x the Vin floor, as the sweep ran there ("== SCANLOW" harvest, wrong-peak)
 //     wx-hold-shade     fry 2026-12-12: holiday partial hold (60 % ceiling, BMS charge at it) follows a 5 A house load in
@@ -2101,6 +2103,13 @@ static int runWx(const std::string &name, Wx &wx) {
                ok ? "PASS" : "FAIL");
         if (!ok) return 1;
     }
+    if (name == "wx-scan-dark") {
+        // scans that time out sit 30 s near 0 W each: before the per-point cap ~8 % of GMPP lost while scanning
+        const bool ok = loss[SCAN] * pc < 5 && nScan >= 3;
+        printf("== SCANDARK %s: lost while scanning %.2f %% of GMPP (want < 5), %zu scans done (want >= 3), harvest %.1f %%: %s\n",
+               name.c_str(), loss[SCAN] * pc, nScan, ePv * pc, ok ? "PASS" : "FAIL");
+        if (!ok) return 1;
+    }
     if (name == "wx-scan-low") {
         const bool ok = ePv * pc >= 95 && tWrong < 60;
         printf("== SCANLOW %s: harvest %.1f %% (want >= 95), wrong-peak %.1f s (want < 60): %s\n", name.c_str(), ePv * pc,
@@ -2459,6 +2468,12 @@ static bool wxScenario(const std::string &sc, Wx &wx) {
         wx.sub[3] = {{0, 0.30f}}, wx.sub[4] = {{0, 0.25f}}, wx.sub[5] = {{0, 0.20f}};
         wx.sweepAt = wx.statsFrom = 60, wx.T = 240;
         wx.verdict = "ppppvppppv", wx.sweeps = 1; // the boot sweep too; 4 probes: the MPP is one
+    } else if (sc == "wx-scan-dark") {
+        // fry 2026-12-21..23: three substrings at ~2 %, the peak at ~31 V; the upward probes sit where almost no current
+        // flows (Vin bounces, the LS fade flickers in DCM) and never settled: every scan timed out
+        fry6(150), wx.voc = 76.4f, wx.k = 0.84f, wx.vbat = 26.7f;
+        wx.sub[3] = {{0, 0.02f}}, wx.sub[4] = {{0, 0.02f}}, wx.sub[5] = {{0, 0.02f}};
+        wx.statsFrom = 60, wx.T = 1800;
     } else if (sc == "wx-scan-low") {
         // wx-sweep-return-low's shade arriving after the sweep: the global peak (~31.5 V) is within 1.05 x the Vin
         // floor; the scan reaches it as the sweep ran down there
@@ -6067,7 +6082,7 @@ static int simMain(int argc, char **argv) {
     if (sc == "rcal-ov") setenv("SIM_CONF", "limits.conf:hv_max=77.5", 1);
     if (sc == "rcal-sun") setenv("SIM_CONF", "coil.conf:L0=80e-6", 1);
     const bool n1 = sc.size() > 3 && sc.compare(sc.size() - 3, 3, "-n1") == 0;
-    const bool six = sc == "wx-sweep-scan" || sc == "wx-shade-rise" || sc == "wx-scan-low" || sc.rfind("wx-hold-shade", 0) == 0 ||
+    const bool six = sc == "wx-sweep-scan" || sc == "wx-shade-rise" || sc == "wx-scan-low" || sc == "wx-scan-dark" || sc.rfind("wx-hold-shade", 0) == 0 ||
                      sc.rfind("wx-morning-shade", 0) == 0;
     if (sc == "wx-sweep-learn-off" || six || n1) {
         std::string c = six ? "tracker.conf:pv_substrings=6"

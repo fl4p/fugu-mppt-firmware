@@ -75,8 +75,13 @@ input limits the output). The power must be above 5 % of `limits.conf::p_max`, o
    $D\sqrt{V_{in}/V_c}$ each loop tick, at most the fade step), settles, and averages again. If $V_{in}$ reached
    the target within 1 % and then swings more than 2 % away again, the probe travels and settles again. Such an
    overshoot shows at low power, where $V_{in}$ follows the duty slowly. Each measurement also
-   waits until the low side has faded back in (see [schedule and cost](#schedule-and-cost)). Finally it returns
-   to the start point and measures $P_0'$. A scan that is not done after 30 s ends at the start point.
+   waits until the low side has faded back in (see [schedule and cost](#schedule-and-cost)). After 4 s at a
+   candidate, neither the swing nor the fade restarts the settling: the candidate is measured as it is, and such an
+   unsettled reading is logged but cannot win. Near $V_{oc}$ on a heavily shaded part of the string almost no
+   current flows and $V_{in}$ keeps bouncing, so without this limit such a candidate is never measured and the
+   scan times out. The reference, near-point and start-point measurements keep both rules. Finally it returns to
+   the start point and measures $P_0'$. A scan that is not done 30 s after the near-point probes ends at the
+   start point.
 4. Each probe is compared with $\max(P_0, P_0')$, so a change of irradiance during the scan cannot make a probe
    look better. If $P_0'$ differs from $P_0$ by more than 15 %, the light changed too much and the scan keeps
    the start point. Otherwise the best probe wins if it beats the reference by 3 %; the converter moves there,
@@ -191,18 +196,20 @@ the 30 s timeout). A limiter that only touches the duty through its D term
 operating mode (manual, PSU, PV emulator, MPPT) drops a running scan and its reference; PSU and PV emulator mode keep
 their own regulation.
 
-Apart from the low-side hold described next, each probe takes about 2.6 s at most: up to 1.5 s to reach its voltage
-(within 1 %), the power filter settle (at most 1 s) and 100 ms of averaging.
+Without a low-side hold or a swing out of the 2 % band, each probe takes about 2.6 s: up to 1.5 s to reach its
+voltage (within 1 %), the power filter settle (at most 1 s) and 100 ms of averaging. Each swing starts the travel
+and settle again; at a candidate the restarts stop after 4 s, so a candidate takes at most about 6.6 s.
 
 The travel to a probe above the operating point lowers the duty in steps that add up to a low-side drop to its minimum
 pulse ([cumulative decrease](diode-emulation.md#cumulative-decrease)). Until the low side has faded back in, part of
 the coil current freewheels through its body diode and the output power reads low (0.5 to 0.9 % in the simulator),
 enough to miss a better maximum close to the 3 % margin. With sync rect on (not forced PWM), the settle time therefore
-restarts while the low-side command is more than `pwmMax/64` below its limit; this adds the fade-in time to such a
-probe.
+restarts while the low-side command is more than `pwmMax/64` below its limit (at a candidate, for its first 4 s); this
+adds the fade-in time to such a probe.
 
 A scan measures the reference, up to 5 candidates and the start point again, plus the two near-point probes. One that
-is not done 30 s after the near-point probes ends at the start point. The cost is the power given up at the probes
+is not done 30 s after the near-point probes ends at the start point. The 4 s limit makes a scan on a dark part of the
+string finish, but it does not guarantee 30 s: five candidates that each hit it still time out. The cost is the power given up at the probes
 plus the travel between them.
 
 A lower probe aims at the flat low-voltage side of its maximum; from a maximum at which shaded substrings conduct it

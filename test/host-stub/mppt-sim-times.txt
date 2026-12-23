@@ -54,6 +54,7 @@
 27.7 wx-ovl-shade-hold
 27.3 wx-cloud-cv-ripple
 26.6 wx-scan-low
+45.0 wx-scan-dark
 26.4 wx-cloud-n1
 26.4 wx-cloud-cv
 26.4 wx-cloud

@@ -18,7 +18,7 @@
  * scans again in 60 s (after the full period when far candidates made this scan long).
  */
 struct PeakScan {
-    static constexpr uint16_t kMeasMs = 100, kTravelMs = 1500, kSteadyMs = 5000;
+    static constexpr uint16_t kMeasMs = 100, kTravelMs = 1500, kSteadyMs = 5000, kPointMs = 4000;
     // probe m at m shares times: below m0 on the flat low-voltage side of a peak; above m0 weaker substrings conduct
     // and lift the peak over m shares. Not const: the host sim varies them
     static inline float probeLow = 0.97f, probeHigh = 1.015f;
@@ -55,7 +55,7 @@ struct PeakScan {
     bool ret = false, heat = false, up = false, rt = false, trg = false; // heat: this scan's upward probes used Vin / m0
                                                               // (heatCut); up: in rising light; rt: its one close retry is due;
                                                               // trg: started off the reference (Vin or power moved): again in 60 s
-    uint8_t nr = 0, rb = 0;
+    uint8_t nr = 0, rb = 0, lateM = 0; // lateM: candidates measured unsettled (bit k), never a move target
     float rv[7]{}, rp[7]{}, rDev = 0, rBest = 0, rLand = 0;
     float voc = NAN, iEnv = 0, kVmp = kVmpFallback; // Voc at the sweep start, max PV-side current seen [W/V], Vmpp / Voc
     float v0 = 0, p0 = 0, pRef = 0, vRef = 0, pS = 0;
@@ -64,7 +64,7 @@ struct PeakScan {
     // ends steady without a probe within 2 margins
     float pk = 0, vPk = 0, pLo = 0;
     bool fall = false;
-    uint32_t t0 = 0, tPhase = 0, tLast = 0, tOff = 0, tS = 0;
+    uint32_t t0 = 0, tPhase = 0, tPoint = 0, tLast = 0, tOff = 0, tS = 0; // tPoint: this point's start
     MeanAccumulator acc{};
 
     [[nodiscard]] bool active() const { return phase != Idle; }
@@ -243,7 +243,7 @@ struct PeakScan {
         }
         if (!mpp) add(vm, pm);
         if (nr < 2) return false;
-        phase = Probe, ret = true, k = rb = 0, d0 = d, t0 = tPhase = now, settled = false, rDev = rBest = 0;
+        phase = Probe, ret = true, k = rb = 0, d0 = d, t0 = tPhase = tPoint = now, settled = false, rDev = rBest = 0;
         acc.clear();
         return true;
     }
@@ -276,9 +276,11 @@ struct PeakScan {
         const float vt = phase == Near ? rv[k] : phase == Probe || phase == Go ? (ret ? rv[k] : vc[k]) : v0;
         const float dv = std::fabs(vinFast - vt);
         if (!settled && (dv < 0.01f * vt || now - tPhase > kTravelMs)) settled = true, band = dv < 0.01f * vt, tPhase = now;
-        // settled in the band, then out of 2 % (Vin overshoots at low power): travel again
-        if (settled && band && dv > 0.02f * vt) settled = false, tPhase = now, acc.clear();
-        if (settled && hold) tPhase = now, acc.clear();
+        // settled in the band, then out of 2 % (Vin overshoots at low power): travel again. After kPointMs at a
+        // candidate neither that nor hold restarts the settling (Vin bouncing near Voc, LS fade flickering in DCM)
+        const bool late = phase == Probe && !ret && now - tPoint > kPointMs;
+        if (settled && band && dv > 0.02f * vt && !late) settled = false, tPhase = now, acc.clear();
+        if (settled && hold && !late) tPhase = now, acc.clear();
         if (settled) {
             const float ts = std::fmin(settleMs(), 1000.f), dt = (float) (now - tPhase); // fmin: NAN -> 1 s
             if (dt > ts) acc.add(pw);
@@ -299,7 +301,7 @@ struct PeakScan {
         heat = kVmp != kVmpFallback && sv < heatCut * vs0;
         const float shUp = heat ? sv : sh;
         claim();
-        nc = 0;
+        nc = 0, lateM = 0;
         // per m: + probe, o our peak, f below the floor, v above 0.95 Voc, i current bound
         char s[7];
         for (int m = 1; m <= n; ++m) {
@@ -315,7 +317,7 @@ struct PeakScan {
         }
         s[n] = 0;
         ESP_LOGI("mppt", "scan: floor %.1fV, share %.2fV, m0 %d, m1.. %s", vMin, sh, m0, s);
-        up = rise, phase = Ref, v0 = vin, d0 = d, t0 = tPhase = now, settled = false, k = 0;
+        up = rise, phase = Ref, v0 = vin, d0 = d, t0 = tPhase = tPoint = now, settled = false, k = 0;
         if (!armNear(nearDv && (nc || per), vMin, now) && !nc) {
             phase = Idle, pRef = pw, vRef = vin;
             if (rise) pLo = pw;
@@ -390,7 +392,8 @@ struct PeakScan {
 
     __attribute__((always_inline)) void step(uint32_t now, float vin) {
         const float p = acc.pop();
-        settled = false, tPhase = now;
+        const bool lt = now - tPoint > kPointMs;
+        settled = false, tPhase = tPoint = now;
         if (phase == Ref) {
             refDone(p, vin, now);
         } else if (phase == Near) {
@@ -402,7 +405,9 @@ struct PeakScan {
             if (p > rBest) rBest = p, rb = k;
             if (++k == nr) k = rb, phase = Go;
         } else if (phase == Probe) {
-            pc[k] = p, iEnv = std::max(iEnv, p / vin);
+            pc[k] = p;
+            if (lt) lateM |= (uint8_t) (1u << k);
+            else iEnv = std::max(iEnv, p / vin);
             if (++k == nc) phase = Back;
         } else if (phase == Back) {
             // the start point measured before and after: the larger one, so a light change cannot fake a gain
@@ -410,7 +415,7 @@ struct PeakScan {
             float g = 0, r[6]{};
             for (int i = 0; i < nc; ++i) {
                 r[i] = pc[i] / std::max(p0, p);
-                if (r[i] > g) g = r[i], best = i;
+                if (r[i] > g && !(lateM >> i & 1)) g = r[i], best = i;
             }
             const bool steady = std::fabs(p - p0) < 0.15f * p0, move = steady && g > 1 + margin;
             ESP_LOGI("mppt", "scan: P %.1f->%.1f W at %.1fV, %u probes, best x%.3f at %.1fV%s%s", p0, p, v0,
