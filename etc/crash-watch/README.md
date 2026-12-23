@@ -7,6 +7,9 @@ previous line's MQTT payload) and reports per device:
 
 - reboots (the esp_log ms counter in `I (N)` lines goes back by > 60 s): it then runs `bootinfo` (read-only) and
   reports a reset reason other than SW (POWERON/EXT as warning), or `reset-unknown` when bootinfo fails 3×
+- reboots it did not see live: each device's last counter is saved to `state.json` every 30 s; after a watcher
+  restart (e.g. the host's own power cycle) the first counter more than max(60 s, 1 %) behind the saved one plus the
+  time since is a reboot ("not seen live"), checked with `bootinfo` the same way (not across the 49.7-day counter wrap)
 - `coredump: new dump` (then pulls it with `fugu_console.py --coredump get` after 60 s into `coredumps/<dev>-<UTC>/`;
   a failed pull, e.g. while another client streams the same dump, gets up to `FCW_PULL_TRIES` (3) attempts
   `FCW_PULL_RETRY_S` (120 s, +0-25 % jitter) apart, each appended to `pull.log`; pulls of one device never overlap,
@@ -38,4 +41,4 @@ Install (user unit, needs linger): copy `fugu_crash_watch.py`, `fugu_console.py`
 `<dir>/src/console/` (without it the console's lock guard treats `bootinfo` as state-changing and refuses it), put `FCW_DSN=...` in `<dir>/env`, then a
 `systemd --user` service running `python3 -u <dir>/etc/fugu_crash_watch.py` with `EnvironmentFile=<dir>/env`,
 `Restart=always`.
-Tests: `python3 test_crash_watch.py` (induced vs real panics, channel posts, no network). Test the matcher by hand: `FCW_DIR=/tmp/x FCW_CONSOLE=<stub> FCW_BOOT_DELAY_S=0.1 FCW_TEST_WAIT=2 python3 fugu_crash_watch.py --test < sample.log`.
+Tests: `python3 test_crash_watch.py` (induced vs real panics, channel posts, missed reboots, no network). Test the matcher by hand: `FCW_DIR=/tmp/x FCW_CONSOLE=<stub> FCW_BOOT_DELAY_S=0.1 FCW_TEST_WAIT=2 python3 fugu_crash_watch.py --test < sample.log`.

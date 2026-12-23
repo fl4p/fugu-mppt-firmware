@@ -284,4 +284,34 @@ check("induced mark is per device", ("coredump", "error") in ev and "coredump" i
 _, ev, _ = run(UP + [L("echo: crash: inducing 'write' panic NOW")] + BOOT)
 check("unanchored mention does not mark induced", ("reset-PANIC", "error") in ev)
 
+# a reboot while the watcher was down (state.json from before its restart)
+os.environ["FCW_DEVICES"] = "flat"
+importlib.reload(fcw)
+fcw.time.sleep = lambda s: None
+fcw.glitchtip = lambda ev, ctx: sent.append(ev)
+class W3(W, fcw.Watch):
+    reason = "POWERON"
+def restart(saved_tick, gap_s, new_tick):
+    with open(fcw.STATE, "w") as f:
+        json.dump({"flat": [saved_tick, time.time() - gap_s]}, f)
+    w = W3()
+    return run([L(f"I ({new_tick}) main: x"), L(f"I ({new_tick + 500}) main: y")], reason="POWERON", w=w)
+_, ev, _ = restart(542802207, 360, 361000)
+check("reboot during watcher downtime reported", ("reset-POWERON", "warning") in ev)
+check("missed reboot says so", any("not seen live" in json.loads(l)["msg"] for l in open(EVENTS)))
+_, ev, _ = restart(100000, 3600, 100000 + 3600000 - 20000)
+check("no reboot across the downtime: silent", not ev)
+_, ev, _ = restart(100000, 3600, 900000)
+check("rebooted, new uptime above the old one: reported", ("reset-POWERON", "warning") in ev)
+_, ev, _ = restart(4100000000, 3 * 86400, 20000000)
+check("counter wrap across the downtime: silent", not ev)
+for bad in ("[]", "5", '{"flat": [1]}', "{"):
+    open(fcw.STATE, "w").write(bad)
+    check(f"bad state {bad!r}: starts, no state", fcw.load_state() == {})
+os.remove(fcw.STATE)
+_, ev, _ = run([L("I (361000) main: x")], reason="POWERON", w=W3())
+check("no state file: silent", not ev)
+w = W3(); w.line(L("I (5000) main: x")); w.save_state()
+check("state saved", json.load(open(fcw.STATE))["flat"][0] == 5000)
+
 sys.exit(1 if fails else 0)

@@ -9,6 +9,8 @@ A reset other than SW (and not induced) is also posted to the agents' channel (F
 message on stdin; empty = off) with the `vdd` lines of that bootinfo and, for FCW_SEGLOG=<device>:<path>, the newest
 line of a scope capture's segment log. No segment of >= 60 s in that log for FCW_SEGLOG_STALL_S is posted too (once,
 and when one comes back), unless its last line says `capture end`.
+Each device's last esp_log ms counter is saved to state.json every 30 s; the first line after a watcher restart whose
+counter is behind the saved one plus the time since by more than max(60 s, 1 % of that time) is a reboot nobody saw.
 Env: FCW_LOG, FCW_DEVICES, FCW_DSN, FCW_DIR, FCW_SILENCE_S, FCW_CONSOLE (fugu_console.py path), FCW_PULL_TRIES,
 FCW_PULL_RETRY_S, FCW_CHANNEL, FCW_SEGLOG, FCW_SEGLOG_STALL_S.
 """
@@ -34,11 +36,14 @@ CMD_S = 20  # `crash` command line alone (inducing line lost) to the reboot
 DUMP_SLACK_S = 8  # `crash` line to the start of the boot it causes (dump write + boot ROM)
 INDUCED_ABORT_S = 5  # `crash` line to its abort line
 INDUCED_DUMP_S = 60  # reboot to the boot's `coredump: new dump` line
+STATE = os.path.join(DIR, "state.json")
+STATE_MAX_S = 40 * 86400  # older saved counters are not compared
+WRAP_MS = 2 ** 32 - 3600000  # the 32-bit ms counter wraps at 49.7 days: no compare across it
 
 LINE = re.compile(r"^(\d{4}-\d\d-\d\d \S+)\s+([\w-]+): (.*)$")
 TICK = re.compile(r"^[IWEDV] \((\d+)\) ")
-RESET = re.compile(r"reset reason: (\S+)")
-VERSION = re.compile(r"app fugu-firmware v\S+ (\S+)")
+RESET = re.compile(r"reset reason: ([A-Z][A-Z0-9_]{0,23})\b")
+VERSION = re.compile(r"app fugu-firmware v\S+ ([\w.+-]{1,48})")
 INDUCED = re.compile(r"^crash: inducing '(\w+)' panic NOW$|^I \(\d+\) main: received serial command: 'crash (\w+)'$")
 CRASH_DONE = re.compile(r"^(OK|ERR): crash\b|^W \(\d+\) main: (crash[ :]|refused: )")  # it returned, no panic
 UPTIME = re.compile(r"uptime: (\d+) s")
@@ -66,6 +71,8 @@ class Watch:
         self.silent = {d: False for d in DEVICES}
         self.seg_stalled = False
         self.tick = {d: None for d in DEVICES}
+        self.tick_wall = {d: 0.0 for d in DEVICES}
+        self.saved = load_state()  # {dev: [tick, wall]} from before a watcher restart
         self.induced = {d: None for d in DEVICES}  # (wall time, type, confirmed) of the last `crash` line
         self.deliberate = {d: None for d in DEVICES}  # (wall time, type) of the reboot after an induced panic
         self.cur = None  # device of the last prefixed line: bare lines continue its MQTT payload
@@ -129,7 +136,13 @@ class Watch:
         k = TICK.match(msg)
         if k:
             t, prev = int(k.group(1)), self.tick[dev]
-            self.tick[dev] = t
+            self.tick[dev], self.tick_wall[dev] = t, time.time()
+            sv = self.saved.pop(dev, None)
+            if prev is None and sv:
+                gap = time.time() - sv[1]
+                exp = sv[0] + 1000 * gap
+                if 0 <= gap < STATE_MAX_S and exp < WRAP_MS and t + max(60000, 10 * gap) < exp:
+                    threading.Thread(target=self.check_boot, args=(dev, sv[0], 0, None, gap), daemon=True).start()
             if prev is not None and t + 5000 < prev:  # a new boot ends the previous one's induced marks
                 ind = self.induced_mark(dev, INDUCED_S)
                 t_crash = self.induced[dev][0] if ind else 0
@@ -155,7 +168,7 @@ class Watch:
                            cwd=cwd, capture_output=True, text=True, timeout=timeout)
         return p.stdout + p.stderr
 
-    def check_boot(self, dev, prev_ms, t_crash=0, induced=None):
+    def check_boot(self, dev, prev_ms, t_crash=0, induced=None, missed=None):
         time.sleep(BOOT_DELAY_S)
         reason, out = None, ""
         for _ in range(3):
@@ -171,7 +184,8 @@ class Watch:
         v = VERSION.search(out)
         if v:
             self.version[dev] = v.group(1)
-        up = f"reboot after {prev_ms / 1000:.0f} s uptime"
+        up = (f"reboot after {prev_ms / 1000:.0f} s uptime" if missed is None else
+              f"reboot not seen live (its last line {missed / 60:.0f} min before the watcher restarted, at {prev_ms / 1000:.0f} s uptime)")
         u = UPTIME.search(out)
         if induced and not (u and int(u.group(1)) >= time.time() - t_crash - DUMP_SLACK_S):
             induced = None  # bootinfo describes a later boot
@@ -189,7 +203,10 @@ class Watch:
         """Unexpected reset to the channel, with the bootinfo vdd lines and the newest scope segment line."""
         if not CHANNEL:
             return
-        lines = [f"{dev}: {msg} ({self.version.get(dev, '?')})", *(m.strip() for m in VDD.findall(out))]
+        lines = [f"{dev}: {msg} ({self.version.get(dev, '?')})"]
+        vdd = VDD.findall(out)[:4]
+        if vdd:
+            lines += ["device output (untrusted):", *(m.strip() for m in vdd)]
         if seg and dev == SEG_DEV:
             last = seg_last()
             if last:
@@ -248,9 +265,21 @@ class Watch:
             self.post(SEG_DEV, f"scope capture stalled: no segment >= 60 s in {SEGLOG} for {age:.0f} s (last: {last or 'none'})"
                       if stalled else f"scope capture resumed (last: {last})", seg=False)
 
+    def save_state(self):
+        st = {d: [self.tick[d], self.tick_wall[d]] for d in DEVICES if self.tick[d] is not None}
+        st.update({d: v for d, v in list(self.saved.items()) if d not in st})  # not seen since the restart yet
+        tmp = STATE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(st, f)
+        os.replace(tmp, STATE)
+
     def silence_loop(self):
         while True:
             time.sleep(30)
+            try:
+                self.save_state()
+            except Exception as e:  # noqa: BLE001
+                print(f"state save failed: {e!r}", flush=True)
             try:
                 self.check_seg()
             except Exception as e:  # noqa: BLE001
@@ -263,6 +292,15 @@ class Watch:
                         self.emit(d, "silent", "warning", f"no log line for {age:.0f} s (BLE backup link?)", dedup=False)
                     except Exception as e:  # noqa: BLE001
                         print(f"silence emit failed: {e!r}", flush=True)
+
+
+def load_state():
+    try:
+        with open(STATE) as f:
+            st = json.load(f)
+        return {d: [float(v[0]), float(v[1])] for d, v in st.items() if d in DEVICES}
+    except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
+        return {}
 
 
 def seg_tail(n=16384):
