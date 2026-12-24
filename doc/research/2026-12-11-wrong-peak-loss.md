@@ -385,6 +385,8 @@ of its 10. Sweeps interrupted the other three scans before their verdicts.
 | 2026-12-14 | flat | NO-TEST | 40 | 10 | ×1.140 | 0 | 0.55 Wh |
 | 2026-12-15 | fry | WRONG-PEAK | 30 | 4 | ×0.629 | 0 | 3.78 Wh |
 | 2026-12-15 | flat | NO-TEST | 36 | 12 | ×0.699 | 0 | 0.03 Wh |
+| 2026-12-24 | fry | NO-TEST | 33 | 4 | ×0.618 | 0 | 0.89 Wh |
+| 2026-12-24 | flat | WRONG-PEAK | 41 | 10 | ×0.807 | 0 | 1.92 Wh |
 
 **Fry, low hump at 08:38–08:43.** At 08:38:07 the mask was `ffF++o`: m = 3's nominal
 probe was 0.97 × 3 × 10.74 = 31.25 V and the limiter floor was 31.3 V. The fix admitted the candidate.
@@ -452,3 +454,23 @@ The 09:30 sweep verified 55.3 V / 288 W (rounded 0% deviation). The remaining es
 were 0.16 Wh at dawn without a scan and 0.35 and 0.49 Wh for moves to 45.2 V at 08:58
 and 68.1 V at 09:35. Totals use unrounded intervals. Scan endpoints do not establish how
 long a second peak led. Keep the floor fix and hold F1. No floor probe won on either device.
+
+**Flat, 2026-12-24 (UTC).** From 07:56 to 08:06 (estimated 1.07 Wh), the winning peak
+changed. The 07:56 sweep found 57.4 V / 8.0 W and landed at 58.0 V / 7.9 W. The daily
+script counts completed scans, so its “no scan” misses two starts. At 08:01:19
+`ffF++o` admitted m = 3 at 30.2 V but timed out after 30 s in the near probes.
+At 08:06:19 the same mask admitted 30.3 V. A power-doubled sweep started 0.31 s
+later and interrupted the scan. Neither scan reported a floor ratio. The Influx curve
+shows about 24 W near 30.3 V against 13 W near 63.5 V. The sweep found 31.9 V / 24.9 W
+and landed at 31.5 V / 25.5 W. The 08:09 sweep was flagged for changing light (−40%).
+
+From 08:12 to 08:17 (estimated 0.84 Wh), the better peak shifted higher. At 08:12
+`ffo+++` tested 48.8 V at ×0.623. Telemetry stayed near 29 V until 08:16.
+At 08:17 `ffFo++` moved from 37.5 V to the winning 48.1 V probe (×1.234).
+The floor probe gave ×0.807 and 57.7 V gave ×0.876. The 08:24 sweep verified
+61.3 V / 172.4 W (rounded 0% deviation). Neither interval establishes when the
+other peak took the lead. Totals use unrounded estimates.
+
+Keep the floor fix and hold F1. The floor admission worked, but neither unit moved
+to a floor probe. F1 would not resolve the timeout or sweep interruption at the
+existing five-minute scan opportunities. The later move came from a higher probe.
