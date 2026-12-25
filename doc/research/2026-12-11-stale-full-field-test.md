@@ -56,3 +56,7 @@ on havan), and records the result here. Both units terminated on 12-13 (CV hold 
 The schedule is havan Paseo `5f932822`. A partial hold (chg 3) does not qualify: the restored latch needs a unit
 terminated at the reset (`_termRestore`), and partial hold is not terminated. 12-15: CV hold 12:29-13:09 UTC, then
 partial hold at the 60 % ceiling, no termination; all ten slots deferred.
+
+12-15..12-24: no slot qualified (no full charge until 12-24; at the 14:30 UTC slot both were in CV hold at 3.501 V,
+float came later). Re-armed 2026-12-25 for the next full charge (~12-31): havan Paseo `fb8a72db` (12-30..31) and
+`fc833dbb` (01-01..08), every 30 min 10:00-15:30 UTC, same sequence and done file.
