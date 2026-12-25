@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include "esp_attr.h"
 #include "math/statmath.h"
 #include "util.h"

@@ -2,7 +2,6 @@
 // but such a reading never makes the scan move.
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include "esp_log.h"
 #include "control/peak_scan.h"
 
