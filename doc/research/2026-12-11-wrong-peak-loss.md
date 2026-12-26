@@ -387,6 +387,8 @@ of its 10. Sweeps interrupted the other three scans before their verdicts.
 | 2026-12-15 | flat | NO-TEST | 36 | 12 | ×0.699 | 0 | 0.03 Wh |
 | 2026-12-24 | fry | NO-TEST | 33 | 4 | ×0.618 | 0 | 0.89 Wh |
 | 2026-12-24 | flat | WRONG-PEAK | 41 | 10 | ×0.807 | 0 | 1.92 Wh |
+| 2026-12-26 | fry | WRONG-PEAK | 34 | 12 | ×1.328 | 2 | 1.40 Wh |
+| 2026-12-26 | flat | NO-TEST | 42 | 7 | ×0.673 | 0 | 0.18 Wh |
 
 **Fry, low hump at 08:38–08:43.** At 08:38:07 the mask was `ffF++o`: m = 3's nominal
 probe was 0.97 × 3 × 10.74 = 31.25 V and the limiter floor was 31.3 V. The fix admitted the candidate.
@@ -474,3 +476,25 @@ other peak took the lead. Totals use unrounded estimates.
 Keep the floor fix and hold F1. The floor admission worked, but neither unit moved
 to a floor probe. F1 would not resolve the timeout or sweep interruption at the
 existing five-minute scan opportunities. The later move came from a higher probe.
+
+**2026-12-26, fry moved to the floor twice.** Both winning scans logged `ffF++o`.
+At 09:02 the 32.2 V probe gave ×0.724. At 09:05:05 the nominal m = 3 probe
+(32.04 V) was still below the floor. The clamped probe won at ×1.159 against
+×0.999 and ×0.877. Fry left 70.1 V and tracked near 34.4 V after an estimated
+0.10 Wh loss. The next sweep did not confirm the low peak. At 09:07:28 the curve
+gave 33.1 W at 34.2 V versus an MPP of 38.0 W at 57.6 V. Fry landed at 56.8 V
+(38.4 W). The estimate adds 0.09 Wh for the reverse shift.
+
+The 09:11 sweep verified the high peak (71.3 V, 71.9 W). At 09:16:42 `ffiiio`
+excluded m = 3–5 on the current bound. Only the nearby probes ran (69.1 V ±2 V,
+×0.997 and ×1.001, reference 78.2→78.3 W). Five minutes later, at 09:21:42,
+m = 3 targeted 30.79 V before clamping. The 31.9 V probe won at ×1.328 from
+68.9 V / 87.1 W, versus ×0.921 and ×0.876. Telemetry settled near 32.5 V
+and 118 W. The next sweep verified the low peak at 09:41:53 (29.7 V, 209.2 W,
+rounded 0% deviation). Its curve reported a 208.9 W MPP and 165.8 W at 57.3 V.
+
+The five minutes before the second move account for an estimated 1.21 Wh.
+No curve establishes when the low peak took the lead or whether it would have
+won at 09:16. Keep the floor fix and hold F1. The main interval was above
+fry’s 50 W threshold, and the two earlier intervals each ended before another
+300 s periodic scan was due. Investigate the current bound if this recurs.
