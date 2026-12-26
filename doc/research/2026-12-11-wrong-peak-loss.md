@@ -480,12 +480,15 @@ existing five-minute scan opportunities. The later move came from a higher probe
 **2026-12-26, fry moved to the floor twice.** Both winning scans logged `ffF++o`.
 At 09:02 the 32.2 V probe gave ×0.724. At 09:05:05 the nominal m = 3 probe
 (32.04 V) was still below the floor. The clamped probe won at ×1.159 against
-×0.999 and ×0.877. Fry left 70.1 V and tracked near 34.4 V after an estimated
+×0.999 and ×0.877. The nearby probes flagged reference drift (25.2→24.4 W),
+then the scan reference rose to 25.1 W. The reversal time is uncertain.
+Fry left 70.1 V and tracked near 34.4 V after an estimated
 0.10 Wh loss. The next sweep did not confirm the low peak. At 09:07:28 the curve
 gave 33.1 W at 34.2 V versus an MPP of 38.0 W at 57.6 V. Fry landed at 56.8 V
 (38.4 W). The estimate adds 0.09 Wh for the reverse shift.
 
-The 09:11 sweep verified the high peak (71.3 V, 71.9 W). At 09:16:42 `ffiiio`
+The 09:11 sweep measured an MPP of 72.9 V / 72.2 W and verified the landing
+at 71.3 V / 71.9 W. At 09:16:42 `ffiiio`
 excluded m = 3–5 on the current bound. Only the nearby probes ran (69.1 V ±2 V,
 ×0.997 and ×1.001, reference 78.2→78.3 W). Five minutes later, at 09:21:42,
 m = 3 targeted 30.79 V before clamping. The 31.9 V probe won at ×1.328 from
