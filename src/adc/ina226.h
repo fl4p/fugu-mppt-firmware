@@ -48,8 +48,8 @@ class ADC_INA226 : public AsyncADC<float> {
 #endif
 
     uint16_t readReg(uint8_t reg, bool &ok) {
+        uint16_t v = 0; // the library's retry overload returns an unset value on failure
 #if CONFIG_IDF_TARGET_ESP32S3
-        uint16_t v;
         if (hs_.on() && hs_.read16((uint8_t) ina226.i2cAddress, reg, v, hs_.code())) {
             ok = true;
             return v;
@@ -57,7 +57,11 @@ class ADC_INA226 : public AsyncADC<float> {
         if (hs_.on() && !(hs_.fails & (hs_.fails - 1)))
             ESP_LOGW("ina22x", "HS read failures: %lu", hs_.fails);
 #endif
-        return ina226.readRegister(reg, ok, 2);
+        for (int i = 0; i < 2; ++i) {
+            if ((ok = ina226.readRegister(reg, &v))) return v;
+            if (!i) usleep(100);
+        }
+        return 0;
     }
 
 public:
@@ -279,6 +283,7 @@ public:
         assert_throw(busV > 0 && busV < 36, "ina226_ov out of the INA226 bus range");
         ina226.writeRegister(INA226_WE::INA226_MASK_EN_REG, 0); // no CNVR edge may read as OV
         ovRaw_ = (uint16_t) lroundf(busV / 1.25e-3f);
+        assert_throw(ovRaw_, "ina226_ov below the INA226 bus LSB");
         assert_throw(armOv(), "ina226_ov: arming the INA226 bus OV alert failed");
     }
 
@@ -295,30 +300,35 @@ public:
         }
         ovArmed_ = false;
         lastAlertUs_ = micros();
-        ina226.setAverage(AVERAGE_1);
-        ina226.setConversionTime(convSetting_, convSetting_);
-        ina226.setMeasureMode(CONTINUOUS);
+        // whole CONF write: the library's read-modify-write setters assert on a failed read
+        const uint16_t conf = AVERAGE_1 | convSetting_ << 6 | convSetting_ << 3 | CONTINUOUS;
+        ina226.writeRegister(INA226_WE::INA226_CONF_REG, conf);
         ina226.writeRegister(INA226_WE::INA226_CAL_REG, ina226.calVal);
         ina226.writeRegister(INA226_WE::INA226_ALERT_LIMIT_REG, ovRaw_);
         ina226.writeRegister(INA226_WE::INA226_MASK_EN_REG, 0x2001); // BOL | LEN
-        bool ok1, ok2, ok3;
-        auto cal = ina226.readRegister(INA226_WE::INA226_CAL_REG, ok1);
-        auto lim = ina226.readRegister(INA226_WE::INA226_ALERT_LIMIT_REG, ok2);
-        auto me = ina226.readRegister(INA226_WE::INA226_MASK_EN_REG, ok3);
+        bool ok0, ok1, ok2, ok3;
+        auto cr = readReg(INA226_WE::INA226_CONF_REG, ok0);
+        auto cal = readReg(INA226_WE::INA226_CAL_REG, ok1);
+        auto lim = readReg(INA226_WE::INA226_ALERT_LIMIT_REG, ok2);
+        auto me = readReg(INA226_WE::INA226_MASK_EN_REG, ok3);
         if (ok3 && (me & 0x10)) g_hwOvTrip = true; // AFF cleared by this read: keep the evidence
-        if (!ok1 || !ok2 || !ok3 || cal != ina226.calVal || lim != ovRaw_ || (me & 0xFC03) != 0x2001) {
+        if (!ok0 || !ok1 || !ok2 || !ok3 || (cr & 0x0FFF) != conf || cal != ina226.calVal || lim != ovRaw_ ||
+            (me & 0xFC03) != 0x2001) {
             g_hwOvTrip = true;
             ++ovArmFails_;
             if (!(ovArmFails_ & (ovArmFails_ - 1)))
-                ESP_LOGE("ina22x", "bus OV alert arm failed #%lu (cal 0x%04x limit 0x%04x mask 0x%04x)",
-                         ovArmFails_, cal, lim, me);
+                ESP_LOGE("ina22x", "bus OV alert arm failed #%lu (conf 0x%04x cal 0x%04x limit 0x%04x mask 0x%04x)",
+                         ovArmFails_, cr, cal, lim, me);
             return false;
         }
         ovMiss_ = 0;
         ovArmed_ = true;
+        if (g_hwOvArmHook) g_hwOvArmHook(true);
         ESP_LOGI("ina22x", "ALERT = bus OV > %.3f V (pin), polling CVRF every %lu us", ovRaw_ * 1.25e-3f, pairUs());
         return true;
     }
+
+    [[nodiscard]] bool ovArmed() const { return ovArmed_; }
 
     [[nodiscard]] uint32_t pairUs() const { return measuredPairUs_ ? measuredPairUs_ : 2u * convUs_; }
 
@@ -541,6 +551,15 @@ public:
         taskNotification.notifyFromIsr();
     }
 
+    // No OV supervision: gates off now (no other ADC may deliver the sample that consumes the trip),
+    // starts refused until a re-arm succeeds.
+    void ovLost() {
+        ovArmed_ = false;
+        g_hwOvTrip = true;
+        if (g_hwOvIsrHook) g_hwOvIsrHook();
+        if (g_hwOvArmHook) g_hwOvArmHook(false);
+    }
+
     // OV mode: ALERT carries only BOL, so conversions are found by polling CVRF once per pair period.
     // The poll lead grows while polls hit without a miss (late) and shrinks after a miss (early).
     // Misses retry after 100 us; after 8 in a row, or a failed read, the next poll is a period away.
@@ -550,7 +569,7 @@ public:
         const uint32_t P = pairUs();
         auto rem = (int32_t) (lastAlertUs_ + P - micros());
         if (!ovArmed_) { // lost arm (reset, I2C error, chip reset): trip until a re-arm succeeds, once per period
-            g_hwOvTrip = true;
+            ovLost();
             if (rem > 0) {
                 if (!esp_timer_is_active(pollTimer_)) esp_timer_start_once(pollTimer_, rem);
                 taskNotification.wait(alertTimeoutMs_);
@@ -570,15 +589,8 @@ public:
         bool rok;
         uint16_t me = readReg(INA226_WE::INA226_MASK_EN_REG, rok);
         ++ovPolls_;
-        if (!rok) {
-            g_hwOvTrip = true;
-            ovArmed_ = false;
-            lastAlertUs_ = now;
-            return false;
-        }
-        if ((me & 0xFC03) != 0x2001) { // chip lost its config (reset/brown-out): trip, re-arm next period
-            g_hwOvTrip = true;
-            ovArmed_ = false;
+        if (!rok || (me & 0xFC03) != 0x2001) { // read failed or chip lost its config: trip, re-arm next period
+            ovLost();
             lastAlertUs_ = now;
             return false;
         }

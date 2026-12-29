@@ -92,6 +92,7 @@
 #include "app_main.h"
 
 static void IRAM_ATTR hwOvIsr() { converter.isrForceOff(); }
+static void hwOvArm(bool armed) { converter.inhibitStart(!armed, SynchronousConverter::InhibitOv); }
 
 
 // Single reused log literal for the repeated "failed to read <conf>.conf" catch blocks in setup().
@@ -247,6 +248,7 @@ static void setupConverterAndMppt(const ConfFile &boardConf, const Limits &lim, 
             mppt.charger.attachRtc(&s_chargerRtc, &s_bmsChargeRtc);
             converter.init(converterConf, boardConf, coilConf);
             g_hwOvIsrHook = hwOvIsr;
+            g_hwOvArmHook = hwOvArm;
             mppt.rectCal.autoRun = coilConf.getByte("rect_cal_auto", 1);
             mppt.rectCal.persist = rectCalPersist;
             mppt.rectCal.init(converter.getRectOnOffset(), !converter.rectOffsetNeedsCal());

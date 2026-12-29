@@ -199,8 +199,10 @@ real-time loop. The loop then trips with `hw-OV`. An alert that arrives while th
 cannot block the next start. While the [low-side clamp](hs-short-check.md#low-side-clamp) is pending, ramping or held, the alert is kept
 instead and releases the clamp, turning all gates off.
 
-The loop also trips `hw-OV` when the alert cannot be armed or the INA226 has lost its alert configuration, for example
-after an I2C error or a chip reset. Without the MCPWM gate driver the firmware warns at boot that the alert cannot force
+The loop also trips `hw-OV` when the alert cannot be armed, a poll of the INA226 fails or the chip has lost its alert
+configuration, for example after an I2C error or a chip reset. The gates are then forced off at once, as for a real
+alert, and the driver retries the arm once per conversion pair until it succeeds. Until then every start is refused
+(`START blocked: ov-unarmed`). Without the MCPWM gate driver the firmware warns at boot that the alert cannot force
 the gates off. See [`sensor.conf`](../reference/config/sensor.md).
 
 ### Overshoot on battery disconnect

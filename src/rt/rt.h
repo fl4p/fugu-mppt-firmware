@@ -97,6 +97,8 @@ extern uint8_t g_isrCore[2];
 
 // HW over-voltage alert (sensor.conf ina226_ov): set by the alert ISR, consumed by mppt.protect()
 extern volatile bool g_hwOvTrip;
+// called when the HW OV alert loses its arm (false) or is re-armed (true)
+extern void (*volatile g_hwOvArmHook)(bool armed);
 // called from the alert ISR to force the gates off; must be IRAM-safe
 extern void (*volatile g_hwOvIsrHook)();
 

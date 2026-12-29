@@ -1541,6 +1541,7 @@ const char *MpptController::startBlockReason() const {
     if (converter.startInhibited(SynchronousConverter::InhibitBoot)) return "restart";
     if (converter.startInhibited(SynchronousConverter::InhibitHs)) return hsFault.load() ? "hs-short" : "hs-check";
     if (converter.startInhibited(SynchronousConverter::InhibitBf)) return "bf-fail";
+    if (converter.startInhibited(SynchronousConverter::InhibitOv)) return "ov-unarmed";
     if (converter.startInhibited(SynchronousConverter::InhibitCal)) return "conf-save";
     if (g_app.psuMode()) {
         const auto feasibility = currentPsuFeasibility();

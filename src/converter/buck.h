@@ -1153,8 +1153,9 @@ public:
 #endif
     [[nodiscard]] uint16_t enableCount() const { return enables.load(std::memory_order_acquire); }
     // owners of startInhibit: rect-cal save and `pwr pwm` share InhibitCal, the idle profile holds InhibitIdle,
-    // a restart InhibitBoot
-    static constexpr uint8_t InhibitCal = 1, InhibitIdle = 2, InhibitHs = 4, InhibitBf = 8, InhibitBoot = 16;
+    // a restart InhibitBoot, an unarmed INA226 OV alert InhibitOv
+    static constexpr uint8_t InhibitCal = 1, InhibitIdle = 2, InhibitHs = 4, InhibitBf = 8, InhibitBoot = 16,
+            InhibitOv = 32;
     [[nodiscard]] bool startInhibited(uint8_t who = 0xff) const {
         return startInhibit.load(std::memory_order_acquire) & who;
     }
