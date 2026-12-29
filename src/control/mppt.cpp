@@ -1079,10 +1079,11 @@ void MpptController::hsRampRt(uint32_t nowMs) {
     hsRampPos += std::min(now - hsRampUs, HsClampArm::StepMaxUs), hsRampUs = now;
     if (hsRampPos < HsClampArm::RampUs) {
         const float rate = converter.getPwmTickRate();
-        converter.lsPulse(HsClampArm::rampTicks(hsRampPos, (uint32_t) std::ceil(HsClampArm::StartNs * 1e-9f * rate),
-                                                converter.pwmMaxDriver()));
-        // a disable() (core 0) between the check above and the step: undo the step
-        if (converter.lsClamps() != hsRampCnt) hsGatesOffRt("LS ramp stopped");
+        // a disable() (core 0) or an OV force-off between the check above and the step: undo the step
+        if (!converter.lsPulse(HsClampArm::rampTicks(hsRampPos, (uint32_t) std::ceil(HsClampArm::StartNs * 1e-9f * rate),
+                                                     converter.pwmMaxDriver())) ||
+            converter.lsClamps() != hsRampCnt)
+            hsGatesOffRt("LS ramp stopped");
         return;
     }
     RT_COLD(

@@ -542,8 +542,8 @@ public:
 
     void IRAM_ATTR alertNewDataFromISR() {
         if (ovRaw_) {
+            g_hwOvTrip = true; // before the hook drops the LS clamp: hsShortRt() must not re-apply it
             if (g_hwOvIsrHook) g_hwOvIsrHook();
-            g_hwOvTrip = true;
             ovIsrCount_ = ovIsrCount_ + 1;
         } else
             new_data = true;

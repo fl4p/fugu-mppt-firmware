@@ -144,6 +144,7 @@ class SynchronousConverter {
     std::atomic<uint8_t> startInhibit{0}; // owner bits; pwmPerturb() does not start the converter
     std::atomic<bool> startWanted{false};
     std::atomic<bool> lsClamp{false};
+    std::atomic<bool> ovOff{false}; // set by isrForceOff(): no LS drive until the next start
 
     bool syncRectOffHyst = false; // latched: sync rect disabled by low current, needs 4x to re-arm
     float outInVoltageRatio = 0; // M
@@ -504,8 +505,10 @@ class SynchronousConverter {
     }
 
 public:
-    // Gates low from ISR context (register writes only); state is left to disable().
+    // Gates low from ISR context (register writes only); state is left to disable(). Until the next start,
+    // disable() and lsPulse() keep the LS off, also when they were mid-way (they re-check after their writes).
     void IRAM_ATTR isrForceOff() {
+        ovOff.store(true, std::memory_order_seq_cst);
 #if HAVE_MCPWM
         if (useMcpwm) mcpwmDrv.forceShutdown();
 #endif
@@ -1484,6 +1487,7 @@ public:
                 return;
             }
             enables.fetch_add(1, std::memory_order_acq_rel);
+            ovOff.store(false, std::memory_order_seq_cst);
             UART_LOG("Converter enabled");
             gateEnable.set(true);
         }
@@ -1576,10 +1580,11 @@ public:
     void disable() {
         lsClampCount.fetch_add(1, std::memory_order_relaxed);
         manualRect = -1;
-        const bool clamp = lsClamp.load(std::memory_order_seq_cst);
+        const bool clamp = lsClamp.load(std::memory_order_seq_cst) && !ovOff.load(std::memory_order_seq_cst);
         gateEnable.set(clamp);
         if (clamp) drvShortLs();
         else drvShutdown();
+        if (clamp && ovOff.load(std::memory_order_seq_cst)) gateEnable.set(false), drvShutdown();
 
         if (pwmCtrl > pwmCtrlMin)
             UART_LOG("PWM disabled (duty cycle was %d)\n", (int) pwmCtrl);
@@ -1606,7 +1611,8 @@ public:
     // Disabled buck without the clamp: HS held low, LS on for `ticks` (realized) each period, capped
     // below the period. Ends with disable(). False if not disabled or the clamp is held.
     bool lsPulse(uint32_t ticks) {
-        if (isBoost || !disabled() || lsClamp.load(std::memory_order_relaxed)) return false;
+        if (isBoost || !disabled() || lsClamp.load(std::memory_order_relaxed) || ovOff.load(std::memory_order_seq_cst))
+            return false;
         gateEnable.set(true);
         const uint32_t top = driverPwmMax - 1u;
 #if HAVE_MCPWM
@@ -1619,7 +1625,7 @@ public:
             mcpwmDrv.setHsOff((uint16_t) a);
             mcpwmDrv.setLsOff((uint16_t) std::min(a + mcpwmDrv.getDtHlTicks() + ticks, top));
             mcpwmDrv.forceHsLow();
-            return true;
+            return lsPulseKept();
         }
 #endif
 #if HAVE_LEGACY
@@ -1627,7 +1633,13 @@ public:
         if (pwmEnLogic) legacyDrv.update_pwm(pwmCh_Rect, std::min(ticks, top));
         else legacyDrv.update_pwm(pwmCh_Rect, 0, std::min(ticks, top));
 #endif
-        return true;
+        return lsPulseKept();
+    }
+
+    bool lsPulseKept() { // an OV force-off during lsPulse()'s writes wins
+        if (!ovOff.load(std::memory_order_seq_cst)) return true;
+        gateEnable.set(false), drvShutdown();
+        return false;
     }
 
 

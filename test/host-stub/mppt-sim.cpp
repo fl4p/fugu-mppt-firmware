@@ -3782,10 +3782,17 @@ static int runHsShort(const std::string &sc) {
             // first pulse, race: 5 ms in)
             static bool s_raceArm, s_raceHit;
             static int s_lsAfterRace;
-            s_raceArm = sc == "hs-night-race0", s_raceHit = false, s_lsAfterRace = -1;
+            static bool s_ovRace;
+            s_ovRace = sc == "hs-night-ovrace";
+            s_raceArm = sc == "hs-night-race0" || s_ovRace, s_raceHit = false, s_lsAfterRace = -1;
             g_simPwmStopHook = [](int) {
                 if (!s_raceArm || mppt.hsFaultState() != MpptController::HsRamp) return;
                 s_raceArm = false, s_raceHit = true;
+                if (s_ovRace) { // the OV alert ISR inside the first pulse's writes
+                    printf("%9.4f >>> OV alert ISR inside a ramp step\n", tNow());
+                    g_hwOvTrip = true, converter.isrForceOff();
+                    return;
+                }
                 printf("%9.4f >>> core 0 disable() inside a ramp step\n", tNow());
                 converter.disable();
             };
@@ -3836,15 +3843,55 @@ static int runHsShort(const std::string &sc) {
                 printf("== SUMMARY %s: %s (%d failures)\n", sc.c_str(), f ? "FAILED" : "OK", f);
                 return f != 0;
             }
-            if (sc == "hs-night-ovpend" || sc == "hs-night-race0") {
+            if (sc == "hs-night-ovstall" && st() == MpptController::HsClamped) {
+                run(0.1, 0);
+                // the alert ISR forces the gates off; before any new sample a hold refresh decided earlier, then
+                // the ADC stall watchdog's disable()
+                printf("%9.4f >>> OV alert, a stale hold refresh, then an ADC stall's disable()\n", tNow());
+                g_hwOvTrip = true, converter.isrForceOff();
+                converter.clampLs(true);
+                chk(converter.lsClamped() && g_vconv.getPwm().pwmRect == 0, "hold refresh after the alert: LS off, clamp kept");
+                converter.disable();
+                chk(g_vconv.getPwm().pwmRect == 0, "stall disable() keeps all gates off");
+                run(1, 0);
+                traceLine("ov ");
+                chk(st() == MpptController::HsOff && !converter.lsClamped() && g_vconv.getPwm().pwmRect == 0,
+                    "released on the next sample, not re-applied");
+                g_simPwmStopHook = nullptr, g_tickHook = nullptr, g_afterHsHook = nullptr;
+                printf("== SUMMARY %s: %s (%d failures)\n", sc.c_str(), f ? "FAILED" : "OK", f);
+                return f != 0;
+            }
+            if (sc == "hs-night-ovmid" && st() == MpptController::HsClamped) {
+                run(0.1, 0);
+                // the alert ISR between disable()'s clamp read and its LS write
+                static bool s_hit;
+                s_hit = false;
+                g_simPwmStopHook = [](int) {
+                    if (s_hit) return;
+                    s_hit = true, g_hwOvTrip = true, converter.isrForceOff();
+                };
+                printf("%9.4f >>> ADC stall's disable(), the OV alert ISR inside it\n", tNow());
+                converter.disable();
+                g_simPwmStopHook = nullptr;
+                chk(s_hit && g_vconv.getPwm().pwmRect == 0, "the alert inside disable() wins: all gates off");
+                run(1, 0);
+                chk(st() == MpptController::HsOff && !converter.lsClamped() && g_vconv.getPwm().pwmRect == 0,
+                    "released on the next sample, not re-applied");
+                g_tickHook = nullptr, g_afterHsHook = nullptr;
+                printf("== SUMMARY %s: %s (%d failures)\n", sc.c_str(), f ? "FAILED" : "OK", f);
+                return f != 0;
+            }
+            if (sc == "hs-night-ovpend" || sc == "hs-night-race0" || sc == "hs-night-ovrace") {
                 run(1, 0);
                 traceLine("night ");
                 printf("== %s: Vin<9 V at %.1f s, state %u, held %d, LS after the race %d\n", sc.c_str(), tLow - t0, st(),
                        (int) everHeld, s_lsAfterRace);
-                if (sc == "hs-night-race0") chk(s_raceHit && s_lsAfterRace == 0, "the first pulse undone at once");
+                if (sc == "hs-night-race0" || sc == "hs-night-ovrace")
+                    chk(s_raceHit && s_lsAfterRace == 0, "the first pulse undone at once");
                 chk(st() == MpptController::HsOff && !everHeld && !converter.lsClamped() && g_vconv.getPwm().pwmRect == 0,
                     sc == "hs-night-ovpend" ? "OV alert while pending: gates off, never clamped"
-                                            : "disable() during the first pulse: gates off, never clamped");
+                    : sc == "hs-night-ovrace" ? "OV alert during the first pulse: gates off, never clamped"
+                                              : "disable() during the first pulse: gates off, never clamped");
                 g_simPwmStopHook = nullptr, g_tickHook = nullptr, g_afterHsHook = nullptr;
                 printf("== SUMMARY %s: %s (%d failures)\n", sc.c_str(), f ? "FAILED" : "OK", f);
                 return f != 0;

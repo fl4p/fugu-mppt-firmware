@@ -158,6 +158,9 @@
 0.4 hs-night
 0.4 hs-night-dsp
 0.4 hs-night-ovhold
+0.4 hs-night-ovstall
+0.4 hs-night-ovmid
+0.4 hs-night-ovrace
 0.4 hs-short-unidir
 0.4 hs-night-race0
 0.4 mc-flat-trip-pub-p0

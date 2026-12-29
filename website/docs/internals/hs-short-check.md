@@ -99,6 +99,11 @@ dead-time. The width is updated once per sample, so the ramp is a staircase, abo
 second. One step advances the ramp by at most 4 ms, so a stalled loop cannot skip it. Both gate drivers (MCPWM and
 LEDC) support it.
 
+The INA226 over-voltage alert interrupt keeps the low side off until the converter next starts, also when the ADC
+stalls before the next sample. With the MCPWM driver the alert interrupt forces all gates off at once; with LEDC they go
+off at the next sample or at the ADC stall watchdog's shutdown. An alert interrupt while the
+converter is idle has the same effect: a clamp latched after it, before any start, ends in all gates off.
+
 Battery current below −0.5 A when the ramp is about to start means the backflow switch already conducts. The ramp
 then does not start; all gates stay off and the clamp is disarmed as after a release.
 
