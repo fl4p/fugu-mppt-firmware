@@ -24,6 +24,7 @@
 //                              #   manual duty, repeated Vout-OV trips keep the configured vout_max=29; bat-auto-ov: the
 //                              #   same with vout_max=auto: the pack is cleared, no switching until detected again;
 //                              #   bat-auto-ov-vset: a `vset`, a swap to 4 cells, then the same at 15.5 V: cleared
+//                              # manual-bf-off-p0: `dc` ramped to 0 opens BF; ov-after-idle: one OV after 60 s idle is not persistent
 //                              # psu-boost-dark: fry in boost, battery in, dark PV string out, `psu` 32..80 V (SIM_DWELL)
 //                              # psu-boost-cold: the same, `psu 32` from the night state: string at 6.85 V, battery behind the open backflow switch
 //                              # psu-boost-cold-ho: its gate pumped from HO (in_bf_ho), so only HS pulses close it (board.conf bf_pump)
@@ -4541,6 +4542,43 @@ static int runOvPersist(const std::string &sc) {
     return f != 0;
 }
 
+// manual-bf-off-p0: a `dc` duty (no measure-coil, mcBfZero NAN) ramped to 0 opens BF once the converter stops, also
+// without reverse_current_paranoia (protect() then leaves BF closed on low current).
+// ov-after-idle: a single Vout-OV trip after a long idle (converter off) is not a persistent OV.
+static int runManualCleanup(const std::string &sc) {
+    int f = 0;
+    auto chk = [&](bool ok, const char *what) { printf("== %s %s\n", ok ? "PASS" : "FAIL", what); f += !ok; };
+    g_vconv.setBat(26.f, 0.05f);
+    run(40, 10.0);
+    chk(!converter.disabled(), "charging");
+    g_app.opMode = OpMode::Manual, mppt.manualTarget = (uint16_t) (converter.pwmMaxDriver() / 3);
+    run(10, 10.0);
+    if (sc == "manual-bf-off") {
+        chk(!converter.disabled() && mppt.bflow.state(), "manual duty, BF closed");
+        mppt.manualTarget = 0;
+        printf("%9.4f >>> dc 0\n", tNow());
+        run(20, 10.0);
+        chk(converter.disabled() && !mppt.bflow.state(), "stopped, BF open");
+    } else {
+        mppt.manualTarget = 0;
+        run(60, 10.0);
+        chk(converter.disabled(), "idle 60 s");
+        const unsigned persist0 = g_ovPersistN;
+        const uint16_t en0 = converter.enableCount();
+        g_vconv.setBat(30.5f, 0.05f);
+        mppt.manualTarget = (uint16_t) (converter.pwmMaxDriver() / 2);
+        printf("%9.4f >>> pack at 30.5 V, manual duty 50 %%\n", tNow());
+        run(3, 1.0);
+        printf("== starts %u, persistent-OV events %u\n", (unsigned) (uint16_t) (converter.enableCount() - en0),
+               g_ovPersistN - persist0);
+        chk(converter.enableCount() != en0 && converter.disabled(), "started and tripped");
+        chk(g_ovPersistN == persist0, "first OV after idle is not persistent");
+    }
+    traceLine("final ");
+    printf("== SUMMARY %s: %s (%d failures)\n", sc.c_str(), f ? "FAILED" : "OK", f);
+    return f != 0;
+}
+
 static int runBatAuto(const std::string &sc) {
     static double tDet, tOnEarly;
     tDet = tOnEarly = -1;
@@ -6247,6 +6285,7 @@ static int simMain(int argc, char **argv) {
     if (sc == "idle-wake") return runIdleWake();
     if (sc == "bat-auto-swap" || sc == "bat-swap-explicit") return runBatSwap(sc);
     if (sc == "ov-persist" || sc == "bat-auto-ov" || sc == "bat-auto-ov-vset") return runOvPersist(sc);
+    if (sc == "manual-bf-off" || sc == "ov-after-idle") return runManualCleanup(sc);
     if (sc.rfind("bat-auto", 0) == 0) return runBatAuto(sc);
     if (sc.rfind("hs-", 0) == 0) return runHsShort(sc);
     if (sc.rfind("bf-", 0) == 0) return runBfTest(sc);

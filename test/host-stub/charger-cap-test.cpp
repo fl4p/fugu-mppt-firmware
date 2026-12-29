@@ -78,6 +78,11 @@ static void test_load() {
     BatChargerParams r;
     r.load(chargerConf("280"));
     CHECK(!r.cbatAuto() && r.Cbat == 280.f, "numeric bat_c");
+    for (const char *bad : {"0", "-5", "nan", "inf"}) {
+        BatChargerParams b;
+        b.load(chargerConf(bad));
+        CHECK(!b.cbatAuto() && std::isnan(b.Cbat), "bat_c=%s: Cbat NAN (termination off)", bad);
+    }
     bool threw = false;
     try { BatChargerParams s; s.load(chargerConf("Auto")); } catch (const std::exception &) { threw = true; }
     CHECK(threw, "only lowercase auto");

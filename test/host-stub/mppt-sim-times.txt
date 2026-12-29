@@ -238,3 +238,5 @@
 1.0 ov-persist
 1.0 bat-auto-ov
 1.0 bat-auto-ov-vset
+1.0 manual-bf-off-p0
+1.0 ov-after-idle

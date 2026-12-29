@@ -149,6 +149,18 @@ int main() {
     for (float iout = 0.1f; iout < 30; iout *= 1.1f) c.updateSyncRectMaxDuty(60, 30, iout);
     CHECK(!c.inDCM());
 
+    // board PWM geometry the converter cannot run with fails init (pwm_deadtime_ns is checked on the MCPWM path only)
+    auto initThrows = [&](const char *k, const char *v) {
+        ConfFile b = board;
+        b.set(k, v);
+        SynchronousConverter x{};
+        try { x.init(conv, b, coil); } catch (const std::exception &) { return true; }
+        return false;
+    };
+    for (const char *v : {"nan", "-1", "2e6", "30000"}) CHECK(initThrows("boot_refresh_ns", v)); // 30 us > the period
+    CHECK(initThrows("bf_pump", "nan"));
+    CHECK(!initThrows("boot_refresh_ns", "2000"));
+
     printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail != 0;
 }
