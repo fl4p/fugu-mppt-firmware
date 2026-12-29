@@ -20,6 +20,10 @@
 //                              #   never switching, also not with a manual duty from 60 s
 //                              # bat-auto-swap: 8-cell pack charging, removed, a 4-cell pack: re-detected as 4 cells;
 //                              #   bat-swap-explicit: the same with vout_max=29, the count untouched
+//                              # ov-persist: charging at 26 V, then the pack at 30.5 V (above the 29.87 V OV threshold):
+//                              #   manual duty, repeated Vout-OV trips keep the configured vout_max=29; bat-auto-ov: the
+//                              #   same with vout_max=auto: the pack is cleared, no switching until detected again;
+//                              #   bat-auto-ov-vset: a `vset`, a swap to 4 cells, then the same at 15.5 V: cleared
 //                              # psu-boost-dark: fry in boost, battery in, dark PV string out, `psu` 32..80 V (SIM_DWELL)
 //                              # psu-boost-cold: the same, `psu 32` from the night state: string at 6.85 V, battery behind the open backflow switch
 //                              # psu-boost-cold-ho: its gate pumped from HO (in_bf_ho), so only HS pulses close it (board.conf bf_pump)
@@ -376,6 +380,7 @@ static std::string tripCauses(size_t i0) {
 static std::vector<double> g_sweepT; // "Start sweep" log times
 static std::vector<double> g_calFailT, g_onT; // "Calibration failed" log times, converter off -> on edges
 static unsigned g_calStarts = 0;
+static unsigned g_ovPersistN = 0; // "Vout OV persists" log lines
 static std::vector<std::string> g_logSince; // log lines after the scenario event
 static uint32_t g_bfLowI; // "Low current ..., disable backflow": the reverse-current guard opened a closed BF
 static double g_eventT = -1;
@@ -569,6 +574,7 @@ static void logHook(char lvl, const char *tag, const char *msg) {
     }
     if (!strncmp(msg, "Calibration failed", 18)) g_calFailT.push_back(tNow());
     if (!strcmp(msg, "Start calibration")) ++g_calStarts;
+    if (!strncmp(msg, "Vout OV persists", 16)) ++g_ovPersistN;
     if (strstr(msg, "disable backflow")) ++g_bfLowI;
     if (!strcmp(tag, "uart")) mcLog(msg);
     if (!strncmp(msg, "Slow mode, duty", 15)) g_slowDownT.push_back(tNow());
@@ -4468,6 +4474,73 @@ static int runBatSwap(const std::string &sc) {
     return f != 0;
 }
 
+// persistent Vout-OV: a configured vout_max stays; with vout_max=auto the pack is cleared and Vbat_max only comes
+// from the pack detection (never from the old calibration average), and the pack back at 26 V is detected again.
+// bat-auto-ov-vset: a `vset` on the 8-cell pack, then a 4-cell pack: its persistent OV (15.5 V) still clears it
+static int runOvPersist(const std::string &sc) {
+    const bool autoMode = sc != "ov-persist", vsetFirst = sc == "bat-auto-ov-vset";
+    static bool foreign, cleared, onCleared;
+    static uint16_t en0;
+    static double tEn0, tEn1;
+    foreign = cleared = onCleared = false, en0 = 0, tEn0 = tEn1 = -1;
+    g_tickHook = [] {
+        const auto &p = mppt.charger.params;
+        if (en0 && p.vbatAuto && !p.haveVbatMax()) cleared = true;
+        if (cleared && !p.haveVbatMax() && !converter.disabled()) onCleared = true;
+        if (p.haveVbatMax() && !p.vbatMaxExplicit &&
+            fabsf(p.Vbat_max - (p.vbatAuto ? p.n_cells * p.cv_eoc : 29.f)) > 1e-3f) foreign = true;
+        if (en0 && converter.enableCount() != en0) {
+            en0 = converter.enableCount(), tEn1 = tNow();
+            if (tEn0 < 0) tEn0 = tEn1;
+        }
+    };
+    auto &p = mppt.charger.params;
+    int f = 0;
+    auto chk = [&](bool ok, const char *what) { printf("== %s %s\n", ok ? "PASS" : "FAIL", what); f += !ok; };
+    g_vconv.setBat(26.f, 0.05f);
+    run(40, 10.0);
+    chk(p.n_cells == 8 && !converter.disabled(), "8 cells, charging");
+    if (vsetFirst) {
+        p.Vbat_max = 28.5f, p.vbatMaxExplicit = true; // as `vset 28.5`
+        run(10, 10.0);
+        g_vconv.setBat(0.f, 94e3f);
+        printf("%9.4f >>> pack removed\n", tNow());
+        run(40, 10.0);
+        g_vconv.setBat(13.2f, 0.05f);
+        printf("%9.4f >>> 4-cell pack 13.2 V\n", tNow());
+        run(60, 10.0);
+        chk(p.n_cells == 4 && !p.vbatMaxExplicit && fabsf(p.Vbat_max - 14.4f) < 1e-3f, "4-cell pack detected, vset gone");
+    }
+    const float vOv = vsetFirst ? 15.5f : 30.5f, vOk = vsetFirst ? 13.2f : 26.f, vMax = vsetFirst ? 14.4f : 28.8f;
+    const uint8_t cells = vsetFirst ? 4 : 8;
+    const unsigned persist0 = g_ovPersistN;
+    en0 = converter.enableCount();
+    // manual duty: restarts after each backoff without a sweep, so the trips are back to back
+    g_vconv.setBat(vOv, 0.05f);
+    g_app.opMode = OpMode::Manual, mppt.manualTarget = (uint16_t) (converter.pwmMaxDriver() / 2);
+    printf("%9.4f >>> pack at %.1f V, manual duty 50 %%\n", tNow(), vOv);
+    run(200, 10.0);
+    printf("== starts in the OV phase: first %.1f s, last %.1f s, persistent-OV events %u\n", tEn0, tEn1,
+           g_ovPersistN - persist0);
+    chk(g_ovPersistN > persist0, "persistent OV handled");
+    chk(!foreign, autoMode ? "Vbat_max only from the pack detection" : "vout_max=29 kept");
+    if (autoMode) {
+        chk(cleared, "pack cleared by the persistent OV");
+        chk(!onCleared, "no switching while cleared");
+        g_vconv.setBat(vOk, 0.05f);
+        g_app.opMode = OpMode::Mppt, mppt.manualTarget = 0;
+        printf("%9.4f >>> pack back at %.1f V, MPPT\n", tNow(), vOk);
+        run(60, 10.0);
+        chk(p.n_cells == cells && fabsf(p.Vbat_max - vMax) < 1e-3f && !converter.disabled(), "pack detected again, charging");
+    } else {
+        chk(tEn0 > 0 && tEn1 - tEn0 > 25, "OV trips recurring for more than 25 s");
+        chk(!p.vbatAuto && p.Vbat_max == 29.f, "Vbat_max still 29 V");
+    }
+    traceLine("final ");
+    printf("== SUMMARY %s: %s (%d failures)\n", sc.c_str(), f ? "FAILED" : "OK", f);
+    return f != 0;
+}
+
 static int runBatAuto(const std::string &sc) {
     static double tDet, tOnEarly;
     tDet = tOnEarly = -1;
@@ -6173,6 +6246,7 @@ static int simMain(int argc, char **argv) {
 
     if (sc == "idle-wake") return runIdleWake();
     if (sc == "bat-auto-swap" || sc == "bat-swap-explicit") return runBatSwap(sc);
+    if (sc == "ov-persist" || sc == "bat-auto-ov" || sc == "bat-auto-ov-vset") return runOvPersist(sc);
     if (sc.rfind("bat-auto", 0) == 0) return runBatAuto(sc);
     if (sc.rfind("hs-", 0) == 0) return runHsShort(sc);
     if (sc.rfind("bf-", 0) == 0) return runBfTest(sc);

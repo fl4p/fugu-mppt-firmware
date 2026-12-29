@@ -93,7 +93,8 @@ the reason at most every 15 s, and every 60 s while it stays the same.
 
 Until a pack is detected, the converter stays off: MPPT and PSU starts are blocked (`bat-detect`), manual PWM is
 held off and the charger is idle. `vset` is refused and `status` shows `Vbat_max=nanV (auto, no pack yet)`.
-A persistent output over-voltage clears `vout_max` as it does for a configured value, and detection then runs again.
+After a persistent output over-voltage the detected pack is cleared and detection runs again, unless `vset` set
+`Vbat_max` for this pack. A numeric `vout_max` is kept in that case.
 
 ### Pack change
 

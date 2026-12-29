@@ -83,6 +83,7 @@ struct BatChargerParams {
     // vout_max=auto: a different pack, detect again. Vbat_max goes first: it closes the start gate
     void clearCells() {
         Vbat_max = NAN;
+        vbatMaxExplicit = false; // a `vset` belonged to the old pack
         std::atomic_thread_fence(std::memory_order_release);
         n_cells = 0;
         Vbat_fallback = NAN;

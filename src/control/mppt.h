@@ -636,6 +636,7 @@ public:
 
     // core 0, every lfPeriod: vout_max=auto pack detection until it succeeds
     void batDetectLf();
+    [[nodiscard]] bool awaitingPack() const { return charger.params.awaitingDetect() || redetectReq.load(); }
 
     // RT start gates: startBlockReason(); a start refused only by the idle profile asks it to leave
     const char *startBlockReasonRt() {
@@ -727,6 +728,7 @@ public:
     std::atomic<uint8_t> hsFault{0};
     std::atomic<char> hsWhy{0};
     std::atomic<bool> hsClearReq{false};
+    std::atomic<bool> redetectReq{false}; // vout_max=auto: core 1 asks batDetectLf() to clear the pack
     float hsI0 = 0;
     uint32_t hsClampMs = 0, hsRampUs = 0, hsRampPos = 0; // ramp: last step, position (µs)
     uint8_t hsRise = 0;

@@ -596,7 +596,7 @@ void MpptController::updateManual() {
 
     const int16_t rampStep = std::max(1, (int) std::lround((float) converter.pwmMaxDriver() / 512.f));
 
-    const bool hold = inBackoff() || charger.wireTripped() || charger.params.awaitingDetect() ||
+    const bool hold = inBackoff() || charger.wireTripped() || awaitingPack() ||
                       (converter.disabled() && tempStartBlock());
     if (hold && !converter.disabled()) converter.disable();
     const float mcZ = mcBfZero.load(std::memory_order_acquire);
@@ -1281,6 +1281,14 @@ void MpptController::batDetectLf() {
     static PackDetect pd;
     static time_us logUs = 0;
     static const char *logWhy = nullptr;
+    if (redetectReq.load()) { // persistent Vout-OV (core 1)
+        pd = {};
+        p.clearCells();
+        charger.releaseVoutPinning("persistent OV");
+        logWhy = nullptr;
+        redetectReq.store(false); // after clearCells(): awaitingDetect() holds the start gate now
+        return;
+    }
     if (p.haveVbatMax()) {
         const float v = sensors.Vout->ewm.avg.get();
         if (!pd.left(v, converter.disabled(), p.n_cells, p.cv_eoc)) return;
@@ -1550,7 +1558,7 @@ const char *MpptController::startBlockReason() const {
         if (feasibility == PsuSetpointError::OvLimitConflict)
             return "psu-ov-conflict";
     }
-    if (charger.params.awaitingDetect()) return "bat-detect";
+    if (awaitingPack()) return "bat-detect";
     if (inBackoff()) return "backoff";
     if (charger.wireTripped()) return "wire-trip";
     if (const char *t = tempStartBlock()) return t;
@@ -1579,14 +1587,14 @@ bool MpptController::protectLf(bool ignoreUV) {
         return false;
     }
 
-    if (charger.params.awaitingDetect()) { // batDetectLf() measures with the converter off
+    if (awaitingPack()) { // batDetectLf() measures with the converter off
         shutdownDcdc("bat-detect");
         return false;
     }
 
     // detect battery voltage
     // TODO move this to charger ?
-    if (!g_app.psuMode() && !charger.params.haveVbatMax()) {
+    if (!g_app.psuMode() && !charger.params.vbatAuto && !charger.params.haveVbatMax()) {
         auto vout = sensors.Vout->calibrationAvg;
         float detectedVout_max = detectMaxBatteryVoltage(vout);
         if (std::isnan(detectedVout_max)) {
@@ -1714,17 +1722,17 @@ bool MpptController::protect(bool ignoreUV) {
         if (!g_app.psuMode()) {
             if (!ovPersistSinceMs) ovPersistSinceMs = nowMs ? nowMs : 1;
             if (nowMs - ovPersistSinceMs > 20000) {
-                // Persistent OV: auto-detect Vout_max by clearing the setpoint so protectLf()
-                // re-detects it. But an explicitly commanded `vset` setpoint must not be silently
-                // discarded — that widens the protection threshold (to the board ceiling) with no
-                // feedback to the host (issue #59).
-                if (charger.params.vbatMaxExplicit) {
-                    ESP_LOGE("mppt", "Vout OV persists %.1fs, but Vbat_max=%.2fV was set via vset — NOT resetting",
-                             (float) (nowMs - ovPersistSinceMs) / 1000.f, charger.params.Vbat_max);
-                } else {
-                    ESP_LOGW("mppt", "Vout OV persists, clearing Vbat_max for auto-detect");
-                    charger.params.Vbat_max = NAN;
+                // Persistent OV: only a detected pack (vout_max=auto) is detected again. A configured
+                // vout_max or a `vset` stays: clearing it widens the OV threshold to the board ceiling (#59).
+                auto &p = charger.params;
+                if (p.vbatAuto && !p.vbatMaxExplicit) {
+                    ESP_LOGW("mppt", "Vout OV persists, detecting the pack again");
+                    redetectReq.store(true); // batDetectLf() clears the pack on core 0
                     sampler.startCalibration();
+                } else {
+                    ESP_LOGE("mppt", "Vout OV persists %.1fs, keeping Vbat_max=%.2fV (%s)",
+                             (float) (nowMs - ovPersistSinceMs) / 1000.f, p.Vbat_max,
+                             p.vbatMaxExplicit ? "vset" : "charger.conf");
                 }
                 ovPersistSinceMs = nowMs ? nowMs : 1;
             }

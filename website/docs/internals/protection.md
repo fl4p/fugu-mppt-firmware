@@ -188,8 +188,12 @@ The `Vout-OV` threshold depends on the mode, in this order:
    Vout max.
 4. Otherwise Vout max.
 
-If `Vout-OV` trips keep recurring with no clean protection pass for more than 20 s (not PSU mode), the firmware clears
-the detected `Vbat_max` and detects it again after a new sensor calibration. A `Vbat_max` set with the console command `vset` is kept, and the firmware logs an error instead.
+If `Vout-OV` trips keep recurring with no clean protection pass for more than 20 s (not PSU mode), the firmware
+reacts by where `Vbat_max` came from:
+
+- Detected (`charger.conf vout_max=auto`): it clears the pack, requests a sensor calibration and detects the pack
+  again. A `vset` on that pack counts as a numeric value until the next pack is detected.
+- A numeric `charger.conf vout_max`, or the console command `vset`: it keeps `Vbat_max` and logs an error.
 
 ### Hardware over-voltage alert
 
