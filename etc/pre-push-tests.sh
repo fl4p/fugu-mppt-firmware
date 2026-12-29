@@ -85,7 +85,7 @@ check() { # $1 pushed sha, $2 remote sha
     base=$(git merge-base "$sha" origin/main 2>/dev/null) || base=$(git rev-list --max-parents=0 "$sha" | tail -1)
   fi
   files=$(git -c core.quotePath=false diff --no-renames --name-only "$base" "$sha") || return 1
-  host=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|components/virtual-fat12/)')
+  host=$(printf '%s\n' "$files" | grep -E '^(src/|test/host-stub/|components/virtual-fat12/|components/INA226_WE/)')
   py=$(printf '%s\n' "$files" | grep -E '^(etc/|test/host_py/|config/|src/|test/host-stub/mppt-sim|website/docs/|main/Kconfig\.projbuild$|sdkconfig\.defaults$|\.github/workflows/python-tests\.yml$)')
   # CI's host-tests paths, narrowed below to the scenarios the change reaches (mppt-sim.sh --affected); the shift
   # sweep: code the wx scenarios exercise, and the sim itself
@@ -115,6 +115,8 @@ check() { # $1 pushed sha, $2 remote sha
   git worktree add -q --detach "$T/wt" "$sha" &&
     { [ ! -x "$T/wt/etc/fetch-submodule-pins.sh" ] || (cd "$T/wt" && etc/fetch-submodule-pins.sh "$sha" etc/fugu etc/idf-devtools components) || :; } &&
     { [ -z "$py" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init etc/fugu etc/idf-devtools; } &&
+    { [ -z "$host" ] || [ -z "$(git -C "$T/wt" ls-tree HEAD components/INA226_WE/INA226_WE)" ] ||
+      git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init components/INA226_WE/INA226_WE; } &&
     { [ -z "$fw" ] || git -C "$T/wt" -c protocol.file.allow=always submodule update -q --init --recursive components etc/idf-devtools; } ||
     { echo "pre-push: local checkout of ${sha:0:8} failed" >&2; rc=1; }
   # the sim scenarios the change needs: none when the sim neither compiles nor reads a changed file; all when that
@@ -214,7 +216,9 @@ EOF
       ! git push -q --no-verify "$H:$M" "+$sha:refs/heads/${T#/tmp/}" ||
       ! $SSH "$H" "git -C $M worktree add -q --detach '$T/wt' $sha" ||
       ! rsync -a "$T/run.sh" "$H:$T/" ||
-      { [ -n "$py" ] && ! rsync -a --exclude .git "$T/wt/etc/fugu" "$T/wt/etc/idf-devtools" "$H:$T/wt/etc/"; }; then
+      { [ -n "$py" ] && ! rsync -a --exclude .git "$T/wt/etc/fugu" "$T/wt/etc/idf-devtools" "$H:$T/wt/etc/"; } ||
+      { [ -n "$host" ] && [ -d "$T/wt/components/INA226_WE" ] &&
+        ! rsync -a --exclude .git "$T/wt/components/INA226_WE" "$H:$T/wt/components/"; }; then
       echo "pre-push: cannot set up the tree on $H" >&2; rc=1
     else
       if [ -n "$sim$fw" ]; then

@@ -26,7 +26,9 @@ of them except `scope-test` (an endless streaming prototype) and
 `--affected FILE...` prints the tests whose sources or included headers contain one of the files.
 Known failures are reported as `XFAIL` with their reason. The header comment of each test gives its compile command. Shims for the ESP-IDF and Arduino headers live in `test/host-stub/`
 (`esp/`, `freertos/`, `mqtt-stub/`, and the `arduino-shim` submodule). Some tests also compile firmware sources, for
-example `src/sim/vconv.cpp` or `components/virtual-fat12/src/vfat.cpp`.
+example `src/sim/vconv.cpp` or `components/virtual-fat12/src/vfat.cpp`. `ina226-ov-fault-test` builds the INA226_WE
+submodule against a fake chip in `test/host-stub/ina226/`; the CI workflow and the pre-push hook fetch that one
+submodule for the host tests.
 
 The `vfat-core-test` entry runs the `virtual-fat12` package's own core suite
 (`components/virtual-fat12/test/test_vfat.cpp`) alongside the firmware-side `vfat-test`, so the standard host run

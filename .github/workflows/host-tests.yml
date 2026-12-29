@@ -3,9 +3,9 @@ name: Host tests
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'test/host-stub/**', 'config/**', 'components/virtual-fat12/**', '.github/workflows/host-tests.yml']
+    paths: ['src/**', 'test/host-stub/**', 'config/**', 'components/virtual-fat12/**', 'components/INA226_WE/**', '.github/workflows/host-tests.yml']
   pull_request:
-    paths: ['src/**', 'test/host-stub/**', 'config/**', 'components/virtual-fat12/**', '.github/workflows/host-tests.yml']
+    paths: ['src/**', 'test/host-stub/**', 'config/**', 'components/virtual-fat12/**', 'components/INA226_WE/**', '.github/workflows/host-tests.yml']
   workflow_dispatch:
 
 concurrency:
@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 components/INA226_WE/INA226_WE
       - run: OUT=out test/host-stub/host-tests.sh -j 4
       - run: test/host-stub/pmini-tests.sh
       - if: failure()
