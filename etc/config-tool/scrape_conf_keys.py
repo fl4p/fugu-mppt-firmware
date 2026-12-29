@@ -93,8 +93,7 @@ LAMBDA_ARG_CONFS = {
 # by a dedicated resolver (scan_pd_gains).
 _CHAN = 'sensor channel <hv_v|lv_v|hv_i|lv_i|ntc>_<suffix>: pattern-based in the editor (CHAN_RE)'
 DYNAMIC_KEY_SITES = {
-    ('src/pwm/enable_pin.h', 'key'): 'pin ownership check for the enable GPIOs read by the drivers',
-    ('src/pwm/enable_pin.h', 'other'): 'pin ownership check against other board functions',
+    ('src/pwm/enable_pin.h', 'key'): 'pin ownership check across the board GPIO roles',
     **{('src/adc/sensor_setup.cpp', f'key + \'_\' + "{sfx}"'): _CHAN
        for sfx in ('ch', 'adc', 'rh', 'rl', 'gain', 'offset', 'factor', 'midpoint', 'filt_len')},
     ('src/adc/sensor_setup.cpp', 'k'): 'migration guard: throws on board.conf ina226_* leftovers (now sensor.conf)',
