@@ -94,7 +94,8 @@ if [ "$1" = --list ]; then
 fi
 
 # --affected [-j N] FILE...: print the tests whose sources or included headers contain a FILE (repo-relative). A
-# test whose dependencies cannot be listed counts as affected, a change to this script affects all.
+# test whose dependencies cannot be listed counts as affected, a change to this script affects all. A directory FILE
+# (a submodule pin) matches the dependencies under it.
 if [ "$1" = --affected ]; then
   shift
   J=4; [ "$1" = -j ] && { J=$2; shift 2; }
@@ -107,7 +108,10 @@ if [ "$1" = --affected ]; then
     if [ $all = 1 ] || ! deps=$(eval "$CXX $flags -MM $primary $srcs" 2>/dev/null); then echo "$name"; return; fi
     deps=$(printf '%s\n' "$deps" | tr ' \\' '\n\n' | grep -v ':$' | sed -E -e 's#^\./##' -e ':a' -e 's#(^|/)[^/.][^/]*/\.\./#\1#' -e 'ta')
     for f in "$@"; do
-      if printf '%s\n' "$deps" | grep -qxF "$f"; then echo "$name"; return; fi
+      if printf '%s\n' "$deps" | grep -qxF "$f" ||
+        { [ -d "$f" ] && printf '%s\n' "$deps" | awk -v p="${f%/}/" 'index($0, p) == 1 { m = 1 } END { exit !m }'; }; then
+        echo "$name"; return
+      fi
     done
   }
   for t in "${TESTS[@]}"; do

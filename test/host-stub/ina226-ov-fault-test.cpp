@@ -3,7 +3,7 @@
 // re-arms with the full config, verified by readback.
 #include "arduino_gpio.h"
 #include "adc/ina226.h"
-#include "../../../components/INA226_WE/INA226_WE/src/INA226_WE.cpp"
+#include "../../components/INA226_WE/INA226_WE/src/INA226_WE.cpp"
 
 void (*volatile g_hwOvIsrHook)() = nullptr;
 void (*volatile g_hwOvArmHook)(bool) = nullptr;
